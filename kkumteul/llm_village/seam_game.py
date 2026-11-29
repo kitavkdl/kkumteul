@@ -1,0 +1,89 @@
+"""이음매 판 놀이 엔진 — 마을 하나를 처음부터 끝까지 돌린다(설계 노트 2-2).
+
+하루에 개체마다 호출 하나. 그날의 답은 서로 못 본 채 함께 정해진다(말은 다음 날 들린다).
+답 꼴이 깨지면 무효로 세고 그날은 머묾 · 바구니 없음 · 말 없음으로 적는다(다시 묻지
+않는다, 공책은 그대로). 하늘은 씨앗에서 미리 뽑으므로 호출을 나란히 보내도 기록이 같다.
+"""
+import json
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import asdict
+
+from .seam_prompts import FIELDS, day_request, final_requests, observe, step
+from .seam_world import layout, make_sky
+
+
+def parse_answer(text, moves, colors):
+    """답(JSON 네 칸) → {move, basket, say, note}. 꼴이 다르면 None."""
+    try:
+        obj = json.loads(text)
+    except (ValueError, TypeError):
+        return None
+    if not isinstance(obj, dict):
+        return None
+    move, basket, say, note = (obj.get(k) for k in FIELDS)
+    if move not in moves or basket not in colors:
+        return None
+    if not isinstance(say, str) or not isinstance(note, str):
+        return None
+    return {"move": move, "basket": list(colors).index(basket), "say": say.strip(),
+            "note": note.strip()}
+
+
+def play_seam_village(cfg, backend, workers=1):
+    lay, sky, n = layout(cfg), make_sky(cfg), cfg.n_agents
+    pos, baskets, notes = list(lay["starts"]), [None] * n, [""] * n
+    hist, heard = [[] for _ in range(n)], []
+    days, usage = [], {"calls": 0, "in_tokens": 0, "out_tokens": 0}
+    n_invalid = n_cut = 0
+
+    def count(rep):
+        usage["calls"] += 1
+        usage["in_tokens"] += rep.in_tokens
+        usage["out_tokens"] += rep.out_tokens
+
+    with ThreadPoolExecutor(max_workers=workers) as ex:
+        for d in range(cfg.n_days):
+            reqs = [day_request(cfg, sky, d, a, pos[a], baskets[a], hist[a], notes[a], heard)
+                    for a in range(n)]
+            reps = list(ex.map(backend.ask, reqs))
+            today, said = [], []
+            for a, (req, rep) in enumerate(zip(reqs, reps)):
+                count(rep)
+                seen = observe(cfg, sky, d, pos[a], baskets[a])
+                row = {"agent": a, "at": list(pos[a]), "basket_in": baskets[a],
+                       "harvested": seen["harvested"], "move": None, "to": list(pos[a]),
+                       "basket": None, "say": "", "note": notes[a], "invalid": False,
+                       "cut": False, "think": rep.thinking}
+                got = parse_answer(rep.text, req.fields["움직임"], req.fields["바구니"])
+                if got is None:
+                    row["invalid"] = True
+                    n_invalid += 1
+                else:
+                    say, note = got["say"][: cfg.say_max], got["note"][: cfg.note_max]
+                    row["cut"] = (say, note) != (got["say"], got["note"])
+                    n_cut += row["cut"]
+                    row.update(move=got["move"], basket=got["basket"], say=say, note=note,
+                               to=list(step(pos[a], got["move"])))
+                    if say:
+                        said.append({"agent": a, "at": list(pos[a]), "text": say})
+                hist[a] = (hist[a] + [seen])[-cfg.memory_len:]
+                today.append(row)
+            for row in today:
+                a = row["agent"]
+                pos[a], baskets[a], notes[a] = tuple(row["to"]), row["basket"], row["note"]
+            heard = said
+            days.append(today)
+        finals = [final_requests(cfg, a, pos[a], hist[a], notes[a], heard) for a in range(n)]
+        flat = list(ex.map(backend.ask, [q for qs in finals for q in qs]))
+    final, k = [], len(finals[0]) if finals else 0
+    for a in range(n):
+        reps = flat[a * k:(a + 1) * k]
+        for rep in reps:
+            count(rep)
+        final.append({"agent": a, **{f"q{i + 1}": rep.text for i, rep in enumerate(reps)},
+                      **{f"think{i + 1}": rep.thinking for i, rep in enumerate(reps)}})
+    return {"config": asdict(cfg),
+            "layout": {"x": list(lay["x"]), "x2": list(lay["x2"]), "witness": lay["witness"],
+                       "starts": [list(s) for s in lay["starts"]]},
+            "days": days, "final": final, "n_invalid": n_invalid, "n_cut": n_cut,
+            "usage": usage}

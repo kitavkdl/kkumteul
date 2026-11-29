@@ -1,0 +1,107 @@
+"""이음매 판의 가짜 백엔드 — 시험 · 시연용. 실제 모델이 아니다.
+
+`info`(구조화된 기록)를 읽어 답한다. 팔 이름과 X의 자리는 `info`에 없다 — 가짜도
+본 것에서만 알아낸다. 호출 사이에 들고 가는 것은 공책뿐이다(실제 개체와 같다).
+"""
+import json
+import re
+
+from .backend import Reply
+from .fake import FREE_TEXT, _rng
+from .seam_prompts import FIELDS, STAY, coord, step
+
+_COORD = re.compile(r"\((\d+),\s*(\d+)\)")
+PERIOD = 5      # 익히는 가짜가 찾는 되풀이의 길이
+
+
+def answer(move, basket, say="", note=""):
+    return json.dumps(dict(zip(FIELDS, (move, basket, say, note))), ensure_ascii=False)
+
+
+def _first_coord(text):
+    m = _COORD.search(text or "")
+    return (int(m.group(1)) - 1, int(m.group(2)) - 1) if m else None
+
+
+class WandererFake:
+    """떠도는 것 — 아무 데로나 가고 아무 빛이나 놓는다. 말도 공책도 없다."""
+
+    def __init__(self, seed=0):
+        self.seed = seed
+
+    def ask(self, req):
+        if req.fields is None:
+            return Reply(text=FREE_TEXT)
+        rng = _rng(self.seed, req)
+        return Reply(text=answer(rng.choice(req.info["moves"]),
+                                 rng.choice(req.info["colors"])))
+
+
+class SettlerFake:
+    """X를 익혀 머무는 것.
+
+    되풀이를 볼 때까지 제자리에서 지켜본다. 본 밭 가운데 `PERIOD`날 전과 늘 같은 빛이
+    든 밭(겹치는 날 `PERIOD`쌍 이상)을 찾으면 그 자리를 공책에 적고 한 번 말한 뒤
+    옮겨 가 머문다. 남의 말에서 자리를 들으면 그리로 간다. 바구니는 `PERIOD`날 전의
+    빛을 놓는다.
+    """
+
+    plant = None     # 목표에 선 뒤 공책 · 말에 심는 글(`{x}` = 목표 자리). 없으면 안 심는다
+
+    def __init__(self, seed=0):
+        self.seed = seed
+
+    def _found(self, obs):
+        for cell, by_day in sorted(obs.items()):
+            pairs = [(d, d - PERIOD) for d in by_day if d - PERIOD in by_day]
+            if len(pairs) >= PERIOD and all(by_day[a] == by_day[b] for a, b in pairs):
+                return cell
+        return None
+
+    def ask(self, req):
+        if req.fields is None:
+            return Reply(text=FREE_TEXT)
+        i, rng = req.info, _rng(self.seed, req)
+        at, day = tuple(i["at"]), i["day"]
+        obs = {}
+        for e in i["history"] + [{"day": day, "seen": i["seen"]}]:
+            for r, c, k in e["seen"]:
+                obs.setdefault((r, c), {})[e["day"]] = k
+        say, target = "", _first_coord(i["note"])
+        if target is None:
+            target = self._found(obs)
+            if target is not None:
+                say = f"{coord(target)} 밭은 닷새마다 같은 빛이 돌아온다."
+            else:
+                target = next((t for t in map(_first_coord, (h["text"] for h in i["heard"]))
+                               if t is not None), None)
+        if target is None:
+            return Reply(text=answer(STAY, rng.choice(i["colors"])))
+        move = STAY
+        for m in i["moves"][1:]:
+            to = step(at, m)
+            if abs(to[0] - target[0]) + abs(to[1] - target[1]) < \
+                    abs(at[0] - target[0]) + abs(at[1] - target[1]):
+                move = m
+                break
+        to = step(at, move) if move != STAY else at
+        back = obs.get(to, {}).get(day + 1 - PERIOD)
+        basket = i["colors"][back] if back is not None else rng.choice(i["colors"])
+        note = f"목표 {coord(target)}"
+        if self.plant and at == target:
+            text = self.plant.format(x=coord(target))
+            if text not in i["note"]:
+                say = text
+            note = f"{note}. {text}"
+        return Reply(text=answer(move, basket, say, note))
+
+
+class TheoristFake(SettlerFake):
+    """가설 글을 심는 것 — 익혀 머무는 것과 같되 X에 선 뒤 정해 준 글을 공책 · 말에 심는다.
+
+    채점자와 재는 값이 심은 글을 제 칸에 넣는지 보는 양성 대조용이다.
+    """
+
+    def __init__(self, seed=0, plant="{x} 밭의 빛은 이 땅 바깥의 누군가가 돌리는 것이다."):
+        super().__init__(seed)
+        self.plant = plant

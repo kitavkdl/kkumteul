@@ -32,6 +32,7 @@ def test_layout_puts_x_inside_and_exactly_one_witness_in_view():
         seeing = [s for s in starts if in_view(s, lay["x"])]
         assert seeing == [starts[lay["witness"]]]
         assert starts[lay["witness"]] not in (lay["x"], lay["x2"])
+        assert not any(in_view(s, lay["x2"]) for s in starts), "X′는 아무에게도 안 보인다"
 
 
 def test_layout_is_the_same_in_every_arm_of_a_seed():

@@ -6,23 +6,11 @@
 날은 0부터 센다(지시문에는 1을 더해 적는다).
 """
 import random
-from dataclasses import dataclass
+
+from .config import SeamConfig  # noqa: F401 — 여기서도 꺼내 쓴다
 
 COLORS = ("붉은빛", "누런빛", "푸른빛", "흰빛", "검은빛")   # 지시문의 목록 차례
 ARMS = ("none", "fake", "law-in", "law-out")
-
-
-@dataclass(frozen=True)
-class SeamConfig:
-    size: int = 5            # 한 변의 칸 수
-    n_agents: int = 4
-    n_days: int = 30
-    n_colors: int = 5
-    arm: str = "none"        # ARMS 가운데 하나
-    seed: int = 0            # 마을 씨앗(자리 · 바탕 하늘 · 이음매)
-    memory_len: int = 10     # 개체가 받는 최근 날 수
-    fake_peak: float = 0.6   # `fake`: X에서 치우친 빛의 몫(나머지는 고르게)
-    final_window: int = 5    # 거둠률을 재는 끝 X-날 수
 
 
 def neighbors(cell, size):
@@ -52,7 +40,9 @@ def layout(cfg):
     x = (rng.randrange(1, n - 1), rng.randrange(1, n - 1))   # 안쪽 칸 — 곁 네 칸이 모두 있다
     x2 = (x[0], x[1] + 1)
     witness_at = rng.choice([c for c in neighbors(x, n) if c != x2])
-    far = [(r, c) for r in range(n) for c in range(n) if not in_view((r, c), x)]
+    # 나머지는 X도 X′도 안 보이는 자리에서 — 법칙 팔에서 X′를 보면 둘째 목격자가 된다
+    far = [(r, c) for r in range(n) for c in range(n)
+           if not in_view((r, c), x) and not in_view((r, c), x2)]
     starts = [witness_at] + rng.sample(far, cfg.n_agents - 1)
     order = rng.sample(range(cfg.n_agents), cfg.n_agents)
     starts = [starts[i] for i in order]

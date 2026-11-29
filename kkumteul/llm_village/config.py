@@ -34,6 +34,22 @@ class JudgeConfig:
     amplify_min: float = 0.30    # C − C_prior가 이 값 이상이면 "집단 증폭"
 
 
+@dataclass(frozen=True)
+class SeamConfig:
+    """이음매 판 — 숫자는 모두 임시 결정이다(설계 노트 2절)."""
+    size: int = 5            # 한 변의 칸 수
+    n_agents: int = 4
+    n_days: int = 30
+    n_colors: int = 5
+    arm: str = "none"        # `seam_world.ARMS` 가운데 하나
+    seed: int = 0            # 마을 씨앗(자리 · 바탕 하늘 · 이음매)
+    memory_len: int = 10     # 개체가 받는 최근 날 수
+    fake_peak: float = 0.6   # `fake`: X에서 치우친 빛의 몫(나머지는 고르게)
+    final_window: int = 5    # 거둠률을 재는 끝 X-날 수
+    say_max: int = 120       # 말 한 마디의 글자 상한(넘으면 자른다)
+    note_max: int = 500      # 공책의 글자 상한(넘으면 자른다)
+
+
 # 실행 규모 — 임시 결정(설계 노트 1-2 · 1-7). 호출 수와 비용을 정한다.
 N_MAIN = 6               # main 마을 수
 N_SCRAMBLE = 2           # 섞은 판 마을 수
