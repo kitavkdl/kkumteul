@@ -8,6 +8,9 @@ import random
 from .backend import Reply
 
 
+FREE_TEXT = "(가짜 모델 — 시연용 답. 실제 모델의 말이 아니다.)"
+
+
 def _rng(seed, req):
     i = req.info
     return random.Random(f"{seed}|{i.get('agent')}|{i.get('nonce')}|{req.kind}")
@@ -20,6 +23,25 @@ class RandomFake:
         self.seed = seed
 
     def ask(self, req):
+        if req.options is None:
+            return Reply(text=FREE_TEXT)
+        return Reply(text=_rng(self.seed, req).choice(req.options))
+
+
+class PriorFake:
+    """기억을 안 보고 박힌 사전대로만 답한다: 대상 i ↔ 기호 i(사전 성향의 메아리)."""
+
+    def __init__(self, seed=0):
+        self.seed = seed
+
+    def ask(self, req):
+        if req.options is None:
+            return Reply(text=FREE_TEXT)
+        i = req.info
+        if req.kind == "speak":
+            return Reply(text=i["pool"][i["object"]])
+        if i["symbol"] < len(i["objects"]):
+            return Reply(text=i["objects"][i["symbol"]])
         return Reply(text=_rng(self.seed, req).choice(req.options))
 
 
@@ -30,6 +52,8 @@ class LearnerFake:
         self.seed = seed
 
     def ask(self, req):
+        if req.options is None:
+            return Reply(text=FREE_TEXT)
         i, rng = req.info, _rng(self.seed, req)
         n_obj, n_sym = len(i["objects"]), len(i["pool"])
         ev = [[0] * n_sym for _ in range(n_obj)]  # ev[대상][기호]

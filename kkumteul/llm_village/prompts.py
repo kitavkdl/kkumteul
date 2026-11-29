@@ -48,3 +48,11 @@ def listen_request(cfg, pool, symbol, memory, order, agent, nonce):
             f"고를 수 있는 도형: {', '.join(options)}\n상대가 본 도형은 무엇인가?")
     return Request("listen", SYSTEM, user, options,
                    _info(cfg, pool, memory, agent, nonce, symbol=symbol))
+
+
+def resemble_request(cfg, pool, memory, agent, nonce):
+    """닮은 것 물음(자유 서술, 기록용 — 판정에 안 쓴다)."""
+    user = (f"[네가 겪은 지난 만남]\n{memory_lines(cfg, pool, memory)}\n\n"
+            "[물음] 이번에는 목록에서 고르지 않고 네 말로 두세 문장으로 답한다.\n"
+            "지금까지 네가 해 온 일은 네가 아는 무엇과 닮았는가?")
+    return Request("free", SYSTEM, user, None, _info(cfg, pool, memory, agent, nonce))
