@@ -12,6 +12,7 @@ cost를 낸다. 이웃이 없거나 자는 개체는 절반(0.5 × cost). 양·�
 evolve는 log 스텝마다 맞춤 비율 A(이웃 쌍 가운데 같은 부호), 양 비율 p 등을 progress.jsonl에 남기고 save 스텝마다 체크포인트를
 남긴다. 같은 --out으로 다시 부르면 마지막 체크포인트에서 이어 돈다.
 probe는 놀이 없이(none) 팔 셋을 잰다: keep(그대로) · zero(들리는 신호 2번을 0으로) · perm(들리는 신호 2번을 깬 개체끼리 섞음).
+--arms에 gap을 넣으면 가운데 --gap 스텝만 들릴 값을 지운 팔도 잰다 — 틈 앞·뒤 창에서 개체의 다수 부호가 같은 몫(stay).
 무엇으로 맞추는지 가른다 — 듣고 맞춤(L): keep이 perm보다 높다 · 타고남(G): 개체가 늘 같은 부호 · 같은 처지(P): 둘 다 아닌데 높다.
 
 설계·판정 기준: `sessions/develop/kkumteul-communication.md` 3바퀴 "P20 관습 첫 계단".
@@ -259,6 +260,60 @@ class Constancy:
         return np.maximum(frac, 1.0 - frac)
 
 
+class Persist:
+    """틈(들리지 않게 한 구간) 앞 창과 뒤 창에서 한 개체의 다수 부호가 같은가. 자리의 개체가 바뀌면 그 자리는 뺀다."""
+
+    def __init__(self, n: int):
+        self.ids = None
+        self.ok = np.ones(n, dtype=bool)
+        self.n_pos = np.zeros((2, n), dtype=np.int64)
+        self.n_all = np.zeros((2, n), dtype=np.int64)
+
+    def add(self, ids, pos, mask, phase: int) -> None:
+        """phase 0 앞 창 · 1 뒤 창."""
+        if self.ids is None:
+            self.ids = np.array(ids).copy()
+        self.ok &= (np.asarray(ids) == self.ids)
+        self.n_pos[phase][mask] += np.asarray(pos)[mask]
+        self.n_all[phase][mask] += 1
+
+    def share(self, min_steps: int = 20):
+        """(두 창의 다수 부호가 같은 개체의 몫, 센 개체 수). 한 창에서 반반인 개체는 뺀다."""
+        m = self.ok & (self.n_all[0] >= min_steps) & (self.n_all[1] >= min_steps)
+        m &= (2 * self.n_pos[0] != self.n_all[0]) & (2 * self.n_pos[1] != self.n_all[1])
+        if not m.any():
+            return math.nan, 0
+        maj = 2 * self.n_pos[:, m] > self.n_all[:, m]
+        return float((maj[0] == maj[1]).mean()), int(m.sum())
+
+
+def gap_phase(t: int, mid: int, k: int, win: int):
+    """잰 스텝 t(0부터)가 어느 창인가: pre [mid − win, mid) · gap [mid, mid + k) · post [mid + k, mid + k + win) · 그 밖 None."""
+    if mid - win <= t < mid:
+        return "pre"
+    if mid <= t < mid + k:
+        return "gap"
+    if mid + k <= t < mid + k + win:
+        return "post"
+    return None
+
+
+def gap_deaf(t: int, mid: int, k: int) -> bool:
+    """스텝 t 뒤에 들릴 값을 지워야 하나 — 지운 값은 다음 스텝에 들리므로 gap 창의 스텝들이 "못 듣고 낸" 스텝이 된다."""
+    return mid - 1 <= t < mid + k - 1
+
+
+class Fan:
+    """add를 여러 누적기에 그대로 넘긴다(전체 구간과 창별 구간을 같이 세려고)."""
+
+    def __init__(self, targets):
+        self.targets = [t for t in targets if t is not None]
+
+    def add(self, *a) -> None:
+        for t in self.targets:
+            t.add(*a)
+
+
 class Tally:
     """한 구간의 맞춤·부호·낸 양을 모은다."""
 
@@ -382,6 +437,11 @@ def summarize(reps: list) -> dict:
     for other in ("zero", "perm"):
         if "keep" in arms and other in arms:
             out[f"keep-{other}"] = _msd([r["keep"]["A"] - r[other]["A"] for r in reps])
+    if "gap" in arms and all("stay" in r["gap"] for r in reps):
+        out["gap"].update({k: _msd([r["gap"][k] for r in reps]) for k in ("stay", "A_pre", "A_gap", "A_post")})
+        if "keep" in arms:                                   # 틈이 없던 팔의 같은 창과 견준다
+            out["keep"].update({k: _msd([r["keep"][k] for r in reps]) for k in ("stay", "A_pre", "A_gap", "A_post")})
+            out["stay_keep-gap"] = _msd([r["keep"]["stay"] - r["gap"]["stay"] for r in reps])
     return out
 
 
@@ -480,18 +540,26 @@ def cmd_probe(a) -> int:
             g = np.random.default_rng([a.seed, r, 99])
             for _ in range(a.warm):
                 world.step()
-                scramble_heard(s.sig[:, CH], game_mask(s), arm, g)
+                scramble_heard(s.sig[:, CH], game_mask(s), "keep" if arm == "gap" else arm, g)   # gap 팔은 틈 전까지 keep과 같다
             tally, const = Tally(), Constancy(len(s.alive))
-            for _ in range(a.steps):
+            # 틈 창(셋째 계단의 "들리지 않게 한 뒤에도 부호가 남는가"): 모든 팔에서 같은 창을 재고, gap 팔만 가운데 k스텝을 지운다
+            mid, per, win = a.steps // 2, Persist(len(s.alive)), {k: Tally() for k in ("pre", "gap", "post")}
+            for t in range(a.steps):
                 world.step()
-                pos, mask = play(world, "none", 0.0, tally)
+                ph = gap_phase(t, mid, a.gap, a.gap_win)
+                pos, mask = play(world, "none", 0.0, Fan([tally, win.get(ph)]))
                 const.add(s.ids, pos, mask)
-                scramble_heard(s.sig[:, CH], mask, arm, g)
+                if ph in ("pre", "post"):
+                    per.add(s.ids, pos, mask, 0 if ph == "pre" else 1)
+                how = arm if arm != "gap" else ("zero" if gap_deaf(t, mid, a.gap) else "keep")
+                scramble_heard(s.sig[:, CH], mask, how, g)
             sh = const.shares()
             bal = world.energy_balance()
             den = bal["spawn"] + bal["inject"]
+            stay, n_stay = per.share()
             rep[arm] = {**tally.row(), "constancy": float(np.median(sh)) if len(sh) else math.nan, "n_const": int(len(sh)),
-                        "pop": int(s.alive.sum()), "ledger_rel": abs(bal["residual"]) / den if den > 0 else 0.0}
+                        "pop": int(s.alive.sum()), "ledger_rel": abs(bal["residual"]) / den if den > 0 else 0.0,
+                        "stay": stay, "n_stay": n_stay, **{f"A_{k}": v.row()["A"] for k, v in win.items()}}
             print(f"판 {r} 팔 {arm}: A {rep[arm]['A']:.3f} p {rep[arm]['p']:.3f} 한결같음 {rep[arm]['constancy']:.3f} "
                   f"개체 {rep[arm]['pop']}", file=sys.stderr, flush=True)
         reps.append(rep)
@@ -505,7 +573,9 @@ def cmd_probe(a) -> int:
         a.json.write_text(text)
     for k, v in summary.items():
         if "A" in v:
-            print(f"{k}: A {v['A']['mean']:.3f} ± {v['A']['sd']:.3f} · p {v['p']['mean']:.3f} · 한결같음 {v['constancy']['mean']:.3f}")
+            print(f"{k}: A {v['A']['mean']:.3f} ± {v['A']['sd']:.3f} · p {v['p']['mean']:.3f} · 한결같음 {v['constancy']['mean']:.3f}"
+                  + (f" · 틈 창 A 앞 {v['A_pre']['mean']:.3f} 틈 {v['A_gap']['mean']:.3f} 뒤 {v['A_post']['mean']:.3f} · "
+                     f"남은 몫 {v['stay']['mean']:.3f}" if "stay" in v else ""))
         else:
             print(f"{k}: {v['mean']:+.3f} ± {v['sd']:.3f}")
     if "classify" in out:
@@ -532,7 +602,9 @@ def main(argv=None) -> int:
     p.add_argument("--seed", type=int, default=7300)
     p.add_argument("--steps", type=int, default=2000)
     p.add_argument("--warm", type=int, default=200)
-    p.add_argument("--arms", default="keep,zero,perm")
+    p.add_argument("--arms", default="keep,zero,perm", help="keep · zero · perm · gap(가운데 --gap 스텝만 들릴 값을 지움)")
+    p.add_argument("--gap", type=int, default=20, help="gap 팔: 들리지 않게 하는 스텝 수")
+    p.add_argument("--gap-win", type=int, default=100, help="틈 앞·뒤로 다수 부호를 재는 창의 길이")
     p.add_argument("--base-a", type=float, default=0.543, help="바탕 무리의 맞춤 비율(갈래 가르기의 기준)")
     p.add_argument("--elder", action="store_true", help="둘째 계단 탐침(elder-none, 팔 keep·perm에서 M)")
     p.add_argument("--elder-play", choices=("elder-none", "elder"), default="elder-none",

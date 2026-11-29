@@ -86,6 +86,49 @@ def test_constancy_counts_majority_sign_share():
     assert c.shares(min_steps=5).tolist() == pytest.approx([1.0])
 
 
+def test_gap_phase_windows_and_deaf_steps_line_up():
+    ph = [cv.gap_phase(t, 10, 3, 4) for t in range(20)]
+    assert ph[:6] == [None] * 6 and ph[6:10] == ["pre"] * 4 and ph[10:13] == ["gap"] * 3
+    assert ph[13:17] == ["post"] * 4 and ph[17:] == [None] * 3
+    # 스텝 t 뒤에 지운 값은 t + 1에 들린다 → gap 창의 스텝(10·11·12)이 못 듣고 낸 스텝이 되려면 9·10·11 뒤에 지운다
+    assert [t for t in range(20) if cv.gap_deaf(t, 10, 3)] == [9, 10, 11]
+
+
+def test_persist_compares_majority_sign_before_and_after():
+    per = cv.Persist(5)
+    ids = np.array([1, 2, 3, 4, 5])
+    for t in range(6):                                  # 앞 창: 0·1·3은 양, 2는 음, 4는 반반
+        per.add(ids, np.array([True, True, False, True, t % 2 == 0]), np.ones(5, dtype=bool), 0)
+    ids2 = ids.copy()
+    ids2[3] = 99                                        # 자리 3은 다른 개체로 바뀐다
+    for t in range(6):                                  # 뒤 창: 0은 그대로 양, 1은 음으로 바뀜, 2는 그대로 음
+        per.add(ids2, np.array([True, False, False, True, True]), np.array([True, True, t < 4, True, True]), 1)
+    share, n = per.share(min_steps=4)
+    assert n == 3 and share == pytest.approx(2 / 3)     # 0·2는 남고 1은 바뀜(3은 개체가 바뀌어, 4는 반반이라 뺌)
+    assert per.share(min_steps=5) == (pytest.approx(0.5), 2)     # 2는 뒤 창에서 4스텝만 깨어 있었다
+    assert cv.Persist(3).share()[1] == 0
+
+
+def test_fan_forwards_to_every_live_target():
+    a, b = cv.Tally(), cv.Tally()
+    same, tot = np.array([1, 1]), np.array([1, 1])
+    pos, mask = np.array([True, True]), np.array([True, True])
+    cv.Fan([a, None, b]).add(same, tot, pos, mask, mask, 0.0)
+    assert a.row()["A"] == 1.0 and b.row()["A"] == 1.0 and a.steps == b.steps == 1
+
+
+def test_summarize_adds_the_gap_windows_only_when_asked():
+    def rep(stay_gap):
+        base = {"A": 0.9, "p": 0.5, "constancy": 0.6, "A_pre": 0.9, "A_gap": 0.9, "A_post": 0.9, "stay": 0.98}
+        return {"keep": dict(base), "perm": {**base, "A": 0.6},
+                "gap": {**base, "A_gap": 0.5, "A_post": 0.85, "stay": stay_gap}}
+    out = cv.summarize([rep(0.60 + 0.01 * i) for i in range(6)])
+    assert out["gap"]["A_gap"]["mean"] == pytest.approx(0.5) and out["keep"]["stay"]["mean"] == pytest.approx(0.98)
+    assert out["stay_keep-gap"]["mean"] == pytest.approx(0.98 - 0.625)
+    plain = cv.summarize([_rep(0.9, 0.6, 0.6) for _ in range(6)])
+    assert "stay_keep-gap" not in plain and "stay" not in plain["keep"]
+
+
 def _rep(a_keep, a_perm, const, p=0.5):
     return {"keep": {"A": a_keep, "p": p, "constancy": const}, "perm": {"A": a_perm, "p": p, "constancy": const},
             "zero": {"A": a_perm, "p": p, "constancy": const}}
