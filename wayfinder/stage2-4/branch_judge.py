@@ -380,6 +380,48 @@ def anti_extend(a_verdict: str, tails: dict) -> bool:
                               {n: {"M": t["D"], "M_prev": t["D_prev"], "end": t["end"]} for n, t in tails.items()})
 
 
+def _gap(play: list, flat: list, sign: float = 1.0) -> dict:
+    """놀이 − 대조(sign을 곱한 쪽이 양이어야 한다)가 놀이 갈래 간 sd의 2배를 넘는가, 놀이 가운데 몇이 두 대조를 넘는가."""
+    k, f = sign * np.array(play, dtype=float), sign * np.array(flat, dtype=float)
+    diff, sd = float(k.mean() - f.mean()), float(k.std(ddof=1))
+    above, need = int((k > f.max()).sum()), math.ceil(len(k) * 5 / 6)
+    return {"play_mean": float(sign * k.mean()), "flat_mean": float(sign * f.mean()), "diff": float(sign * diff), "sd": sd,
+            "above": above, "need": need, "split": bool(diff > 2.0 * sd)}
+
+
+def anti_narrow(a_verdict: str, b_verdict: str, probes: dict, net: dict | None = None, play=None, flat=None) -> dict:
+    """결과를 열기 전에 덧붙인 좁히는 조건(지표 해킹 공격 1·2번). 가)·나)의 낱말과 문턱은 안 바꾸고 **부르는 이름만** 좁힌다.
+    probes: 갈래 이름 → 탐침의 elder 블록(M · listen_share = M의 keep − perm). 놀이·대조 여덟이 다 있어야 한다.
+    net: 갈래 이름 → signal_bind의 순 따름(뒤집기 @1) 평균. 가)·나)가 둘 다 설 때만 쓴다(없으면 "대기").
+    ⓐ(나가 "들어서"일 때) 놀이의 D(keep − perm) 평균 − 대조의 평균 > 놀이 갈래 간 sd의 2배가 아니면 "물려받은 듣기".
+    ⓑ(가가 설 때) 탐침 keep 팔의 D(놀이가 없어 낼 몫의 솎임이 없다)로 놀이 대 대조를 2 sd · 여섯 가운데 다섯으로 — 아니면 "놀이 안에서만 어긋남".
+    ㉢(가·나가 다 서고 ⓐⓑ도 설 때) 놀이의 순 따름 평균이 대조보다 음 쪽으로 놀이 갈래 간 sd의 2배 넘게 낮을 때만 "들어서 어긋나게 낸다"."""
+    play, flat = ANTI_PLAY if play is None else play, ANTI_FLAT if flat is None else flat
+    out = {"inherit": None, "probe_d": None, "bind": None}
+    if any(n not in probes for n in play + flat):
+        return {**out, "name": "대기(탐침 여덟이 다 있어야 한다)"}
+    a_ok, b_ok = a_verdict == "어긋나게 낸다", b_verdict == "들어서"
+    if b_ok:
+        g = _gap([-probes[n]["listen_share"] for n in play], [-probes[n]["listen_share"] for n in flat])
+        out["inherit"] = {**g, "ok": g["split"]}
+    if a_ok:
+        g = _gap([1.0 - probes[n]["M"] for n in play], [1.0 - probes[n]["M"] for n in flat])
+        out["probe_d"] = {**g, "ok": bool(g["split"] and g["above"] >= g["need"])}
+    if not a_ok:
+        return {**out, "name": a_verdict}
+    if not b_ok:
+        return {**out, "name": b_verdict}
+    if not out["probe_d"]["ok"]:
+        return {**out, "name": "놀이 안에서만 어긋남(솎임과 못 가름)"}
+    if not out["inherit"]["ok"]:
+        return {**out, "name": "물려받은 듣기(놀이가 키운 것이 아님)"}
+    if net is None or any(n not in net for n in play + flat):
+        return {**out, "name": "대기(signal_bind 여덟 갈래)"}
+    g = _gap([net[n] for n in play], [net[n] for n in flat], sign=-1.0)
+    out["bind"] = {**g, "ok": g["split"]}
+    return {**out, "name": "들어서 어긋나게 낸다" if g["split"] else "들은 것이 D를 바꾸나 부호를 바꾼 증거는 없음(자리 고르기·잠과 못 가름)"}
+
+
 def cmd_convention_anti(a) -> int:
     miss = convention2_missing(a.dir, ANTI_PLAY + ANTI_FLAT)
     if miss:
@@ -424,8 +466,20 @@ def cmd_convention_anti(a) -> int:
           f"{rk(play, 'awake'):.3f} · 대조 {rk(flat, 'awake'):.3f} — 놀이 쪽이 뚜렷이 낮으면 터줏대감을 피하거나 자는 길")
     ext = anti_extend(ga["verdict"], play)
     print(f"연장 규칙: {'연장한다' if ext else '해당 없음'}")
+    net = {}
+    for n in tails:                                        # 순 따름은 가)·나)가 둘 다 설 때만 돌린다 — 있으면 읽는다
+        bj_ = a.dir / f"bind-{n}.json"
+        if bj_.exists():
+            net[n] = json.loads(bj_.read_text())["summary"]["arms"]["flip@1"]["net"]["mean"]
+    nar = anti_narrow(ga["verdict"], gb["verdict"], probes, net or None)
+    for key, label in (("inherit", "ⓐ 탐침 D(keep − perm)"), ("probe_d", "ⓑ 탐침 keep 팔의 D"), ("bind", "㉢ 순 따름(뒤집기 @1)")):
+        g = nar[key]
+        if g:
+            print(f"좁히는 조건 {label}: 놀이 {g['play_mean']:+.4f} · 대조 {g['flat_mean']:+.4f} · 차 {g['diff']:+.4f} · "
+                  f"놀이 갈래 간 sd {g['sd']:.4f} · 두 대조를 넘는 갈래 {g['above']}/{len(play)} → {'섬' if g['ok'] else '안 섬'}")
+    print(f"부르는 이름(좁히는 조건까지): {nar['name']}")
     if a.json:
-        a.json.write_text(json.dumps({"tails": tails, "a": ga, "b": gb, "probes": probes,
+        a.json.write_text(json.dumps({"tails": tails, "a": ga, "b": gb, "probes": probes, "narrow": nar,
                                       "c": {"D_fresh": fresh, "D_settled": settled}, "extend": ext},
                                      ensure_ascii=False, indent=1))
     return 0

@@ -255,3 +255,51 @@ def test_convention_anti_end_to_end(tmp_path, capsys):
     assert j["a"]["verdict"] == "어긋나게 낸다" and abs(j["a"]["play_mean"] - 0.60) < 1e-9
     assert j["b"]["verdict"] == "들어서" and j["b"]["yes"] == 6 and j["extend"] is False
 
+
+
+# ---------- 역조화: 결과를 열기 전에 덧붙인 좁히는 조건(지표 해킹 공격 1·2번, 독립 검토 4번) ----------
+def _probes(play_share, flat_share, play_m=0.41, flat_m=0.48):
+    """갈래 이름 → 탐침 elder 블록. listen_share는 M의 keep − perm(역조화의 "들어서"는 음)."""
+    p = {n: {"listen_share": s, "M": play_m} for n, s in zip(bj.ANTI_PLAY, play_share)}
+    p.update({n: {"listen_share": s, "M": flat_m} for n, s in zip(bj.ANTI_FLAT, flat_share)})
+    return p
+
+
+PLAY_SHARE = [-0.09, -0.10, -0.08, -0.09, -0.10, -0.08]
+
+
+def test_anti_narrow_waits_for_control_probes():
+    p = _probes(PLAY_SHARE, [0.0, 0.0])
+    del p["AF-1"]
+    assert bj.anti_narrow("어긋나게 낸다", "들어서", p)["name"] == "대기(탐침 여덟이 다 있어야 한다)"
+
+
+def test_anti_narrow_inherited_listening_when_controls_listen_as_much():
+    got = bj.anti_narrow("어긋나게 낸다", "들어서", _probes(PLAY_SHARE, [-0.09, -0.08]))
+    assert got["inherit"]["ok"] is False and got["name"] == "물려받은 듣기(놀이가 키운 것이 아님)"
+
+
+def test_anti_narrow_only_inside_the_game_when_probe_d_does_not_split():
+    got = bj.anti_narrow("어긋나게 낸다", "들어서", _probes(PLAY_SHARE, [0.0, 0.01], play_m=0.48, flat_m=0.48))
+    assert got["probe_d"]["ok"] is False and got["name"] == "놀이 안에서만 어긋남(솎임과 못 가름)"
+
+
+def test_anti_narrow_needs_signal_bind_for_the_full_name():
+    p = _probes(PLAY_SHARE, [0.0, 0.01])
+    wait = bj.anti_narrow("어긋나게 낸다", "들어서", p)
+    assert wait["inherit"]["ok"] and wait["probe_d"]["ok"] and wait["name"] == "대기(signal_bind 여덟 갈래)"
+    net = dict(zip(bj.ANTI_PLAY + bj.ANTI_FLAT, [-0.20, -0.21, -0.19, -0.20, -0.22, -0.18, -0.05, -0.04]))
+    assert bj.anti_narrow("어긋나게 낸다", "들어서", p, net)["name"] == "들어서 어긋나게 낸다"
+    same = dict(zip(bj.ANTI_PLAY + bj.ANTI_FLAT, [-0.05, -0.04, -0.06, -0.05, -0.04, -0.05, -0.05, -0.04]))
+    got = bj.anti_narrow("어긋나게 낸다", "들어서", p, same)
+    assert got["bind"]["ok"] is False and got["name"] == "들은 것이 D를 바꾸나 부호를 바꾼 증거는 없음(자리 고르기·잠과 못 가름)"
+    pos = {k: -v for k, v in net.items()}                    # 놀이 쪽이 양으로(따르는 쪽) 갈리면 역조화의 이름이 아니다
+    assert bj.anti_narrow("어긋나게 낸다", "들어서", p, pos)["bind"]["ok"] is False
+
+
+def test_anti_narrow_keeps_the_written_verdicts_when_they_did_not_pass():
+    p = _probes(PLAY_SHARE, [0.0, 0.01])
+    assert bj.anti_narrow("가를 수 없음", "듣지 않음", p)["name"] == "가를 수 없음"
+    assert bj.anti_narrow("어긋나게 낸다", "도구 깨짐", p)["name"] == "도구 깨짐"
+    got = bj.anti_narrow("가를 수 없음", "들어서", _probes(PLAY_SHARE, [-0.09, -0.08]))   # 가)가 안 서도 ⓐ는 적는다
+    assert got["name"] == "가를 수 없음" and got["inherit"]["ok"] is False
