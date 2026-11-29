@@ -314,6 +314,8 @@ def cmd_evolve(a) -> int:
     meta_p = a.out / "convention.json"
     a.out.mkdir(parents=True, exist_ok=True)
     params = {"seed": a.seed, "mode": a.mode, "cost": a.cost, "channel": CH}
+    if a.mode.startswith("elder"):                        # 둘째 계단의 상수도 남겨, 바꾼 뒤 같은 폴더로 이어 돌리면 멈춘다
+        params.update({"elder_q": ELDER_Q, "elder_region": ELDER_REGION, "elder_block": ELDER_BLOCK, "elder_flip": ELDER_FLIP})
     last = ckpt.latest(cdir) if cdir.exists() else None
     if last is not None:
         meta = json.loads(meta_p.read_text())
