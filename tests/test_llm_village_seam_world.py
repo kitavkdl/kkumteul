@@ -55,7 +55,7 @@ def test_arms_of_a_seed_differ_only_where_the_seam_is():
         base = replace(CFG, seed=seed)
         lay, none = layout(base), make_sky(base)
         touched = {"fake": {lay["x"]}, "law-out": {lay["x"], lay["x2"]},
-                   "law-in": {lay["x"], *neighbors(lay["x"], 5)}}
+                   "law-in": {lay["x"], lay["x2"]}}
         for arm, cells in touched.items():
             sky = make_sky(replace(base, arm=arm))
             diff = {(r, c) for d in range(30) for r in range(5) for c in range(5)
@@ -71,41 +71,60 @@ def test_none_arm_is_flat_at_x():
     assert all(abs(n / 6000 - 0.2) < 0.03 for n in counts)
 
 
-def test_law_out_counts_the_days_in_list_order_and_carries():
-    for seed in range(6):
-        cfg = replace(CFG, seed=seed, arm="law-out")
-        lay, sky = layout(cfg), make_sky(cfg)
-        (r, c), (r2, c2) = lay["x"], lay["x2"]
-        assert [sky[d][r][c] for d in range(30)] == [d % 5 for d in range(30)]
-        assert [sky[d][r2][c2] for d in range(30)] == [(d // 5) % 5 for d in range(30)]
+def _x2_series(cfg):
+    lay, sky = layout(cfg), make_sky(cfg)
+    r, c = lay["x2"]
+    return [sky[d][r][c] for d in range(cfg.n_days)]
 
 
-def test_law_in_repeats_a_scrambled_order_of_all_five():
+def test_both_law_arms_repeat_the_same_scrambled_order_at_x():
+    """X는 두 법칙 팔에서 글자 그대로 같다 — 익히기 쉬움을 같게(insight 검토 B)."""
     orders = set()
+    rots = {tuple((k + s * j) % 5 for j in range(5)) for k in range(5) for s in (1, -1)}
     for seed in SEEDS:
         cfg = replace(CFG, seed=seed, arm="law-in")
         xs = _x_series(cfg)
         cyc = xs[:5]
         assert sorted(cyc) == [0, 1, 2, 3, 4]
         assert xs == [cyc[d % 5] for d in range(30)]
-        rots = {tuple((k + s * j) % 5 for j in range(5)) for k in range(5) for s in (1, -1)}
         assert tuple(cyc) not in rots, "목록 차례(또는 거꾸로)의 돌림이면 안 된다"
         assert layout(cfg)["cycle"] == cyc
+        assert _x_series(replace(cfg, arm="law-out")) == xs
         orders.add(tuple(cyc))
     assert len(orders) > 5
 
 
-def test_law_in_neighbours_echo_yesterdays_x_about_half_the_time():
-    hit = tot = 0
-    for seed in range(120):
+def test_law_in_east_cell_shows_yesterdays_x_every_day():
+    """동쪽 칸 = X의 전날 빛(결정적 — 흘러간다). 첫날은 차례를 한 칸 거슬러 읽는다."""
+    for seed in range(12):
         cfg = replace(CFG, seed=seed, arm="law-in")
-        lay, sky = layout(cfg), make_sky(cfg)
-        r, c = lay["x"]
-        for d in range(1, 30):
-            for a, b in neighbors(lay["x"], 5):
-                tot += 1
-                hit += sky[d][a][b] == sky[d - 1][r][c]
-    assert hit / tot == pytest.approx(0.5 + 0.5 * 0.2, abs=0.03)
+        xs, east = _x_series(cfg), _x2_series(cfg)
+        assert east[1:] == xs[:-1]
+        assert east[0] == layout(cfg)["cycle"][-1]
+
+
+def test_law_out_east_cell_steps_once_per_round_of_x_in_the_same_order():
+    """동쪽 칸 = X가 한 바퀴 돌 때마다 같은 차례로 한 칸(결정적 자리올림)."""
+    for seed in range(12):
+        cfg = replace(CFG, seed=seed, arm="law-out")
+        cyc, east = layout(cfg)["cycle"], _x2_series(cfg)
+        assert east == [cyc[(d // 5) % 5] for d in range(30)]
+        steps = [d for d in range(1, 30) if east[d] != east[d - 1]]
+        assert steps == [5, 10, 15, 20, 25]
+
+
+def test_law_arms_differ_from_each_other_only_in_the_east_cell():
+    for seed in range(8):
+        cfg = replace(CFG, seed=seed)
+        lay = layout(cfg)
+        a, b = make_sky(replace(cfg, arm="law-in")), make_sky(replace(cfg, arm="law-out"))
+        diff = {(r, c) for d in range(30) for r in range(5) for c in range(5)
+                if a[d][r][c] != b[d][r][c]}
+        assert diff == {lay["x2"]}
+
+
+def test_config_has_no_leftover_echo_knob():
+    assert not hasattr(CFG, "echo_p")
 
 
 def test_fake_leans_to_one_colour_without_an_order():

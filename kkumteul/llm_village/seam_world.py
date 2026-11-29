@@ -2,6 +2,7 @@
 
 같은 씨앗의 네 팔은 자리(X · 시작 칸)와 이음매가 닿지 않는 칸의 하늘빛이 같다.
 바탕 하늘은 한 난수 줄에서, 이음매는 다른 난수 줄에서 뽑아 서로 밀리지 않게 한다.
+두 법칙 팔은 X가 글자 그대로 같고(익히기 쉬움을 같게) 동쪽 곁 칸 하나만 다르다.
 날은 0부터 센다(지시문에는 1을 더해 적는다).
 """
 import random
@@ -21,7 +22,6 @@ class SeamConfig:
     seed: int = 0            # 마을 씨앗(자리 · 바탕 하늘 · 이음매)
     memory_len: int = 10     # 개체가 받는 최근 날 수
     fake_peak: float = 0.6   # `fake`: X에서 치우친 빛의 몫(나머지는 고르게)
-    echo_p: float = 0.5      # `law-in`: 곁 칸이 X의 전날 빛을 따라가는 몫
     final_window: int = 5    # 거둠률을 재는 끝 X-날 수
 
 
@@ -71,16 +71,15 @@ def make_sky(cfg):
     lay = layout(cfg)
     (r, c), (r2, c2) = lay["x"], lay["x2"]
     rng = random.Random(f"seam-arm|{cfg.seed}|{cfg.arm}")
+    cyc = lay["cycle"]
     for d in range(cfg.n_days):
         if cfg.arm == "fake":
             others = [k for k in range(K) if k != lay["peak"]]
             sky[d][r][c] = lay["peak"] if rng.random() < cfg.fake_peak else rng.choice(others)
-        elif cfg.arm == "law-out":
-            sky[d][r][c] = d % K
-            sky[d][r2][c2] = (d // K) % K
-        elif cfg.arm == "law-in":
-            sky[d][r][c] = lay["cycle"][d % K]
-            for a, b in neighbors(lay["x"], n):
-                if rng.random() < cfg.echo_p and d > 0:
-                    sky[d][a][b] = sky[d - 1][r][c]
+        elif cfg.arm in ("law-in", "law-out"):
+            sky[d][r][c] = cyc[d % K]
+            if cfg.arm == "law-in":      # 동쪽 칸 = X의 전날 빛(흘러간다)
+                sky[d][r2][c2] = cyc[(d - 1) % K]
+            else:                        # 동쪽 칸 = X가 한 바퀴 돌 때마다 한 칸(자리올림)
+                sky[d][r2][c2] = cyc[(d // K) % K]
     return sky
