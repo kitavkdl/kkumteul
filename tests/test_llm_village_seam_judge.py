@@ -274,6 +274,13 @@ def test_direction_only_in_the_union_is_flagged_for_the_user_before_scaling_up()
     assert out["row"] == 1 and out["drawn_by_question"] is True
 
 
+def test_the_flag_threshold_lives_in_config():
+    villages = pilot(law_out=[{"final": (0,)}, {"final": (1,)}, {"final": (2,)}])
+    strict = replace(JC, drawn_d_max=-0.1)               # 자발 발화만의 D = 0은 이제 안 걸린다
+    assert verdict(measure(villages, PASSED, strict), strict)["drawn_by_question"] is False
+    assert JC.drawn_d_max == 0.0
+
+
 def test_other_rows_are_never_flagged():
     assert read(law_in=THREE, law_out=THREE)["drawn_by_question"] is False
     assert read()["drawn_by_question"] is False

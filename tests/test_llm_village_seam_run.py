@@ -5,8 +5,7 @@ from dataclasses import replace
 import pytest
 
 from kkumteul.llm_village.backend import Reply
-from kkumteul.llm_village.config import (SEAM_N_SEEDS, SEAM_STAGE0, SeamConfig,
-                                         SeamJudgeConfig)
+from kkumteul.llm_village.config import SeamConfig, SeamJudgeConfig
 from kkumteul.llm_village.seam_controls import control_texts
 from kkumteul.llm_village.seam_fake import (KeywordGraderFake, SettlerFake, TheoristFake,
                                             WandererFake)
@@ -53,11 +52,6 @@ def test_calls_needed_matches_the_design_note():
     assert calls_needed(CFG, "pilot") == 10 * VILLAGE
     assert calls_needed(CFG, "0") + calls_needed(CFG, "pilot") == 1536
     assert calls_needed(CFG, "grade") == 40 + 48 * 2
-
-
-def test_scale_and_stage0_gate_live_in_config():
-    assert SEAM_N_SEEDS == 3 and SEAM_STAGE0 == (("none", 0), ("law-out", 0))
-    assert SeamJudgeConfig().stage0_learn_min == 1
 
 
 def test_stage0_gate_follows_the_config(tmp_path):

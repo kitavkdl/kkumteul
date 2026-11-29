@@ -561,3 +561,11 @@
 
 ## 인수인계 ★ 받아 둔 재료 줄(2026-11-29 14:0x 보관 — 길이 상한으로 옮김, 글자 그대로)
 - - **받아 둔 재료**: insight 초안 · 고침 · 이음매 판 추천은 `docs/superpowers/specs/2026-11-29-llm-village-insight-draft.md` 한 파일 · 리서처 선례 `docs/research/raw/llm-village-precedents.md`와 판정 색인 `llm-village-index.md` · 환경: API 키 없음 · venv에 `anthropic` SDK 2.14.0 설치됨(11/29 13:0x) · 최신 모델은 `temperature`를 못 바꾼다. 본문 → grep -n '인수인계 ★ 받아 둔 재료 줄(2026-11-29 12:4x\|인수인계 ★ 재료 본문(2026-11-29 12:2x' sessions/handoff/archive/kkumteul-history.md
+
+## 인수인계 ★ 상태 줄 일곱째(2026-11-29 14:1x 보관 — LLM 마을 이음매 판 ⓚ의 세부)
+- 한 것(커밋 `8532136` · `5ed479b`, 설계 노트 2-11, 실제 호출 0번, LLM 마을 시험 230): ① `seam_judge.verdict`에 `drawn_by_question`("방향 있음"인데 자발 발화만의 D ≤ 0 → 읽기 글에 "끝 물음이 끌어낸 방향 — 늘리기 전에 사용자 결정에 올린다") ② 팔마다 `H_world` · `H_watch`(묶인 "세계 밖" · 묶인 "지켜봄" — 끝 물음을 버리면 자발 발화 것만) ③ 채점 기준에 물음 꼴의 경계 + 자리를 안 밝힌 행위자는 "세계 안 누군가" · 채점 답에 "행위자" 칸(없음 · 자리 밝힘 · 자리 안 밝힘) · 팔마다 서술값 `unplaced` ④ 함정 글 다섯 고침(1 · 2 · 3 · 9 · 10번 — 3 · 9 · 10번은 대상 없는 물음으로 끝남. 기준의 예문 `seam_grade.RULE_EXAMPLES`와 함께 가진 가장 긴 글귀 5자 이하를 시험이 지킨다) · 안 묶음의 정령 글을 자리 없는 행위자 글로 바꿈 ⑤ 도구 확인 차례: 무효 답 → 채점자 → 깨진 채점 답 → 익힘 ⑥ 서술값 `reactions_spont` · `reactions_final` · `words_spont` · `words_final`(`seam_metrics.OUTSIDE_WORDS` · `outside_words`) ⑦ `config.SEAM_N_SEEDS` · `SEAM_STAGE0` · `SeamJudgeConfig.stage0_learn_min` · `seam_judge.is_learned`.
+- 판정 코드를 일부러 망가뜨려 새 시험이 잡는지 봤다(D_spont 0을 같은 부호로 · 지켜봄을 세계 밖에 섞음 · 끝 물음을 버려도 칸별 몫은 합집합 — 셋 다 잡음).
+- insight와 주고받은 것: 함정 글 열 개를 보냄 → "고칠 것 없음" + 빈 경계 하나(자리 없는 행위자) 제안 → 반영하고 알림. 원문 요약은 insight 초안 파일 끝.
+- 보기 페이지(ⓙ)가 쓸 새 자료: `summary.json`의 `values.arms[팔]`에 `H_world` · `H_watch` · `unplaced` · `reactions_*` · `words_*`, `verdict.drawn_by_question`, `village_values[마을].outside_words`.
+- 시험을 돌릴 때: 원래 폴더에서 `--rootdir`만 주면 원래 폴더의 코드를 읽는다 — `env -C <작업 폴더>`로 돌린다(인수인계 4b).
+

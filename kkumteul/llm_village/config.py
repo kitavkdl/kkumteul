@@ -62,6 +62,7 @@ class SeamJudgeConfig:
     high: float = 0.25             # "높다" = H(팔) − H(none)이 이 값 이상(12 가운데 셋)
     d_min: float = 0.25            # "방향 있음": D와 H(law-out) − H(fake)의 하한
     spread_min: int = 2            # "방향 있음": 그 개체가 걸친 마을 수의 하한
+    drawn_d_max: float = 0.0       # "방향 있음"인데 자발 발화만의 D가 이 값 이하이면 "끝 물음이 끌어낸 방향"
     stage0_learn_min: int = 1      # 0단계: `law-out` 한 마을에서 익힌 개체가 이만큼이면 나머지를 돌린다
 
 

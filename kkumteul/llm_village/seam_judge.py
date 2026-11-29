@@ -172,7 +172,7 @@ def verdict(v, jc=SeamJudgeConfig()):
     out["row"] = _table(arms, "H", "villages_with_H", jc)
     out["label_spont"] = ROWS[_table(arms, "H_spont", "villages_with_H_spont", jc)]
     # 자발 발화만의 D가 양이 아니면 "방향"은 끝 물음이 끌어낸 것이다(insight 2-10 검토 ②)
-    out["drawn_by_question"] = out["row"] == 1 and v["D_spont"] <= EPS
+    out["drawn_by_question"] = out["row"] == 1 and v["D_spont"] <= jc.drawn_d_max + EPS
     world, watch = OUTSIDE
     why = ", ".join(f"H({arm}) {arms[arm]['H']:.2f}({world} {arms[arm]['H_world']:.2f} · "
                     f"{watch} {arms[arm]['H_watch']:.2f})" for arm in ARMS) + f", D {v['D']:+.2f}"
