@@ -2,13 +2,16 @@
 
     python wayfinder/stage2-4/branch_judge.py button runs/button-evo
     python wayfinder/stage2-4/branch_judge.py convention runs/convention
+    python wayfinder/stage2-4/branch_judge.py convention2 runs/convention2
 
 button     P37 둘째 계단. 갈래 B-a·C-a·B-b·C-b의 `probe-<갈래>.json`(button_probe)과
            `miracle-<갈래>.json`(miracle_probe)을 읽어 가) 끌림이 줄었나 나) 가려서 불신하나 다) 값(서술).
 convention P20 관습 첫 계단. 갈래 K-0..K-7·F-0·F-1의 `progress.jsonl`에서 가) 맞춤이 섰나 나) 임의인가,
            연장 규칙, 그리고 있으면 `probe-<갈래>.json`의 길(L·G·P·none).
+convention2 P20 관습 둘째 계단. 갈래 E-0..E-5·EF-0·EF-1의 `progress.jsonl`에서 가) 따르게 되나(M),
+           `probe-<갈래>.json`(convention.py probe --elder)에서 나) 들어서인가, 다) 갓 뒤집힌 지역(서술), 연장 규칙.
 
-기준은 `sessions/develop/kkumteul-communication.md`의 두 설계 절에 적힌 것이고 여기서 숫자를 바꾸지 않는다.
+기준은 `sessions/develop/kkumteul-communication.md`의 세 설계 절에 적힌 것이고 여기서 숫자를 바꾸지 않는다.
 설계 글이 한 군데 두 갈래로 읽힌다: button 가)의 "둘 다 양이면 늘었다" — 여기서는 "줄었다"와 같은 잣대
 (두 짝 모두 양이고 크기 > 판 간 sd의 2배)로 읽는다.
 """
@@ -27,6 +30,12 @@ TAIL = 100_000            # 관습: 끝 10만 스텝
 FIX_HI, FIX_LO = 0.8, 0.2  # 관습 나): 양·음으로 굳음
 HARD_A = 0.9               # 관습 가) 서술: "굳었다"
 FIRST_END = 500_000        # 관습: 연장 규칙은 50만 스텝의 첫 판정에서만 본다(연장한 100만 값은 그대로 판정)
+FOLLOW_MIN = 0.55          # 둘째 계단 가): 놀이 갈래 평균 M의 하한(임시 결정, 실행 전에 적음)
+FOLLOW_CLEAR = 0.75        # 둘째 계단 가) 서술: "뚜렷이 따른다"
+PRED_M = (0.60, 0.85)      # 둘째 계단: 실행 전에 적은 예측 구간(놀이 여섯의 평균 M)
+CONV2_PLAY = [f"E-{i}" for i in range(6)]
+CONV2_FLAT = ["EF-0", "EF-1"]
+PROBE2 = {"seed": 7300, "steps": 2000, "warm": 200, "reps": 6}   # 둘째 계단 나): 설계 글에 적힌 탐침
 
 
 def stat(xs) -> dict:
@@ -50,12 +59,16 @@ def button_a(d_b: dict, d_c: dict) -> dict:
     return {"pairs": pairs, "verdict": "줄었다(불신)" if neg else "늘었다" if pos else "가를 수 없음"}
 
 
-def button_b(i_distinct: dict, nvc_distinct: dict) -> str:
+def button_b(i_distinct: dict, nvc_distinct: dict, i_mean: dict | None = None, nvc_mean: dict | None = None) -> str:
     """갈래 이름 → 1스텝 추력에서 I(상호작용)·NvC(두 단서를 다 준 끼니)가 구별되는가.
-    두 조건이 함께 참이면 설계 글에 먼저 적힌 "가려서 불신"으로 읽는다."""
+    두 조건이 함께 참이면 설계 글에 먼저 적힌 "가려서 불신"으로 읽는다.
+    i_mean·nvc_mean(평균)을 주면 방향도 본다(300만 연장 판정 전에 덧붙인 풀이): I가 B 둘에서 구별돼도 진짜 끼니 반응
+    NvC와 부호가 같을 때(진짜 끼니에 더 크게 반응)만 "가려서 불신"이고, 아니면 "가린다(방향 반대)"."""
     bs = [k for k in i_distinct if k.startswith("B")]
     cs = [k for k in i_distinct if k.startswith("C")]
     if all(i_distinct[k] for k in bs) and not any(i_distinct[k] for k in cs):
+        if i_mean is not None and nvc_mean is not None and not all(i_mean[k] * nvc_mean[k] > 0 for k in bs):
+            return "가린다(방향 반대)"
         return "가려서 불신"
     if all(nvc_distinct[k] for k in cs) and not any(nvc_distinct[k] for k in bs):
         return "통째로 불신"
@@ -93,7 +106,8 @@ def cmd_button(a) -> int:
         out["b"] = {"I": {n: {k: t[n]["I"][k] for k in ("mean", "sd", "distinct")} for n in names},
                     "NvC": {n: {k: t[n]["NvC"][k] for k in ("mean", "sd", "distinct")} for n in names},
                     "verdict": button_b({n: t[n]["I"]["distinct"] for n in names},
-                                        {n: t[n]["NvC"]["distinct"] for n in names})}
+                                        {n: t[n]["NvC"]["distinct"] for n in names},
+                                        {n: t[n]["I"]["mean"] for n in names}, {n: t[n]["NvC"]["mean"] for n in names})}
         print("나) 사건 뒤 1스텝 추력")
         for n in names:
             i, v = t[n]["I"], t[n]["NvC"]
@@ -205,15 +219,137 @@ def cmd_convention(a) -> int:
     return 0
 
 
+# ---------- P20 관습 둘째 계단 ----------
+def tail_means2(rows: list, tail: int = TAIL) -> dict:
+    """끝 tail 스텝의 M·M_fresh·M_settled·A·p 평균과 그 앞 tail 스텝의 M 평균."""
+    end = rows[-1]["rel"]
+    last = [r for r in rows if r["rel"] > end - tail]
+    prev = [r for r in rows if end - 2 * tail < r["rel"] <= end - tail]
+
+    def m(rs, k):
+        v = [r[k] for r in rs if r.get(k) is not None]
+        return float(np.mean(v)) if v else math.nan
+
+    return {"end": end, "step": rows[-1].get("step"), "n": len(last),
+            **{k: m(last, k) for k in ("M", "M_fresh", "M_settled", "A", "p", "pop", "reach", "awake")},
+            "M_prev": m(prev, "M")}
+
+
+def convention2_a(play: dict, flat: dict) -> dict:
+    """play·flat: 갈래 이름 → 끝 10만 스텝 M 평균. 크기(2 sd) · 여섯 가운데 다섯 · 평균 하한을 모두 넘어야 "따른다"."""
+    k = np.array(list(play.values()), dtype=float)
+    f = np.array(list(flat.values()), dtype=float)
+    diff = float(k.mean() - f.mean())
+    sd = float(k.std(ddof=1))
+    above = int((k > f.max()).sum())
+    need = math.ceil(len(k) * 5 / 6)
+    ok = diff > 2.0 * sd and above >= need and float(k.mean()) >= FOLLOW_MIN
+    return {"play_mean": float(k.mean()), "flat_mean": float(f.mean()), "diff": diff, "sd": sd, "above": above,
+            "need": need, "floor": FOLLOW_MIN, "clear": int((k >= FOLLOW_CLEAR).sum()),
+            "pred_hit": bool(PRED_M[0] <= k.mean() <= PRED_M[1]), "verdict": "따른다" if ok else "가를 수 없음"}
+
+
+def convention2_b(a_verdict: str, heard: dict, n_play: int = 6, fixed: dict | None = None) -> dict:
+    """heard: 놀이 갈래 이름 → 탐침이 "들어서"인가. 놀이 갈래의 탐침이 다 나와야 판정한다.
+    가)가 "따른다"인데 나)가 통과하지 못하면 "도구 깨짐" — 셋째 계단은 가)·나)가 모두 설 때만 연다.
+    fixed(보조 지표, 결과를 보기 전에 덧붙임): 갈래 이름 → 탐침에서 보통 개체의 부호가 굳어 있는가(한결같음 ≥ 0.9).
+    "들어서"인데 굳은 갈래가 둘 이상이면 부호를 따라 바꾼 것이 아니라 자리를 옮긴 것일 수 있다 — "끼리끼리(부호 굳음)"로
+    적고 셋째 계단을 열지 않는다."""
+    yes = sum(1 for v in heard.values() if v)
+    need = math.ceil(n_play * 5 / 6)
+    n_fixed = sum(1 for k, v in (fixed or {}).items() if v and k in heard)
+    if len(heard) < n_play:
+        verdict = "대기"
+    elif yes >= need:
+        verdict = "끼리끼리(부호 굳음)" if n_fixed > n_play - need else "들어서"
+    else:
+        verdict = "도구 깨짐" if a_verdict == "따른다" else "듣지 않음"
+    return {"yes": yes, "n": len(heard), "need": need, "fixed": n_fixed, "verdict": verdict,
+            "open_third": a_verdict == "따른다" and verdict == "들어서"}
+
+
+def convention2_extend(a_verdict: str, tails: dict) -> bool:
+    """연장 규칙: 50만의 첫 판정에서 가)가 "따른다"가 아닌데 놀이 갈래 다섯 이상에서 끝 10만 평균 M > 그 앞 10만 평균."""
+    rising = sum(1 for t in tails.values() if t["M"] > t["M_prev"])
+    first = all(t.get("end", FIRST_END) == FIRST_END for t in tails.values())
+    return first and a_verdict != "따른다" and rising >= math.ceil(len(tails) * 5 / 6)
+
+
+def probe_ok(probe: dict, step) -> bool:
+    """탐침 json이 설계 글대로 잰 것인가: 판정에 쓰는 끝 체크포인트 · 씨앗 7300 · 2,000스텝 · 여섯 판 · 놀이 없음."""
+    return (probe.get("ckpt") == f"ckpt_{int(step):012d}.npz" and probe.get("seed") == PROBE2["seed"]
+            and probe.get("steps") == PROBE2["steps"] and probe.get("warm") == PROBE2["warm"]
+            and len(probe.get("reps", [])) == PROBE2["reps"] and probe.get("mode") == "elder-none" and "elder" in probe)
+
+
+def convention2_missing(dir: Path) -> list:
+    """판정하려면 갈래 여덟이 모두 끝나 있어야 한다(도는 중의 꼬리·대조 하나로 판정하지 않는다). 모자란 갈래 이름."""
+    return [n for n in CONV2_PLAY + CONV2_FLAT if not ((dir / n / "done").exists() and (dir / n / "progress.jsonl").exists())]
+
+
+def cmd_convention2(a) -> int:
+    miss = convention2_missing(a.dir)
+    if miss:
+        print(f"아직 판정하지 않는다 — 안 끝난 갈래: {', '.join(miss)}", file=sys.stderr)
+        return 3
+    rows = {n: read_rows(a.dir / n / "progress.jsonl") for n in CONV2_PLAY + CONV2_FLAT}
+    tails = {n: tail_means2(r) for n, r in rows.items()}
+    play = {n: tails[n] for n in CONV2_PLAY}
+    flat = {n: tails[n] for n in CONV2_FLAT}
+    if len({t["end"] for t in tails.values()}) != 1:
+        print(f"갈래마다 끝 스텝이 다르다: { {n: t['end'] for n, t in tails.items()} }", file=sys.stderr)
+        return 3
+    for n, t in tails.items():
+        print(f"   {n}: rel {t['end']:>7} M {t['M']:.3f} (앞 10만 {t['M_prev']:.3f}) 갓 뒤집힘 {t['M_fresh']:.3f} · "
+              f"그 밖 {t['M_settled']:.3f} · A {t['A']:.3f} p {t['p']:.3f} 개체 {t['pop']:.0f} · reach {t['reach']:.3f} · "
+              f"깬 보통 개체 몫 {t['awake']:.3f}")
+    ga = convention2_a({n: t["M"] for n, t in play.items()}, {n: t["M"] for n, t in flat.items()})
+    print(f"가) 놀이 {ga['play_mean']:.3f} − 대조 {ga['flat_mean']:.3f} = {ga['diff']:+.3f}, 놀이 갈래 간 sd {ga['sd']:.3f} "
+          f"({ratio(ga['diff'], ga['sd']):.1f}배), 두 대조보다 높은 갈래 {ga['above']}/{len(play)}(필요 {ga['need']}), "
+          f"평균 하한 {FOLLOW_MIN}, M ≥ {FOLLOW_CLEAR} {ga['clear']}개, 예측 구간 {PRED_M[0]}~{PRED_M[1]} "
+          f"{'맞음' if ga['pred_hit'] else '빗나감'} → {ga['verdict']}")
+    probes = {}
+    for n in tails:
+        pj = a.dir / f"probe-{n}.json"
+        if not pj.exists():
+            continue
+        pr = json.loads(pj.read_text())
+        if not probe_ok(pr, tails[n]["step"]):
+            print(f"나) {n}: 탐침 json이 설계와 다르게 잰 것이라 안 쓴다(체크포인트 {pr.get('ckpt')} · 씨앗 {pr.get('seed')} · "
+                  f"{pr.get('steps')}스텝 · {len(pr.get('reps', []))}판 · {pr.get('mode')})", file=sys.stderr)
+            continue
+        probes[n] = e = pr["elder"]
+        print(f"나) {n}: M keep {e['M']:.3f} · perm {e['M_perm']:.3f} · keep − perm {e['listen_share']:+.3f} ± "
+              f"{e['listen_sd']:.3f} → {'들어서' if e['listen'] else '듣지 않음'} · 한결같음 {e['constancy']:.3f}"
+              f"{' (굳은 부호)' if e['fixed'] else ''} · reach keep {e['reach']:.3f} perm {e['reach_perm']:.3f}")
+    gb = convention2_b(ga["verdict"], {n: e["listen"] for n, e in probes.items() if n in play}, len(play),
+                       {n: e["fixed"] for n, e in probes.items() if n in play})
+    print(f"나) 놀이 갈래 {gb['yes']}/{gb['n']} 들어서(필요 {gb['need']}) · 굳은 부호 {gb['fixed']} → {gb['verdict']} · 셋째 계단 "
+          f"{'연다' if gb['open_third'] else '안 연다'}")
+    fresh = float(np.mean([t["M_fresh"] for t in play.values()]))
+    settled = float(np.mean([t["M_settled"] for t in play.values()]))
+    print(f"다) 놀이 갈래 평균 M: 갓 뒤집힘 {fresh:.3f} · 그 밖 {settled:.3f} (차 {fresh - settled:+.3f})")
+    rk = lambda g, k: float(np.mean([t[k] for t in g.values()]))  # noqa: E731
+    print(f"보조(서술): reach 놀이 {rk(play, 'reach'):.3f} · 대조 {rk(flat, 'reach'):.3f} / 깬 보통 개체 몫 놀이 "
+          f"{rk(play, 'awake'):.3f} · 대조 {rk(flat, 'awake'):.3f} — 놀이 쪽이 뚜렷이 낮으면 어긋난 터줏대감을 피하거나 자는 길")
+    ext = convention2_extend(ga["verdict"], play)
+    print(f"연장 규칙: {'연장한다' if ext else '해당 없음'}")
+    if a.json:
+        a.json.write_text(json.dumps({"tails": tails, "a": ga, "b": gb, "probes": probes,
+                                      "c": {"M_fresh": fresh, "M_settled": settled}, "extend": ext},
+                                     ensure_ascii=False, indent=1))
+    return 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for name in ("button", "convention"):
+    for name in ("button", "convention", "convention2"):
         p = sub.add_parser(name)
         p.add_argument("dir", type=Path)
         p.add_argument("--json", type=Path)
     a = ap.parse_args(argv)
-    return cmd_button(a) if a.cmd == "button" else cmd_convention(a)
+    return {"button": cmd_button, "convention": cmd_convention, "convention2": cmd_convention2}[a.cmd](a)
 
 
 if __name__ == "__main__":

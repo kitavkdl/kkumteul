@@ -104,3 +104,95 @@ def test_button_b_reads_selective_first_when_both_hold():
     i = {"B-a": True, "B-b": True, "C-a": False, "C-b": False}
     n = {"B-a": False, "B-b": False, "C-a": True, "C-b": True}
     assert bj.button_b(i, n) == "가려서 불신"
+
+
+# ---- P20 둘째 계단
+def _e(vals):
+    return {f"E-{i}": v for i, v in enumerate(vals)}
+
+
+def test_convention2_a_needs_size_five_of_six_and_floor():
+    flat = {"EF-0": 0.49, "EF-1": 0.50}
+    got = bj.convention2_a(_e([0.70, 0.72, 0.68, 0.71, 0.69, 0.78]), flat)
+    assert got["verdict"] == "따른다" and got["above"] == 6 and got["clear"] == 1 and got["pred_hit"] is True
+    low = bj.convention2_a(_e([0.520, 0.521, 0.522, 0.520, 0.521, 0.522]), flat)     # sd는 작지만 하한 0.55 아래
+    assert low["verdict"] == "가를 수 없음" and low["pred_hit"] is False
+    four = bj.convention2_a(_e([0.70, 0.72, 0.49, 0.71, 0.48, 0.70]), flat)          # 넷만 두 대조보다 높다
+    assert four["above"] == 4 and four["verdict"] == "가를 수 없음"
+    wide = bj.convention2_a(_e([0.56, 0.56, 0.95, 0.56, 0.95, 0.56]), flat)          # 모두 높지만 흩어짐이 차보다 크다
+    assert wide["above"] == 6 and wide["verdict"] == "가를 수 없음"
+
+
+def test_convention2_b_five_of_six_listen_and_tool_broken():
+    heard = {f"E-{i}": True for i in range(6)}
+    assert bj.convention2_b("따른다", heard)["verdict"] == "들어서"
+    heard["E-0"] = False
+    assert bj.convention2_b("따른다", heard)["verdict"] == "들어서"            # 여섯 가운데 다섯
+    heard["E-1"] = False
+    got = bj.convention2_b("따른다", heard)
+    assert got["verdict"] == "도구 깨짐" and got["open_third"] is False
+    assert bj.convention2_b("가를 수 없음", heard)["verdict"] == "듣지 않음"
+    assert bj.convention2_b("가를 수 없음", heard)["open_third"] is False
+    assert bj.convention2_b("따른다", {"E-0": True})["verdict"] == "대기"       # 탐침이 아직 다 안 나옴
+    full = {f"E-{i}": True for i in range(6)}
+    assert bj.convention2_b("따른다", full)["open_third"] is True
+    assert bj.convention2_b("가를 수 없음", full)["open_third"] is False      # 가)가 서야 셋째 계단
+
+
+def test_convention2_extend_needs_five_rising_at_first_verdict():
+    t = {f"E-{i}": {"M": 0.54, "M_prev": 0.52, "end": 500_000} for i in range(5)}
+    t["E-5"] = {"M": 0.50, "M_prev": 0.52, "end": 500_000}
+    assert bj.convention2_extend("가를 수 없음", t) is True
+    assert bj.convention2_extend("따른다", t) is False
+    t["E-0"]["M"] = 0.50
+    assert bj.convention2_extend("가를 수 없음", t) is False
+    for v in t.values():
+        v.update(M=0.54, end=1_000_000)
+    assert bj.convention2_extend("가를 수 없음", t) is False
+
+
+def test_tail_means2_reads_m_columns(tmp_path):
+    f = tmp_path / "progress.jsonl"
+    rows = [{"rel": r, "M": 0.5 if r <= 400_000 else 0.7, "M_fresh": 0.6, "M_settled": 0.72, "A": 0.55, "p": 0.5,
+             "pop": 1000} for r in range(10_000, 500_001, 10_000)]
+    f.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    t = bj.tail_means2(bj.read_rows(f))
+    assert t["end"] == 500_000 and t["n"] == 10
+    assert abs(t["M"] - 0.7) < 1e-12 and abs(t["M_prev"] - 0.5) < 1e-12
+    assert abs(t["M_fresh"] - 0.6) < 1e-12 and abs(t["M_settled"] - 0.72) < 1e-12
+
+
+def test_convention2_b_flags_fixed_signs_as_sorting_not_following():
+    heard = {f"E-{i}": True for i in range(6)}
+    one = bj.convention2_b("따른다", heard, 6, {"E-0": True})
+    assert one["verdict"] == "들어서" and one["open_third"] is True          # 굳은 갈래 하나까지는 여섯 중 다섯
+    two = bj.convention2_b("따른다", heard, 6, {"E-0": True, "E-3": True})
+    assert two["verdict"] == "끼리끼리(부호 굳음)" and two["open_third"] is False
+
+
+def test_convention2_refuses_until_all_eight_branches_are_done(tmp_path, capsys):
+    for n in ("E-0", "E-1", "EF-0"):
+        (tmp_path / n).mkdir()
+        (tmp_path / n / "progress.jsonl").write_text(json.dumps({"rel": 300_000, "M": 0.6}) + "\n")
+    (tmp_path / "E-0" / "done").write_text("x")
+    assert set(bj.convention2_missing(tmp_path)) == {"E-1", "E-2", "E-3", "E-4", "E-5", "EF-0", "EF-1"}
+    assert bj.main(["convention2", str(tmp_path)]) == 3
+    assert "따른다" not in capsys.readouterr().out
+
+
+def test_probe_ok_checks_checkpoint_seed_steps_and_reps():
+    good = {"ckpt": "ckpt_000090111957.npz", "seed": 7300, "steps": 2000, "warm": 200, "reps": [{}] * 6,
+            "mode": "elder-none", "elder": {}}
+    assert bj.probe_ok(good, 90111957) is True
+    assert bj.probe_ok(good, 90611957) is False                       # 연장 뒤의 끝과 다른 체크포인트
+    assert bj.probe_ok({**good, "reps": [{}] * 2}, 90111957) is False  # 시험판
+    assert bj.probe_ok({**good, "mode": "elder"}, 90111957) is False   # 낼 몫을 물린 서술용 탐침
+
+
+def test_button_b_selective_distrust_needs_the_sign_of_the_real_meal_response():
+    i = {"B-a": True, "B-b": True, "C-a": False, "C-b": False}
+    n = dict.fromkeys(i, True)
+    nvc = dict.fromkeys(i, -0.04)                                     # 진짜 끼니에 느려진다
+    assert bj.button_b(i, n, dict.fromkeys(i, -0.06), nvc) == "가려서 불신"
+    assert bj.button_b(i, n, dict.fromkeys(i, +0.06), nvc) == "가린다(방향 반대)"
+    assert bj.button_b(i, n, {"B-a": -0.06, "B-b": 0.06, "C-a": 0.0, "C-b": 0.0}, nvc) == "가린다(방향 반대)"

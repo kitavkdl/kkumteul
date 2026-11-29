@@ -160,3 +160,46 @@ def test_impose_elders_overwrites_only_awake_elders_on_the_game_channel():
     assert s.sig[:, 0].tolist() == pytest.approx([0.3] * 4)             # 신호 1번은 그대로
     assert s.sig[1:, 1].tolist() == pytest.approx([0.3] * 3)            # 보통·자는·죽은 개체는 그대로
     assert r.tolist() == [0, 3, 0, 0] and since.tolist() == [0, 0, 0, 0]
+
+
+def _erep(m_keep, m_perm, const=None):
+    extra = {} if const is None else {"constancy": const, "reach": 0.8}
+    return {"keep": {"M": m_keep, "A": 0.55, "p": 0.5, **extra}, "perm": {"M": m_perm, "A": 0.55, "p": 0.5, **extra}}
+
+
+def test_sorting_without_changing_sign_raises_m_and_is_flagged_fixed():
+    # 부호를 동전으로 박은 보통 개체 400이 터줏대감 100 곁에 있다. 어긋난 개체의 40%가 자리를 떠도 M은 오른다
+    g = np.random.default_rng(1)
+    n_f, n_e = 400, 100
+    x = np.concatenate([np.repeat(np.arange(n_e) * 50.0, 4), np.arange(n_e) * 50.0])
+    y = np.zeros(n_f + n_e)
+    pos = np.concatenate([g.random(n_f) < 0.5, g.random(n_e) < 0.5])
+    free = np.arange(n_f + n_e) < n_f
+    same, tot = cv.elder_counts(x, y, pos, free, ~free, 5000.0, 5000.0, 8.0)
+    m0 = same.sum() / tot.sum()
+    leave = free & (tot > 0) & (same == 0) & (g.random(n_f + n_e) < 0.4)
+    same2, tot2 = cv.elder_counts(x, y, pos, free & ~leave, ~free, 5000.0, 5000.0, 8.0)
+    m1 = same2.sum() / tot2.sum()
+    assert abs(m0 - 0.5) < 0.06 and m1 > m0 + 0.06                      # 아무도 부호를 안 바꿨는데 M이 오른다
+    got = cv.elder_listen([_erep(m1 + 0.002 * i, m0, const=1.0) for i in range(6)])
+    assert got["listen"] is True and got["fixed"] is True               # 탐침은 "들어서"지만 굳은 부호로 표시된다
+    assert cv.elder_listen([_erep(0.7 + 0.002 * i, 0.5, const=0.65) for i in range(6)])["fixed"] is False
+
+
+def test_elder_listen_needs_size_and_two_sd():
+    yes = cv.elder_listen([_erep(0.70 + 0.01 * i, 0.50 + 0.005 * i) for i in range(6)])
+    assert yes["listen"] is True and yes["listen_share"] == pytest.approx(0.2125)
+    assert yes["M"] == pytest.approx(0.725) and yes["M_perm"] == pytest.approx(0.5125)
+    small = cv.elder_listen([_erep(0.53 + 0.001 * i, 0.50) for i in range(6)])       # 차 0.03: 크기 문턱 0.05 아래
+    assert small["listen"] is False
+    noisy = cv.elder_listen([_erep(0.60 + (0.2 if i % 2 else -0.2), 0.50) for i in range(6)])   # 차 0.1이지만 sd가 큼
+    assert noisy["listen"] is False
+
+
+def test_elder_probe_shuffle_moves_elder_signs_off_their_region():
+    # perm은 깬 개체(터줏대감 포함)끼리 들릴 값을 섞는다 — 값의 분포는 그대로, 자리와의 묶임만 끊긴다
+    sig = np.array([1.0, 1.0, 1.0, -1.0, -1.0, -1.0, 0.3, 0.0], dtype=np.float32)
+    mask = np.array([True] * 7 + [False])
+    out = cv.scramble_heard(sig.copy(), mask, "perm", np.random.default_rng(0))
+    assert sorted(out[:7].tolist()) == sorted(sig[:7].tolist()) and out[7] == 0.0
+    assert not np.array_equal(out, sig)

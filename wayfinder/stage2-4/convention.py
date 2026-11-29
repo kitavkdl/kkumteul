@@ -397,9 +397,78 @@ def classify(summary: dict, base_a: float) -> dict:
             "constancy": summary["keep"]["constancy"]["mean"], "p": summary["keep"]["p"]["mean"]}
 
 
+def elder_listen(reps: list) -> dict:
+    """둘째 계단 탐침: 판마다 {keep: {M}, perm: {M}} → M의 keep − perm이 문턱(크기 · 판 간 sd의 2배)을 넘으면 "들어서"."""
+    d = _msd([r["keep"]["M"] - r["perm"]["M"] for r in reps])
+    out = {"listen": bool(d["mean"] >= LISTEN_MIN and d["mean"] > 2.0 * d["sd"]), "listen_share": d["mean"],
+           "listen_sd": d["sd"], "M": float(np.mean([r["keep"]["M"] for r in reps])),
+           "M_perm": float(np.mean([r["perm"]["M"] for r in reps])), "per_rep": d["per_rep"]}
+    if all("constancy" in r["keep"] for r in reps):
+        # 보조 지표: 부호는 안 바꾸고 자리만 옮겨(어긋난 터줏대감을 피해) M을 올리는 길을 가른다 — 그러면 한결같음이 높다
+        c = float(np.mean([r["keep"]["constancy"] for r in reps]))
+        out.update({"constancy": c, "fixed": bool(c >= FIXED_MIN),
+                    "reach": float(np.mean([r["keep"]["reach"] for r in reps])),
+                    "reach_perm": float(np.mean([r["perm"]["reach"] for r in reps]))})
+    return out
+
+
+def cmd_probe_elder(a) -> int:
+    """둘째 계단 판정 나): 놀이 없이(elder-none) 터줏대감만 내게 하고, 들릴 신호 2번을 그대로(keep) · 깬 개체끼리 섞어(perm)
+    보통 개체가 곁 터줏대감과 같은 부호를 내는 비율 M을 잰다. 지역 부호는 탐침 씨앗으로 새로 정한다(rel 0부터).
+    보통 개체의 한결같음(한 개체가 자기 다수 부호를 낸 비율)도 같이 잰다. --elder-play elder면 낼 몫도 물린다(서술용)."""
+    from kkumteul import checkpoint as ckpt
+
+    saved = ckpt.read_config(a.ckpt)
+    arms = [x for x in a.arms.split(",") if x != "zero"]
+    reps = []
+    for r in range(a.reps):
+        rep = {}
+        for arm in arms:
+            world, _ = ckpt.load(a.ckpt, saved.with_overrides([f"seed={a.seed + r}"]))
+            s = world.s
+            g = np.random.default_rng([a.seed, r, 99])
+            regions = Regions(a.seed + r, world.cfg.world_w, world.cfg.world_h)
+            tally, etally, const = Tally(), ElderTally(), Constancy(len(s.alive))
+            for t in range(1, a.warm + a.steps + 1):
+                world.step()
+                on = t > a.warm
+                pos, mask = play_elder(world, a.elder_play, a.cost, regions, t, tally if on else None,
+                                       etally if on else None)
+                if on:
+                    const.add(s.ids, pos, mask & ~elder_mask(s.ids))
+                scramble_heard(s.sig[:, CH], mask, arm, g)
+            sh = const.shares()
+            bal = world.energy_balance()
+            den = bal["spawn"] + bal["inject"]
+            rep[arm] = {**tally.row(), **etally.row(), "constancy": float(np.median(sh)) if len(sh) else math.nan,
+                        "n_const": int(len(sh)), "pop": int(s.alive.sum()),
+                        "ledger_rel": abs(bal["residual"]) / den if den > 0 else 0.0}
+            print(f"판 {r} 팔 {arm}: M {rep[arm]['M']:.3f} (갓 {rep[arm]['M_fresh']:.3f}) A {rep[arm]['A']:.3f} "
+                  f"p {rep[arm]['p']:.3f} 한결같음 {rep[arm]['constancy']:.3f} 개체 {rep[arm]['pop']}", file=sys.stderr, flush=True)
+        reps.append(rep)
+    out = {"ckpt": a.ckpt.name, "seed": a.seed, "steps": a.steps, "warm": a.warm, "mode": a.elder_play, "cost": a.cost,
+           "reps": reps,
+           "summary": {arm: {k: _msd([r[arm][k] for r in reps])
+                             for k in ("M", "M_fresh", "M_settled", "A", "p", "constancy", "reach")} for arm in arms}}
+    if "keep" in arms and "perm" in arms:
+        out["elder"] = elder_listen(reps)
+    if a.json:
+        a.json.parent.mkdir(parents=True, exist_ok=True)
+        a.json.write_text(json.dumps(out, indent=1, ensure_ascii=False))
+    for arm, v in out["summary"].items():
+        print(f"{arm}: M {v['M']['mean']:.3f} ± {v['M']['sd']:.3f} · A {v['A']['mean']:.3f} · p {v['p']['mean']:.3f}")
+    if "elder" in out:
+        e = out["elder"]
+        print(f"keep-perm: {e['listen_share']:+.3f} ± {e['listen_sd']:.3f} → {'들어서' if e['listen'] else '듣지 않음'} · "
+              f"한결같음 {e['constancy']:.3f}{' (굳은 부호)' if e['fixed'] else ''} · reach keep {e['reach']:.3f} perm {e['reach_perm']:.3f}")
+    return 0
+
+
 def cmd_probe(a) -> int:
     from kkumteul import checkpoint as ckpt
 
+    if a.elder:
+        return cmd_probe_elder(a)
     saved = ckpt.read_config(a.ckpt)
     arms = a.arms.split(",")
     reps = []
@@ -465,6 +534,10 @@ def main(argv=None) -> int:
     p.add_argument("--warm", type=int, default=200)
     p.add_argument("--arms", default="keep,zero,perm")
     p.add_argument("--base-a", type=float, default=0.543, help="바탕 무리의 맞춤 비율(갈래 가르기의 기준)")
+    p.add_argument("--elder", action="store_true", help="둘째 계단 탐침(elder-none, 팔 keep·perm에서 M)")
+    p.add_argument("--elder-play", choices=("elder-none", "elder"), default="elder-none",
+                   help="--elder 탐침 동안의 놀이. 판정 나)는 elder-none만 쓴다. elder는 낼 몫을 물리는 서술용(--cost와 함께)")
+    p.add_argument("--cost", type=float, default=0.0)
     p.add_argument("--json", type=Path)
     p.set_defaults(fn=cmd_probe)
     a = ap.parse_args(argv)
