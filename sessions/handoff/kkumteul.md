@@ -21,8 +21,7 @@
    - **a 짝 결과(22:5x ET)**: 끌림 Δ −0.091 ± 0.057(6/6 음, 1.6 sd — 문턱 미달) → 가)는 b 짝과 무관하게 "가를 수 없음", 나)도 a 짝만으로 "가를 수 없음" 쪽(수·궤적 본문은 보관 파일 "2026-11-29 00:2x" 절). **b 짝이 끝나면**: `memcap --max 2G -- env ROOT=<레포> CODE=<레포>/runs/code-16d1eae bash <레포>/runs/button-judge.sh B-b`와 같은 명령의 `C-b`를 동시에(각 약 7분) → `branch_judge.py button` → 결과 절.
    - 결과는 develop 기록에 "P37 둘째 계단 결과" 절로, status 관찰·해석과 작업 목록도 같이.
 0d. **P20 관습 첫 계단(목표 ①) — 갈래 열 도는 중 → 끝나면 판정.** 설계·판정 기준·예측은 `sessions/develop/kkumteul-communication.md` 끝 절 "P20 관습 첫 계단"(실행 전 커밋 `5e7c3b6`), 도구 `wayfinder/stage2-4/convention.py`(`evolve`·`probe`, 시험 `tests/test_convention.py` 9개).
-   - **무엇**: 깨어 있는 개체가 듣는 거리 안 이웃과 신호 2번의 부호가 어긋난 비율 × c(0.0012)를 낸다(혼자·자는 개체는 절반). 양·음은 값이 같다. 대조는 모두가 늘 0.5c(세금 크기만 같음). 엔진 안 고침, 장부 그대로.
-   - **바탕값(놀이 없음, `runs/convention/probe-base.json`)**: 이웃 쌍 같은 부호 비율 A 0.543 ± 0.006(무작위 0.50), 듣기를 지우거나 섞어도 0.554 — 지금은 듣고 맞추지 않는다. 양 비율 0.51.
+   - 장치·바탕값 본문은 develop 기록 "P20 관습 첫 계단" 절과 보관 파일 "2026-11-29 00:3x" 절(c = 0.0012, 바탕 A 0.543).
    - **유닛 `convention`(11/28 21:23 ET 시작, 코드 사본 `runs/code-5e7c3b6`, 실행 스크립트 `runs/convention.sh`, 진행 `runs/convention/progress.txt`, 갈래 `runs/convention/{K-0..K-7,F-0,F-1}/`의 `progress.jsonl`(1만 스텝마다 A·p·낸 양))**. 1스레드 × 동시 3개, 각 50만 스텝(연기 시험 스텝당 8ms → 갈래 하나 약 67분 × 열 ÷ 3 → 어림 약 4~5시간). 끊기면 같은 명령으로 이어 돈다(이어 돌린 배열 80개가 끊지 않은 것과 같음을 확인): `memcap --bg convention --log <레포>/runs/convention.log --max 2G -- env -C <레포>/runs/code-5e7c3b6 ROOT=<레포> CODE=<레포>/runs/code-5e7c3b6 COST=0.0012 STEPS=500000 bash <레포>/runs/convention.sh`.
    - **가·나·연장 규칙 셈은 도구로**: `PYTHONPATH=. python wayfinder/stage2-4/branch_judge.py convention runs/convention --json runs/convention/judge.json`(도는 중에도 읽기 전용으로 돌려 볼 수 있음, 탐침 json이 있으면 다)의 길도 같이 찍음).
    - 결과는 develop 기록에 "P20 결과" 절, status 관찰·해석, 작업 목록.
@@ -68,10 +67,7 @@
 - `git -C <레포>/.claude/worktrees/night-2026-11-26 log --oneline -3` — 이 파일 뒤 새 커밋
 - `free -m | sed -n 2p; df -h ~ | tail -1` — 메모리·디스크
 - 끝난 것: 0b. **develop 3바퀴(창의성) — 끝(11/28 20:1x ET).** 남은 것은 P37·P20 결과를 여정 아티팩트 10장에 넣기(0d 판정 뒤 한 번에)
-- 끝난 것: **기적 판별 시제품(목표 ③ 첫 실측) — 끝.** 도구 `wayfinder/stage2-4/miracle_probe.py`, 본문은 보관 파일 "2026-11-28 21:2x" 절
 - 끝난 것: 2. **사회 학습 — 끝.** 판정 나 다섯 갈래 모두 지지 · 3. **가르침 — 끝(접음).** `0071eae`
-- 끝난 것: (11/28 21시) P37 시제품 `399a399` · 둘째 계단 설계 `5f681f2` · 스크립트 `16d1eae` · 시험 799
-- 끝난 것: (11/28 밤) 거주민 몫 읽기·남은 칸 예측 `3d1c92a` · `norm_pair.py tags`와 시험 · 다섯 칸 대조 끝(21:2x ET)
 - 끝난 것: 1a. **거주민 몫 읽기(목표 ①) — 끝(11/28 21:2x ET).** 본문은 보관 파일 "2026-11-29 00:0x" 절
 
 ## 교훈 (상황 → 찾을 곳) — 교훈 파일 `sessions/handoff/archive/kkumteul-history.md`
