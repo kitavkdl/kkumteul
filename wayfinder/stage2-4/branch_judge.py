@@ -407,18 +407,20 @@ def anti_narrow(a_verdict: str, b_verdict: str, probes: dict, net: dict | None =
     if a_ok:
         g = _gap([1.0 - probes[n]["M"] for n in play], [1.0 - probes[n]["M"] for n in flat])
         out["probe_d"] = {**g, "ok": bool(g["split"] and g["above"] >= g["need"])}
+    inherited = "물려받은 듣기(놀이가 키운 것이 아님)"
+    out["b_name"] = inherited if b_ok and not out["inherit"]["ok"] else b_verdict      # ⓐ는 가)와 무관하게 나)의 이름을 좁힌다
     if not a_ok:
         return {**out, "name": a_verdict}
     if not b_ok:
         return {**out, "name": b_verdict}
-    if not out["probe_d"]["ok"]:
-        return {**out, "name": "놀이 안에서만 어긋남(솎임과 못 가름)"}
-    if not out["inherit"]["ok"]:
-        return {**out, "name": "물려받은 듣기(놀이가 키운 것이 아님)"}
-    if net is None or any(n not in net for n in play + flat):
+    if net is None or any(n not in net for n in play + flat):      # 가)·나)가 둘 다 서면 순 따름은 ⓐⓑ와 무관하게 잰다(적힌 대로)
         return {**out, "name": "대기(signal_bind 여덟 갈래)"}
     g = _gap([net[n] for n in play], [net[n] for n in flat], sign=-1.0)
     out["bind"] = {**g, "ok": g["split"]}
+    if not out["probe_d"]["ok"]:
+        return {**out, "name": "놀이 안에서만 어긋남(솎임과 못 가름)"}
+    if not out["inherit"]["ok"]:
+        return {**out, "name": inherited}
     return {**out, "name": "들어서 어긋나게 낸다" if g["split"] else "들은 것이 D를 바꾸나 부호를 바꾼 증거는 없음(자리 고르기·잠과 못 가름)"}
 
 
@@ -477,7 +479,7 @@ def cmd_convention_anti(a) -> int:
         if g:
             print(f"좁히는 조건 {label}: 놀이 {g['play_mean']:+.4f} · 대조 {g['flat_mean']:+.4f} · 차 {g['diff']:+.4f} · "
                   f"놀이 갈래 간 sd {g['sd']:.4f} · 두 대조를 넘는 갈래 {g['above']}/{len(play)} → {'섬' if g['ok'] else '안 섬'}")
-    print(f"부르는 이름(좁히는 조건까지): {nar['name']}")
+    print(f"부르는 이름(좁히는 조건까지): {nar['name']} · 나)의 이름: {nar.get('b_name')}")
     if a.json:
         a.json.write_text(json.dumps({"tails": tails, "a": ga, "b": gb, "probes": probes, "narrow": nar,
                                       "c": {"D_fresh": fresh, "D_settled": settled}, "extend": ext},

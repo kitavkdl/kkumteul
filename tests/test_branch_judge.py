@@ -266,6 +266,7 @@ def _probes(play_share, flat_share, play_m=0.41, flat_m=0.48):
 
 
 PLAY_SHARE = [-0.09, -0.10, -0.08, -0.09, -0.10, -0.08]
+NET = dict(zip(bj.ANTI_PLAY + bj.ANTI_FLAT, [-0.20, -0.21, -0.19, -0.20, -0.22, -0.18, -0.05, -0.04]))
 
 
 def test_anti_narrow_waits_for_control_probes():
@@ -275,12 +276,14 @@ def test_anti_narrow_waits_for_control_probes():
 
 
 def test_anti_narrow_inherited_listening_when_controls_listen_as_much():
-    got = bj.anti_narrow("어긋나게 낸다", "들어서", _probes(PLAY_SHARE, [-0.09, -0.08]))
-    assert got["inherit"]["ok"] is False and got["name"] == "물려받은 듣기(놀이가 키운 것이 아님)"
+    p = _probes(PLAY_SHARE, [-0.09, -0.08])
+    assert bj.anti_narrow("어긋나게 낸다", "들어서", p)["name"] == "대기(signal_bind 여덟 갈래)"   # 순 따름은 ⓐⓑ와 무관하게 잰다
+    got = bj.anti_narrow("어긋나게 낸다", "들어서", p, NET)
+    assert got["inherit"]["ok"] is False and got["bind"]["ok"] and got["name"] == "물려받은 듣기(놀이가 키운 것이 아님)"
 
 
 def test_anti_narrow_only_inside_the_game_when_probe_d_does_not_split():
-    got = bj.anti_narrow("어긋나게 낸다", "들어서", _probes(PLAY_SHARE, [0.0, 0.01], play_m=0.48, flat_m=0.48))
+    got = bj.anti_narrow("어긋나게 낸다", "들어서", _probes(PLAY_SHARE, [0.0, 0.01], play_m=0.48, flat_m=0.48), NET)
     assert got["probe_d"]["ok"] is False and got["name"] == "놀이 안에서만 어긋남(솎임과 못 가름)"
 
 
@@ -303,3 +306,4 @@ def test_anti_narrow_keeps_the_written_verdicts_when_they_did_not_pass():
     assert bj.anti_narrow("어긋나게 낸다", "도구 깨짐", p)["name"] == "도구 깨짐"
     got = bj.anti_narrow("가를 수 없음", "들어서", _probes(PLAY_SHARE, [-0.09, -0.08]))   # 가)가 안 서도 ⓐ는 적는다
     assert got["name"] == "가를 수 없음" and got["inherit"]["ok"] is False
+    assert got["b_name"] == "물려받은 듣기(놀이가 키운 것이 아님)"

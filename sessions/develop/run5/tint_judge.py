@@ -26,7 +26,7 @@ sd = float(play.std(ddof=1))
 diff = float(play.mean() - flat)
 if (play >= 0.55).all() and flat < 0.52:
     verdict = "성공"
-elif diff > 2 * sd:
+elif diff > 2 * sd and play.mean() < 0.55:      # 적힌 대로: 2 sd를 넘으나 0.55 미만
     verdict = "방향만"
 else:
     verdict = "30만에서는 안 섬"
