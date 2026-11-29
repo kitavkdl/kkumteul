@@ -2,6 +2,10 @@
 
     python wayfinder/stage2-4/norm_pair.py pair A.json B.json          칸 A 대 칸 B(같은 씨앗 반복)를 전체·태그별로
     python wayfinder/stage2-4/norm_pair.py alpha --dir <확인 측정 폴더> [--ctrl-dir <inh0·inertsym(씨앗 9000)이 있는 폴더들>...]
+    python wayfinder/stage2-4/norm_pair.py tags A.json [B.json ...]    칸 안 비율(태그별 피해율 ÷ 가장 작은 태그)과 벌 장부
+
+tags: 같은 판 안에서 태그끼리 견주므로 대조 칸이 필요 없다(충동 길이·표시 시간이 달라 구성 맞춘 짝이 없는 칸도 읽는다).
+  결과 문서 "거주민 몫 읽기 — 벌은 누구를 지키는가". 판정이 아니라 읽기 도구다.
 
 alpha: <폴더>/h-hand-phi{0.1,0.3,1.0}{,-inertsym}-{std,mix}.json을 읽어 α′를 낸다.
   (가) hand-phi0.3(std)이 hand-phi0.3-inertsym보다 Welch로 낮고 평균 감소 ≥ 7%
@@ -54,6 +58,47 @@ def show(p: dict) -> None:
         print(f"  {'전체' if name == 'all' else '태그 ' + name}: A {r['a'] * 1e4:.2f} B {r['b'] * 1e4:.2f} 차 {100 * r['rel']:+.1f}% "
               f"Welch ±{100 * r['welch_edge_rel']:.1f}% 부호 {r['sign']} | 짝 차 [{100 * r['paired_lo_rel']:+.1f}, "
               f"{100 * r['paired_hi_rel']:+.1f}]% A<B {r['a_lower']}/{r['n']}")
+
+
+def tag_ratios(d: dict) -> dict:
+    """칸 안 비율: 판마다 태그 t의 위반 피해율 ÷ 기준 태그(가장 작은 태그)의 피해율 → 평균과 t 구간. 벌 장부(판 평균)도 같이.
+    장부: pun 벌 횟수, second_party 벌준 쪽이 피해자 본인인 몫, episodes 닫힌 표시 에피소드(미지 빼고),
+    punished 그 가운데 벌 받은 몫(전체·위반자 태그별)."""
+    runs = d.get("runs") or []
+    tags = sorted(runs[0]["damage_rate_by_tag"]) if runs else []
+    out = {"cell": f"{d.get('cell')}-{d.get('arena')}", "seed": d.get("seed"), "base_tag": tags[0] if tags else None,
+           "rate": {t: float(np.mean([r["damage_rate_by_tag"][t] for r in runs])) for t in tags}, "ratio": {}, "ledger": {}}
+    if not runs:
+        return out
+    base = [r["damage_rate_by_tag"][tags[0]] for r in runs]
+    if all(b and b > 0.0 for b in base):
+        for t in tags[1:]:
+            out["ratio"][t] = ng.level_intervals([r["damage_rate_by_tag"][t] / b for r, b in zip(runs, base)])
+    nts = [r["norm_by_tag"] for r in runs]
+
+    def tot(key, tag=None):
+        return float(np.mean([sum(float(row.get(key, 0.0)) for t, row in nt.items() if tag is None or t == tag) for nt in nts]))
+
+    def epis(tag=None):
+        return tot("mark_epis0", tag) + tot("mark_epis1", tag), tot("mark_epis_pun0", tag) + tot("mark_epis_pun1", tag)
+
+    pun, (ep, ep_pun) = tot("pun"), epis()
+    out["ledger"] = {"pun": pun, "second_party": tot("pun_2nd") / pun if pun > 0 else None, "episodes": ep,
+                     "punished": ep_pun / ep if ep > 0 else None,
+                     "punished_by_tag": {t: (epis(t)[1] / epis(t)[0] if epis(t)[0] > 0 else None) for t in tags}}
+    return out
+
+
+def show_tags(o: dict) -> None:
+    led = o["ledger"]
+    rate = " ".join(f"태그 {t} {v * 1e4:.2f}" for t, v in o["rate"].items())
+    ratio = " · ".join(f"태그 {t}÷{o['base_tag']} {r['mean']:.3f} ± {r['half']:.3f}" for t, r in o["ratio"].items()) or "(비율 없음)"
+    print(f"{o['cell']}(씨앗 {o['seed']}): {rate} | {ratio}")
+    if led:
+        f = lambda v: "—" if v is None else f"{v:.3f}"       # noqa: E731
+        by = "/".join(f(v) for v in led["punished_by_tag"].values())
+        print(f"  벌 {led['pun']:.0f}번(2자 몫 {f(led['second_party'])}) · 에피소드 {led['episodes']:.0f} 가운데 벌 받은 몫 {f(led['punished'])}"
+              f"(위반자 태그별 {by})")
 
 
 def _load(path: Path):
@@ -110,6 +155,8 @@ def main(argv=None) -> int:
     p = sub.add_parser("pair")
     p.add_argument("a", type=Path)
     p.add_argument("b", type=Path)
+    p = sub.add_parser("tags")
+    p.add_argument("cells", type=Path, nargs="+")
     p = sub.add_parser("alpha")
     p.add_argument("--dir", type=Path, required=True)
     p.add_argument("--ctrl-dir", type=Path, nargs="*", default=[])
@@ -117,6 +164,10 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     if a.cmd == "pair":
         show(pair(json.loads(a.a.read_text()), json.loads(a.b.read_text())))
+        return 0
+    if a.cmd == "tags":
+        for path in a.cells:
+            show_tags(tag_ratios(json.loads(path.read_text())))
         return 0
     res = alpha_prime(a.dir, a.ctrl_dir)
     for pr in res["pairs"].values():
