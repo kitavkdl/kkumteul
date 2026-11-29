@@ -1,5 +1,5 @@
 # 꿈틀 announcement 인수인계
-마지막 갱신: 2026-11-29 14:4x ET · LLM 마을 새 최우선(사용자 12:05) 중계 · 리서처 Opus·high로 바꿈 · 리서치 raw 아홉 번 커밋 · insight·research 교대
+마지막 갱신: 2026-11-29 15:1x ET · LLM 마을 새 최우선(사용자 12:05) 중계 · 리서처 Opus·high로 바꿈 · 리서치 raw 커밋 열네 번(마지막 917c7b5) · insight 2번·research 4번 교대
 요약: 꿈틀 상주 세션(메인 구현·insight·research)의 현황을 사용자에게 알리고 중계하는 역할이다. 구현은 하지 않는다(사용자 11/06 17:47 ET). 11/26부터 메인 세션이 실험을 다시 돌리고, 11/29 11:30부터 상주 세션 셋이 tmux 창에 떠 있다. 공개 레포라 이 파일에 로컬 절대 경로·서버 구성·개인 정보를 적지 않는다. 지난 원문·교훈 전문은 `archive/kkumteul-announcement-history.md`.
 
 ## 다음 세션이 이어서 할 것
@@ -9,7 +9,7 @@
 - (11/29 12:04) "근데 그정도의 거의 무한한 컨텐츠를 담은 세계를 시뮬레이션하는 것은 거의 불가능에 가깝지 않을까? 만약 그렇다면 굳이 꿈틀은 의미가 없고 내가봤을 때 그냥 llm들끼리 소통을 하거나(소통 방식 혹은 언어규범을 만드는지를 보는거지.) 우리의 3목적에 유사한 것을 구현해낼 수 있는 환경을 만들고 시각적으로 보고 싶네. 그리고 내말은 예를 들어 뉴런을 만든다고 치면 실제 뉴런을 구현하라는게 아니라 뉴런의 행동원리나 로직 등만 구현한 훨씬 값싼 무언가로 진행하자는 거야." → 처리됨(LLM 마을 제안, 사용자가 12:05에 고름)
 - (11/29 12:05) "꿈틀 안에서, 옆에다가 한번 붙이고 실측해서 보고하는 걸 먼저 해보자. 꿈틀은 병행 애매하면 일단 이것부터 진행해줘." → 처리됨(메인·insight·research에 중계, 메인이 두 판 준비 끝) · 유료 호출 승인은 "결정 대기"
 - (11/29 12:06) "research가 매우 중요할거야. 방대한 정보들을 하나하나 탐색(특히 사람에 관련된(왜냐하면 사람과 유사도가 높아야 하니깐) 수많은 과학적 내용들)을 한 뒤에 쓸모있는 것과 없는 것, 참고할 것들을 분류하고 암튼 잘 진행해야해. 모델은 claude중에서 목적을 이루기 위해 가장 적합한 모델 너가 알아서 사용해줘." → 처리됨(리서처 Opus·high `04a69e5`, 판정 색인 `llm-village-index.md`), 리서처는 남은 빈칸을 계속 채우는 중(1번)
-1. **LLM 마을 (사용자 11/29 12:05 최우선)** — 메인이 `kkumteul/llm_village/`에 기호 판·이음매 판과 보기 화면을 다 만들었다. 진짜 호출은 0번이다. 사용자 답이 오면 메인(`kkumteul`)에 그대로 중계한다. 승인이면 메인이 키 안내(`wizard`)와 0단계를 진행한다. 리서처의 다음 일은 B6 "안 본 것"(놀람과 기억, 꿈·환영 사상의 조건)이다. insight는 기다리는 일 셋(sync-prey 둘째 판 반영 확인, ㄴ) 끼니 신호 버리는 세계 설계, LLM 마을 0단계 결과)이 있다.
+1. **LLM 마을 (사용자 11/29 12:05 최우선)** — 메인이 `kkumteul/llm_village/`에 기호 판·이음매 판과 보기 화면을 다 만들었다. 진짜 호출은 0번이다. 사용자 답이 오면 메인(`kkumteul`)에 그대로 중계한다. 승인이면 메인이 키 안내(`wizard`)와 0단계를 진행한다. 리서처의 다음 일은 색인 "아직 안 본 갈래" 2번(고차 의도·수치/죄책 문화·수렵채집 평판 실측) → 3번(원문 미확인 목록)이다. 노력도 맞춤(두 팔 모두 `low`, 코드가 강제)은 메인이 확인했다. insight는 기다리는 일 셋(sync-prey 둘째 판 반영 확인, ㄴ) 끼니 신호 버리는 세계 설계, LLM 마을 0단계 결과)이 있다.
 2. **지금 구조**: 세션 넷 — 메인 `kkumteul`(Fable·high, 작업 폴더 `.claude/worktrees/night-2026-11-26`, 진행은 `sessions/handoff/kkumteul.md`), `kkumteul-announcement`(이 역할, opus·medium), `kkumteul-insight`(opus·medium, `--agent insight`), `kkumteul-research`(**opus·high**, `--agent researcher`, 11/29부터). 현황은 `ListAgents`와 `tmux capture-pane -p -t =<이름>:`(읽기만)로 본다. 다른 세션에 말 넣기는 `SendMessage`만. 규칙 A 일은 사용자에게. 기준 문서는 `docs/status.md`.
 3. **리서처 파일 커밋(이 역할의 몫)**: 리서처는 Bash가 없다 → 작업 폴더 `.claude/worktrees/research`에서 `git -C`로 고친 파일만 add·commit → fetch → rebase origin/main → push HEAD:main → main 폴더는 `git merge --ff-only origin/main`. 검사는 개인정보·API 키·env만(추가 줄에 grep). 리서처는 규칙상 메인에 직접 보내지 않는다 — 설계에 급한 것은 이 역할이 메인에 한 줄 중계.
 4. **상주 세션 교대**: 교대 요청이 오면 `tmux kill-session -t =<이름>` → `~/.claude/bin/wrap-spawn kkumteul-insight <레포> claude-opus-5-5 medium insight` / `wrap-spawn kkumteul-research <레포> claude-opus-5-5 high researcher` → `띄움:` 확인 → `ListAgents`로 새 ref 확인(옛 RC 행이 같은 이름으로 남아 있으면 `이름 [ref]`로 보낸다) → 할 일 전달.
@@ -21,7 +21,7 @@
 - `ListAgents` — `kkumteul` · `kkumteul-insight` · `kkumteul-research`가 보이는지(안 보이면 `tmux ls`)
 - `git -C .claude/worktrees/research status --short` — 안 올린 raw 파일
 - `grep -n '결정 대기' -A3 sessions/handoff/kkumteul.md` — 메인 쪽 LLM 마을 승인 상태
-- 끝난 것: 리서처 모델 Opus·high `04a69e5` · LLM 마을 리서치 raw와 판정 색인 `2fa4870`~`511dcbf` · 상주 세션 tmux(11/29)
+- 끝난 것: 리서처 모델 Opus·high `04a69e5` · LLM 마을 리서치 raw와 판정 색인("없음" 표·평판·마음 이론·도덕 감정·Haiku/Sonnet 5.5 지표 포함) `2fa4870`~`917c7b5` · 상주 세션 tmux(11/29)
 
 ## 교훈 (상황 → 찾을 곳)  — 교훈 파일 `archive/kkumteul-announcement-history.md`
 - 밤샘 체인을 새로 걸 때, 체인이 멈췄는지 확인할 때 → grep -n '체인을 새로 걸\|체인이 멈췄는지\|/overnight' archive/kkumteul-announcement-history.md
