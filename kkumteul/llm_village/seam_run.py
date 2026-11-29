@@ -13,9 +13,8 @@ import json
 from dataclasses import asdict, replace
 from pathlib import Path
 
-from .config import (MODEL_RETRIES, SEAM_N_SEEDS as N_SEEDS, SEAM_STAGE0 as STAGE0, SeamConfig,
-                     SeamJudgeConfig)
-from .run import BudgetExceeded, Budgeted, _describe, _read, _write
+from .config import SEAM_N_SEEDS as N_SEEDS, SEAM_STAGE0 as STAGE0, SeamConfig, SeamJudgeConfig
+from .run import BudgetExceeded, Budgeted, _describe, _read, _write, real_backend
 from .seam_controls import CONTROLS
 from .seam_game import play_seam_village
 from .seam_grade import GRADE_FIELDS, SYSTEM, grade_village, run_controls
@@ -24,6 +23,7 @@ from .seam_metrics import village_values
 from .seam_prompts import FINAL_QUESTIONS
 from .seam_trace import spread_values, trace_calls, trace_village
 from .seam_world import ARMS
+from .spend import SpendCapExceeded
 
 
 def _name(arm, seed):
@@ -106,11 +106,11 @@ def _stage0_summary(d, jc):
 
 def run_play(out_dir, name, stage, backend, cfg=SeamConfig(), jc=SeamJudgeConfig(),
              n_seeds=N_SEEDS, max_calls=None, max_usd=None, prices=(0.0, 0.0), workers=1,
-             describe=None, retries=0):
+             describe=None, retries=0, spend=None):
     desc = describe or _describe(backend)
     d, _ = _open(out_dir, name, cfg, n_seeds, "backend", desc)
     bud = Budgeted(backend, max_calls, max_usd, prices, ledger=d / "ledger.json",
-                   retries=retries)
+                   retries=retries, spend=spend)
     try:
         out = _out(bud)
         zero_done = all((d / f"{_name(*v)}.json").exists() for v in STAGE0)
@@ -163,13 +163,13 @@ def _controls_failed(d):
 
 def run_grade(out_dir, name, backend, cfg=SeamConfig(), jc=SeamJudgeConfig(), n_seeds=N_SEEDS,
               max_calls=None, max_usd=None, prices=(0.0, 0.0), workers=1, describe=None,
-              retries=0):
+              retries=0, spend=None):
     """양성 대조 → (통과하면) 놀아 둔 마을들의 채점 → 잰 값과 읽기."""
     desc = {**(describe or _describe(backend)), "rubric": rubric_id()}
     # 양성 대조를 통과하기 전에는 채점자 · 기준을 바꿔도 된다(통과한 뒤에는 이름을 새로 쓴다)
     d, meta = _open(out_dir, name, cfg, n_seeds, "grader", desc, replace_ok=_controls_failed)
     bud = Budgeted(backend, max_calls, max_usd, prices, ledger=d / "ledger.json",
-                   retries=retries)
+                   retries=retries, spend=spend)
     try:
         out = _out(bud)
         played = _played(d, n_seeds)
@@ -264,23 +264,22 @@ def main(argv=None):
     ap.add_argument("--max-calls", type=int, default=None)
     ap.add_argument("--max-usd", type=float, default=None)
     ap.add_argument("--workers", type=int, default=4)
+    ap.add_argument("--spend-ledger", default=None,
+                    help="누계 장부 파일(실제 모델만 — 기본: 사용자 설정 폴더)")
     a = ap.parse_args(argv)
-    prices, retries = (0.0, 0.0), 0
     if a.backend == "anthropic":
-        from .anthropic_backend import AnthropicBackend
-        if a.max_calls is None or a.max_usd is None or not a.model or not a.effort:
-            ap.error("실제 모델은 --model · --effort · --max-calls · --max-usd를 모두 적어야 한다")
-        backend = AnthropicBackend(a.model, a.effort)
-        prices, retries = backend.prices, MODEL_RETRIES
+        backend, kw = real_backend(ap, a)
     else:
         from . import seam_fake
-        backend = getattr(seam_fake, FAKES[a.backend])(seed=0)
-    kw = dict(max_calls=a.max_calls, max_usd=a.max_usd, prices=prices, workers=a.workers,
-              retries=retries)
-    if a.stage == "grade":
-        out = run_grade(a.out, a.name, backend, **kw)
-    else:
-        out = run_play(a.out, a.name, a.stage, backend, **kw)
+        backend, kw = getattr(seam_fake, FAKES[a.backend])(seed=0), {}
+    kw.update(max_calls=a.max_calls, max_usd=a.max_usd, workers=a.workers)
+    try:
+        if a.stage == "grade":
+            out = run_grade(a.out, a.name, backend, **kw)
+        else:
+            out = run_play(a.out, a.name, a.stage, backend, **kw)
+    except SpendCapExceeded as exc:
+        raise SystemExit(f"거절: {exc}") from None
     s = out["summary"] or {}
     keys = ("go_on", "law_out_learned", "invalid_rate", "none_smell", "tokens_per_call",
             "chars_per_call")

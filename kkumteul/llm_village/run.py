@@ -16,13 +16,14 @@ from dataclasses import asdict, replace
 from pathlib import Path
 
 from .config import (MODEL_RETRIES, N_MAIN, N_PRIOR_LISTEN, N_PRIOR_SPEAK, N_SCRAMBLE,
-                     RETRY_BACKOFF_MAX_S, RETRY_WAIT_MAX_S, SCRAMBLE_SEED0, JudgeConfig,
-                     VillageConfig)
+                     RETRY_BACKOFF_MAX_S, RETRY_WAIT_MAX_S, SCRAMBLE_SEED0, SPEND_CAP_USD,
+                     JudgeConfig, VillageConfig)
 from .game import play_village
 from .judge import measure, verdict
 from .metrics import (convergence_round, final_success, prior_collision,
                       prior_top_share)
 from .probe import ask_resemble, prior_probe, probe_village
+from .spend import SpendCapExceeded, SpendLedger, default_path
 from .symbols import make_pool
 
 
@@ -49,10 +50,15 @@ class Budgeted:
     - 답을 못 받았는데 값이 나갔을 수 있는 호출(시간 초과 · 연결 끊김)은 최악 값을
       쓴 것으로 적는다(`usd_unconfirmed`). 죽은 실행이 남긴 `pending_usd`도 그렇게 친다.
     - 백엔드의 `classify(exc)` = (다시 보낼까, 값이 나갔을 수 있나, 기다릴 초 | None).
+    - `spend`(누계 장부, `spend.SpendLedger`)를 주면 시작할 때 이 실행의 금액 상한을 거기
+      올린다. 모든 실행을 합친 상한을 넘기면 `SpendCapExceeded`로 멈춘다(호출 0번).
+      닫을 때(`close`) 쓴 값을 적는다.
     """
 
     def __init__(self, backend, max_calls=None, max_usd=None, prices=(0.0, 0.0),
-                 ledger=None, retries=0, sleep=time.sleep):
+                 ledger=None, retries=0, sleep=time.sleep, spend=None):
+        if spend is not None and (ledger is None or max_usd is None):
+            raise ValueError("누계 장부에 올리려면 실행 장부(ledger)와 금액 상한(max_usd)이 있어야 한다")
         for cap in (max_calls, max_usd):       # nan · inf는 어떤 비교에도 안 걸린다
             if cap is not None and not (math.isfinite(cap) and cap >= 0):
                 raise ValueError(f"상한은 0 이상의 유한한 수여야 한다: {cap}")
@@ -67,7 +73,7 @@ class Budgeted:
         self._pending = 0.0
         self._lock = threading.Lock()
         self._path = Path(ledger) if ledger else None
-        self._lockfile = None
+        self._lockfile = self._spend = None
         if self._path:
             self._lockfile = os.open(self._path.parent, os.O_RDONLY)   # 폴더에 잠금
             try:
@@ -83,11 +89,19 @@ class Budgeted:
                     self.total["usd"] += left
                     self.total["usd_unconfirmed"] += left
                 self._save()
-            except BaseException:                        # 깨진 장부 — 잠금을 놓고 멈춘다
+                if spend is not None:
+                    spend.open_run(self._path.parent, max_usd, self.total["usd"],
+                                   _describe(backend))
+                    self._spend = spend
+            except BaseException:          # 깨진 장부 · 누계 상한 — 잠금을 놓고 멈춘다
                 self.close()
                 raise
 
     def close(self):
+        if self._spend is not None:        # 실행 폴더의 잠금을 쥔 채로 누계 장부에 적는다
+            spend, self._spend = self._spend, None
+            spend.close_run(self._path.parent, self.total["usd"] + self._pending,
+                            {k: self.total[k] for k in ("calls", "in_tokens", "out_tokens")})
         if self._lockfile is not None:
             os.close(self._lockfile)
             self._lockfile = None
@@ -237,7 +251,7 @@ def _full_summary(d, cfg, jc, n_main, n_scramble, desc):
 
 def run_stage(out_dir, name, stage, backend, cfg=VillageConfig(), jc=JudgeConfig(),
               n_main=N_MAIN, n_scramble=N_SCRAMBLE, pool_seed=0, max_calls=None, max_usd=None,
-              prices=(0.0, 0.0), workers=1, describe=None, retries=0):
+              prices=(0.0, 0.0), workers=1, describe=None, retries=0, spend=None):
     d = Path(out_dir) / name
     d.mkdir(parents=True, exist_ok=True)
     desc = describe or _describe(backend)
@@ -252,7 +266,7 @@ def run_stage(out_dir, name, stage, backend, cfg=VillageConfig(), jc=JudgeConfig
     else:
         _write(d / "run.json", meta)
     bud = Budgeted(backend, max_calls, max_usd, prices, ledger=d / "ledger.json",
-                   retries=retries)
+                   retries=retries, spend=spend)
     try:
         return _run_jobs(d, stage, bud, cfg, jc, n_main, n_scramble, pool, workers, desc)
     finally:
@@ -302,6 +316,16 @@ FAKES = {"fake-learner": "LearnerFake", "fake-prior": "PriorFake",
          "fake-random": "RandomFake"}
 
 
+def real_backend(ap, a):
+    """실제 모델 백엔드와 실행기에 넘길 것 — 값 · 다시 보내기 · 누계 장부(늘 붙는다)."""
+    from . import anthropic_backend
+    if a.max_calls is None or a.max_usd is None or not a.model or not a.effort:
+        ap.error("실제 모델은 --model · --effort · --max-calls · --max-usd를 모두 적어야 한다")
+    backend = anthropic_backend.AnthropicBackend(a.model, a.effort)
+    spend = SpendLedger(a.spend_ledger or default_path(), SPEND_CAP_USD)
+    return backend, {"prices": backend.prices, "retries": MODEL_RETRIES, "spend": spend}
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--name", required=True)
@@ -313,19 +337,19 @@ def main(argv=None):
     ap.add_argument("--max-calls", type=int, default=None)
     ap.add_argument("--max-usd", type=float, default=None)
     ap.add_argument("--workers", type=int, default=4)
+    ap.add_argument("--spend-ledger", default=None,
+                    help="누계 장부 파일(실제 모델만 — 기본: 사용자 설정 폴더)")
     a = ap.parse_args(argv)
-    prices, retries = (0.0, 0.0), 0
     if a.backend == "anthropic":
-        from .anthropic_backend import AnthropicBackend
-        if a.max_calls is None or a.max_usd is None or not a.model or not a.effort:
-            ap.error("실제 모델은 --model · --effort · --max-calls · --max-usd를 모두 적어야 한다")
-        backend = AnthropicBackend(a.model, a.effort)
-        prices, retries = backend.prices, MODEL_RETRIES
+        backend, kw = real_backend(ap, a)
     else:
         from . import fake
-        backend = getattr(fake, FAKES[a.backend])(seed=0)
-    out = run_stage(a.out, a.name, a.stage, backend, max_calls=a.max_calls,
-                    max_usd=a.max_usd, prices=prices, workers=a.workers, retries=retries)
+        backend, kw = getattr(fake, FAKES[a.backend])(seed=0), {}
+    try:
+        out = run_stage(a.out, a.name, a.stage, backend, max_calls=a.max_calls,
+                        max_usd=a.max_usd, workers=a.workers, **kw)
+    except SpendCapExceeded as exc:
+        raise SystemExit(f"거절: {exc}") from None
     s = out["summary"] or {}
     print(json.dumps({"status": out["status"], "done": out["done"],
                       "skipped": out["skipped"], "meter": out["meter"],
