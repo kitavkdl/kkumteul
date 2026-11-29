@@ -364,3 +364,10 @@
    - 장치·바탕값 본문은 develop 기록 "P20 관습 첫 계단" 절과 보관 파일 "2026-11-29 00:3x" 절(c = 0.0012, 바탕 A 0.543).
    - **분석 명령에는 반드시 `OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1`**. 시제품은 1스레드·메모리 상한 2G. `c6-info`가 도는 동안 작업 폴더의 `kkumteul/`·`info_value.py`를 고치지 않는다(코드 사본이 아니라 작업 폴더를 바로 쓴다).
    - **가·나·연장 규칙 셈은 도구로**: `PYTHONPATH=. python wayfinder/stage2-4/branch_judge.py convention runs/convention --json runs/convention/judge.json`(도는 중에도 읽기 전용으로 돌려 볼 수 있음, 탐침 json이 있으면 다)의 길도 같이 찍음).
+
+## 2026-11-29 02:2x — 인수인계에서 옮긴 줄(길이 상한, 글자 그대로)
+   - **P38 다시 재기**: 가기만 하는 쪽 대비 처음 개체 섭취 — 먹이 아는 쪽 신탁 +4.5% ± 7.1% · 거리 32 +11.0% ± 5.7% · 48 +8.5% ± 4.4%(모두 2 sd 아래), 자리 아는 쪽 +0.4~+2.3%. 가기만 하면 67 → 22마리, 알고 가면 손 안 댄 쪽과 비김. 회전만 팔 성장 +0.74에는 회전 비용 절약이 절반쯤(환산 +0.42). `founder_surv`는 창 = 최대 수명이라 모두 0(못 쓰는 지표). **먹이 방향 감각 진화 갈래는 근거가 안 서 안 엶.**
+   - 다음 실행(develop 5바퀴 — 사용자가 다시 부를 때): 발산 다시 안 띄우고 P43 자기 신호 메아리 → P30 이주 통로 → P38을 걷는 값이 싼 꼴(추력 하한 격자)로.
+   - **유닛 `button-ext`(11/29 01:00 ET 시작, 코드 사본 `runs/code-16d1eae`, 스크립트 `runs/button-ext.sh`, 갈래 `runs/button-ext/{B,C}-{a,b}/`, 진행 `runs/button-ext/progress.txt`·갈래별 `progress.jsonl`)**: 100만 끝 체크포인트에서 200만 스텝 더(합 300만), 1스레드 × 동시 2개, a 짝 → b 짝(b 짝 폴더는 a 짝이 끝난 뒤 복사로 만들어진다 — 복사 도중 죽어 `checkpoints/`가 비면 그 갈래 폴더를 지우고 다시 띄울 것, 안 그러면 처음부터 돈다). 어림: 짝마다 3.5~4시간 → **끝 08:30~09:00 ET쯤**. 끊기면 같은 명령으로 이어 돈다: `memcap --bg button-ext --log <레포>/runs/button-ext.log --max 2G -- env -C <레포>/runs/code-16d1eae ROOT=<레포> CODE=<레포>/runs/code-16d1eae bash <레포>/runs/button-ext.sh`.
+   - **α′가 "작동"이어도 β가 검출 한계 아래라 진화 갈래를 열 근거는 없다**(결과 문서에 적음). 띄우지 않는다.
+   - **매-비둘기 판(11/29 01:40 ET 확인 — 인수인계의 앞 판 적힘과 달리 이미 멀리 왔다)**: 11/28 21:20 ET 시작, 기록 폴더 `runs/norm-exp-t50-i0.035-fx0.08-hawk/`, 관문 −1 통과(22:19), 판정 0의 칸을 차례로 돌아 01:35 ET에 마지막 `off-std` 시작(→ `off-mix` → 관문 → `REST` 일곱 칸). 로그에 찍힌 위반 피해율(판 5 한 줄씩, 판정 아님): `base-std` 7.06e-4 · `hand-phi0.3-std` 6.85e-4 · `hand-phi1.0-std` 5.76e-4 · `hand-phi0.3-inert-std` 6.52e-4.
