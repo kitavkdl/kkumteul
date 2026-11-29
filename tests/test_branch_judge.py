@@ -70,7 +70,7 @@ def test_tail_means_take_last_100k_and_dedupe_resumed_rows(tmp_path):
     f = tmp_path / "progress.jsonl"
     rows = [{"rel": r, "A": 0.5 if r <= 400_000 else 0.9, "p": 0.3, "pop": 1000} for r in range(10_000, 500_001, 10_000)]
     rows.insert(5, {"rel": 500_000, "A": 0.0, "p": 0.0, "pop": 0})   # 이어 돌리기 전의 옛 줄 — 뒤의 것이 이긴다
-    f.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    f.write_text("\n".join(json.dumps(r) for r in rows) + '\n{"rel": 510000, "A": 0.')   # 쓰다 만 끝 줄은 건너뛴다
     t = bj.tail_means(bj.read_rows(f))
     assert t["end"] == 500_000 and t["n"] == 10
     assert abs(t["A"] - 0.9) < 1e-12 and abs(t["A_prev"] - 0.5) < 1e-12
@@ -83,3 +83,24 @@ def test_extension_only_when_not_raised_and_six_rising():
     assert bj.convention_extend("늘었다", rising) is False
     rising["K-0"] = {"A": 0.5, "A_prev": 0.55}
     assert bj.convention_extend("가를 수 없음", rising) is False
+
+
+def test_extension_is_only_for_the_first_verdict_at_500k():
+    rising = {f"K-{i}": {"A": 0.6, "A_prev": 0.55, "end": 500_000} for i in range(8)}
+    assert bj.convention_extend("가를 수 없음", rising) is True
+    for t in rising.values():
+        t["end"] = 1_000_000
+    assert bj.convention_extend("가를 수 없음", rising) is False
+
+
+def test_convention_a_counts_only_branches_above_both_controls():
+    flat = {"F-0": 0.55, "F-1": 0.80}
+    play = {f"K-{i}": 0.75 for i in range(8)}      # 한 대조보다만 높다
+    got = bj.convention_a(play, flat)
+    assert got["above"] == 0 and got["verdict"] == "가를 수 없음"
+
+
+def test_button_b_reads_selective_first_when_both_hold():
+    i = {"B-a": True, "B-b": True, "C-a": False, "C-b": False}
+    n = {"B-a": False, "B-b": False, "C-a": True, "C-b": True}
+    assert bj.button_b(i, n) == "가려서 불신"

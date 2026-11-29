@@ -26,6 +26,7 @@ BUTTON_PAIRS = (("B-a", "C-a"), ("B-b", "C-b"))
 TAIL = 100_000            # 관습: 끝 10만 스텝
 FIX_HI, FIX_LO = 0.8, 0.2  # 관습 나): 양·음으로 굳음
 HARD_A = 0.9               # 관습 가) 서술: "굳었다"
+FIRST_END = 500_000        # 관습: 연장 규칙은 50만 스텝의 첫 판정에서만 본다(연장한 100만 값은 그대로 판정)
 
 
 def stat(xs) -> dict:
@@ -50,7 +51,8 @@ def button_a(d_b: dict, d_c: dict) -> dict:
 
 
 def button_b(i_distinct: dict, nvc_distinct: dict) -> str:
-    """갈래 이름 → 1스텝 추력에서 I(상호작용)·NvC(두 단서를 다 준 끼니)가 구별되는가."""
+    """갈래 이름 → 1스텝 추력에서 I(상호작용)·NvC(두 단서를 다 준 끼니)가 구별되는가.
+    두 조건이 함께 참이면 설계 글에 먼저 적힌 "가려서 불신"으로 읽는다."""
     bs = [k for k in i_distinct if k.startswith("B")]
     cs = [k for k in i_distinct if k.startswith("C")]
     if all(i_distinct[k] for k in bs) and not any(i_distinct[k] for k in cs):
@@ -116,7 +118,10 @@ def read_rows(path: Path) -> list:
     rows = {}
     for line in path.read_text().splitlines():
         if line.strip():
-            r = json.loads(line)
+            try:
+                r = json.loads(line)
+            except json.JSONDecodeError:      # 도는 중인 갈래의 쓰다 만 끝 줄
+                continue
             rows[r["rel"]] = r
     return [rows[k] for k in sorted(rows)]
 
@@ -163,14 +168,19 @@ def convention_b(p: dict) -> dict:
 def convention_extend(a_verdict: str, tails: dict) -> bool:
     """연장 규칙: 가)가 "늘었다"가 아닌데 놀이 갈래 여섯 이상에서 끝 10만 평균 A > 그 앞 10만 평균."""
     rising = sum(1 for t in tails.values() if t["A"] > t["A_prev"])
-    return a_verdict != "늘었다" and rising >= 6
+    first = all(t.get("end", FIRST_END) == FIRST_END for t in tails.values())   # 50만의 첫 판정에서만
+    return first and a_verdict != "늘었다" and rising >= 6
 
 
 def cmd_convention(a) -> int:
     dirs = sorted(p.parent for p in a.dir.glob("*/progress.jsonl") if p.parent.name[0] in "KF")
-    tails = {d.name: tail_means(read_rows(d / "progress.jsonl")) for d in dirs}
+    rows = {d.name: read_rows(d / "progress.jsonl") for d in dirs}
+    tails = {n: tail_means(r) for n, r in rows.items() if r}
     play = {n: t for n, t in tails.items() if n.startswith("K")}
     flat = {n: t for n, t in tails.items() if n.startswith("F")}
+    if not play or not flat:
+        print("놀이(K-*)·대조(F-*) 갈래의 진행 기록이 아직 없다", file=sys.stderr)
+        return 2
     for n, t in tails.items():
         done = "끝" if (a.dir / n / "done").exists() else "도는 중"
         print(f"   {n}: rel {t['end']:>7} ({done}) A {t['A']:.3f} (앞 10만 {t['A_prev']:.3f}) p {t['p']:.3f} 개체 {t['pop']:.0f}")
