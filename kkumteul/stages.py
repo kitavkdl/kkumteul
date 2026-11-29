@@ -53,7 +53,7 @@ KIND_RNG_FERTILE = 1000003
  # 규범의 씨앗(뒤에만 덧붙인다). I_NORM_ON은 norm_enabled이고 입력 칸이 충분할 때만 1, IN0·VIS0은 꺼지면 −1
  I_NORM_MEASURE, I_NORM_ON, I_NORM_MODE, I_NORM_SRC, I_NORM_AIM, I_NORM_OBS_MODE, I_NORM_IMP_LEN, I_NORM_BLOCK,
  I_NORM_BLOCK3, I_NORM_MIX_PERIOD, I_NORM_IN0, I_NORM_VIS0,
- I_FIGHT_RULE, N_IS) = range(28)     # I_FIGHT_RULE: fight_extra가 걸리는 때(뒤에 덧붙임)
+ I_FIGHT_RULE, I_SYNC_CH, I_SIG_HAND, N_IS) = range(30)     # I_FIGHT_RULE: fight_extra가 걸리는 때(뒤에 덧붙임)
 
 
 def pack_stage_params(cfg):
@@ -97,6 +97,7 @@ def pack_stage_params(cfg):
     fs[F_NORM_RADIUS], fs[F_NORM_VRANGE], fs[F_NORM_FOV] = cfg.soc_radius, cfg.vision_range, cfg.vision_fov
     fs[F_FIGHT_EXTRA] = cfg.fight_extra
     isp[I_FIGHT_RULE] = FIGHT_RULES[cfg.fight_rule]
+    isp[I_SYNC_CH], isp[I_SIG_HAND] = cfg.sync_channel, int(cfg.sig_hand_enabled)
     norm_on = cfg.norm_enabled and cfg.n_in >= cfg.norm_in0 + N_NORM_IN
     isp[I_NORM_MEASURE], isp[I_NORM_ON] = int(cfg.norm_measure), int(norm_on)
     isp[I_NORM_MODE], isp[I_NORM_SRC] = NORM_MODES[cfg.norm_mode], NORM_SRCS[cfg.norm_mark_src]
@@ -507,10 +508,14 @@ def think_plastic(step, s, fs, isp):
 
 @njit(cache=True)
 def after_think(s, fs, isp):
-    """뇌 출력 뒤에 한다: 잠들기, 자는 개체의 행동 끄기, 신호 기록과 그 비용."""
+    """뇌 출력 뒤에 한다: 잠들기, 자는 개체의 행동 끄기, 신호 기록과 그 비용.
+    손 신호 칸이 켜져 있으면 깬 개체의 신호 출력을 hand_sig의 값(NaN이 아닌 채널)으로 먼저 덮어쓴다.
+    울림(sync_pulse) = 제가 지난 스텝에 낸 sync_channel 신호(own_sig — sig가 아니다) ≤ 0, 이번 스텝 > 0."""
     n = s.x.shape[0]
     mind = isp[I_MIND] != 0
     social = isp[I_SOCIAL] != 0
+    hand = isp[I_SIG_HAND] != 0
+    sch = isp[I_SYNC_CH]
     n_out = s.act.shape[1]
     for i in range(n):
         if not s.alive[i]:
@@ -524,10 +529,22 @@ def after_think(s, fs, isp):
                     s.act[i, o] = 0.0
                 s.act[i, ACT_REPRO] = -1.0
         if social:
+            if hand and s.asleep[i] <= 0.0:
+                for c in range(2):
+                    hv = s.hand_sig[i, c]
+                    if not math.isnan(hv):
+                        s.act[i, ACT_SIG0 + c] = hv
             a0 = float(s.act[i, ACT_SIG0])
             a1 = float(s.act[i, ACT_SIG0 + 1])
             s.sig[i, 0] = a0
             s.sig[i, 1] = a1
+            prev = 0.0
+            if s.own_sig_id[i] == s.ids[i]:
+                prev = float(s.own_sig[i, sch])
+            s.sync_pulse[i] = 1 if (prev <= 0.0 and float(s.act[i, ACT_SIG0 + sch]) > 0.0) else 0
+            s.own_sig[i, 0] = a0
+            s.own_sig[i, 1] = a1
+            s.own_sig_id[i] = s.ids[i]
             c = fs[F_SIG_COST] * (abs(a0) + abs(a1))
             s.energy[i] -= c
             s.ledger[L_MOVE] += c

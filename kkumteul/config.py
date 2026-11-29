@@ -205,6 +205,16 @@ class Config:
     prey_radius: float = 2.0      # 사냥감 반지름. 개체(1)보다 크다. 임시 결정, 개체 지름과 같은 크기
     prey_graze_r: float = 18.0    # 목적지에서 이 거리 안을 맴돈다. 임시 결정, 먹이 자리 퍼짐(patch_sigma)과 같은 크기
     prey_wander_turn: float = 0.3  # 맴돌 때 스텝마다 방향을 흔드는 폭(rad, ±이 값 안 균등).
+    # 때 맞춤이 값을 하는 자리(설계 docs/superpowers/specs/2026-11-29-sync-prey-design.md). 숫자는 모두 임시 결정
+    sync_prey_enabled: bool = False   # 사냥감 곁에서 울린 개체는 같은 스텝에 같이 울린 곁의 남이 많을수록 사냥감 몸에서 더 얻는다.
+                                      # 사회 장치(신호)와 사냥감이 켜져 있어야 한다. 공격·물어뜯기와 따로 켜고 끈다
+    sync_channel: int = 0             # 울림을 보는 신호 채널(0 = 신호 1번 sig[:, 0], 1 = 신호 2번). 울림 = 지난 스텝 ≤ 0 → 이번 스텝 > 0
+    sync_range: float = 16.0          # 가장 가까운 산 사냥감이 이 거리 안이면 그 사냥감의 곁이다
+    sync_bite: float = 0.15           # 값이 1인 울림 하나가 사냥감 몸에서 얻는 에너지(개체의 빈 자리와 사냥감 몸을 넘지 않는다)
+    sync_shape: str = "lin"           # 값의 꼴(곁 n명 가운데 k명 울림): lin (k−1)/(n−1) · f75 k ≥ max(2, ⌈0.75n⌉)이면 1 · s50 max(0, 2k/n − 1)
+    sync_floor: float = 0.0           # 바닥 값 σ: 값을 σ + (1 − σ) × 값으로 바꾼다(곁에서 혼자 울려도 σ 몫은 얻는다)
+    sig_hand_enabled: bool = False    # 손 신호 칸(측정 도구용): 도구가 스텝 사이에 hand_sig에 적은 값이 깬 개체의 신호 출력을 덮어쓴다
+                                      # (신호 기록 직전 — 이웃이 듣는 값·신호 비용·울림 판정이 모두 손 값을 본다). 빈 칸(NaN)은 뇌 출력 그대로
                                   # 임시 결정, 개체의 한 스텝 최대 회전(max_turn)과 같은 크기
     huddle_enabled: bool = False  # 뭉쳐 자기: 겨울에만 닿은(중심 거리 2 * agent_radius + 0.5 안) 다른 개체 수 n으로
                                   # 기초 대사를 min(huddle_cap, 1 - (1 + n) ** -huddle_exp)만큼 줄인다.
@@ -465,6 +475,14 @@ class Config:
             raise ValueError("prey_graze_speed, prey_travel_speed는 0보다 크고 1 이하여야 한다(v_max 배수)")
         if not (0.0 <= self.prey_wander_turn < math.pi / 2):
             raise ValueError("prey_wander_turn은 0 이상 pi/2 미만이어야 한다(맴도는 자리에 가두기가 pi/2 아래에서만 보장된다)")
+        if self.sync_prey_enabled and not (self.social_enabled and self.prey_enabled):
+            raise ValueError("sync_prey_enabled는 사회(social_enabled)와 사냥감(prey_enabled)이 켜져 있어야 쓸 수 있다")
+        if self.sig_hand_enabled and not self.social_enabled:
+            raise ValueError("sig_hand_enabled는 사회(social_enabled)가 켜져 있어야 쓸 수 있다")
+        if self.sync_channel not in (0, 1) or self.sync_shape not in SYNC_SHAPES:
+            raise ValueError(f"sync_channel은 0 또는 1, sync_shape는 {sorted(SYNC_SHAPES)} 가운데 하나여야 한다")
+        if self.sync_range <= 0.0 or self.sync_bite < 0.0 or not (0.0 <= self.sync_floor <= 1.0):
+            raise ValueError("sync_range는 0보다 크고 sync_bite는 0 이상, sync_floor는 0 이상 1 이하여야 한다")
         if self.huddle_enabled and not self.season_enabled:
             raise ValueError("huddle_enabled는 겨울(season_enabled)이 켜져 있어야 쓸 수 있다")
         if not (0.0 <= self.huddle_cap < 1.0) or self.huddle_exp < 0.0:
@@ -726,6 +744,7 @@ OBS_OUTCOME, OBS_BLIND, OBS_OFF = 0, 1, 2
 NORM_OBS_MODES = {"outcome": OBS_OUTCOME, "blind": OBS_BLIND, "off": OBS_OFF}
 FIGHT_MUTUAL, FIGHT_HAWK = 0, 1      # fight_extra가 걸리는 때(Config.fight_rule)
 FIGHT_RULES = {"mutual": FIGHT_MUTUAL, "hawk": FIGHT_HAWK}
+SYNC_SHAPES = {"lin": 0, "f75": 1, "s50": 2}      # 때 맞춤 값의 꼴(animals.sync_prey)
 FIRST_MEALS = 10     # 측정: 개체의 첫 이만큼 끼니에서 독 비율을 센다(n_poison10)
 N_REWARD = 8     # 보상 특징: 먹음, 에너지 변화, 닿음, 호기심, 허기*먹음, 스트레스, 이웃이 먹음, 상수
 

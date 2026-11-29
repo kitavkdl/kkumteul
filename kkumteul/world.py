@@ -295,6 +295,8 @@ class World:
             st.norm_account(t, s, fs, isp)
         if cfg.prey_enabled:
             an.attack_animals(t, s, self.fa, self.ia)
+            if cfg.sync_prey_enabled:
+                an.sync_prey(t, s, self.fa, self.ia)    # 때 맞춤: 물어뜯기의 아무는 채우기 다음에 이 채우기가 돈다
         nd = k.process_deaths(t, s, fp, ip)
         self._take_deaths(nd)
         nb = k.process_births(t, s, fp, ip)
@@ -400,6 +402,9 @@ class World:
         # 저장 안 하는 mark_pun(이 표시 에피소드에 벌 받았나)은 이어 읽으면 모른다: 표시가 있던 개체는 2(미지)로 두어
         # 그 에피소드를 표시당 집행 확률에서 뺀다(계수만; 동작은 mark_pun을 안 읽는다)
         s.mark_pun[(s.mark_t >= 0) & s.alive] = 2
+        # 저장 안 하는 "제 지난 신호"는 저장된 sig로 채운다(이어 읽은 첫 스텝의 울림 판정이 이어 돌린 세계와 같게)
+        s.own_sig[...] = s.sig
+        s.own_sig_id[:] = s.ids
         self.step_no = int(s.counters[k.C_STEP])
         return exact and not missing
 
@@ -605,6 +610,9 @@ class World:
             pm = s.an_alive & (s.an_kind == an.ANIMAL_PREY)
             out["prey_body_mean"] = float(s.an_energy[pm].mean()) if pm.any() else 0.0   # 산 사냥감 몸 평균(뜯기면 준다)
             out["deaths_killed"] = int(c[k.C_DEATH_KILLED])
+        if self.cfg.sync_prey_enabled:
+            out["sync_bites"] = int(c[k.C_SYNC_BITES])              # 값을 얻은 울림 수
+            out["sync_take"] = float(s.sync_tot[an.ST_TAKE])        # 얻은 한 입의 합(이 프로세스가 본 것만 — 저장 안 함)
         return out
 
     def energy_balance(self) -> dict:

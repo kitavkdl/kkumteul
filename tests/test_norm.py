@@ -338,7 +338,8 @@ def test_norm_stage_params_packed():
     new_i = (st.I_NORM_MEASURE, st.I_NORM_ON, st.I_NORM_MODE, st.I_NORM_SRC, st.I_NORM_AIM, st.I_NORM_OBS_MODE,
              st.I_NORM_IMP_LEN, st.I_NORM_BLOCK, st.I_NORM_BLOCK3, st.I_NORM_MIX_PERIOD, st.I_NORM_IN0,
              st.I_NORM_VIS0)
-    assert new_i == tuple(range(14, 26)) and st.I_FIGHT_RULE == 26 and st.N_IS == 27 == len(isp0)   # 맞공격 규칙은 그 뒤
+    assert new_i == tuple(range(14, 26)) and st.I_FIGHT_RULE == 26 and st.N_IS == 29 == len(isp0)   # 맞공격 규칙은 그 뒤
+    assert (st.I_SYNC_CH, st.I_SIG_HAND) == (27, 28)                 # 때 맞춤 채널·손 신호 칸은 그 뒤(2026-11-29)
     assert isp0[st.I_FIGHT_RULE] == cfgmod.FIGHT_MUTUAL
 
 
@@ -2832,6 +2833,6 @@ def test_fight_rule_hawk_world_ledger_hash_and_checks():
     assert st.pack_stage_params(hawk_cfg)[1][st.I_FIGHT_RULE] == cfgmod.FIGHT_HAWK
     with pytest.raises(ValueError):
         small("stage3", "conflict", fight_rule="hawk")        # fight_extra 0이면 규칙이 조용히 무동작 → 막는다
-    assert cfgmod.FIGHT_RULES == {"mutual": 0, "hawk": 1} and st.I_FIGHT_RULE == 26 and st.N_IS == 27
+    assert cfgmod.FIGHT_RULES == {"mutual": 0, "hawk": 1} and st.I_FIGHT_RULE == 26 and st.N_IS == 29
     with pytest.raises(ValueError):
         small("stage3", "conflict", fight_rule="dove")

@@ -11,7 +11,7 @@ import numpy as np
 from numba import njit
 
 from . import kernels as k
-from .config import ACT_ATTACK
+from .config import ACT_ATTACK, SYNC_SHAPES
 from .rng import S_ANIMAL_POS, S_MEAT, S_WANDER, normal, u01
 
 # ---- 동물 종류 (an_kind) ----
@@ -21,11 +21,15 @@ ANIMAL_SCAV = 2
 
 # ---- 실수 설정 칸 ----
 (AF_W, AF_H, AF_INFLOW, AF_PREY_FRAC, AF_MEAT_E, AF_HP, AF_REGEN, AF_STRIKE, AF_RADIUS, AF_REACH,
- AF_GRAZE_V, AF_TRAVEL_V, AF_GRAZE_R, AF_ATK_DMG, AF_ATK_COST, AF_WANDER_TURN, AF_BITE, AF_E_MAX, N_FA) = range(19)
+ AF_GRAZE_V, AF_TRAVEL_V, AF_GRAZE_R, AF_ATK_DMG, AF_ATK_COST, AF_WANDER_TURN, AF_BITE, AF_E_MAX,
+ AF_SYNC_RANGE, AF_SYNC_BITE, AF_SYNC_FLOOR, N_FA) = range(22)
 
 # ---- 정수 설정 칸 ----
 (AI_SEED, AI_N_PREY, AI_REST, AI_SAT_N, AI_MEAT, AI_LIFE, AI_STAY, AI_CONFLICT, AI_N_PATCH,
- AI_PATCH_LIFE, N_IA) = range(11)
+ AI_PATCH_LIFE, AI_SYNC_SHAPE, N_IA) = range(12)
+
+# ---- 때 맞춤의 누적 칸 (sync_tot) ----
+(ST_WANT, ST_ROOM_CUT, ST_BODY_CUT, ST_TAKE) = range(4)
 
 
 def pack_animal_params(cfg):
@@ -59,6 +63,10 @@ def pack_animal_params(cfg):
     ia[AI_CONFLICT] = int(cfg.conflict_enabled)
     ia[AI_N_PATCH] = cfg.n_patches
     ia[AI_PATCH_LIFE] = cfg.patch_life
+    fa[AF_SYNC_RANGE] = cfg.sync_range
+    fa[AF_SYNC_BITE] = cfg.sync_bite
+    fa[AF_SYNC_FLOOR] = cfg.sync_floor
+    ia[AI_SYNC_SHAPE] = SYNC_SHAPES[cfg.sync_shape]
     return fa, ia
 
 
@@ -382,6 +390,135 @@ def attack_animals(step, s, fa, ia):
                     s.budget[2] -= add
                     s.ledger[k.L_SPAWN] += add
     return killed
+
+
+# ---- 때 맞춤이 값을 하는 자리 ----
+@njit(cache=True)
+def sync_prey(step, s, fa, ia):
+    """사냥감 곁에서 울린 개체는 같은 스텝에 같이 울린 곁의 남이 많을수록 사냥감 몸에서 더 얻는다. 값을 얻은 울림 수를 돌려준다.
+    1. 곁: 산 개체마다 가장 가까운 산 사냥감이 감긴 거리 sync_range 안이면 그 사냥감의 곁이다(sync_near). 자는 개체도 인원에 든다.
+    2. 값: 곁 n명 가운데 k명이 이번 스텝에 울렸을 때(sync_pulse — after_think가 적었다) 울린 개체 하나의 값 v.
+       lin (k − 1)/(n − 1) · f75 k ≥ max(2, ⌈0.75n⌉)이면 1 · s50 k ≥ 2일 때 max(0, 2k/n − 1). 바닥 σ가 있으면 σ + (1 − σ)v.
+    3. 한 입: 바라는 양 sync_bite × v를 개체의 빈 자리(e_max − 에너지)에 자르고, 한 사냥감에 그 합이 몸을 넘으면 모두 같은
+       비율로 줄인다(개체 번호 순서의 치우침 없음). 사냥감 몸 → 개체는 세계 안에서 옮기는 것이라 장부에 줄이 없다.
+       체력·끼니 누적(eaten)·"먹음" 감각은 안 건드린다. 얻은 양은 sync_take(이번 스텝)와 sync_tot(누적)에 적는다.
+    4. 몸 채우기: 산 사냥감이 n_prey 이상일 때만(새로 낳을 몫을 먼저 지킨다) 덜 찬 몸들을 사냥감 몫(budget[2])에서 모자란
+       만큼의 비율대로 채운다(상한까지, L_SPAWN). 순차 커널이고 난수를 안 쓴다."""
+    n_an = s.an_alive.shape[0]
+    n_alive = 0
+    for j in range(n_an):
+        s.an_sync_n[j] = 0
+        s.an_sync_k[j] = 0
+        s.an_sync_dem[j] = 0.0
+        if s.an_alive[j] and s.an_kind[j] == ANIMAL_PREY:
+            n_alive += 1
+    w = fa[AF_W]
+    h = fa[AF_H]
+    r2 = fa[AF_SYNC_RANGE] * fa[AF_SYNC_RANGE]
+    n = s.x.shape[0]
+    for i in range(n):
+        s.sync_near[i] = -1
+        s.sync_want[i] = 0.0
+        s.sync_take[i] = 0.0
+        s.sync_take_id[i] = -1
+        if not s.alive[i]:
+            continue
+        best = -1
+        bd = r2
+        for j in range(n_an):
+            if not s.an_alive[j] or s.an_kind[j] != ANIMAL_PREY:
+                continue
+            dx = k._wdiff(s.an_x[j] - s.x[i], w)
+            dy = k._wdiff(s.an_y[j] - s.y[i], h)
+            d2 = dx * dx + dy * dy
+            if d2 <= bd:
+                if d2 < bd or best < 0:
+                    bd = d2
+                    best = j
+        if best >= 0:
+            s.sync_near[i] = best
+            s.an_sync_n[best] += 1
+            if s.sync_pulse[i] != 0:
+                s.an_sync_k[best] += 1
+    bite = fa[AF_SYNC_BITE]
+    floor = fa[AF_SYNC_FLOOR]
+    shape = ia[AI_SYNC_SHAPE]
+    e_max = fa[AF_E_MAX]
+    for i in range(n):
+        j = s.sync_near[i]
+        if j < 0 or s.sync_pulse[i] == 0:
+            continue
+        nn = s.an_sync_n[j]
+        kk = s.an_sync_k[j]
+        v = 0.0
+        if shape == 0:
+            if nn > 1:
+                v = (kk - 1) / (nn - 1)
+        elif shape == 1:
+            need = int(math.ceil(0.75 * nn - 1e-9))
+            if need < 2:
+                need = 2
+            if kk >= need:
+                v = 1.0
+        else:
+            if kk >= 2:
+                v = 2.0 * kk / nn - 1.0
+                if v < 0.0:
+                    v = 0.0
+        v = floor + (1.0 - floor) * v
+        want = bite * v
+        if want <= 0.0:
+            continue
+        room = e_max - s.energy[i]
+        if room < 0.0:
+            room = 0.0
+        d = want if want < room else room
+        s.sync_want[i] = want
+        s.sync_take[i] = d            # 아직 몸에 맞춰 줄이기 전
+        s.an_sync_dem[j] += d
+        s.sync_tot[ST_WANT] += want
+        s.sync_tot[ST_ROOM_CUT] += want - d
+    got = 0
+    for i in range(n):
+        d = s.sync_take[i]
+        if d <= 0.0:
+            continue
+        j = s.sync_near[i]
+        body = s.an_energy[j]
+        dem = s.an_sync_dem[j]
+        take = d if dem <= body else d * (body / dem)
+        s.sync_take[i] = take
+        s.sync_tot[ST_BODY_CUT] += d - take
+        if take > 0.0:
+            s.energy[i] += take
+            s.sync_take_id[i] = s.ids[i]
+            s.sync_tot[ST_TAKE] += take
+            s.counters[k.C_SYNC_BITES] += 1
+            got += 1
+    meat_e = fa[AF_MEAT_E]
+    lack = 0.0
+    for j in range(n_an):
+        if not s.an_alive[j] or s.an_kind[j] != ANIMAL_PREY:
+            continue
+        dem = s.an_sync_dem[j]
+        if dem > 0.0:
+            # 몸에서 나간 양: 요구 합이 몸 이하면 그 합, 넘으면 몸 전부(비율로 줄인 몫들의 합)
+            s.an_energy[j] = s.an_energy[j] - dem if dem <= s.an_energy[j] else 0.0
+        if s.an_energy[j] < meat_e:
+            lack += meat_e - s.an_energy[j]
+    if lack > 0.0 and n_alive >= ia[AI_N_PREY] and s.budget[2] > 0.0:
+        frac = s.budget[2] / lack
+        if frac > 1.0:
+            frac = 1.0
+        for j in range(n_an):
+            if s.an_alive[j] and s.an_kind[j] == ANIMAL_PREY and s.an_energy[j] < meat_e:
+                add = (meat_e - s.an_energy[j]) * frac
+                s.an_energy[j] += add
+                s.budget[2] -= add
+                s.ledger[k.L_SPAWN] += add
+        if s.budget[2] < 0.0:
+            s.budget[2] = 0.0
+    return got
 
 
 @njit(cache=True)

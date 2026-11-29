@@ -123,6 +123,16 @@ AGENT_FIELDS = [
     ("hitby_id", np.int64, (), False),        # 마지막으로 나를 친 개체의 id
     ("hitby_t", np.int64, (), False),         # 그 스텝
     ("hitby_own", np.int64, (), False),       # 맞을 때의 내 id(칸이 다른 개체로 바뀌면 기록을 안 쓴다)
+    # 때 맞춤(sync_prey)·손 신호 칸(저장하지 않는다). 울림은 sig가 아니라 own_sig로 판정한다: 측정 도구의 "들을 값 섞기"는
+    # 스텝 사이에 sig를 뒤섞는다. 이어 읽으면 World.load_arrays가 sig로 채운다
+    ("own_sig", np.float32, ("2",), False),   # 제가 지난 스텝에 낸 신호
+    ("own_sig_id", np.int64, (), False),      # 그 값을 낸 개체의 id(칸의 개체가 바뀌었으면 지난 신호를 0으로 본다, −1 = 없음)
+    ("sync_pulse", np.int8, (), False),       # 이번 스텝에 sync_channel이 울렸는가(after_think가 적는다)
+    ("sync_near", np.int32, (), False),       # 이번 스텝에 곁이었던 사냥감 칸(−1이면 없음)
+    ("sync_want", np.float64, (), False),     # 이번 스텝에 바란 한 입(sync_bite × 값, 빈 자리·몸에 잘리기 전)
+    ("sync_take", np.float64, (), False),     # 이번 스텝에 얻은 한 입
+    ("sync_take_id", np.int64, (), False),    # 그 한 입을 얻은 개체의 id(−1이면 없음 — 같은 스텝에 죽고 칸이 다시 쓰여도 가릴 수 있게)
+    ("hand_sig", np.float32, ("2",), False),  # 손 신호 칸: 다음 스텝에 낼 신호(NaN이면 뇌 출력 그대로). sig_hand_enabled일 때만 읽는다
 ]
 FOOD_FIELDS = [
     ("fx", np.float64, True),
@@ -151,6 +161,9 @@ ANIMAL_FIELDS = [
     ("an_born", np.int64, True),      # 태어난 스텝(수명을 셀 때 쓴다)
     ("an_natt", np.int32, False),     # 이번 스텝의 공격자 수
     ("an_dmg", np.float64, False),    # 이번 스텝에 받은 피해
+    ("an_sync_n", np.int32, False),   # 때 맞춤: 이번 스텝의 곁 인원
+    ("an_sync_k", np.int32, False),   # 그 가운데 울린 수
+    ("an_sync_dem", np.float64, False),   # 이번 스텝에 이 몸에서 바란 양의 합(빈 자리에 자른 뒤)
 ]
 ANIMAL_SAVED = tuple(f[0] for f in ANIMAL_FIELDS if f[2])
 # ---- 먹이 종류 (f_kind) ----
@@ -171,9 +184,10 @@ PERTURB_FLEX = ("elig_in", "elig_rec")
 HASH_DEFAULTS = {"elig_in": 0, "elig_rec": 0, "a_held": -1, "f_holder": -1, "f_dropped": 0, "taste_m": 0, "taste_g": 0, "soc_g": 0,
                  "show_g": 0, "feed_g": 0, "know_age": -1, "mark_t": -1, "pun_t": -1, "mem": 0}
 # 저장하지 않는 필드 가운데 기본값이 0이 아닌 것(alloc_state가 채운다)
-UNSAVED_DEFAULTS = {"mark_vslot": -2, "mark_vid": -2, "pun_role": -1, "hitby_id": -1, "hitby_t": -1, "hitby_own": -1}
+UNSAVED_DEFAULTS = {"mark_vslot": -2, "mark_vid": -2, "pun_role": -1, "hitby_id": -1, "hitby_t": -1, "hitby_own": -1,
+                    "own_sig_id": -1, "sync_near": -1, "sync_take_id": -1, "hand_sig": np.nan}
 OTHER_SCRATCH = ["a_start", "a_items", "f_start", "f_items", "cursor", "bbuf", "dbuf", "dbuf_f", "grad_tab",
-                 "norm_tab", "norm_tab_role", "norm_hist", "norm_blind"]
+                 "norm_tab", "norm_tab_role", "norm_hist", "norm_blind", "sync_tot"]
 
 # ---- 졸업표(grad_tab[TAG_ROWS][N_GT], 저장하지 않는 세계 배열): 행은 태그(범위 밖은 접는다), 칸은 아래 GT_* ----
 TAG_ROWS = 8
@@ -268,7 +282,7 @@ C_DEATH_INFECTED = 33   # 감염으로 죽은 수
 C_RESCUES = 36          # 구해 준 횟수
 C_HUNTERS = 37          # 쓰러뜨린 사냥감마다 그 스텝의 공격자 수를 더한다(C_HUNTERS / C_PREY_KILLED = 한 마리에 붙은 평균 머릿수)
 C_PREY_HITS = 38        # 사냥감을 친 개체-스텝 수(animals.attack_animals)
-# 39: 예비
+C_SYNC_BITES = 39       # 값을 얻은 울림 수(animals.sync_prey)
 N_COUNTERS_BASE = 24    # 번호는 이 파일에만 둔다. 기본 크기 세계의 계수기 길이
 N_COUNTERS_EXT = 40     # 확장 크기 세계(Config.ext_size)의 계수기 길이
 N_COUNTERS = N_COUNTERS_BASE    # 바깥 코드 호환용 이름
@@ -489,6 +503,8 @@ def alloc_state(cfg) -> State:
     d["norm_hist"] = np.zeros((4, 4, 2), dtype=np.float64)
     # 눈가림(blind) 비율의 지수평활 [합, 무게](최근 ~norm_mem_tau 스텝, 무게로 나눠 시작 편향 없음). 계수표와 따로 지우지 않는다
     d["norm_blind"] = np.zeros(2, dtype=np.float64)
+    # 때 맞춤의 누적(측정용): [바란 합, 빈 자리에 잘린 합, 사냥감 몸이 모자라 줄인 합, 얻은 합] (animals.ST_*)
+    d["sync_tot"] = np.zeros(4, dtype=np.float64)
     for name, v in HASH_DEFAULTS.items():
         d[name][...] = v    # 옛 체크포인트에 없는 필드는 이 값 그대로 남는다(a_held가 0이면 0번 칸을 든 꼴이 된다)
     for name, v in UNSAVED_DEFAULTS.items():
