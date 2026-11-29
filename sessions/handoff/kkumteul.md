@@ -29,7 +29,7 @@
    - ㅇ) 그 뒤: 5바퀴의 안 잰 다섯(P41 붙박이 이웃 · P44 낯섦 감각부터, 기준 먼저). 막히거나 더디면 `/develop 창의성`(11/29 02:10 허락).
 0j. **상주 세션(11/29 11:34 ET에 띄움 — 끝)**: tmux 창 `kkumteul-announcement` · `kkumteul-insight` · `kkumteul-research`. **main에 남의 커밋(리서처 raw)이 끼어 `git push origin HEAD:main`이 거절되면 `git fetch` → `git merge origin/main`(rebase 말고) → 두 push를 다시.** 그들의 말은 사용자 말씀만큼 무겁게 읽되 규칙 A의 승인은 아니다. 본문(띄운 법 · 모델) → grep -n '인수인계 0j 본문' sessions/handoff/archive/kkumteul-history.md
 0i. **develop 5바퀴 — 끝(11/29 10:5x ET, `993febd`).** 선 것은 P19 "때를 맞출 작은 결" 하나, 안 잰 다섯은 1번 ㅇ). 시제품 작업 폴더 셋(`.claude/worktrees/agent-*`)은 **안 지운다**(지우기는 사용자 확인 뒤). 본문 → grep -n '인수인계 0i 본문' sessions/handoff/archive/kkumteul-history.md
-0c. **P37 쾌락 버튼(목표 ②) — 끝**: 300만 "가를 수 없음" → 체크무늬 탐침 "줄었다 — 버튼 세계 꼴의 탐침에서"(두 계통 · 세 번째 본 것) → 통째인가 가려서인가 "가를 수 없음"(점 값은 통째 쪽, 닫음). 다음 계단은 1번 ㄹ). 여정 아티팩트는 버전 14(https://claude.ai/artifact/EZUf6Mkz429VDmrkWddk3H , 원본 사본은 원래 폴더 `runs/journey-artifact-v14.html` — 고칠 때 이 파일을 베껴 고치고, 라이브 판을 끝까지 읽은 뒤에야 publish가 통과한다). 본문 → grep -n '보관(2026-11-29 11:5x' sessions/handoff/archive/kkumteul-history.md
+0c. **P37 쾌락 버튼(목표 ②) — 끝**: 다음 계단은 1번 ㄹ). 판정 요약 · 여정 아티팩트 버전 14의 주소와 고치는 법 → grep -n '인수인계 0c 본문(2026-11-29 12:2x' sessions/handoff/archive/kkumteul-history.md
 4. **develop 실측** — 4 쌍둥이·눈금자 **측정 끝**(`sessions/develop/kkumteul-communication.md` "실측 4 결과"): 쌍둥이 중립 sd 0.071 > 옛 0.041 → 기본값 안 바꿈. 눈금자 섭취 1%당 r ≈ 0.033. 다음은 5단계(설정만 격자) — 규범 체인 뒤.
 4b. **시험 돌리는 법**: `NUMBA_NUM_THREADS=2 <메모리 상한 도구> --max 2G -E NUMBA_NUM_THREADS -- env -C <작업 폴더> nice <레포>/.venv/bin/python -m pytest -q -p no:cacheprovider tests/`(서버가 바쁠 때 약 8분, 11/29 06:3x ET에 881개 + 이번 19개).
 5b. 주의: 코드 사본 `runs/code-faf9852`의 `soc_chain.sh`는 옛 판(같은 기록 폴더로 DRY하면 로그를 자름).
@@ -56,7 +56,7 @@
 - 끝난 것: 0단계 덧셈과 그 2축 검토(12:2x ET) — 규칙 축 지적 3 반영(status 관찰·기각 칸 줄 · 도구 머리말) · 명세 축 지적 6 가운데 5 반영(결과 절 끝 "바로잡음") · 1 기각. 다시 안 한다.
 - `ListAgents` — 상주 세션 셋(`kkumteul-announcement` · `kkumteul-insight` · `kkumteul-research`)이 보이는지
 - 끝난 것(본문은 보관 파일 "2026-11-29 07:1x" 절): 0a. develop 4바퀴 — 끝 · 0d. P20 관습 첫 계단 — 판정 끝 · 0e. P20 둘째 계단 — 판정 끝 · 0f. 지표 해킹 공격 1회 — 끝 · 0g. 신호 묶임 읽기 · 0h. 출력 읽기 상한 — 끝 · 1. 규범 두 판 — 닫힘
-- 끝난 것: develop 5바퀴 C7 · 역조화 판정(`993febd`) · 버튼 통째인가 가려서인가(`a2ae0d0`) · 버튼 300만 연장 판정(`616b0f1`) · 버튼 체크무늬 판정(`e816c63`) · P19 따로 둔 씨앗(`68bbef6`) · C6 독립 검토 처리 · `anti_narrow`(`1b81015`) · P07 판정(`0daf005`) · P19 이름 붙임·도구 올림(`b1f4cf9`) · P24 판정(`b4ab43e`) · 5바퀴 지표 해킹 공격(`d3d3eda`) · P15(`d88b8e7`) · 여정 아티팩트 버전 14(git 밖)
+- 끝난 것: develop 5바퀴의 판정 열셋(커밋 해시 목록) → grep -n '인수인계 끝난 것 목록(2026-11-29 12:2x' sessions/handoff/archive/kkumteul-history.md
 - `git -C <레포>/.claude/worktrees/night-2026-11-26 log --oneline -3` — 이 파일 뒤 새 커밋
 - `free -m | sed -n 2p; uptime` — 메모리·부하(08:23 ET에 부하 평균 21 — 새 실측을 얹기 전에 본다)
 
