@@ -298,3 +298,112 @@ def test_sleeping_together_alone_makes_an_index_and_awake_only_removes_it(monkey
     assert n1 == 60 and n2 == 60
     assert with_sleep > 0.08                         # 진동이 없는데도 같이 자는 것만으로 선다
     assert abs(awake) < 0.02 and with_sleep > 4 * abs(awake)             # 깬 스텝만 세면 바닥 소음
+
+
+# --- 먼 쌍을 곁 쌍과 같은 가림으로 잰다(--far-window match): 먼 쌍만 긴 창으로 재어 흩어짐이 작게 잡히는 것을 막는다 ---
+
+def test_borrow_mask_keeps_step_count_and_gaps_inside_the_window():
+    m = np.zeros(200, bool)
+    m[[10, 11, 12, 20, 21, 40]] = True               # 스텝 여섯 · 틈 둘 · 폭 31
+    rng = np.random.default_rng(3)
+    for _ in range(50):
+        f = np.flatnonzero(ps.borrow_mask(m, 100, 150, rng))
+        assert f[0] >= 100 and f[-1] <= 150 and np.array_equal(f - f[0], [0, 1, 2, 10, 11, 30])
+    assert ps.borrow_mask(m, 100, 129, rng) is None                      # 폭 31은 창 30에 안 들어간다
+    assert np.array_equal(np.flatnonzero(ps.borrow_mask(m, 100, 130, rng)), 100 + np.array([0, 1, 2, 10, 11, 30]))
+
+
+def _far_world(n=12, steps=400, life=None):
+    """서로 100칸씩 떨어져 한 번도 곁에 안 오는 개체들(듣는 거리 10)."""
+    x = np.tile((np.arange(n) * 100.0)[:, None], (1, steps)).astype(np.float32)
+    rec = SimpleNamespace(T=steps, x=x, y=np.zeros_like(x))
+    segs = [(i, 0, (life or steps) - 1, 500 + i) for i in range(n)]
+    return rec, segs
+
+
+def test_far_pairs_borrow_each_near_pairs_mask_one_to_one():
+    rec, segs = _far_world()
+    rng = np.random.default_rng(5)
+    near = []
+    for k in range(8):
+        m = np.zeros(400, bool)
+        m[rng.choice(np.arange(50, 300), 60 + 10 * k, replace=False)] = True
+        near.append(m)
+    far = ps.far_pairs(rec, segs, len(near), 50, 10.0, 5000.0, 5000.0, np.random.default_rng(6), set(), near_masks=near)
+    assert len(far) == len(near)
+    for (na, _, nb, _, m), mk in zip(far, near):
+        f, g = np.flatnonzero(m), np.flatnonzero(mk)
+        assert na != nb and np.array_equal(f - f[0], g - g[0])           # 스텝 수와 틈의 꼴이 그 곁 쌍과 같다
+    old = ps.far_pairs(rec, segs, 8, 50, 10.0, 5000.0, 5000.0, np.random.default_rng(6), set())
+    assert len(old) == 8 and all(int(m.sum()) == 400 for *_, m in old)   # 가림을 안 주면 옛 꼴(겹친 구간 전부)
+
+
+def test_far_pairs_skip_a_near_mask_that_fits_no_overlap():
+    rec, segs = _far_world(life=100)                 # 모두 100스텝만 산다
+    wide = np.zeros(400, bool)
+    wide[[0, 150]] = True                            # 폭 151 — 어느 겹친 구간에도 안 들어간다
+    ok = np.zeros(400, bool)
+    ok[200:260] = True                               # 폭 60
+    far = ps.far_pairs(rec, segs, 2, 50, 10.0, 5000.0, 5000.0, np.random.default_rng(7), set(), near_masks=[wide, ok])
+    assert len(far) == 1 and int(far[0][4].sum()) == 60 and np.flatnonzero(far[0][4])[-1] <= 99
+
+
+def test_pair_block_gives_index_minus_far():
+    n = len(P)
+    real, shift, far = np.full((4, n), 0.6), np.full((4, n), 0.1), np.full((3, n), 0.2)
+    b = ps.pair_block({"delta": {"real": real, "shift": shift}, "level": {"real": real, "shift": shift}}, {"delta": far, "level": far})
+    assert np.isclose(b["delta"]["index_minus_far"], 0.5 - 0.2)
+    none = ps.pair_block({"delta": {"real": real, "shift": shift}, "level": {"real": real, "shift": shift}}, None)
+    assert "index_minus_far" not in none["delta"]
+
+
+def _near_far_recorder(far_window):
+    n, steps = 20, 500
+    rng = np.random.default_rng(8)
+    rec = ps.Recorder(n, 1, steps, False)
+    rec.t = steps
+    rec.ids[:] = (100 + np.arange(n))[:, None]
+    rec.sig[0] = rng.standard_normal((n, steps))
+    rec.x[:] = (np.arange(n) * 100.0)[:, None]
+    for k in range(5):                               # 곁 쌍 다섯: (2k, 2k+1)이 고른 스텝에만 붙는다
+        co = np.sort(rng.choice(steps, 80 + 20 * k, replace=False))
+        rec.x[2 * k + 1, co] = rec.x[2 * k, co] + 1.0
+        rec.pt.append(co.astype(np.int32))
+        rec.pi.append(np.full(len(co), 2 * k, np.int32))
+        rec.pj.append(np.full(len(co), 2 * k + 1, np.int32))
+    cfg = SimpleNamespace(hear_range=10.0, world_w=5000.0, world_h=5000.0)
+    segs = ps.agent_segments(rec, 50)
+    return ps.measure_pairs(rec, segs, cfg, np.random.default_rng(9), 50, 100, 20, far_window=far_window)
+
+
+def test_measure_pairs_far_window_match_uses_the_near_step_counts():
+    res = _near_far_recorder("match")
+    assert res["far_window"] == "match" and res["n_pairs"] == 5 and res["n_far"] == 5
+    assert np.isclose(res["co_steps_mean"], 120.0) and np.isclose(res["far_steps_mean"], 120.0)
+    assert "index_minus_far" in res["0"]["delta"]
+    old = _near_far_recorder("overlap")
+    assert old["far_window"] == "overlap" and old["n_far"] == 5 and np.isclose(old["far_steps_mean"], 500.0)
+
+
+def test_summary_splits_index_minus_far_and_keep_minus_perm_by_lag():
+    i0, i1 = P.index(0), P.index(-1)
+    reps = []
+    for seed, (imf, at_m1) in enumerate([(0.010, 0.020), (0.012, 0.022), (0.011, 0.021)]):
+        for arm in ("keep", "perm"):
+            ia = [0.0] * len(P)
+            ia[i0] = 0.03
+            ia[i1] = at_m1 if arm == "keep" else 0.0
+            blk = {"index": 0.03, "index_all": ia, "index_minus_far": imf}
+            reps.append({"seed": seed, "arm": arm, "within": {"n_segments": 1},
+                         "pairs": {"0": {"delta": blk, "level": blk}, "1": {"delta": blk, "level": blk}}, "hunt": None})
+    sm = ps.build_summary(reps, ["keep", "perm"])
+    imf = sm["keep"]["pairs"]["0"]["delta"]["index_minus_far"]
+    assert np.isclose(imf["mean"], 0.011) and imf["split"] is True and imf["pos"] == 3
+    by = sm["listen_keep_minus_perm"]["0"]["delta"]["by_lag"]
+    assert np.isclose(by["-1"]["d_index"]["mean"], 0.021) and by["-1"]["d_index"]["split"] is True
+    assert by["0"]["d_index"]["mean"] == 0.0 and by["0"]["d_index"]["split"] is False
+
+
+def test_summary_passes_text_leaves_through():
+    assert ps.summarize([{"far_window": "match", "n": 2}, {"far_window": "match", "n": 4}]) == \
+        {"far_window": "match", "n": {"mean": 3.0, "sd": float(np.std([2, 4], ddof=1)), "n": 2}}

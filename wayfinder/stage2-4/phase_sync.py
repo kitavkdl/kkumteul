@@ -16,7 +16,10 @@
     함께 있던 스텝 ≥ min_pair, 최대 max_pairs)의 변화량 Δ_t = sig_t − sig_{t−1}(같은 개체가 이어 산 구간 안만)
     r(τ) = Pearson( Δa[t], Δb[t+τ] )  — t와 t+τ 둘 다 함께 있던 스텝만, 표본 20 미만이나 분산 0이면 뺀다. τ = 0·±1·±2·±5.
     real  실제 쌍 · shift(대조 1) b의 산 구간 시계열을 그 안에서 shift_min(100) 이상 무작위로 돌려 민 것(a는 그대로) ·
-    far(대조 2) 곁에 한 번도 안 있던(겹친 구간 ≥ min_pair 스텝 내내 거리 > hear_range) 무작위 쌍 — 겹친 구간 전부에서 잰다.
+    far(대조 2) 곁에 한 번도 안 있던(겹친 구간 내내 거리 > hear_range) 무작위 쌍. --far-window match(기본): 곁 쌍마다 그 쌍의
+        "함께 있던 스텝" 가림을 통째로 옮겨(스텝 수와 틈의 꼴 그대로) 먼 쌍 하나의 겹친 구간 안 무작위 자리에 놓고 잰다 — 곁 쌍과
+        같은 길이의 창. overlap: 겹친 구간 전부(2026-11-29 08시 ET 이전 결과는 이 꼴 — 먼 쌍만 창이 길어 흩어짐이 작게 잡혔다).
+        index_minus_far = index − far(0) (판마다).
     때 맞춤 지수 index = mean_쌍[ r_real(0) − r_shift(0) ]  (두 값이 다 있는 쌍). 판 여섯의 평균 ± sd, |평균| > 2 sd면 split.
     level은 같은 상관을 변화량 대신 신호 값 자체로(서술).
 다. 들어서 맞는가(서술) — 팔 perm의 지수와 keep의 지수의 차(판마다 keep − perm, 평균 ± sd, split).
@@ -63,7 +66,7 @@ def msd(v, split: bool = False) -> dict:
     return out
 
 
-def summarize(trees: list, split_keys=("index", "d_index", "d")) -> dict:
+def summarize(trees: list, split_keys=("index", "d_index", "d", "index_minus_far")) -> dict:
     """판마다 같은 꼴의 중첩 dict → 잎(숫자)마다 msd. 숫자 목록은 칸마다. 키 이름이 split_keys면 split도 낸다."""
     t0 = trees[0]
     if isinstance(t0, dict):
@@ -74,6 +77,8 @@ def summarize(trees: list, split_keys=("index", "d_index", "d")) -> dict:
                 out[k] = summarize(sub, split_keys) if not (k in split_keys and not isinstance(sub[0], (dict, list))) \
                     else msd(sub, True)
         return out
+    if isinstance(t0, str):                          # 글자 값(far_window 등)은 첫 판의 것 그대로
+        return t0
     if isinstance(t0, (list, tuple)):
         n = len(t0)
         cols = [msd([t[i] for t in trees if i < len(t)]) for i in range(n)]
@@ -219,6 +224,8 @@ def pair_block(rows: dict, far_rows: list | None, lags=PAIR_LAGS) -> dict:
         if far_rows is not None and len(far_rows[kind]):
             b["far"] = np.nanmean(far_rows[kind], 0).tolist()
             b["n_far"] = int(np.isfinite(far_rows[kind][:, i0]).sum())
+            if b["index"] is not None and b["n_far"] > 0:
+                b["index_minus_far"] = b["index"] - b["far"][i0]
         out[kind] = b
     return out
 
@@ -417,35 +424,72 @@ def measure_within(rec: Recorder, segs, rng, max_agents: int) -> dict:
     return out
 
 
+def borrow_mask(m_near: np.ndarray, lo: int, hi: int, rng):
+    """곁 쌍의 가림을 통째로 옮겨 [lo, hi] 안 무작위 자리에 놓는다(스텝 수와 틈의 꼴 그대로). 폭이 안 들어가면 None."""
+    f = np.flatnonzero(m_near)
+    room = (hi - lo + 1) - int(f[-1] - f[0] + 1)
+    if room < 0:
+        return None
+    m = np.zeros(len(m_near), bool)
+    m[f - f[0] + lo + int(rng.integers(0, room + 1))] = True
+    return m
+
+
+def _far_candidate(rec: Recorder, segs, need: int, r: float, w: float, h: float, rng, forbid: set):
+    """무작위 두 구간 → (자리 a, 번호 a, 자리 b, 번호 b, 겹침 처음, 끝). 겹침이 need 미만이거나 곁에 있은 적이 있으면 None."""
+    i, j = rng.integers(0, len(segs), 2)
+    if i == j:
+        return None
+    (na, a0, a1, ida), (nb, b0, b1, idb) = segs[i], segs[j]
+    lo, hi = max(a0, b0), min(a1, b1)
+    if hi - lo + 1 < need or na == nb:
+        return None
+    if (min(ida, idb), max(ida, idb)) in forbid:
+        return None
+    dx = np.abs(rec.x[na, lo:hi + 1].astype(np.float64) - rec.x[nb, lo:hi + 1])
+    dy = np.abs(rec.y[na, lo:hi + 1].astype(np.float64) - rec.y[nb, lo:hi + 1])
+    dx, dy = np.minimum(dx, w - dx), np.minimum(dy, h - dy)
+    if (dx * dx + dy * dy <= r * r).any():
+        return None
+    return na, ida, nb, idb, lo, hi
+
+
 def far_pairs(rec: Recorder, segs, n_want: int, min_pair: int, r: float, w: float, h: float, rng, forbid: set,
-              tries_mult: int = 60):
-    """곁에 한 번도 안 있던 무작위 쌍: (자리 a, 번호 a, 자리 b, 번호 b, 겹침 마스크)."""
+              tries_mult: int = 60, near_masks: list | None = None):
+    """곁에 한 번도 안 있던 무작위 쌍: (자리 a, 번호 a, 자리 b, 번호 b, 가림).
+    near_masks가 없으면 가림은 겹친 구간 전부(옛 꼴). 있으면 곁 쌍의 가림 하나에 먼 쌍 하나씩 — 그 가림을 겹친 구간 안으로
+    옮겨 쓴다(`borrow_mask`). 가림마다 tries_mult번까지 후보를 뽑고, 들어갈 먼 쌍이 없으면 그 가림은 건너뛴다."""
     out, tries = [], 0
     if len(segs) < 2:
         return out
-    while len(out) < n_want and tries < n_want * tries_mult:
-        tries += 1
-        i, j = rng.integers(0, len(segs), 2)
-        if i == j:
+    if near_masks is None:
+        while len(out) < n_want and tries < n_want * tries_mult:
+            tries += 1
+            c = _far_candidate(rec, segs, min_pair, r, w, h, rng, forbid)
+            if c is None:
+                continue
+            m = np.zeros(rec.T, bool)
+            m[c[4]:c[5] + 1] = True
+            out.append((*c[:4], m))
+        return out
+    for mk in near_masks[:n_want]:
+        f = np.flatnonzero(mk)
+        if len(f) == 0:
             continue
-        (na, a0, a1, ida), (nb, b0, b1, idb) = segs[i], segs[j]
-        lo, hi = max(a0, b0), min(a1, b1)
-        if hi - lo + 1 < min_pair or na == nb:
-            continue
-        if (min(ida, idb), max(ida, idb)) in forbid:
-            continue
-        dx = np.abs(rec.x[na, lo:hi + 1].astype(np.float64) - rec.x[nb, lo:hi + 1])
-        dy = np.abs(rec.y[na, lo:hi + 1].astype(np.float64) - rec.y[nb, lo:hi + 1])
-        dx, dy = np.minimum(dx, w - dx), np.minimum(dy, h - dy)
-        if (dx * dx + dy * dy <= r * r).any():
-            continue
-        m = np.zeros(rec.T, bool)
-        m[lo:hi + 1] = True
-        out.append((na, ida, nb, idb, m))
+        need = max(int(min_pair), int(f[-1] - f[0] + 1))
+        for _ in range(tries_mult):
+            c = _far_candidate(rec, segs, need, r, w, h, rng, forbid)
+            if c is None:
+                continue
+            out.append((*c[:4], borrow_mask(mk, c[4], c[5], rng)))
+            break
     return out
 
 
-def measure_pairs(rec: Recorder, segs, cfg, rng, min_pair: int, max_pairs: int, shift_min: int) -> dict:
+def measure_pairs(rec: Recorder, segs, cfg, rng, min_pair: int, max_pairs: int, shift_min: int,
+                  far_window: str = "match") -> dict:
+    if far_window not in ("match", "overlap"):
+        raise ValueError(f"far_window는 match 아니면 overlap: {far_window}")
     pt, pi, pj = rec.pair_records()
     n_ch = rec.sig.shape[0]
     res = {"keep_mod": rec.keep_mod, "n_records": int(len(pt))}
@@ -467,10 +511,12 @@ def measure_pairs(rec: Recorder, segs, cfg, rng, min_pair: int, max_pairs: int, 
     res["co_steps_mean"] = float(np.mean(ends[good] - starts[good])) if len(good) else None
     forbid = {(int(key[s0] >> 32), int(key[s0] & 0xFFFFFFFF)) for s0 in starts}   # 표본에 든 모든 곁 쌍(해시로 솎은 것 포함)
     rows = [{k: {"real": [], "shift": []} for k in ("delta", "level")} for _ in range(n_ch)]
+    near_masks = []
     for g in good:
         s0, e0 = starts[g], ends[g]
         m = np.zeros(rec.T, bool)
         m[pt[s0:e0]] = True
+        near_masks.append(m)
         sa, sb = int(pi[s0]), int(pj[s0])
         ida, idb = int(rec.ids[sa, pt[s0]]), int(rec.ids[sb, pt[s0]])
         for c in range(n_ch):
@@ -479,7 +525,8 @@ def measure_pairs(rec: Recorder, segs, cfg, rng, min_pair: int, max_pairs: int, 
             for kind in ("delta", "level"):
                 rows[c][kind]["real"].append(pc[kind]["real"])
                 rows[c][kind]["shift"].append(pc[kind]["shift"])
-    far = far_pairs(rec, segs, len(good), min_pair, cfg.hear_range, cfg.world_w, cfg.world_h, rng, forbid)
+    far = far_pairs(rec, segs, len(good), min_pair, cfg.hear_range, cfg.world_w, cfg.world_h, rng, forbid,
+                    near_masks=near_masks if far_window == "match" else None)
     far_rows = [{"delta": [], "level": []} for _ in range(n_ch)]
     for na, ida, nb, idb, m in far:
         for c in range(n_ch):
@@ -487,6 +534,8 @@ def measure_pairs(rec: Recorder, segs, cfg, rng, min_pair: int, max_pairs: int, 
             for kind in ("delta", "level"):
                 far_rows[c][kind].append(pc[kind]["real"])
     res["n_far"] = len(far)
+    res["far_window"] = far_window
+    res["far_steps_mean"] = float(np.mean([int(m.sum()) for *_, m in far])) if far else None
     for c in range(n_ch):
         rr = {k: {w_: np.asarray(v, dtype=float).reshape(-1, len(PAIR_LAGS)) for w_, v in d.items()} for k, d in rows[c].items()}
         fr = {k: np.asarray(v, dtype=float).reshape(-1, len(PAIR_LAGS)) for k, v in far_rows[c].items()}
@@ -557,7 +606,7 @@ def measure_hunt(rec: Recorder, rng, max_events: int = 20000, w: int = HUNT_W) -
 # ---------------------------------------------------------------- 판 하나
 def run_rep(path: Path, seed: int, arm: str = "keep", steps: int = 3000, burn: int = 200, min_len: int = 300,
             min_pair: int = 100, max_agents: int = 3000, max_pairs: int = 3000, max_records: int = 4_000_000,
-            shift_min: int = 100) -> dict:
+            shift_min: int = 100, far_window: str = "match") -> dict:
     from kkumteul import checkpoint as ckpt
     from kkumteul import animals as an
 
@@ -594,7 +643,7 @@ def run_rep(path: Path, seed: int, arm: str = "keep", steps: int = 3000, burn: i
            "rec_mb": rec.nbytes() / 2 ** 20, "t_run_s": t_run}
     out["within"] = measure_within(rec, segs, ana, max_agents)
     segs_pair = agent_segments(rec, min_pair)
-    out["pairs"] = measure_pairs(rec, segs_pair, cfg, ana, min_pair, max_pairs, shift_min)
+    out["pairs"] = measure_pairs(rec, segs_pair, cfg, ana, min_pair, max_pairs, shift_min, far_window)
     if cfg.prey_enabled:
         out["hunt"] = measure_hunt(rec, ana)
     else:
@@ -628,6 +677,10 @@ def build_summary(reps: list, arms) -> dict:
                     ia = a["pairs"].get(c, {}).get(kind, {}).get("index")
                     ib = b["pairs"].get(c, {}).get(kind, {}).get("index")
                     row[c][kind] = {"d_index": None if ia is None or ib is None else ia - ib}
+                    la = a["pairs"].get(c, {}).get(kind, {}).get("index_all") or []
+                    lb = b["pairs"].get(c, {}).get(kind, {}).get("index_all") or []
+                    if len(la) == len(PAIR_LAGS) == len(lb):          # 뒤처짐마다의 keep − perm(서술 · 다시 재기용)
+                        row[c][kind]["by_lag"] = {str(g): {"d_index": la[i] - lb[i]} for i, g in enumerate(PAIR_LAGS)}
             d.append(row)
         if d:
             out["listen_keep_minus_perm"] = summarize(d)
@@ -649,6 +702,8 @@ def main(argv=None) -> int:
     ap.add_argument("--shift-min", type=int, default=100)
     ap.add_argument("--arms", default="keep,perm")
     ap.add_argument("--awake-only", action="store_true", help="잠든 스텝을 빼고 센다(둘 다 깬 스텝과 그 앞 스텝만)")
+    ap.add_argument("--far-window", choices=("match", "overlap"), default="match",
+                    help="먼 쌍을 재는 창: match 곁 쌍의 가림을 빌려 같은 길이로(기본) · overlap 겹친 구간 전부(옛 꼴)")
     ap.add_argument("--json", type=Path)
     a = ap.parse_args(argv)
     global AWAKE_ONLY
@@ -658,7 +713,7 @@ def main(argv=None) -> int:
     for r in range(a.reps):
         for arm in arms:
             rep = run_rep(a.ckpt, a.seed + r, arm, a.steps, a.burn, a.min_len, a.min_pair, a.max_agents, a.max_pairs,
-                          a.max_records, a.shift_min)
+                          a.max_records, a.shift_min, a.far_window)
             reps.append(rep)
             w0, p0 = rep["within"].get("0", {}), rep["pairs"].get("0", {})
             print(f"판 {r} 팔 {arm}: 개체 {rep['pop']} 기록 {rep['rec_mb']:.0f}MB 걸린 시간 {rep['t_total_s']:.0f}s · "
@@ -686,6 +741,9 @@ def main(argv=None) -> int:
             ix = p.get("delta", {}).get("index", {})
             if "mean" in ix:
                 line += f" · 때 맞춤 지수(Δ) {ix['mean']:+.4f} ± {ix['sd']:.4f} ({'가름' if ix['split'] else '못 가름'})"
+            mf = p.get("delta", {}).get("index_minus_far", {})
+            if "mean" in mf:
+                line += f" · 지수 − 먼 쌍 {mf['mean']:+.4f} ± {mf['sd']:.4f} ({'가름' if mf['split'] else '못 가름'}, {mf['pos']}/{mf['n']} 양)"
             print(line)
     return 0
 
