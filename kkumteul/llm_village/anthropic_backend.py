@@ -59,7 +59,14 @@ class AnthropicBackend:
 
     def ask(self, req):
         output_config = {"effort": self.effort}
-        if req.options is not None:
+        fields = getattr(req, "fields", None)
+        if fields is not None:                 # 여러 칸 — 고를 칸은 enum, 글 칸은 string
+            output_config["format"] = {"type": "json_schema", "schema": {
+                "type": "object",
+                "properties": {k: {"type": "string", **({"enum": list(v)} if v else {})}
+                               for k, v in fields.items()},
+                "required": list(fields), "additionalProperties": False}}
+        elif req.options is not None:
             output_config["format"] = {"type": "json_schema", "schema": {
                 "type": "object",
                 "properties": {"choice": {"type": "string", "enum": list(req.options)}},
@@ -73,6 +80,11 @@ class AnthropicBackend:
         thinking = "\n".join(b.thinking for b in resp.content if b.type == "thinking")
         if resp.stop_reason in ("refusal", "max_tokens"):
             text = ""                      # 무효 답으로 센다(엔진이 다시 묻지 않는다)
+        elif fields is not None:
+            try:
+                text = text if isinstance(json.loads(text), dict) else ""
+            except ValueError:
+                text = ""
         elif req.options is not None:
             try:
                 text = json.loads(text)["choice"]

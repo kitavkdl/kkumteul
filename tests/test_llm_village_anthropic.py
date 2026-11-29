@@ -113,3 +113,30 @@ def test_the_sdk_does_not_send_again_on_its_own(monkeypatch):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "not-a-real-key")
     c = AnthropicBackend("claude-haiku-5-5", effort="low").client
     assert c.max_retries == 0 and c.timeout == MODEL_TIMEOUT_S
+
+
+FIELDS = Request("seam-day", "지시문", "오늘", None, {"agent": 1},
+                 fields={"움직임": ["머문다", "동"], "바구니": ["붉은빛", "흰빛"],
+                         "말": None, "공책": None})
+
+
+def test_fields_request_asks_for_one_object_with_every_field():
+    body = json.dumps({"움직임": "동", "바구니": "흰빛", "말": "", "공책": "글"},
+                      ensure_ascii=False)
+    c = FakeClient(body)
+    rep = AnthropicBackend("claude-haiku-5-5", effort="low", client=c).ask(FIELDS)
+    fmt = c.calls[0]["output_config"]["format"]
+    schema = fmt["schema"]
+    assert fmt["type"] == "json_schema" and schema["additionalProperties"] is False
+    assert schema["required"] == ["움직임", "바구니", "말", "공책"]
+    assert schema["properties"]["움직임"] == {"type": "string", "enum": ["머문다", "동"]}
+    assert schema["properties"]["말"] == {"type": "string"}      # 길이 제한은 못 건다
+    assert "info" not in json.dumps(c.calls[0], ensure_ascii=False)
+    assert json.loads(rep.text)["바구니"] == "흰빛"               # 엔진이 읽는 꼴 그대로
+
+
+@pytest.mark.parametrize("text,stop", [("{깨진", "end_turn"), ("[1]", "end_turn"),
+                                       ("{}", "refusal"), ("{}", "max_tokens")])
+def test_fields_answer_that_is_not_an_object_or_was_cut_becomes_invalid(text, stop):
+    c = FakeClient(text, stop_reason=stop)
+    assert AnthropicBackend("claude-haiku-5-5", effort="low", client=c).ask(FIELDS).text == ""
