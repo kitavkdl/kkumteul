@@ -325,6 +325,8 @@ def main(argv=None) -> int:
     p.add_argument("--json", type=Path)
     p.set_defaults(fn=cmd_probe)
     a = ap.parse_args(argv)
+    if getattr(a, "cost", 0.0) < 0:
+        ap.error("--cost는 0 이상이어야 한다(음수면 에너지가 생긴다)")
     return a.fn(a)
 
 
