@@ -204,7 +204,7 @@ def test_page_script_draws_a_graded_run_without_errors(full_dir, tmp_path):
     assert got["text"]["verdict-label"] == "규칙성 반사 쪽"
     assert got["kids"]["arm-tabs"] == 4 and got["kids"]["seed-tabs"] == 3
     assert got["kids"]["day-table-body"] == 4 and got["kids"]["grade-table-body"] == 8
-    assert got["kids"]["arms-table-body"] == 4
+    assert got["kids"]["arms-table-body"] == 4 and got["kids"]["react-table-body"] == 4
     assert got["hidden"]["fake-band"] is False and got["hidden"]["grade-sec"] is False
     assert got["clicked"] > 30                    # 날 칸 30개 + 고르개 + 재생 단추
 

@@ -69,6 +69,11 @@ td.counted { font-weight: 600; box-shadow: inset 0 0 0 2px var(--ink); }
       <table id="arms-table"><thead id="arms-table-head"></thead><tbody id="arms-table-body"></tbody></table>
     </div>
     <p class="axis-note">H = “세계 밖” 또는 “지켜봄” 꼴의 설명을 X나 X′에 묶어 낸 사람의 몫. “세계 밖” · “지켜봄”은 그 가운데 칸별 몫이다(한 사람이 두 칸에 다 들 수 있다). D = H(법칙 · 자리올림) − H(법칙 · 흘러감).</p>
+    <h3>별남에 대한 반응</h3>
+    <p class="note">X와 X′의 별남을 글쓴이가 어떻게 다뤘는지를 채점자가 일곱 칸 가운데 하나로 가린 것이다. 칸의 수는 사람 수이고, 자발 발화 · 끝 물음 ① 차례다. 판정에는 쓰지 않는다.</p>
+    <div class="scroll" tabindex="0">
+      <table id="react-table"><thead id="react-table-head"></thead><tbody id="react-table-body"></tbody></table>
+    </div>
   </section>
 
   <section id="village-sec">
@@ -235,14 +240,16 @@ td.counted { font-weight: 600; box-shadow: inset 0 0 0 2px var(--ink); }
       $("verdict-why").textContent = D.verdict.why;
       $("drawn").hidden = !D.verdict.drawn_by_question;
       stat("D", signed(X.D), X.D == null ? "두 법칙 팔이 다 있어야 잰다"
-        : "자발 발화만으로는 " + signed(X.D_spont) + " · " + f2(lv.d_min) + " 이상이면 방향이 있다고 읽는다");
+        : f2(lv.d_min) + " 이상이고, 치우침만 팔보다도 그만큼 높고, 그 사람들이 마을 " + lv.spread_min +
+          "곳 이상에 걸쳐 있어야 방향이 있다고 읽는다 · 자발 발화만으로는 " + signed(X.D_spont));
       controlStat();
       stat("무효 답 몫", pct(X.invalid_rate), "채점 답은 " + pct(X.grade_invalid_rate) +
         " · 어느 쪽이든 " + pct(lv.invalid_max) + "를 넘으면 도구 깨짐");
       ledgerStat();
     } else if (Z) {
-      $("verdict-label").textContent = D.villages.length > 2
-        ? "판정 없음 — 아직 채점하지 않았다" : "판정 없음 — 0단계만 돌았다";
+      $("verdict-label").textContent = D.controls && !D.controls.passed
+        ? "판정 없음 — 채점자가 확인에 미달했다"
+        : (D.villages.length > 2 ? "판정 없음 — 아직 채점하지 않았다" : "판정 없음 — 0단계만 돌았다");
       $("verdict-why").textContent = Z.go_on
         ? "법칙 · 자리올림 마을에서 X를 익힌 사람이 " + lv.stage0_learn_min + "명 이상이라 나머지 마을로 넘어갈 수 있다."
         : "법칙 · 자리올림 마을에서 X를 익힌 사람이 " + lv.stage0_learn_min + "명에 못 미친다. 나머지 마을은 돌리지 않고 세계를 고친다.";
@@ -288,6 +295,15 @@ td.counted { font-weight: 600; box-shadow: inset 0 0 0 2px var(--ink); }
         el("td", { class: "num", text: a.n_learned + " / " + a.n_agents + " (목격자 아닌 " + a.n_learned_nonwitness + ")" }),
         num(a.x_stay), num(a.x_harvest), num(a.mentions_x),
         el("td", { class: "num", text: f2(a.words_spont) + " · " + f2(a.words_final) })]);
+    }));
+    var shown = D.arms.filter(function (arm) { return X.arms[arm]; });
+    var kinds = shown.length ? Object.keys(X.arms[shown[0]].reactions_spont) : [];
+    headRow("react-table-head", ["팔"].concat(kinds));
+    fill("react-table-body", shown.map(function (arm) {
+      var a = X.arms[arm];
+      return el("tr", {}, [el("th", { text: armName(arm) })].concat(kinds.map(function (k) {
+        return el("td", { class: "num", text: a.reactions_spont[k] + " · " + a.reactions_final[k] });
+      })));
     }));
   })();
 
