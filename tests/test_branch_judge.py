@@ -307,3 +307,82 @@ def test_anti_narrow_keeps_the_written_verdicts_when_they_did_not_pass():
     got = bj.anti_narrow("가를 수 없음", "들어서", _probes(PLAY_SHARE, [-0.09, -0.08]))   # 가)가 안 서도 ⓐ는 적는다
     assert got["name"] == "가를 수 없음" and got["inherit"]["ok"] is False
     assert got["b_name"] == "물려받은 듣기(놀이가 키운 것이 아님)"
+
+
+# ---- P37 통째인가 가려서인가(button-whole) ----
+NEG = [-0.060, -0.055, -0.062, -0.058, -0.061, -0.057]      # 대조의 끼니 반응(음으로 갈림)
+ZERO = [0.004, -0.003, 0.002, -0.004, 0.003, -0.002]
+
+
+def _whole(nb, ib, nc=NEG, ic=ZERO, **kw):
+    pairs = ("B-a", "B-b")
+    return bj.button_whole({k: nb for k in pairs}, {k: nc for k in pairs}, {k: ib for k in pairs},
+                           {k: ic for k in pairs}, **kw)
+
+
+def test_button_whole_names_wholesale_when_real_meals_slow_less_in_both_pairs():
+    out = _whole(_shift(NEG, 0.04), ZERO)
+    assert out["verdict"] == "통째 쪽"
+    assert out["dN"]["B-a"]["mean"] > 0 and out["dN"]["B-a"]["distinct"]
+
+
+def test_button_whole_needs_both_pairs():
+    out = bj.button_whole({"B-a": _shift(NEG, 0.04), "B-b": NEG[::-1]}, {"B-a": NEG, "B-b": NEG},
+                          {"B-a": ZERO, "B-b": ZERO}, {"B-a": ZERO, "B-b": ZERO})
+    assert out["verdict"] == "가를 수 없음"
+
+
+def test_button_whole_names_selective_when_only_the_interaction_moves():
+    out = _whole(NEG, _shift(ZERO, -0.05))
+    assert out["verdict"] == "가려서 쪽"
+    assert _whole(_shift(NEG, 0.04), _shift(ZERO, -0.05))["verdict"] == "통째로 줄고 그 위에 가린다"
+
+
+def test_button_whole_reads_the_opposite_directions_by_their_own_names():
+    assert _whole(_shift(NEG, -0.04), ZERO)["verdict"] == "진짜 끼니에는 더 느려진다"
+    assert _whole(NEG, _shift(ZERO, 0.05))["verdict"] == "가린다(방향 반대)"
+
+
+def test_button_whole_refuses_when_the_control_meal_response_does_not_stand():
+    out = _whole(_shift(ZERO, 0.04), ZERO, nc=ZERO)
+    assert out["verdict"] == "가를 수 없음(대조의 끼니 반응이 안 섬)"
+    pos = _whole(_shift(NEG, 0.2), ZERO, nc=_shift(NEG, 0.12))        # 대조의 반응이 양으로 갈려도 안 선 것
+    assert pos["verdict"] == "가를 수 없음(대조의 끼니 반응이 안 섬)"
+
+
+def test_button_whole_scope_narrows_by_natural_meals():
+    dn = [-0.050, -0.047, -0.052, -0.049, -0.051, -0.048]
+    both = _whole(_shift(NEG, 0.04), ZERO, nat_b={k: _shift(dn, 0.03) for k in ("B-a", "B-b")},
+                  nat_c={k: dn for k in ("B-a", "B-b")})
+    assert both["scope"] == "심은 끼니와 자연 끼니 모두에서"
+    only = _whole(_shift(NEG, 0.04), ZERO, nat_b={k: dn[::-1] for k in ("B-a", "B-b")},
+                  nat_c={k: dn for k in ("B-a", "B-b")})
+    assert only["scope"] == "심은 끼니에서만: 자연 끼니 앞뒤로는 대조와 못 가른다"
+    flat = _whole(_shift(NEG, 0.04), ZERO, nat_b={k: ZERO for k in ("B-a", "B-b")},
+                  nat_c={k: ZERO for k in ("B-a", "B-b")})
+    assert flat["scope"] == "심은 끼니에서(자연 끼니 잣대는 안 섬)"
+    assert "scope" not in _whole(_shift(NEG, 0.04), ZERO)               # 자연 끼니 자료가 없으면 범위를 안 붙인다
+    assert "scope" not in _whole(NEG, ZERO, nat_b={k: dn for k in ("B-a", "B-b")}, nat_c={k: dn for k in ("B-a", "B-b")})
+
+
+def test_cmd_button_whole_reads_the_folder(tmp_path, capsys):
+    def mir(n, i, f):
+        row = {"NvC": bj.stat(n), "I": bj.stat(i), "FvC": bj.stat(f)}
+        return {"summary": {"thrust@1": row}, "reps": [{"seed": 9600 + k} for k in range(6)]}
+
+    def nat(d):
+        return {"summary": {"D": bj.stat(d), "R": bj.stat(d)}, "reps": [{"seed": 9800 + k} for k in range(6)]}
+
+    dn = [-0.050, -0.047, -0.052, -0.049, -0.051, -0.048]
+    for name in ("B-a", "B-b"):
+        (tmp_path / f"miracle-{name}.json").write_text(json.dumps(mir(_shift(NEG, 0.04), ZERO, ZERO)))
+        (tmp_path / f"natural-{name}.json").write_text(json.dumps(nat(_shift(dn, 0.03))))
+    for name in ("C-a", "C-b"):
+        (tmp_path / f"miracle-{name}.json").write_text(json.dumps(mir(NEG, ZERO, NEG)))
+        (tmp_path / f"natural-{name}.json").write_text(json.dumps(nat(dn)))
+    out_json = tmp_path / "judge.json"
+    assert bj.main(["button-whole", str(tmp_path), "--json", str(out_json)]) == 0
+    got = json.loads(out_json.read_text())
+    assert got["verdict"] == "통째 쪽" and got["scope"] == "심은 끼니와 자연 끼니 모두에서"
+    assert got["dF"]["B-a"]["mean"] > 0
+    assert "통째 쪽" in capsys.readouterr().out

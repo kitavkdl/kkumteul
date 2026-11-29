@@ -1,12 +1,15 @@
 """진화 갈래 판정 — 실행 전에 적어 둔 기준을 그대로 셈한다(시뮬레이션 없음, 결과 파일만 읽음).
 
     python wayfinder/stage2-4/branch_judge.py button runs/button-evo
+    python wayfinder/stage2-4/branch_judge.py button-whole runs/button-ext/whole
     python wayfinder/stage2-4/branch_judge.py convention runs/convention
     python wayfinder/stage2-4/branch_judge.py convention2 runs/convention2
     python wayfinder/stage2-4/branch_judge.py convention-anti runs/convention-anti
 
 button     P37 둘째 계단. 갈래 B-a·C-a·B-b·C-b의 `probe-<갈래>.json`(button_probe)과
            `miracle-<갈래>.json`(miracle_probe)을 읽어 가) 끌림이 줄었나 나) 가려서 불신하나 다) 값(서술).
+button-whole P37 통째인가 가려서인가. 폴더의 `miracle-<갈래>.json`(새 씨앗 · 회차 30)에서 사건 뒤 1스텝 추력의 짝 차
+           ΔN · ΔI(B − C)로 이름을 내고, `natural-<갈래>.json`(meal_response)이 있으면 범위를 좁힌다.
 convention P20 관습 첫 계단. 갈래 K-0..K-7·F-0·F-1의 `progress.jsonl`에서 가) 맞춤이 섰나 나) 임의인가,
            연장 규칙, 그리고 있으면 `probe-<갈래>.json`의 길(L·G·P·none).
 convention2 P20 관습 둘째 계단. 갈래 E-0..E-5·EF-0·EF-1의 `progress.jsonl`에서 가) 따르게 되나(M),
@@ -79,6 +82,102 @@ def button_b(i_distinct: dict, nvc_distinct: dict, i_mean: dict | None = None, n
     if all(nvc_distinct[k] for k in cs) and not any(nvc_distinct[k] for k in bs):
         return "통째로 불신"
     return "가를 수 없음"
+
+
+# ---------- P37 통째인가 가려서인가 ----------
+def _all(pairs: dict, sign: int) -> bool:
+    return all(p["distinct"] and p["mean"] * sign > 0 for p in pairs.values())
+
+
+def button_whole(nvc_b: dict, nvc_c: dict, i_b: dict, i_c: dict, nat_b: dict | None = None,
+                 nat_c: dict | None = None) -> dict:
+    """짝 이름 → 탐침 씨앗 순서의 여섯 값(사건 뒤 1스텝 추력의 NvC · I, 자연 끼니의 D). 차는 모두 B − C.
+    대조 둘의 NvC가 음으로 갈려야 읽는다. ΔN이 두 짝 모두 양으로 갈리면 "통째 쪽", ΔI가 두 짝 모두 음으로 갈리면 "가려서 쪽".
+    자연 끼니 자료가 있고 이름에 통째가 들면 범위(scope)를 붙인다."""
+    dn = {k: stat(np.array(nvc_b[k]) - np.array(nvc_c[k])) for k in nvc_b}
+    di = {k: stat(np.array(i_b[k]) - np.array(i_c[k])) for k in i_b}
+    out = {"dN": dn, "dI": di, "nvc_c": {k: stat(v) for k, v in nvc_c.items()}}
+    if not _all(out["nvc_c"], -1):
+        out["verdict"] = "가를 수 없음(대조의 끼니 반응이 안 섬)"
+        return out
+    whole, sel = _all(dn, +1), _all(di, -1)
+    if whole and sel:
+        out["verdict"] = "통째로 줄고 그 위에 가린다"
+    elif whole:
+        out["verdict"] = "통째 쪽"
+    elif sel:
+        out["verdict"] = "가려서 쪽"
+    elif _all(dn, -1):
+        out["verdict"] = "진짜 끼니에는 더 느려진다"
+    elif _all(di, +1):
+        out["verdict"] = "가린다(방향 반대)"
+    else:
+        out["verdict"] = "가를 수 없음"
+    if nat_b is not None and nat_c is not None:
+        out["dD"] = {k: stat(np.array(nat_b[k]) - np.array(nat_c[k])) for k in nat_b}
+        out["nat_c"] = {k: stat(v) for k, v in nat_c.items()}
+        if whole:
+            if not _all(out["nat_c"], -1):
+                out["scope"] = "심은 끼니에서(자연 끼니 잣대는 안 섬)"
+            elif _all(out["dD"], +1):
+                out["scope"] = "심은 끼니와 자연 끼니 모두에서"
+            else:
+                out["scope"] = "심은 끼니에서만: 자연 끼니 앞뒤로는 대조와 못 가른다"
+    return out
+
+
+def cmd_button_whole(a) -> int:
+    names = [n for pair in BUTTON_PAIRS for n in pair]
+    mir = {n: json.loads((a.dir / f"miracle-{n}.json").read_text()) for n in names}
+    seeds = {n: [r["seed"] for r in mir[n]["reps"]] for n in names}
+    if len({tuple(v) for v in seeds.values()}) != 1:
+        print(f"심은 끼니 탐침의 씨앗이 갈래마다 다르다: {seeds}", file=sys.stderr)
+        return 2
+    t = {n: mir[n]["summary"]["thrust@1"] for n in names}
+    per = lambda key: ({b: t[b][key]["per_rep"] for b, _ in BUTTON_PAIRS}, {b: t[c][key]["per_rep"] for b, c in BUTTON_PAIRS})
+    nat_b = nat_c = None
+    nat = {n: a.dir / f"natural-{n}.json" for n in names}
+    if all(p.exists() for p in nat.values()):
+        nj = {n: json.loads(nat[n].read_text()) for n in names}
+        nseeds = {n: [r["seed"] for r in nj[n]["reps"]] for n in names}
+        if len({tuple(v) for v in nseeds.values()}) != 1:
+            print(f"자연 끼니 탐침의 씨앗이 갈래마다 다르다: {nseeds}", file=sys.stderr)
+            return 2
+        nat_b = {b: nj[b]["summary"]["D"]["per_rep"] for b, _ in BUTTON_PAIRS}
+        nat_c = {b: nj[c]["summary"]["D"]["per_rep"] for b, c in BUTTON_PAIRS}
+    out = button_whole(*per("NvC"), *per("I"), nat_b, nat_c)
+    fb, fc = per("FvC")
+    out["dF"] = {k: stat(np.array(fb[k]) - np.array(fc[k])) for k in fb}
+    out["seeds"] = seeds[names[0]]
+    out["by_branch"] = {n: {key: {q: t[n][key][q] for q in ("mean", "sd", "distinct")} for key in ("NvC", "FvC", "I", "MvC")
+                            if key in t[n]} for n in names}
+    print("나′) 사건 뒤 1스텝 추력(심은 끼니)")
+    for n in names:
+        row = out["by_branch"][n]
+        print("   " + n + ": " + " · ".join(f"{key} {v['mean']:+.4f} ± {v['sd']:.4f}{' 구별' if v['distinct'] else ''}"
+                                             for key, v in row.items()))
+    for label, key in (("ΔN", "dN"), ("ΔI", "dI"), ("ΔF(서술)", "dF")):
+        for b, c in BUTTON_PAIRS:
+            p = out[key][b]
+            print(f"   {label}({b} − {c}) {p['mean']:+.4f} ± {p['sd']:.4f} (|평균|/sd {ratio(p['mean'], p['sd']):.1f}배)")
+    if "dD" in out:
+        print("자연 끼니 앞뒤의 추력 변화 D")
+        for n in names:
+            d = nj[n]["summary"]["D"]
+            r = nj[n]["summary"]["R"]
+            print(f"   {n}: D {d['mean']:+.4f} ± {d['sd']:.4f}{' 구별' if d['distinct'] else ''} · "
+                  f"R {r['mean']:+.4f} ± {r['sd']:.4f}")
+        out["nat_by_branch"] = {n: {key: {q: nj[n]["summary"][key][q] for q in ("mean", "sd", "distinct")}
+                                    for key in nj[n]["summary"]} for n in names}
+        for b, c in BUTTON_PAIRS:
+            p = out["dD"][b]
+            print(f"   ΔD({b} − {c}) {p['mean']:+.4f} ± {p['sd']:.4f} (|평균|/sd {ratio(p['mean'], p['sd']):.1f}배)")
+    else:
+        print("자연 끼니 json 없음 — 범위는 안 붙임")
+    print(f"   판정 나′: {out['verdict']}" + (f" — {out['scope']}" if "scope" in out else ""))
+    if a.json:
+        a.json.write_text(json.dumps(out, ensure_ascii=False, indent=1))
+    return 0
 
 
 def _s_arm(probe: dict) -> dict:
@@ -490,12 +589,12 @@ def cmd_convention_anti(a) -> int:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for name in ("button", "convention", "convention2", "convention-anti"):
+    for name in ("button", "button-whole", "convention", "convention2", "convention-anti"):
         p = sub.add_parser(name)
         p.add_argument("dir", type=Path)
         p.add_argument("--json", type=Path)
     a = ap.parse_args(argv)
-    return {"button": cmd_button, "convention": cmd_convention, "convention2": cmd_convention2,
+    return {"button": cmd_button, "button-whole": cmd_button_whole, "convention": cmd_convention, "convention2": cmd_convention2,
             "convention-anti": cmd_convention_anti}[a.cmd](a)
 
 
