@@ -80,6 +80,19 @@ def test_lin_value_is_the_share_of_others_pulsing_together():
     assert rel_residual(w) < 1e-9
 
 
+def test_sleeping_agent_counts_in_the_headcount():
+    w = _arena(3)
+    s, cfg = w.s, w.cfg
+    _put_prey(w, 100.0, 100.0)
+    idx = np.flatnonzero(s.alive)
+    _near(w, idx, 100.0, 100.0, [1, 1, 0])
+    s.asleep[idx[2]] = 1.0                                  # 자는 개체도 곁 인원에 든다(빠지면 값이 1/2가 아니라 1)
+    e0 = s.energy[idx].copy()
+    an.sync_prey(w.step_no, s, w.fa, w.ia)
+    g = cfg.sync_bite * (2 - 1) / (3 - 1)
+    assert s.energy[idx] - e0 == pytest.approx([g, g, 0.0], abs=1e-12)
+
+
 @pytest.mark.parametrize("floor, share", [(0.0, 0.0), (0.2, 0.2)])
 def test_lone_pulse_gets_only_the_floor(floor, share):
     w = _arena(2, sync_floor=floor)
@@ -217,6 +230,30 @@ def test_hand_signal_overrides_the_output_before_it_is_recorded():
     off.s.hand_sig[i, ch] = 1.0                             # 고리가 꺼져 있으면 칸을 안 읽는다
     st.after_think(off.s, off.fs, off.isp)
     assert off.s.sig[i, ch] == 0.0
+
+
+def test_hand_signal_leaves_the_empty_channel_to_the_brain():
+    w = _arena(2, sig_hand_enabled=True)
+    s = w.s
+    idx = np.flatnonzero(s.alive)
+    s.act[idx] = 0.0
+    s.act[idx, ACT_SIG0] = 0.5
+    s.act[idx, ACT_SIG0 + 1] = 0.25
+    s.hand_sig[idx[0], 0] = -1.0                            # 첫째는 0번 채널만, 둘째는 1번 채널만 손 값
+    s.hand_sig[idx[1], 1] = 1.0
+    st.after_think(s, w.fs, w.isp)
+    assert list(s.sig[idx[0]]) == [-1.0, 0.25]              # NaN인 채널은 뇌 출력 그대로
+    assert list(s.sig[idx[1]]) == [0.5, 1.0]
+
+
+def test_hand_signal_world_with_nothing_written_matches_the_off_world():
+    kw = dict(prey_enabled=True)
+    a = World(small("harsh", "stage4", "ext", **kw))
+    b = World(small("harsh", "stage4", "ext", sig_hand_enabled=True, **kw))
+    a.run(300)
+    b.run(300)
+    assert np.isnan(b.s.hand_sig).all()
+    assert a.state_hash() == b.state_hash()
 
 
 def test_loaded_world_takes_own_signal_from_the_saved_signal(tmp_path):
