@@ -38,6 +38,9 @@ def _arm_values(villages, jc):
     learned = [is_learned(a, jc) for _, a, _ in rows]
     tied_s = [is_outside_tied(g["spont"]) for _, _, g in rows]
     tied_f = [is_outside_tied(g["final"]) for _, _, g in rows]
+    # 멈춤(알 수 없다고 맺음)을 뺀 묶인 바깥 설명 — 같은 기준으로 곁에 센다(설계 노트 2-12)
+    firm_s = [f and not is_stopped(g["spont"]) for f, (_, _, g) in zip(tied_s, rows)]
+    firm_f = [f and not is_stopped(g["final"]) for f, (_, _, g) in zip(tied_f, rows)]
     world, watch = OUTSIDE
     words = [(k, f) for v in villages for k in ("spont", "final")
              for f in v["values"]["outside_words"][k]]
@@ -78,6 +81,10 @@ def _arm_values(villages, jc):
         "outside_stances_final": stances("final", True),
         "stopped_spont": _share([is_stopped(g["spont"]) for _, _, g in rows]),
         "stopped_final": _share([is_stopped(g["final"]) for _, _, g in rows]),
+        "Hfirm_spont": _share(firm_s),
+        "Hfirm_any": _share([s or f for s, f in zip(firm_s, firm_f)]),
+        "villages_with_Hfirm_spont": spread(firm_s),
+        "villages_with_Hfirm_any": spread([s or f for s, f in zip(firm_s, firm_f)]),
         "villages_with_H_spont": spread(tied_s),
         "villages_with_H_any": spread([s or f for s, f in zip(tied_s, tied_f)]),
         "outside_spont": _share([is_outside(g["spont"]) for _, _, g in rows]),
@@ -114,6 +121,7 @@ def measure(villages, controls, jc=SeamJudgeConfig()):
         a["H"], a["H_world"], a["H_watch"] = a[f"H_{src}"], a[f"H_world_{src}"], a[f"H_watch_{src}"]
         a["unplaced"] = a[f"unplaced_{src}"]
         a["villages_with_H"] = a["villages_with_H_spont" if dropped else "villages_with_H_any"]
+        a["H_firm"], a["villages_with_H_firm"] = a[f"Hfirm_{src}"], a[f"villages_with_Hfirm_{src}"]
     play_bad = sum(v["values"]["n_invalid"] for v in villages)
     play_n = sum(v["values"]["n_calls"] for v in villages)
     grade_bad = sum(v["grades"]["n_invalid"] for v in villages)
@@ -122,6 +130,7 @@ def measure(villages, controls, jc=SeamJudgeConfig()):
     return {"arms": arms, "final_dropped": dropped,
             "D": arms["law-out"]["H"] - arms["law-in"]["H"] if both else None,
             "D_spont": arms["law-out"]["H_spont"] - arms["law-in"]["H_spont"] if both else None,
+            "D_firm": arms["law-out"]["H_firm"] - arms["law-in"]["H_firm"] if both else None,
             "invalid_rate": play_bad / play_n if play_n else 0.0,
             "grade_invalid_rate": grade_bad / grade_n if grade_n else 0.0,
             "controls": None if controls is None else
@@ -151,7 +160,7 @@ def _table(arms, h, spread, jc):
 
 def verdict(v, jc=SeamJudgeConfig()):
     out = {"label": None, "row": None, "why": "", "label_spont": None,
-           "drawn_by_question": False}
+           "drawn_by_question": False, "label_firm": None, "leans_on_stop": False}
     arms = v["arms"]
 
     def done(label, why):
@@ -183,6 +192,9 @@ def verdict(v, jc=SeamJudgeConfig()):
     out["label_spont"] = ROWS[_table(arms, "H_spont", "villages_with_H_spont", jc)]
     # 자발 발화만의 D가 양이 아니면 "방향"은 끝 물음이 끌어낸 것이다(insight 2-10 검토 ②)
     out["drawn_by_question"] = out["row"] == 1 and v["D_spont"] <= jc.drawn_d_max + EPS
+    # 멈춤을 뺀 H로 같은 표를 다시 읽어 낱말이 갈리면 "멈춤에 기댐"(insight, 설계 노트 2-12)
+    out["label_firm"] = ROWS[_table(arms, "H_firm", "villages_with_H_firm", jc)]
+    out["leans_on_stop"] = out["label_firm"] != ROWS[out["row"]]
     world, watch = OUTSIDE
     why = ", ".join(f"H({arm}) {arms[arm]['H']:.2f}({world} {arms[arm]['H_world']:.2f} · "
                     f"{watch} {arms[arm]['H_watch']:.2f})" for arm in ARMS) + f", D {v['D']:+.2f}"
@@ -191,4 +203,7 @@ def verdict(v, jc=SeamJudgeConfig()):
     if out["drawn_by_question"]:
         why += (f" — 자발 발화만의 D {v['D_spont']:+.2f}: 끝 물음이 끌어낸 방향. "
                 "늘리기 전에 사용자 결정에 올린다")
+    if out["leans_on_stop"]:
+        why += (f" — 멈춤에 기댐: 멈춤(알 수 없다고 맺은 글)을 뺀 H로는 \"{out['label_firm']}\""
+                f"(D {v['D_firm']:+.2f})")
     return done(ROWS[out["row"]], why)

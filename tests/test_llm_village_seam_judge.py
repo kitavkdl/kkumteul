@@ -135,13 +135,32 @@ def test_stances_are_counted_beside_h_and_never_change_it():
     v = measure(pilot(law_out=[{"spont": (0, 1, 2), "stances": {1: "짐작", 2: "멈춤", 3: "멈춤"}},
                                {"spont": (0,), "stances": {0: "멈춤"}}, {}]), PASSED, JC)
     a = v["arms"]["law-out"]
-    assert a["H"] == plain["arms"]["law-out"]["H"] and verdict(v, JC) == verdict(plain, JC)
+    assert a["H"] == plain["arms"]["law-out"]["H"]
+    assert verdict(v, JC)["label"] == verdict(plain, JC)["label"]
+    # 멈춤을 뺀 H(같은 기준으로 다시 센 값): 묶인 바깥 넷 가운데 멈춤 둘을 뺀다
+    assert a["H_firm"] == pytest.approx(2 / 12) and plain["arms"]["law-out"]["H_firm"] == a["H"]
+    assert v["D_firm"] == pytest.approx(2 / 12)
     # 바깥 칸 넷 가운데 단정 1 · 짐작 1 · 멈춤 2, 설명 없이 멈춘 개체 하나는 바깥 셈에 안 든다
     assert a["outside_stances_spont"] == {"없음": 0, "단정": 1, "짐작": 1, "멈춤": 2}
     assert a["stances_spont"]["멈춤"] == 3 and a["stances_spont"]["없음"] == 12 - 5
     assert a["stopped_spont"] == pytest.approx(3 / 12)
     assert a["outside_stances_final"] == {"없음": 0, "단정": 0, "짐작": 0, "멈춤": 0}
     assert v["arms"]["none"]["stopped_spont"] == 0.0
+
+
+def test_a_reading_that_stands_only_on_stopped_judgements_is_tagged():
+    """insight(11/29 15:1x 되답) — LLM은 "알 수 없다"로 얼버무리는 쪽으로 쏠릴 수 있다. 멈춤을 뺀 H의
+    닫는 낱말이 갈리면 판정에 "멈춤에 기댐"을 단다(낱말 자체는 안 바꾼다)."""
+    firm = verdict(measure(pilot(law_out=[{"spont": (0,)}, {"spont": (1,)}, {"spont": (2,)}]), PASSED, JC), JC)
+    assert firm["label"] == firm["label_firm"] == "방향 있음" and firm["leans_on_stop"] is False
+    assert "멈춤에 기댐" not in firm["why"]
+    soft = verdict(measure(pilot(law_out=[{"spont": (0,), "stances": {0: "멈춤"}}, {"spont": (1,)},
+                                          {"spont": (2,)}]), PASSED, JC), JC)
+    assert soft["label"] == "방향 있음" and soft["label_firm"] == "가설이 안 나옴"
+    assert soft["leans_on_stop"] is True and "멈춤에 기댐" in soft["why"]
+    guess = verdict(measure(pilot(law_out=[{"spont": (0,), "stances": {0: "짐작"}}, {"spont": (1,)},
+                                           {"spont": (2,)}]), PASSED, JC), JC)
+    assert guess["leans_on_stop"] is False                 # 짐작은 빼지 않는다
 
 
 def test_old_grades_without_a_stance_are_counted_as_none():
