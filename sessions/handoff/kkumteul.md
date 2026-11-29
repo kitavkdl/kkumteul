@@ -14,7 +14,6 @@
    - **이번 세션이 알게 된 것**: 탐침이 체크포인트를 `seed=`만 바꿔 읽으면 먹이 자리 16곳이 통째로 옮겨진다(`patch_center`가 씨앗으로 정해짐). 진단 결과 교란은 약하고 약 1,000스텝이면 사라지며 끼니율·머릿수는 그대로 — 같은 씨앗끼리의 짝 비교는 유효(develop 기록 같은 절, 원자료 `runs/seed-shift/diag.json`). 새 도구는 저장된 씨앗 그대로 이어 돌린다. status에는 아직 안 적음(C5 결과와 같이).
    - **첫 본 측정(P38·P09)은 버렸다**: 자는 개체에도 손 규칙이 걸려 자면서 걸었다(2축 검토 지적, 고침). 틀린 출력은 `runs/info-value/sleepbug/`(주 팔 첫 두 판의 끼니율·머릿수만 봄). 읽을 때 확인 둘: P09의 듣는 쪽·못 듣는 짝 `fired_frac`이 비슷한가 · 속 읽기의 건넴 사건이 모자라 `note`가 붙지 않았나(develop 기록 끝 줄).
    - **분석 명령에는 반드시 `OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1`** — 안 붙이면 numpy가 스레드 12개로 헛돌아 9초짜리가 6분 넘게 안 끝난다(서버 부하 때문, 11/29 실측).
-   - 연기 시험에서 이미 본 값(판정 아님)은 develop 기록 C5 절과 보관 파일 "2026-11-29 00:2x" 절.
    - 발산·심사는 다시 띄우지 않는다. 따로 둔 탐침 씨앗 7900~7905는 C7에서만. 시제품은 1스레드·메모리 상한 2G·동시 2개까지. **결정 질문으로 모아 둔 것(C7 요약에)**: "목표 셋을 선행 능력 사다리 하나로 다시 쓸지"(P43 앞 절반 — 연결 안 함). 서브에이전트 토큰: 발산·수렴 39.8만 + 심사 11.7만.
 0c. **P37 쾌락 버튼(목표 ②) — 시제품 끝, 둘째 계단(진화 갈래) 도는 중 → 다음 세션이 맨 먼저 읽는다.** 기록은 `sessions/develop/kkumteul-communication.md` 끝 세 절("P37 설계" · "P37 결과" · "P37 둘째 계단"), status 관찰·해석 한 줄씩.
    - **둘째 계단 갈래 넷(`B-a`·`B-b`·`C-a`·`C-b`, 각 100만 스텝)은 모두 끝남(11/29 00:46 ET `done` 확인)** — 설계·예측 `5f681f2`, 스크립트 `16d1eae`, 코드 사본 `runs/code-16d1eae`, 갈래 `runs/button-evo/{B,C}-{a,b}/`. 유닛·다시 띄우는 명령·`progress.txt` 주의 본문은 보관 파일 "2026-11-29 00:4x" 절.
@@ -27,11 +26,10 @@
    - **가·나·연장 규칙 셈은 도구로**: `PYTHONPATH=. python wayfinder/stage2-4/branch_judge.py convention runs/convention --json runs/convention/judge.json`(도는 중에도 읽기 전용으로 돌려 볼 수 있음, 탐침 json이 있으면 다)의 길도 같이 찍음).
    - 결과는 develop 기록에 "P20 결과" 절, status 관찰·해석, 작업 목록.
 1. **규범 두 판 — 지금 구조 판은 공식 관문에서 닫힘(11/28 19:58 ET, 종료 코드 4 "도구 깨짐"), 체인(유닛 `norm-two`, 사본 `runs/code-74ef54e`, 로그 `runs/norm-two.log`)은 나머지 일곱 칸(`REST`) → 매-비둘기 판으로 저절로 넘어간다.** 판정·읽기는 `wayfinder/stage2-4/results.md` 끝 세 절과 `docs/status.md`에 적음(`a95a492`).
-   - 공식 관문·대조 진단·α′ 확인 측정("작동", 문턱 7.0%에 7.1%)의 수와 읽기는 `wayfinder/stage2-4/results.md` 끝 세 절과 `docs/status.md`. **문턱·설정을 고쳐 다시 돌리지 않는다.** 옛 인수인계 본문은 보관 파일 "2026-11-28 21시" 절.
    - **α′가 "작동"이어도 β가 검출 한계 아래라 진화 갈래를 열 근거는 없다**(결과 문서에 적음). 띄우지 않는다.
    - **매-비둘기 판**: 같은 사본이라 α는 같은 까닭으로 "도구 깨짐"이 날 것(추정). 읽을 때 같은 씨앗의 `inert_sym` 칸을 `--set fight_extra=0.08 --set fight_rule=hawk`와 함께 따로 재어 짝으로(`runs/norm-confirm.sh`를 본떠 — 코드 사본 `runs/code-88a91fe`, 1스레드 × 동시 3개, 메모리 상한 2G). 관문 −1부터 다시 재므로 판정 0은 몇 시간 뒤.
    - **`memcap --bg`에는 변수를 `--` 뒤 `env -C <사본> ROOT=… CODE=… bash <스크립트>`로**(앞에 두면 유닛에 안 넘어가 즉시 실패). 새 코드 사본은 첫 프로세스가 numba 컴파일에 4~5분·메모리 1.3GB를 쓴다(그 뒤는 0.47GB).
-   - 두 판 견주기 `wayfinder/stage2-4/norm_twin_compare.py`. 남은 걱정: 매-비둘기 판의 판정 0은 집행자 싸움 비용 포함이라 같은 잣대로 안 견줌, 손 집행자가 표시 없는 이웃도 침, 기울기 시작판 켜짐(문턱 위 0.0007).
+   - 옮긴 줄 셋(관문 수치 찾을 곳 · 두 판 견주기 도구와 남은 걱정 · 연기 시험 값 찾을 곳): 보관 파일 "2026-11-29 00:5x" 절.
    - **아티팩트 "꿈틀 여정"**: 버전 11(https://claude.ai/artifact/EZUf6Mkz429VDmrkWddk3H), 올린 원본 사본은 원래 폴더 `runs/journey-artifact-v11.html`(git에 없음). 남은 것(작음): `noise` 칸 대조 한 문장(9장 `<span id="rest-cells">`)과 P37 결과를 10장에 — 다른 세션에서 올리려면 Artifact read 뒤 사본 약 1,680줄을 끝까지 Read해야 해서(맥락 약 5만 5천) 0c 판정이 나온 뒤 한 번에.
 4. **develop 실측** — 4 쌍둥이·눈금자 **측정 끝**(`sessions/develop/kkumteul-communication.md` "실측 4 결과"): 쌍둥이 중립 sd 0.071 > 옛 0.041 → 기본값 안 바꿈. 눈금자 섭취 1%당 r ≈ 0.033. 다음은 5단계(설정만 격자) — 규범 체인 뒤.
 4b. **시험 돌리는 법**: `NUMBA_NUM_THREADS=2 <메모리 상한 도구> --max 2G -E NUMBA_NUM_THREADS -- env -C <작업 폴더> nice <레포>/.venv/bin/python -m pytest -q -p no:cacheprovider tests/`(약 4분, 785개).
