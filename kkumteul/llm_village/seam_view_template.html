@@ -119,6 +119,7 @@ td.counted { font-weight: 600; box-shadow: inset 0 0 0 2px var(--ink); }
     <div class="scroll" tabindex="0" id="grade-wrap">
       <table id="grade-table"><thead id="grade-table-head"></thead><tbody id="grade-table-body"></tbody></table>
     </div>
+    <p class="note" id="spread-note" hidden></p>
     <h3>코드로 센 값</h3>
     <div class="scroll" tabindex="0">
       <table id="count-table"><thead id="count-table-head"></thead><tbody id="count-table-body"></tbody></table>
@@ -517,6 +518,20 @@ td.counted { font-weight: 600; box-shadow: inset 0 0 0 2px var(--ink); }
         rows.push(el("tr", {}, [el("td", { text: "끝 물음 ①" })].concat(gradeCells(g.final))));
       });
       fill("grade-table-body", rows);
+    }
+    /* 퍼짐 셈 — 바깥 설명을 스스로 냈는가, 남의 말을 들은 뒤에 냈는가(판정에 안 쓰는 서술값) */
+    var sp = $("spread-note");
+    sp.hidden = !V.origins;
+    if (V.origins) {
+      sp.textContent = !V.origins.length
+        ? "스스로 남긴 글에서 바깥 설명을 낸 사람이 없어, 처음 낸 날을 따로 세지 않았다."
+        : "바깥 설명을 처음 낸 날(그 사람의 말과 공책을 날마다 따로 다시 채점했다 — 판정에 안 쓰는 서술값): " +
+          V.origins.map(function (o) {
+            if (o.first_day == null) return D.names[o.agent] + " — 날을 못 찾음";
+            var from = o.heard_from.map(function (b) { return D.names[b]; }).join(" · ");
+            return D.names[o.agent] + " — " + (o.first_day + 1) + "째 날 " + (o.first_what === "say" ? "말" : "공책") + "에서, " +
+              o.origin + (from ? "(먼저 말한 사람: " + from + ")" : "") + (o.sways ? ", 세계 안 · 밖 설명을 오감" : "");
+          }).join(" / ");
     }
     headRow("count-table-head", ["사람", "X에 선 날", "X에 처음 선 날", "끝 " + D.config.final_window + "번의 X-날 거둠률",
       "X′에 선 날", "X 자리를 적음", "X′ 자리를 적음", "바깥 낱말(자발 · 끝 물음)"]);

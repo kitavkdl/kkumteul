@@ -76,7 +76,17 @@ def test_bundle_of_a_graded_run_has_every_village_arm_by_arm(full_dir):
     assert b["levels"]["d_min"] == SeamJudgeConfig().d_min
     assert b["ledger"]["calls"] == 1536 + 40 + sum(
         json.loads(p.read_text())["grades"]["usage"]["calls"]
-        for p in full_dir.glob("grade-*-[0-9].json"))
+        for p in full_dir.glob("grade-*-[0-9].json")) + sum(
+        json.loads(p.read_text())["trace"]["usage"]["calls"]
+        for p in full_dir.glob("trace-*-[0-9].json"))
+
+
+def test_bundle_carries_the_spread_count_and_each_villages_first_days(full_dir):
+    b = bundle(full_dir)
+    assert set(b["spread"]) == set(ARMS) and b["spread"]["law-out"]["n_outside"] == 12
+    v = next(x for x in b["villages"] if x["name"] == "law-out-0")
+    assert len(v["origins"]) == 4 and {o["origin"] for o in v["origins"]} == {"스스로", "들은 뒤"}
+    assert next(x for x in b["villages"] if x["name"] == "none-0")["origins"] == []
 
 
 def test_bundle_days_match_the_log_field_by_field(full_dir):

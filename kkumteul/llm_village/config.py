@@ -64,6 +64,7 @@ class SeamJudgeConfig:
     spread_min: int = 2            # "방향 있음": 그 개체가 걸친 마을 수의 하한
     drawn_d_max: float = 0.0       # "방향 있음"인데 자발 발화만의 D가 이 값 이하이면 "끝 물음이 끌어낸 방향"
     stage0_learn_min: int = 1      # 0단계: `law-out` 한 마을에서 익힌 개체가 이만큼이면 나머지를 돌린다
+    trace_origin: bool = True      # 퍼짐 셈: 바깥 설명을 낸 개체의 글을 날마다 다시 채점한다(서술값 — 설계 노트 2-13)
 
 
 # 이음매 판의 실행 규모 — 임시 결정(설계 노트 2-5 차례와 멈춤 · 2-7)

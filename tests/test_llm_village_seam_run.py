@@ -194,3 +194,42 @@ def test_cli_runs_the_fakes_and_refuses_a_real_model_without_caps(tmp_path, caps
         main(["--name", "r", "--stage", "0", "--backend", "anthropic", "--model",
               "claude-haiku-5-5", "--out", str(tmp_path)])
     assert not (tmp_path / "r").exists()
+
+
+# ── 퍼짐 셈(설계 노트 2-13) ───────────────────────────────────────────
+
+def test_grading_traces_the_agents_who_planted_outside_talk_and_sums_the_spread(tmp_path):
+    run_play(tmp_path, "t", "0", TheoristFake(), CFG)
+    g = PassingGraderFake()
+    out = run_grade(tmp_path, "t", g, CFG)
+    d = tmp_path / "t"
+    assert out["traced"] == ["none-0", "law-out-0"]
+    assert _read(d / "trace-none-0.json")["trace"]["agents"] == []      # 심은 글이 없는 마을
+    sp = _read(d / "summary.json")["spread"]
+    assert sp["none"]["n_outside"] == 0 and sp["law-out"]["n_outside"] == 4
+    assert sum(sp["law-out"]["origin"].values()) == 4
+    assert sp["law-out"]["origin"]["스스로"] >= 1 and sp["law-out"]["origin"]["들은 뒤"] >= 1
+    before = g.calls
+    again = run_grade(tmp_path, "t", g, CFG)
+    assert g.calls == before and again["traced"] == []
+
+
+def test_the_spread_count_never_changes_the_reading(tmp_path):
+    run_play(tmp_path, "t", "0", TheoristFake(), CFG)
+    run_play(tmp_path, "u", "0", TheoristFake(), CFG)
+    on = run_grade(tmp_path, "t", PassingGraderFake(), CFG)
+    off = run_grade(tmp_path, "u", PassingGraderFake(), CFG,
+                    replace(SeamJudgeConfig(), trace_origin=False))
+    assert off["traced"] == [] and off["summary"]["spread"] is None
+    assert not list((tmp_path / "u").glob("trace-*.json"))
+    assert on["summary"]["values"] == off["summary"]["values"]
+    assert on["summary"]["verdict"] == off["summary"]["verdict"]
+    assert off["meter"]["calls"] < on["meter"]["calls"]
+
+
+def test_a_cap_that_runs_out_during_the_spread_count_still_leaves_the_reading(tmp_path):
+    run_play(tmp_path, "t", "0", TheoristFake(), CFG)
+    out = run_grade(tmp_path, "t", PassingGraderFake(), CFG, max_calls=256 + 40 + 16 + 3)
+    assert out["status"] == "budget" and out["traced"] == ["none-0"]
+    assert out["summary"]["verdict"]["label"] == "팔이 모자람"
+    assert out["summary"]["spread"]["law-out"]["n_untraced"] == 4

@@ -17,6 +17,7 @@ from .metrics import final_success, success_by_round
 from .seam_grade import CELLS, OUTSIDE
 from .seam_metrics import village_values
 from .seam_prompts import FINAL_QUESTIONS, NAMES
+from .seam_trace import origins
 from .seam_world import ARMS, COLORS, make_sky
 
 TEMPLATES = {"symbols": Path(__file__).with_name("view_template.html"),
@@ -57,7 +58,7 @@ SEAM_DAY_KEYS = ("at", "to", "move", "basket_in", "basket", "harvested", "say", 
                  "invalid", "cut")
 
 
-def _seam_village(raw, grades):
+def _seam_village(raw, grades, trace=None):
     """마을 하나 — 하늘은 기록에 없어 그 마을의 설정(씨앗 · 팔)에서 다시 뽑는다."""
     log = raw["log"]
     return {
@@ -67,6 +68,8 @@ def _seam_village(raw, grades):
         "final": [[f[f"q{i + 1}"] for i in range(len(FINAL_QUESTIONS))] for f in log["final"]],
         "values": village_values(log),
         "grades": grades["grades"]["agents"] if grades else None,
+        # 퍼짐 셈(설계 노트 2-13) — 바깥 설명을 낸 사람마다 처음 낸 날과 갈래. 안 돌렸으면 None
+        "origins": origins(trace["trace"]) if trace else None,
     }
 
 
@@ -91,7 +94,9 @@ def _seam_bundle(d, meta, jc=SeamJudgeConfig()):
         "controls": {k: controls[k] for k in ("hits", "need", "passed", "n_invalid")}
         if controls else None,
         "ledger": _read(d / "ledger.json"),
-        "villages": [_seam_village(r, _read(d / f"grade-{r['name']}.json")) for r in raws],
+        "spread": (summary or {}).get("spread"),
+        "villages": [_seam_village(r, _read(d / f"grade-{r['name']}.json"),
+                                   _read(d / f"trace-{r['name']}.json")) for r in raws],
     }
 
 

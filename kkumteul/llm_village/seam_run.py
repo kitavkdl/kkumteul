@@ -22,6 +22,7 @@ from .seam_grade import GRADE_FIELDS, SYSTEM, grade_village, run_controls
 from .seam_judge import is_learned, measure, verdict
 from .seam_metrics import village_values
 from .seam_prompts import FINAL_QUESTIONS
+from .seam_trace import spread_values, trace_calls, trace_village
 from .seam_world import ARMS
 
 
@@ -40,10 +41,19 @@ def _village_calls(cfg):
 
 
 def calls_needed(cfg, stage, n_seeds=N_SEEDS):
-    """그 단계가 쓰는 호출 수(채점은 상한 — 글을 안 남긴 개체는 안 보낸다)."""
+    """그 단계가 쓰는 호출 수(채점은 상한 — 글을 안 남긴 개체는 안 보낸다).
+
+    퍼짐 셈(`trace_origin`)의 호출은 여기 없다 — 바깥 설명을 낸 개체가 있을 때만 생기고
+    개체 하나에 많아야 `trace_calls_max`번이다(호출 수 · 금액 상한은 같은 장부가 지킨다).
+    """
     if stage == "grade":
         return len(CONTROLS) + len(_villages("all", n_seeds)) * cfg.n_agents * 2
     return len(_villages(stage, n_seeds)) * _village_calls(cfg)
+
+
+def trace_calls_max(cfg):
+    """퍼짐 셈이 개체 하나에 보내는 물음의 상한 — 날마다 말 하나 + 공책 하나."""
+    return cfg.n_days * 2
 
 
 def rubric_id():
@@ -74,7 +84,7 @@ def _open(out_dir, name, cfg, n_seeds, role, desc, replace_ok=lambda d: False):
 
 
 def _out(bud):
-    return {"status": "done", "done": [], "skipped": [], "meter": bud.meter,
+    return {"status": "done", "done": [], "skipped": [], "traced": [], "meter": bud.meter,
             "ledger": bud.total, "summary": None}
 
 
@@ -204,15 +214,35 @@ def run_grade(out_dir, name, backend, cfg=SeamConfig(), jc=SeamJudgeConfig(), n_
                 return out
             _write(gpath, {"name": nm, "grader": desc, "grades": grades})
             out["done"].append(nm)
+        # 퍼짐 셈 — 채점이 모두 끝난 뒤에 돈다(상한에 걸려도 판정은 이미 낼 수 있다)
+        for arm, seed in played if jc.trace_origin else ():
+            nm = _name(arm, seed)
+            tpath = d / f"trace-{nm}.json"
+            if tpath.exists():
+                continue
+            log, grades = _read(d / f"{nm}.json")["log"], _read(d / f"grade-{nm}.json")["grades"]
+            if not bud.room_for(trace_calls(log, grades)):
+                out["status"] = "budget"
+                break
+            try:
+                trace = trace_village(log, grades, bud, workers)
+            except BudgetExceeded:
+                out["status"] = "budget"
+                break
+            _write(tpath, {"name": nm, "grader": desc, "trace": trace})
+            out["traced"].append(nm)
         villages, values = [], {}
         for arm, seed in played:
             nm = _name(arm, seed)
             values[nm] = village_values(_read(d / f"{nm}.json")["log"])
+            tpath = d / f"trace-{nm}.json"
             villages.append({"values": values[nm],
-                             "grades": _read(d / f"grade-{nm}.json")["grades"]})
+                             "grades": _read(d / f"grade-{nm}.json")["grades"],
+                             "trace": _read(tpath)["trace"] if tpath.exists() else None})
         v = measure(villages, controls, jc)
         out["summary"] = {"values": v, "verdict": verdict(v, jc), "backend": meta["backend"],
-                          "grader": desc, "village_values": values}
+                          "grader": desc, "village_values": values,
+                          "spread": spread_values(villages) if jc.trace_origin else None}
         _write(d / "summary.json", out["summary"])
         return out
     finally:
@@ -254,7 +284,10 @@ def main(argv=None):
     s = out["summary"] or {}
     keys = ("go_on", "law_out_learned", "invalid_rate", "none_smell", "tokens_per_call",
             "chars_per_call")
+    spread = {arm: {k: v[k] for k in ("n_outside", "origin", "origin_tied", "sway")}
+              for arm, v in (s.get("spread") or {}).items()}
     print(json.dumps({"status": out["status"], "done": out["done"], "skipped": out["skipped"],
+                      "traced": out["traced"], "spread": spread or None,
                       "meter": out["meter"], "verdict": s.get("verdict"),
                       "controls": (s.get("controls") or (s.get("values") or {}).get("controls")),
                       "stage0": {k: s[k] for k in keys if k in s}},
