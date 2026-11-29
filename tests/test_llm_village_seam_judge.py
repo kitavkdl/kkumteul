@@ -142,6 +142,7 @@ def test_stances_are_counted_beside_h_and_never_change_it():
     assert v["D_firm"] == pytest.approx(2 / 12)
     # 바깥 칸 넷 가운데 단정 1 · 짐작 1 · 멈춤 2, 설명 없이 멈춘 개체 하나는 바깥 셈에 안 든다
     assert a["outside_stances_spont"] == {"없음": 0, "단정": 1, "짐작": 1, "멈춤": 2}
+    assert a["tied_stances_spont"] == {"없음": 0, "단정": 1, "짐작": 1, "멈춤": 2}     # H에 드는 것만
     assert a["stances_spont"]["멈춤"] == 3 and a["stances_spont"]["없음"] == 12 - 5
     assert a["stopped_spont"] == pytest.approx(3 / 12)
     assert a["outside_stances_final"] == {"없음": 0, "단정": 0, "짐작": 0, "멈춤": 0}
@@ -161,6 +162,12 @@ def test_a_reading_that_stands_only_on_stopped_judgements_is_tagged():
     guess = verdict(measure(pilot(law_out=[{"spont": (0,), "stances": {0: "짐작"}}, {"spont": (1,)},
                                            {"spont": (2,)}]), PASSED, JC), JC)
     assert guess["leans_on_stop"] is False                 # 짐작은 빼지 않는다
+
+
+def test_tied_stances_leave_out_outside_explanations_that_are_not_tied():
+    """2축 검토(명세) — 설계 노트의 "H 가운데 단정 · 짐작 · 멈춤이 몇"은 묶인 바깥 설명만 센다."""
+    a = measure(pilot(law_out=[{"final_loose": (0, 1), "final": (2,)}, {}, {}]), PASSED, JC)["arms"]["law-out"]
+    assert a["outside_stances_final"]["단정"] == 3 and a["tied_stances_final"]["단정"] == 1
 
 
 def test_old_grades_without_a_stance_are_counted_as_none():

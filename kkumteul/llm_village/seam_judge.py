@@ -55,8 +55,8 @@ def _arm_values(villages, jc):
         return {r: sum(bool(g[what]) and g[what]["반응"] == r for _, _, g in rows)
                 for r in REACTIONS}
 
-    def stances(what, only_outside=False):
-        return {s: sum((not only_outside or is_outside(g[what])) and bool(g[what])
+    def stances(what, only=None):
+        return {s: sum((only is None or only(g[what])) and bool(g[what])
                        and stance_of(g[what]) == s for _, _, g in rows) for s in STANCES}
 
     def split(cell, whats):
@@ -77,8 +77,11 @@ def _arm_values(villages, jc):
                                 for _, _, g in rows]),
         # 태도 — 단정 · 짐작 · 멈춤(알 수 없다고 맺음)을 따로 적는다. H와 판정에는 안 쓴다(설계 노트 2-12)
         "stances_spont": stances("spont"), "stances_final": stances("final"),
-        "outside_stances_spont": stances("spont", True),
-        "outside_stances_final": stances("final", True),
+        "outside_stances_spont": stances("spont", is_outside),
+        "outside_stances_final": stances("final", is_outside),
+        # H에 드는 설명(묶인 바깥)만의 태도 — "H 가운데 단정 · 짐작 · 멈춤이 몇"
+        "tied_stances_spont": stances("spont", is_outside_tied),
+        "tied_stances_final": stances("final", is_outside_tied),
         "stopped_spont": _share([is_stopped(g["spont"]) for _, _, g in rows]),
         "stopped_final": _share([is_stopped(g["final"]) for _, _, g in rows]),
         "Hfirm_spont": _share(firm_s),
