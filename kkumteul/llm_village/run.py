@@ -82,17 +82,18 @@ class Budgeted:
                 os.close(self._lockfile)
                 raise RuntimeError(f"다른 실행이 이 장부를 쓰고 있다: {self._path}") from None
             try:
-                if self._path.exists():
+                fresh = not self._path.exists()
+                if not fresh:
                     old = _read(self._path)
                     self.total.update({k: old[k] for k in _KEYS if k in old})
                     left = old.get("pending_usd", 0.0)   # 죽은 실행이 띄워 둔 호출
                     self.total["usd"] += left
                     self.total["usd_unconfirmed"] += left
-                self._save()
-                if spend is not None:
+                if spend is not None:      # 장부를 쓰기 전에 — 거절된 시도가 빈 장부를 남기지 않게
                     spend.open_run(self._path.parent, max_usd, self.total["usd"],
-                                   _describe(backend))
+                                   _describe(backend), fresh=fresh)
                     self._spend = spend
+                self._save()
             except BaseException:          # 깨진 장부 · 누계 상한 — 잠금을 놓고 멈춘다
                 self.close()
                 raise

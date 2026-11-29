@@ -14,7 +14,8 @@
 - 돌고 있는 실행은 그 실행의 금액 상한(거기까지 쓸 수 있으므로).
 - 닫지 못하고 죽은 실행은, 실행 폴더의 잠금이 풀려 있으면 그 폴더의 장부를 읽어 쓴 값으로
   고친다. 폴더나 장부를 못 읽으면 상한 그대로 친다(넉넉한 쪽).
-- 실행 폴더를 지우고 같은 이름으로 다시 돌려도 앞서 쓴 값은 남는다(`carried_usd`).
+- 실행 폴더를 지우고 같은 이름으로 다시 돌려도 앞서 쓴 값은 남는다(`carried_usd`). 닫지 못하고
+  죽은 실행의 폴더를 지웠으면 얼마를 썼는지 알 길이 없어, 잡아 둔 상한을 다 쓴 것으로 친다.
 """
 import argparse
 import fcntl
@@ -97,20 +98,23 @@ class SpendLedger:
             e.update(open=False, usd=e["carried_usd"] + spent, closed=_now(),
                      note="닫지 못하고 끝난 실행 — 실행 폴더의 장부에서 읽었다")
 
-    def open_run(self, run_dir, max_usd, spent_usd, about=None):
+    def open_run(self, run_dir, max_usd, spent_usd, about=None, fresh=False):
         """실행을 장부에 올린다. 전체 상한을 넘기면 `SpendCapExceeded`(아무것도 안 올린다).
 
         max_usd는 그 실행 폴더의 누적에 거는 상한, spent_usd는 그 폴더의 장부가 지금까지 쓴 값.
-        실행 폴더의 잠금을 쥔 쪽(`run.Budgeted`)만 부른다.
+        fresh는 그 폴더에 장부가 없던 것(새 폴더)인가. 실행 폴더의 잠금을 쥔 쪽(`run.Budgeted`)만
+        부른다.
         """
         key = str(Path(run_dir).resolve())
         with self._locked() as data:
             runs = data["runs"]
             old = runs.get(key)
             carried = 0.0
-            if old:                        # 폴더의 장부가 줄었으면 폴더를 지우고 다시 쓴 것이다
-                was = old["usd"] - old["carried_usd"]
-                carried = old["usd"] if spent_usd < was - EPS else old["carried_usd"]
+            if old:                        # 폴더의 장부가 없어졌거나 줄었으면 폴더를 지우고 다시 쓴 것이다
+                wiped = fresh or spent_usd < old["usd"] - old["carried_usd"] - EPS
+                # 닫지 못하고 죽은 실행은 얼마를 썼는지 모른다 — 잡아 둔 상한을 다 쓴 것으로 친다
+                carried = (old["reserved_usd"] if old["open"] else old["usd"]) if wiped \
+                    else old["carried_usd"]
             mine = carried + max(max_usd, spent_usd)
             others = sum(_counted(e) for k, e in runs.items() if k != key)
             if others + mine > self.cap_usd + EPS:

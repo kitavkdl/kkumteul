@@ -93,6 +93,21 @@ def test_a_run_folder_that_was_wiped_keeps_what_it_had_already_spent(tmp_path):
         book.open_run(a, 10.5, 0.0)                 # 지난 것 10 + 10.5 > 20
 
 
+def test_a_dead_run_whose_folder_was_wiped_counts_as_having_spent_its_whole_cap(tmp_path):
+    book, a = _book(tmp_path, cap=100.0), _run_dir(tmp_path, "a")
+    backend = Pricey()
+    bud = Budgeted(backend, max_usd=50.0, prices=(40.0, 0.0), ledger=a / "ledger.json", spend=book)
+    bud.ask(REQ)                                    # $40을 쓰고 닫지 못한 채 죽는다
+    os.close(bud._lockfile)
+    (a / "ledger.json").unlink()                    # 폴더를 비우고 같은 이름으로 다시
+    with pytest.raises(SpendCapExceeded):
+        Budgeted(backend, max_usd=50.5, prices=(40.0, 0.0), ledger=a / "ledger.json", spend=book)
+    again = Budgeted(backend, max_usd=50.0, prices=(40.0, 0.0), ledger=a / "ledger.json", spend=book)
+    assert book.total()["counted_usd"] == 100.0     # 죽은 것 50(상한) + 새것 50
+    again.close()
+    assert book.total()["spent_usd"] == 50.0
+
+
 def test_a_dead_run_is_settled_from_the_ledger_in_its_folder(tmp_path):
     book = _book(tmp_path, cap=20.0)
     a, b = _run_dir(tmp_path, "a"), _run_dir(tmp_path, "b")
