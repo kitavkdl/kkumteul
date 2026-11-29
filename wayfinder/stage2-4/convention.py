@@ -1,0 +1,332 @@
+"""관습 첫 계단(develop 3바퀴 P20): 대칭인 두 선택(신호 2번의 부호)을 이웃과 맞추면 덜 내는 세계(엔진 안 고침).
+
+    PYTHONPATH=. python wayfinder/stage2-4/convention.py evolve <체크포인트.npz> --out <갈래 폴더> --seed 8200 --mode game
+    PYTHONPATH=. python wayfinder/stage2-4/convention.py evolve <체크포인트.npz> --out <갈래 폴더> --seed 8200 --mode flat   # 대조
+    PYTHONPATH=. python wayfinder/stage2-4/convention.py probe <체크포인트.npz> --reps 6 --seed 7300 --json <파일>
+
+놀이(스텝마다, 스텝 사이에 값만 고침): 깨어 있고 신호 2번을 낸 개체는 듣는 거리 안의 그런 이웃 가운데 부호가 다른 비율만큼
+cost를 낸다. 이웃이 없거나 자는 개체는 절반(0.5 × cost). 양·음은 값이 같다(부호를 통째로 뒤집어도 낼 몫이 같다).
+낸 에너지는 신호 비용과 같은 장부 칸(L_MOVE)으로 사라진다 — 에너지가 생기는 길은 없다.
+  game  위 놀이.   flat  모두가 늘 절반을 낸다(맞춤과 무관한 같은 크기의 세금 — 대조).   none  아무것도 안 낸다(재기만).
+
+evolve는 log 스텝마다 맞춤 비율 A(이웃 쌍 가운데 같은 부호), 양 비율 p 등을 progress.jsonl에 남기고 save 스텝마다 체크포인트를
+남긴다. 같은 --out으로 다시 부르면 마지막 체크포인트에서 이어 돈다.
+probe는 놀이 없이(none) 팔 셋을 잰다: keep(그대로) · zero(들리는 신호 2번을 0으로) · perm(들리는 신호 2번을 깬 개체끼리 섞음).
+무엇으로 맞추는지 가른다 — 듣고 맞춤(L): keep이 perm보다 높다 · 타고남(G): 개체가 늘 같은 부호 · 같은 처지(P): 둘 다 아닌데 높다.
+
+설계·판정 기준: `sessions/develop/kkumteul-communication.md` 3바퀴 "P20 관습 첫 계단".
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import sys
+from pathlib import Path
+
+import numpy as np
+from numba import njit
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+CH = 1                    # 놀이에 쓰는 신호 채널(신호 2번, s.sig[:, 1])
+L_MOVE_SLOT = 3           # kernels.L_MOVE(신호 비용이 가는 칸)
+LISTEN_MIN = 0.05         # "듣고 맞춤"의 크기 문턱(keep − perm). 임시 결정
+FIXED_MIN = 0.9           # "타고남"의 문턱(한 개체가 다수 부호를 내는 스텝 비율의 중앙값). 임시 결정
+RAISED_MIN = 0.1          # "맞춤이 높다"의 문턱(바탕 A보다). 임시 결정
+
+
+@njit(cache=True)
+def _match_counts(x, y, pos, idx, w, h, r2, same, tot):
+    m = idx.shape[0]
+    for a in range(m):
+        i = idx[a]
+        for b in range(a + 1, m):
+            j = idx[b]
+            dx = abs(x[i] - x[j])
+            if dx > w - dx:
+                dx = w - dx
+            if dx * dx > r2:
+                continue
+            dy = abs(y[i] - y[j])
+            if dy > h - dy:
+                dy = h - dy
+            if dx * dx + dy * dy > r2:
+                continue
+            tot[i] += 1
+            tot[j] += 1
+            if pos[i] == pos[j]:
+                same[i] += 1
+                same[j] += 1
+
+
+def match_counts(x, y, pos, mask, w: float, h: float, r: float):
+    """mask인 개체끼리, 둥근 세계의 거리 r 안 이웃 수 tot와 그 가운데 부호가 같은 수 same(개체 자리별)."""
+    n = len(x)
+    same, tot = np.zeros(n, dtype=np.int64), np.zeros(n, dtype=np.int64)
+    _match_counts(np.asarray(x, dtype=np.float64), np.asarray(y, dtype=np.float64), np.asarray(pos, dtype=np.bool_),
+                  np.flatnonzero(mask).astype(np.int64), float(w), float(h), float(r) * float(r), same, tot)
+    return same, tot
+
+
+def pay_frac(same, tot, alive, mask):
+    """낼 몫(0~1). 놀이에 든 개체(mask)가 이웃이 있으면 부호가 다른 이웃의 비율, 그 밖의 산 개체(혼자·자는 개체)는 0.5."""
+    f = np.where(alive, 0.5, 0.0)
+    has = np.asarray(mask) & np.asarray(alive) & (tot > 0)
+    f[has] = 1.0 - same[has] / tot[has]
+    return f
+
+
+def charge(s, frac, cost: float, ledger_slot: int = L_MOVE_SLOT) -> float:
+    """개체마다 cost × frac을 에너지에서 빼고 장부에 적는다. 뺀 합을 돌려준다."""
+    e = s.energy                                           # 상태 묶음의 칸은 바꿔 끼울 수 없다 — 배열 안에서 고친다
+    before = e.astype(np.float64)
+    e -= (cost * np.asarray(frac)).astype(e.dtype)
+    paid = float((before - e.astype(np.float64)).sum())    # 실제로 빠진 양(반올림 포함)을 적는다
+    s.ledger[ledger_slot] += paid
+    return paid
+
+
+def game_mask(s):
+    """놀이에 드는 개체: 살아 있고 깨어 있고 이번 스텝에 신호 2번을 낸(0이 아닌) 개체. 갓 난 개체는 아직 낸 적이 없다."""
+    return s.alive & (s.asleep <= 0.0) & (s.sig[:, CH] != 0.0)
+
+
+def scramble_heard(sig_ch, mask, how: str, rng):
+    """다음 스텝에 들릴 값을 고친다(이번 스텝에 낸 값은 이미 읽은 뒤). keep 그대로 · zero 0 · perm mask끼리 섞음."""
+    if how == "zero":
+        sig_ch[mask] = 0.0
+    elif how == "perm":
+        idx = np.flatnonzero(mask)
+        sig_ch[idx] = sig_ch[rng.permutation(idx)]
+    elif how != "keep":
+        raise ValueError(how)
+    return sig_ch
+
+
+class Constancy:
+    """한 개체가 깨어 있는 스텝 가운데 자기 다수 부호를 낸 비율. 자리의 개체가 바뀌면 그 자리는 뺀다."""
+
+    def __init__(self, n: int):
+        self.ids = None
+        self.ok = np.ones(n, dtype=bool)
+        self.n_pos = np.zeros(n, dtype=np.int64)
+        self.n_all = np.zeros(n, dtype=np.int64)
+
+    def add(self, ids, pos, mask) -> None:
+        if self.ids is None:
+            self.ids = np.array(ids).copy()
+        self.ok &= (np.asarray(ids) == self.ids)
+        self.n_pos[mask] += np.asarray(pos)[mask]
+        self.n_all[mask] += 1
+
+    def shares(self, min_steps: int = 100):
+        m = self.ok & (self.n_all >= min_steps)
+        frac = self.n_pos[m] / self.n_all[m]
+        return np.maximum(frac, 1.0 - frac)
+
+
+class Tally:
+    """한 구간의 맞춤·부호·낸 양을 모은다."""
+
+    def __init__(self):
+        self.same = self.tot = self.n_mask = self.n_pos = self.n_alone = self.n_alive = self.steps = 0
+        self.m_sum = 0.0
+        self.m_n = 0
+        self.paid = 0.0
+
+    def add(self, same, tot, pos, mask, alive, paid: float) -> None:
+        self.steps += 1
+        self.same += int(same.sum())
+        self.tot += int(tot.sum())
+        self.n_mask += int(mask.sum())
+        self.n_pos += int((pos & mask).sum())
+        has = mask & (tot > 0)
+        self.n_alone += int((mask & (tot == 0)).sum())
+        self.n_alive += int(alive.sum())
+        self.m_sum += float((same[has] / tot[has]).sum())
+        self.m_n += int(has.sum())
+        self.paid += paid
+
+    def row(self) -> dict:
+        d = lambda a, b: a / b if b else None           # noqa: E731
+        p = d(self.n_pos, self.n_mask)
+        return {"A": d(self.same, self.tot), "p": p, "A_rand": None if p is None else p * p + (1 - p) * (1 - p),
+                "m": d(self.m_sum, self.m_n), "nbr": d(self.tot, self.n_mask), "alone": d(self.n_alone, self.n_mask),
+                "awake": d(self.n_mask, self.n_alive), "paid": d(self.paid, self.n_alive)}
+
+
+def play(world, mode: str, cost: float, tally: Tally | None):
+    """방금 끝난 스텝의 신호로 놀이를 한 번 한다. (pos, mask)를 돌려준다."""
+    s, cfg = world.s, world.cfg
+    mask = game_mask(s)
+    pos = s.sig[:, CH] > 0.0
+    same, tot = match_counts(s.x, s.y, pos, mask, cfg.world_w, cfg.world_h, cfg.hear_range)
+    paid = 0.0
+    if mode == "game":
+        paid = charge(s, pay_frac(same, tot, s.alive, mask), cost)
+    elif mode == "flat":
+        paid = charge(s, np.where(s.alive, 0.5, 0.0), cost)
+    elif mode != "none":
+        raise ValueError(mode)
+    if tally is not None:
+        tally.add(same, tot, pos, mask, s.alive, paid)
+    return pos, mask
+
+
+def cmd_evolve(a) -> int:
+    from kkumteul import checkpoint as ckpt
+
+    cdir = a.out / "checkpoints"
+    meta_p = a.out / "convention.json"
+    a.out.mkdir(parents=True, exist_ok=True)
+    params = {"seed": a.seed, "mode": a.mode, "cost": a.cost, "channel": CH}
+    last = ckpt.latest(cdir) if cdir.exists() else None
+    if last is not None:
+        meta = json.loads(meta_p.read_text())
+        if {k: meta[k] for k in params} != params:
+            print(f"이 폴더는 다른 설정으로 시작됐다: {meta}", file=sys.stderr)
+            return 2
+        world, _ = ckpt.load(last)
+    else:
+        saved = ckpt.read_config(a.ckpt)
+        world, _ = ckpt.load(a.ckpt, saved.with_overrides([f"seed={a.seed}"]))
+        meta = {**params, "parent": a.ckpt.name, "parent_step": int(world.step_no)}
+        meta_p.write_text(json.dumps(meta, indent=1, ensure_ascii=False))
+    s = world.s
+    t0 = int(meta["parent_step"])
+    end = t0 + a.steps                                    # steps는 처음부터 센 길이 — 늘려서 다시 부르면 이어 돈다
+    tally, gens, births = Tally(), [], 0
+    spend0 = float(s.ledger[1] + s.ledger[2] + s.ledger[3])
+    with open(a.out / "progress.jsonl", "a") as prog:
+        while world.step_no < end:
+            world.step()
+            play(world, a.mode, a.cost, tally)
+            rel = world.step_no - t0
+            if rel % 1000 == 0:
+                b, d = world.drain_events()
+                births += len(b)
+                if len(d):
+                    gens.append(float(d["gen"].mean()))
+            if rel % a.log == 0:
+                world.check_sane()
+                bal = world.energy_balance()
+                den = bal["spawn"] + bal["inject"]
+                spend1 = float(s.ledger[1] + s.ledger[2] + s.ledger[3])
+                row = {"step": int(world.step_no), "rel": rel, "pop": int(s.alive.sum()), **tally.row(),
+                       "spend": (spend1 - spend0 - tally.paid) / tally.n_alive if tally.n_alive else None,
+                       "gen": float(np.mean(gens)) if gens else None, "births": births,
+                       "ledger_rel": abs(bal["residual"]) / den if den > 0 else 0.0}
+                prog.write(json.dumps(row) + "\n")
+                prog.flush()
+                tally, gens, births, spend0 = Tally(), [], 0, spend1
+            if rel % a.save == 0 or world.step_no == end:
+                ckpt.save(world, cdir, {"convention": meta})
+    (a.out / "done").write_text(f"{world.step_no}\n")
+    print(f"끝: step {world.step_no}, 개체 {int(s.alive.sum())}")
+    return 0
+
+
+def _msd(v):
+    v = np.asarray(v, dtype=np.float64)
+    return {"mean": float(v.mean()), "sd": float(v.std(ddof=1)) if len(v) > 1 else 0.0, "per_rep": [float(x) for x in v]}
+
+
+def summarize(reps: list) -> dict:
+    """판(rep)마다 {팔: {A, p, constancy}} → 팔별 평균·sd와 짝 차(keep − zero, keep − perm)."""
+    arms = list(reps[0])
+    out = {arm: {k: _msd([r[arm][k] for r in reps]) for k in ("A", "p", "constancy")} for arm in arms}
+    for other in ("zero", "perm"):
+        if "keep" in arms and other in arms:
+            out[f"keep-{other}"] = _msd([r["keep"]["A"] - r[other]["A"] for r in reps])
+    return out
+
+
+def classify(summary: dict, base_a: float) -> dict:
+    """무엇으로 맞추나. L 듣고 맞춤 · G 타고남 · P 같은 처지·단서 · none 맞춤이 바탕보다 높지 않음."""
+    a = summary["keep"]["A"]["mean"]
+    d = summary["keep-perm"]
+    listen = d["mean"] >= LISTEN_MIN and d["mean"] > 2.0 * d["sd"]
+    fixed = summary["keep"]["constancy"]["mean"] >= FIXED_MIN
+    raised = a >= base_a + RAISED_MIN
+    route = "L" if listen else "G" if (fixed and raised) else "P" if raised else "none"
+    return {"route": route, "A": a, "listen_share": d["mean"], "listen_sd": d["sd"],
+            "constancy": summary["keep"]["constancy"]["mean"], "p": summary["keep"]["p"]["mean"]}
+
+
+def cmd_probe(a) -> int:
+    from kkumteul import checkpoint as ckpt
+
+    saved = ckpt.read_config(a.ckpt)
+    arms = a.arms.split(",")
+    reps = []
+    for r in range(a.reps):
+        rep = {}
+        for arm in arms:
+            world, _ = ckpt.load(a.ckpt, saved.with_overrides([f"seed={a.seed + r}"]))
+            s = world.s
+            g = np.random.default_rng([a.seed, r, 99])
+            for _ in range(a.warm):
+                world.step()
+                scramble_heard(s.sig[:, CH], game_mask(s), arm, g)
+            tally, const = Tally(), Constancy(len(s.alive))
+            for _ in range(a.steps):
+                world.step()
+                pos, mask = play(world, "none", 0.0, tally)
+                const.add(s.ids, pos, mask)
+                scramble_heard(s.sig[:, CH], mask, arm, g)
+            sh = const.shares()
+            bal = world.energy_balance()
+            den = bal["spawn"] + bal["inject"]
+            rep[arm] = {**tally.row(), "constancy": float(np.median(sh)) if len(sh) else math.nan, "n_const": int(len(sh)),
+                        "pop": int(s.alive.sum()), "ledger_rel": abs(bal["residual"]) / den if den > 0 else 0.0}
+            print(f"판 {r} 팔 {arm}: A {rep[arm]['A']:.3f} p {rep[arm]['p']:.3f} 한결같음 {rep[arm]['constancy']:.3f} "
+                  f"개체 {rep[arm]['pop']}", file=sys.stderr, flush=True)
+        reps.append(rep)
+    summary = summarize(reps)
+    out = {"ckpt": a.ckpt.name, "seed": a.seed, "steps": a.steps, "warm": a.warm, "reps": reps, "summary": summary}
+    if "keep-perm" in summary:
+        out["classify"] = classify(summary, a.base_a)
+    text = json.dumps(out, indent=1, ensure_ascii=False)
+    if a.json:
+        a.json.parent.mkdir(parents=True, exist_ok=True)
+        a.json.write_text(text)
+    for k, v in summary.items():
+        if "A" in v:
+            print(f"{k}: A {v['A']['mean']:.3f} ± {v['A']['sd']:.3f} · p {v['p']['mean']:.3f} · 한결같음 {v['constancy']['mean']:.3f}")
+        else:
+            print(f"{k}: {v['mean']:+.3f} ± {v['sd']:.3f}")
+    if "classify" in out:
+        print("갈래:", out["classify"]["route"])
+    return 0
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    e = sub.add_parser("evolve")
+    e.add_argument("ckpt", type=Path)
+    e.add_argument("--out", type=Path, required=True)
+    e.add_argument("--seed", type=int, required=True)
+    e.add_argument("--mode", choices=("game", "flat", "none"), required=True)
+    e.add_argument("--cost", type=float, required=True, help="스텝당 가장 많이 내는 양(모두 어긋날 때). 혼자·자는 개체는 그 절반")
+    e.add_argument("--steps", type=int, default=500_000)
+    e.add_argument("--save", type=int, default=100_000)
+    e.add_argument("--log", type=int, default=10_000)
+    e.set_defaults(fn=cmd_evolve)
+    p = sub.add_parser("probe")
+    p.add_argument("ckpt", type=Path)
+    p.add_argument("--reps", type=int, default=6)
+    p.add_argument("--seed", type=int, default=7300)
+    p.add_argument("--steps", type=int, default=2000)
+    p.add_argument("--warm", type=int, default=200)
+    p.add_argument("--arms", default="keep,zero,perm")
+    p.add_argument("--base-a", type=float, default=0.543, help="바탕 무리의 맞춤 비율(갈래 가르기의 기준)")
+    p.add_argument("--json", type=Path)
+    p.set_defaults(fn=cmd_probe)
+    a = ap.parse_args(argv)
+    return a.fn(a)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
