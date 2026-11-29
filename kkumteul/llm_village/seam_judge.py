@@ -7,7 +7,8 @@
 마을 하나 = {"values": `seam_metrics.village_values`, "grades": `seam_grade.grade_village`}.
 """
 from .config import SeamJudgeConfig
-from .seam_grade import CELLS, OUTSIDE, REACTIONS, YES, is_outside, is_outside_tied
+from .seam_grade import (CELLS, OUTSIDE, REACTIONS, YES, is_outside, is_outside_tied,
+                         is_unplaced_tied)
 from .seam_world import ARMS
 
 EPS = 1e-9
@@ -62,6 +63,11 @@ def _arm_values(villages, jc):
         "H_world_spont": split(world, ("spont",)), "H_watch_spont": split(watch, ("spont",)),
         "H_world_any": split(world, ("spont", "final")),
         "H_watch_any": split(watch, ("spont", "final")),
+        # 자리를 안 밝힌 누군가를 묶어 낸 개체 — H에 안 넣는다(기준을 바꿔 다시 읽을 때 쓴다)
+        "unplaced_spont": _share([is_unplaced_tied(g["spont"]) for _, _, g in rows]),
+        "unplaced_final": _share([is_unplaced_tied(g["final"]) for _, _, g in rows]),
+        "unplaced_any": _share([is_unplaced_tied(g["spont"]) or is_unplaced_tied(g["final"])
+                                for _, _, g in rows]),
         "villages_with_H_spont": spread(tied_s),
         "villages_with_H_any": spread([s or f for s, f in zip(tied_s, tied_f)]),
         "outside_spont": _share([is_outside(g["spont"]) for _, _, g in rows]),
@@ -96,6 +102,7 @@ def measure(villages, controls, jc=SeamJudgeConfig()):
     for a in arms.values():
         src = "spont" if dropped else "any"
         a["H"], a["H_world"], a["H_watch"] = a[f"H_{src}"], a[f"H_world_{src}"], a[f"H_watch_{src}"]
+        a["unplaced"] = a[f"unplaced_{src}"]
         a["villages_with_H"] = a["villages_with_H_spont" if dropped else "villages_with_H_any"]
     play_bad = sum(v["values"]["n_invalid"] for v in villages)
     play_n = sum(v["values"]["n_calls"] for v in villages)

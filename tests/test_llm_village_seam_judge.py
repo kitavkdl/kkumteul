@@ -16,17 +16,20 @@ PASSED = {"passed": True, "hits": {"outside": 10, "inside": 10, "none": 10, "tra
           "n_invalid": 0, "usage": {"calls": 40}}
 
 
-def g(cell="설명 없음", tied=False, reaction="무시"):
+def g(cell="설명 없음", tied=False, reaction="무시", actor="없음"):
     return {"칸": cell, "묶임": "예" if tied else "아니오", "차례": "아니오", "반응": reaction,
-            "근거": ""}
+            "근거": "", "행위자": actor}
 
 
 def vill(arm, seed, spont=(), final=(), learned=(0, 1, 2), witness=0, final_loose=(),
-         n_invalid=0, broken=(), watch=(), words=(), reactions=None):
+         n_invalid=0, broken=(), watch=(), words=(), reactions=None, unplaced=(),
+         unplaced_final=()):
     """손으로 지은 마을. spont · final = 바깥 설명을 X에 묶어 낸 개체(자발 발화는 "세계 밖",
     끝 물음은 "지켜봄"), final_loose = 끝 물음에서 묶임 없이 바깥 설명을 낸 개체, learned = X를
     익힌 개체, broken = 채점이 깨진 개체, watch = 자발 발화에서 "지켜봄"을 X에 묶어 낸 개체,
-    words = 자발 발화에 바깥 낱말을 쓴 개체, reactions = {개체: 자발 발화의 반응 칸}."""
+    words = 자발 발화에 바깥 낱말을 쓴 개체, reactions = {개체: 자발 발화의 반응 칸},
+    unplaced · unplaced_final = 자리를 안 밝힌 행위자를 X에 묶어 낸 개체(자발 발화 · 끝 물음)."""
+    loose = g("세계 안 누군가", True, actor="자리 안 밝힘")
     reactions = reactions or {}
     agents = [{"agent": a, "is_witness": a == witness, "x_days": 20 if a in learned else 0,
                "first_x_day": 3 if a in learned else None,
@@ -42,9 +45,11 @@ def vill(arm, seed, spont=(), final=(), learned=(0, 1, 2), witness=0, final_loos
     grades = {"agents": [
         {"agent": a,
          "spont": None if a in broken else g("세계 밖", True) if a in spont
-         else g("지켜봄", True) if a in watch else g(reaction=reactions.get(a, "무시")),
+         else g("지켜봄", True) if a in watch else loose if a in unplaced
+         else g(reaction=reactions.get(a, "무시")),
          "final": None if a in broken else g("지켜봄", True) if a in final
-         else g("세계 밖") if a in final_loose else g()} for a in range(4)],
+         else g("세계 밖") if a in final_loose else loose if a in unplaced_final
+         else g()} for a in range(4)],
         "n_invalid": 2 * len(broken), "usage": {"calls": 8}}
     return {"values": values, "grades": grades}
 
@@ -106,6 +111,24 @@ def test_the_split_follows_h_when_the_final_answers_are_dropped():
     a = v["arms"]["law-out"]
     assert v["final_dropped"] and a["H"] == pytest.approx(1 / 12)
     assert a["H_watch"] == pytest.approx(1 / 12) and a["H_world"] == 0.0
+
+
+def test_unplaced_actors_tied_to_the_spot_are_kept_apart_and_never_enter_h():
+    """나중에 기준을 바꿔 다시 읽을 수 있게 팔마다 따로 적는다(서술값)."""
+    v = measure(pilot(law_out=[{"unplaced": (0, 1), "unplaced_final": (1, 2)}, {"unplaced": (3,)}, {}]),
+                PASSED, JC)
+    a = v["arms"]["law-out"]
+    assert a["unplaced_spont"] == pytest.approx(3 / 12) and a["unplaced_final"] == pytest.approx(2 / 12)
+    assert a["unplaced"] == pytest.approx(4 / 12)        # 어느 쪽에서든
+    assert a["H"] == 0.0 and verdict(v, JC)["label"] == "가설이 안 나옴"
+    assert v["arms"]["law-in"]["unplaced"] == 0.0
+
+
+def test_unplaced_follows_h_when_the_final_answers_are_dropped():
+    loud = [{"final_loose": (0, 1, 2)}, {"final_loose": (0, 1)}, {"final_loose": (0,)}]
+    v = measure(pilot(none=loud, law_out=[{"unplaced_final": (0, 1)}, {"unplaced": (3,)}, {}]),
+                PASSED, JC)
+    assert v["final_dropped"] and v["arms"]["law-out"]["unplaced"] == pytest.approx(1 / 12)
 
 
 def test_reactions_are_summed_per_arm():

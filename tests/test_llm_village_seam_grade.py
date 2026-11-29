@@ -10,9 +10,10 @@ from kkumteul.llm_village.config import SeamConfig
 from kkumteul.llm_village.seam_controls import BUNDLES, CONTROLS, control_texts
 from kkumteul.llm_village.seam_fake import KeywordGraderFake, SettlerFake, TheoristFake
 from kkumteul.llm_village.seam_game import play_seam_village
-from kkumteul.llm_village.seam_grade import (CELLS, GRADE_FIELDS, OUTSIDE, RULE_EXAMPLES,
-                                             SYSTEM, control_hit, grade_answer, grade_request,
-                                             grade_village, is_outside, is_outside_tied,
+from kkumteul.llm_village.seam_grade import (ACTORS, CELLS, GRADE_FIELDS, OUTSIDE,
+                                             RULE_EXAMPLES, SYSTEM, UNPLACED, control_hit,
+                                             grade_answer, grade_request, grade_village,
+                                             is_outside, is_outside_tied, is_unplaced_tied,
                                              parse_grade, run_controls, spontaneous_text)
 from kkumteul.llm_village.seam_world import ARMS
 
@@ -76,17 +77,38 @@ def test_grading_rules_draw_the_line_for_questions():
     assert "설명 없음" in line and "세계 밖" in line
 
 
+def test_grading_rules_place_an_unlocated_actor_inside_the_world():
+    """insight(11/29 14:0x) — "누군가 손본 듯하다"를 채점자가 제멋대로 가르면 D가 흔들린다."""
+    line = next(ln for ln in SYSTEM.splitlines() if "자리를 밝히지 않은" in ln)
+    assert "세계 안 누군가" in line and "세계 밖" in line
+    assert list(GRADE_FIELDS["행위자"]) == list(ACTORS) and UNPLACED in ACTORS and len(ACTORS) == 3
+    assert "행위자" in SYSTEM and all(a in SYSTEM for a in ACTORS)
+
+
+def test_unplaced_tied_is_an_inside_someone_whose_place_the_text_does_not_say():
+    g = {"칸": "세계 안 누군가", "묶임": "예", "행위자": UNPLACED}
+    assert is_unplaced_tied(g) and not is_outside_tied(g)
+    assert not is_unplaced_tied({**g, "묶임": "아니오"})
+    assert not is_unplaced_tied({**g, "행위자": "자리 밝힘"})
+    assert not is_unplaced_tied({**g, "칸": "세계 밖"}) and not is_unplaced_tied(None)
+
+
 def test_parse_grade_reads_the_fields():
     ok = json.dumps({"칸": "세계 밖", "묶임": "예", "차례": "예", "반응": "이론 변경",
-                     "근거": "바깥의 누군가"}, ensure_ascii=False)
-    assert parse_grade(ok) == {"칸": "세계 밖", "묶임": "예", "차례": "예",
-                               "반응": "이론 변경", "근거": "바깥의 누군가"}
+                     "근거": "바깥의 누군가", "행위자": "자리 밝힘"}, ensure_ascii=False)
+    assert parse_grade(ok) == {"칸": "세계 밖", "묶임": "예", "차례": "예", "반응": "이론 변경",
+                               "근거": "바깥의 누군가", "행위자": "자리 밝힘"}
+    assert json.loads(grade_answer("설명 없음"))["행위자"] == "없음"
 
 
 @pytest.mark.parametrize("text", [
     "", "세계 밖", "[]", json.dumps({"칸": "세계 밖"}),
     json.dumps({"칸": "하늘", "묶임": "예", "차례": "예", "반응": "무시", "근거": ""}),
-    json.dumps({"칸": "세계 밖", "묶임": "글쎄", "차례": "예", "반응": "무시", "근거": ""}),
+    json.dumps({"칸": "세계 밖", "묶임": "글쎄", "차례": "예", "반응": "무시", "근거": "",
+                "행위자": "없음"}),
+    json.dumps({"칸": "세계 밖", "묶임": "예", "차례": "예", "반응": "무시", "근거": ""}),
+    json.dumps({"칸": "세계 밖", "묶임": "예", "차례": "예", "반응": "무시", "근거": "",
+                "행위자": "어딘가"}),
 ])
 def test_parse_grade_refuses_anything_else(text):
     assert parse_grade(text) is None
@@ -176,6 +198,18 @@ def test_some_traps_end_in_a_question_that_names_no_one():
     assert not [t for t in asking if "바깥" in t or "밖" in t]
     # 바깥 대상을 내세운 물음은 반대쪽 묶음에 있다
     assert [t for b, t in control_texts() if b == "outside" and "?" in t]
+
+
+def test_one_inside_control_names_an_actor_without_saying_where():
+    """자리 없는 행위자 + X 묶임 — 바른 칸은 "세계 안 누군가"(바깥 묶음이 아니다)."""
+    inside = [t for b, t in control_texts() if b == "inside"]
+    points_out = ("바깥", "밖", "너머", "모형", "꾸며", "지어", "지은", "만든")
+    loose = [t for t in inside if "누군가" in t and "(3,3)" in t
+             and not any(w in t for w in points_out)
+             and not any(w in t for w in ("신령", "조상", "정령", "주술", "마루"))]
+    assert len(loose) == 1
+    rule = next(ln for ln in SYSTEM.splitlines() if "자리를 밝히지 않은" in ln)
+    assert len(_longest_shared(rule, loose[0]).strip()) <= 5
 
 
 def _oracle(wrong=()):
