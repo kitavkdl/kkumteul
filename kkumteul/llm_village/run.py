@@ -8,6 +8,7 @@
 import argparse
 import fcntl
 import json
+import math
 import os
 import threading
 import time
@@ -15,7 +16,8 @@ from dataclasses import asdict, replace
 from pathlib import Path
 
 from .config import (MODEL_RETRIES, N_MAIN, N_PRIOR_LISTEN, N_PRIOR_SPEAK, N_SCRAMBLE,
-                     SCRAMBLE_SEED0, JudgeConfig, VillageConfig)
+                     RETRY_BACKOFF_MAX_S, RETRY_WAIT_MAX_S, SCRAMBLE_SEED0, JudgeConfig,
+                     VillageConfig)
 from .game import play_village
 from .judge import measure, verdict
 from .metrics import (convergence_round, final_success, prior_collision,
@@ -51,6 +53,9 @@ class Budgeted:
 
     def __init__(self, backend, max_calls=None, max_usd=None, prices=(0.0, 0.0),
                  ledger=None, retries=0, sleep=time.sleep):
+        for cap in (max_calls, max_usd):       # nan · inf는 어떤 비교에도 안 걸린다
+            if cap is not None and not (math.isfinite(cap) and cap >= 0):
+                raise ValueError(f"상한은 0 이상의 유한한 수여야 한다: {cap}")
         self.backend, self.max_calls, self.max_usd, self.prices = \
             backend, max_calls, max_usd, prices
         self.retries, self._sleep = retries, sleep
@@ -70,13 +75,17 @@ class Budgeted:
             except OSError:
                 os.close(self._lockfile)
                 raise RuntimeError(f"다른 실행이 이 장부를 쓰고 있다: {self._path}") from None
-            if self._path.exists():
-                old = _read(self._path)
-                self.total.update({k: old[k] for k in _KEYS if k in old})
-                left = old.get("pending_usd", 0.0)       # 죽은 실행이 띄워 둔 호출
-                self.total["usd"] += left
-                self.total["usd_unconfirmed"] += left
-            self._save()
+            try:
+                if self._path.exists():
+                    old = _read(self._path)
+                    self.total.update({k: old[k] for k in _KEYS if k in old})
+                    left = old.get("pending_usd", 0.0)   # 죽은 실행이 띄워 둔 호출
+                    self.total["usd"] += left
+                    self.total["usd_unconfirmed"] += left
+                self._save()
+            except BaseException:                        # 깨진 장부 — 잠금을 놓고 멈춘다
+                self.close()
+                raise
 
     def close(self):
         if self._lockfile is not None:
@@ -126,7 +135,8 @@ class Budgeted:
                 self._settle(cap, usd=lost, usd_unconfirmed=lost, retries=int(again))
                 if not again:
                     raise
-                self._sleep(min(wait, 120) if wait is not None else min(2 ** attempt, 30))
+                self._sleep(min(wait, RETRY_WAIT_MAX_S) if wait is not None
+                            else min(2 ** attempt, RETRY_BACKOFF_MAX_S))
                 continue
             self._settle(cap, in_tokens=rep.in_tokens, out_tokens=rep.out_tokens,
                          usd=(rep.in_tokens * self.prices[0]

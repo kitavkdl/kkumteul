@@ -325,3 +325,20 @@ def test_cli_refuses_a_real_model_without_model_effort_and_both_caps(tmp_path, c
         with pytest.raises(SystemExit):
             main(base + full[:i] + full[i + 2:])
     assert not list(tmp_path.iterdir())            # 아무것도 만들지 않았다
+
+
+@pytest.mark.parametrize("cap", [float("nan"), float("inf"), -1.0])
+def test_a_cap_that_is_not_a_plain_number_is_refused(cap):
+    with pytest.raises(ValueError):                 # nan · inf는 어떤 비교도 안 걸려 상한이 사라진다
+        Budgeted(Pricey(), max_usd=cap)
+    with pytest.raises(ValueError):
+        Budgeted(Pricey(), max_calls=cap)
+
+
+def test_a_broken_ledger_stops_the_run_and_lets_go_of_the_lock(tmp_path):
+    p = tmp_path / "ledger.json"
+    p.write_text("{깨진 장부")
+    with pytest.raises(ValueError):
+        Budgeted(Pricey(), ledger=p)
+    p.unlink()
+    Budgeted(Pricey(), ledger=p).close()            # 잠금이 남아 있지 않다
