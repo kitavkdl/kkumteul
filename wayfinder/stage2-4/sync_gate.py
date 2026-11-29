@@ -17,7 +17,9 @@
             불러 읽는다)가 thr를 넘으면 t+1에 울리게 p를 고친다(음에는 안 움직임 · 번호와 스텝의 해시 동전 ½로만)
     cue     함께 보는 단서: "곁에서 누가 방금 먹었다" 칸이나 제 끼니가 0에서 양으로 넘어간 스텝 t에 울리게 p를 고친다(동전 없음)
 팔 — base(손 안 댐) · clock(짝 1) · clock-f75 · clock-s50(값의 꼴, 서술) · listen(짝 2) ·
-    listen-far(음성 대조: H를 개체마다 다른 먼 자리 — 번호 해시로 정한 가로 · 세로 ¼~¾ 옮김 — 에서 들리는 값으로) ·
+    listen-lag(음성 대조: 귀는 제자리, A의 반 — 번호 해시의 늦춤 비트 — 은 한 스텝 전에 들은 값으로 고친다. 박자가 두 스텝
+               주기라 늦게 듣는 쪽은 곁의 다수와 반대 박자를 고른다 — 정보를 지우는 것이 아니라 반쪽에게 뒤집어 준다) ·
+    listen-far(서술: H를 개체마다 다른 먼 자리 — 번호 해시로 정한 가로 · 세로 ¼~¾ 옮김 — 에서 들리는 값으로) ·
     listen-perm(서술: 스텝 사이에 깬 개체들의 낸 값을 서로 뒤바꾼다 — 곁의 둘은 같은 섞인 마당을 듣는다) · cue(짝 3)
 
 읽는 값(판마다)
@@ -26,12 +28,14 @@
     d            한 입 차 = (A의 개체-스텝당 한 입 − B의) ÷ 처음 개체 전체의 끼니 섭취율
     M_A · M_B    같은 스텝 · 같은 사냥감 곁의 깬 같은 무리 둘이 같은 박자(둘 다 켬이거나 둘 다 끔)인 짝의 몫. 우연 0.5
     M_AB         A 하나 · B 하나 짝의 같은 값
+    M_A_same · M_A_cross   같은 곁의 깬 A 짝을 늦춤 비트가 같은 짝 · 다른 짝으로 갈라 본 박자 일치율. listen-lag 팔에서
+                 듣기가 박자를 정하면 같은 비트끼리는 높고 다른 비트끼리는 0.5 아래다(지문). 비트를 안 쓰는 팔에서는 둘이 같다
     M_A_world    곁과 무관하게 온 세계의 깬 A 둘이 같은 박자인 짝의 몫(서술) — 박자가 곳곳에서 따로 굳는지(M_A는 높고 이 값은
-                 0.5 언저리) 온 세계가 한 박자로 모이는지(둘 다 높음)를 가른다. 온 세계가 한 박자면 귀를 옮겨도 같은 박자가
-                 들리므로 음성 대조(listen-far)가 안 내려와도 "듣기가 아님"이라고 못 한다 — 판정 전에 이 값을 먼저 본다
+                 0.5 언저리) 온 세계가 한 박자로 모이는지(둘 다 높음)를 귀 옮김 팔과 함께 읽는다
     season       철별(rest · autumn · winter) D와 d
     그 밖(서술)  울림 횟수 · 곁에 머문 몫 · 빈 자리에 잘린 몫 · 몸이 모자라 줄인 스텝의 몫 · 사냥감 수와 몸 ·
-                 처음 개체가 끝까지 산 몫 · 끝 무리의 A 몫 · 손 규칙의 걸림 · 고침 횟수 · (귀 옮김 팔) 소리 밀도
+                 처음 개체가 끝까지 산 몫 · 끝 무리의 A 몫 · 손 규칙의 걸림 · 고침 횟수(늦춤 비트별로도) · (귀 옮김 팔) 소리 밀도 ·
+                 ring_n(깬 A 하나의 듣기 거리 안에서 그 채널에 |값| > thr를 낸 다른 개체 수 — RING_EVERY 스텝마다)
 한 입은 스텝 앞의 칸 주인에게 돌린다(같은 스텝에 죽어도 센다). 끼니는 스텝 뒤에도 산 개체만 센다(P38의 읽기 그대로).
 
 판정(develop 기록에 미리 적은 대로 — verdict). "가름"은 |평균| > 2 sd(판 간 표본 sd).
@@ -62,12 +66,15 @@ ARMS = {
     "clock-f75":   dict(a="clock", b="random", shape="f75", ear="own"),
     "clock-s50":   dict(a="clock", b="random", shape="s50", ear="own"),
     "listen":      dict(a="listen", b="random", shape="lin", ear="own"),
+    "listen-lag":  dict(a="listen", b="random", shape="lin", ear="own", lag=True),
     "listen-far":  dict(a="listen", b="random", shape="lin", ear="far"),
     "listen-perm": dict(a="listen", b="random", shape="lin", ear="perm"),
     "cue":         dict(a="cue", b="random", shape="lin", ear="own"),
 }
 # 판정 문턱(임시 결정 — develop 기록)
 D_MIN, M_MIN, M_DOWN = 0.02, 0.60, 0.55
+M_SAME, M_CROSS = 0.60, 0.45               # 늦춤 팔의 지문: 같은 비트 짝은 이 위 · 다른 비트 짝은 이 아래
+RING_EVERY = 10
 BASE_BITE = (0.0005, 0.0025)
 THR = 0.1
 
@@ -106,6 +113,11 @@ def ear_shift(ids, w: float, h: float):
     return (0.25 + 0.5 * _unit(_salted(ids, 2))) * w, (0.25 + 0.5 * _unit(_salted(ids, 3))) * h
 
 
+def lag_bit(ids) -> np.ndarray:
+    """개체 번호 → 한 스텝 늦게 듣는가(평생 고정 · 박자 비트 · 동전 · 귀 옮김과 다른 소금)."""
+    return (_salted(ids, 4) >> np.uint64(42) & np.uint64(1)).astype(bool)
+
+
 def split_half(rng, alive: np.ndarray) -> np.ndarray:
     """산 개체를 반반 A · B로(홀수면 하나는 0). 죽은 칸은 0."""
     tag = np.zeros(alive.shape[0], dtype=np.int32)
@@ -129,6 +141,24 @@ def listen_fix(p, t: int, H, awake, flip, thr: float = THR):
     fixed = armed & np.asarray(flip, bool) & (p != target)
     p[fixed] = target
     return p, armed, fixed
+
+
+def lagged(H, prev, lag) -> np.ndarray:
+    """늦게 듣는 개체는 한 스텝 전에 들은 값을, 나머지는 지금 들은 값을."""
+    return np.where(np.asarray(lag, bool), np.asarray(prev), np.asarray(H))
+
+
+def ring_count(x, y, w: float, h: float, listeners, ringers, reach: float):
+    """듣는 개체마다 reach 안(세계를 감아서)의 울린 다른 개체 수 → (합, 듣는 개체 수)."""
+    li = np.flatnonzero(listeners)
+    rj = np.flatnonzero(ringers)
+    if len(li) == 0:
+        return 0, 0
+    dx = np.abs(np.asarray(x, float)[li, None] - np.asarray(x, float)[None, rj])
+    dy = np.abs(np.asarray(y, float)[li, None] - np.asarray(y, float)[None, rj])
+    dx, dy = np.minimum(dx, w - dx), np.minimum(dy, h - dy)
+    near = (dx * dx + dy * dy <= reach * reach) & (li[:, None] != rj[None, :])
+    return int(near.sum()), int(len(li))
 
 
 def cue_fix(p, t: int, event, awake):
@@ -226,9 +256,13 @@ class Hand:
         self.p_id = np.full(n, -1, dtype=np.int64)
         self.prev_saw = np.zeros(n)
         self.prev_ate = np.zeros(n)
+        self.bit = np.zeros(n, dtype=bool)                   # 늦춤 비트(번호 해시 — 비트별 셈에는 모든 팔이 쓴다)
+        self.lag = np.zeros(n, dtype=bool)                   # 실제로 늦게 듣는가(늦춤 팔에서만 bit와 같다)
+        self.h_prev = np.zeros(n)                            # 한 스텝 전에 들은 값(칸의 주인이 바뀌면 0)
         self.rng = np.random.default_rng([seed, 5151])       # 마당 섞기만 — 세계 난수와 무관
         self.stats = {"armed": 0, "fixes": 0, "events": 0, "awake_a": 0, "h_abs": 0.0, "h_over": 0,
-                      "own_h_abs": 0.0, "own_h_over": 0}
+                      "own_h_abs": 0.0, "own_h_over": 0, "awake_a_lag0": 0, "awake_a_lag1": 0, "fixes_lag0": 0,
+                      "fixes_lag1": 0, "ring_sum": 0, "ring_obs": 0}
 
     def write(self) -> None:
         if self.spec["a"] is None:
@@ -240,6 +274,9 @@ class Hand:
         self.p[fresh] = beat_bit(s.ids[fresh])
         self.prev_saw[fresh] = 0.0
         self.prev_ate[fresh] = 0.0
+        self.bit[fresh] = lag_bit(s.ids[fresh])
+        self.lag[fresh] = self.bit[fresh] if self.spec.get("lag") else False
+        self.h_prev[fresh] = 0.0
         self.p_id[alive] = s.ids[alive]
         awake = alive & (s.asleep <= 0.0)
         is_a = alive & (s.tag == A)
@@ -256,6 +293,8 @@ class Hand:
                 st_["own_h_abs"] += float(np.abs(H[is_a & awake]).sum())
                 st_["own_h_over"] += int((H[is_a & awake] > self.thr).sum())
                 H, _ = hear(world, ch, shift=ear_shift(s.ids, world.cfg.world_w, world.cfg.world_h))
+            if self.spec.get("lag"):
+                H, self.h_prev = lagged(H, self.h_prev, self.lag), H
             m = is_a & awake
             st_["awake_a"] += int(m.sum())
             st_["h_abs"] += float(np.abs(H[m]).sum())
@@ -264,6 +303,14 @@ class Hand:
             self.p = p2
             st_["armed"] += int(armed.sum())
             st_["fixes"] += int(fixed.sum())
+            for q in (0, 1):
+                st_[f"awake_a_lag{q}"] += int((m & (self.bit == bool(q))).sum())
+                st_[f"fixes_lag{q}"] += int((fixed & (self.bit == bool(q))).sum())
+            if t % RING_EVERY == 0:
+                tot, n_l = ring_count(s.x, s.y, world.cfg.world_w, world.cfg.world_h, m,
+                                      alive & (np.abs(s.sig[:, ch]) > self.thr), world.cfg.hear_range)
+                st_["ring_sum"] += tot
+                st_["ring_obs"] += n_l
         elif rule == "cue":
             _, saw = hear(world, ch)
             ate = s.ate.astype(np.float64)
@@ -295,6 +342,7 @@ class Tally:
         self.pair_same, self.pair_tot = np.zeros(N_G, dtype=np.int64), np.zeros(N_G, dtype=np.int64)
         self.world_same, self.world_tot = np.zeros(N_G, dtype=np.int64), np.zeros(N_G, dtype=np.int64)
         self.cross_same = self.cross_tot = 0
+        self.lag_same, self.lag_tot = np.zeros(2, dtype=np.int64), np.zeros(2, dtype=np.int64)   # A 짝: 같은 비트 · 다른 비트
         self.bite_unmatched = 0.0
         self.steps = self.body_cut_steps = 0
         self.prey_n, self.prey_body, self.prey_n_min = 0, 0.0, None
@@ -374,6 +422,14 @@ class Tally:
         cs, ct = cross_agreement(s.sync_near, on, awake & (tag == A), awake & (tag == B), n_an)
         self.cross_same += cs
         self.cross_tot += ct
+        bit, ma = lag_bit(s.ids), awake & (tag == A)
+        for q in (False, True):
+            ps_, pt = pair_agreement(s.sync_near, on, ma & (bit == q), n_an)
+            self.lag_same[0] += ps_
+            self.lag_tot[0] += pt
+        cs, ct = cross_agreement(s.sync_near, on, ma & ~bit, ma & bit, n_an)
+        self.lag_same[1] += cs
+        self.lag_tot[1] += ct
         prey = s.an_alive & (s.an_kind == an.ANIMAL_PREY)
         npy = int(prey.sum())
         self.prey_n += npy
@@ -429,6 +485,9 @@ def run_world(world, arm: str, seed: int, burn: int = 200, steps: int = 4000, lo
         out["season"][name] = {"D": v["D"], "d": v["d"], "astep_f": tally.astep_f_s[q].tolist()}
     out["M_A"], out["M_B"] = _ratio(tally.pair_same[A], tally.pair_tot[A]), _ratio(tally.pair_same[B], tally.pair_tot[B])
     out["M_AB"] = _ratio(tally.cross_same, tally.cross_tot)
+    out["M_A_same"] = _ratio(tally.lag_same[0], tally.lag_tot[0])
+    out["M_A_cross"] = _ratio(tally.lag_same[1], tally.lag_tot[1])
+    out["pairs_A_same"], out["pairs_A_cross"] = int(tally.lag_tot[0]), int(tally.lag_tot[1])
     out["M_A_world"] = _ratio(tally.world_same[A], tally.world_tot[A])
     out["M_B_world"] = _ratio(tally.world_same[B], tally.world_tot[B])
     out["pairs_A"], out["pairs_B"], out["pairs_AB"] = int(tally.pair_tot[A]), int(tally.pair_tot[B]), int(tally.cross_tot)
@@ -447,7 +506,10 @@ def run_world(world, arm: str, seed: int, burn: int = 200, steps: int = 4000, lo
     aw = hs["awake_a"]
     hs.update({"armed_share": _ratio(hs["armed"], aw), "fix_rate": _ratio(hs["fixes"], aw),
                "h_abs_mean": _ratio(hs["h_abs"], aw), "h_over_share": _ratio(hs["h_over"], aw),
-               "own_h_abs_mean": _ratio(hs["own_h_abs"], aw), "own_h_over_share": _ratio(hs["own_h_over"], aw)})
+               "own_h_abs_mean": _ratio(hs["own_h_abs"], aw), "own_h_over_share": _ratio(hs["own_h_over"], aw),
+               "fix_rate_lag0": _ratio(hs["fixes_lag0"], hs["awake_a_lag0"]),
+               "fix_rate_lag1": _ratio(hs["fixes_lag1"], hs["awake_a_lag1"]),
+               "ring_n": _ratio(hs["ring_sum"], hs["ring_obs"])})
     out["hand"] = hs
     bal = world.energy_balance()
     den = bal["spawn"] + bal["inject"]
@@ -482,8 +544,9 @@ def summarize(reps: list) -> dict:
     out = {"n": len(reps), "n_prey": reps[0].get("n_prey")}
     for key in ("D", "D_all", "d"):
         out[key] = ps.msd([r.get(key) for r in reps], True)
-    out["M_A_off"] = ps.msd([None if r.get("M_A") is None else r["M_A"] - 0.5 for r in reps], True)
-    for key in ("M_A", "M_B", "M_AB", "M_A_world", "M_B_world", "bite_share", "prey_n_min", "prey_n_mean", "prey_body_mean", "ledger_rel",
+    for key in ("M_A", "M_A_same", "M_A_cross"):
+        out[key + "_off"] = ps.msd([None if r.get(key) is None else r[key] - 0.5 for r in reps], True)
+    for key in ("M_A", "M_B", "M_AB", "M_A_same", "M_A_cross", "M_A_world", "M_B_world", "bite_share", "prey_n_min", "prey_n_mean", "prey_body_mean", "ledger_rel",
                 "room_cut_share", "body_cut_step_share", "a_share_end", "bite_unmatched"):
         if any(key in r for r in reps):
             out[key] = ps.msd([r.get(key) for r in reps])
@@ -507,15 +570,21 @@ def _m_stands(a: dict) -> bool:
     return bool(m.get("mean") is not None and m["mean"] >= M_MIN and off.get("split") and off.get("mean", 0.0) > 0.0)
 
 
+def _fingerprint(lag: dict) -> bool:
+    """늦춤 팔의 지문: 같은 비트 짝은 M_SAME 이상 · 다른 비트 짝은 M_CROSS 이하 · 둘 다 0.5에서 갈림."""
+    same, cross = lag.get("M_A_same", {}), lag.get("M_A_cross", {})
+    s_off, c_off = lag.get("M_A_same_off", {}), lag.get("M_A_cross_off", {})
+    if same.get("mean") is None or cross.get("mean") is None:
+        return False
+    return bool(same["mean"] >= M_SAME and cross["mean"] <= M_CROSS and s_off.get("split") and c_off.get("split")
+                and s_off.get("mean", 0.0) > 0.0 and c_off.get("mean", 0.0) < 0.0)
+
+
 def verdict(arms: dict) -> dict:
-    """팔별 요약(summarize) → 미리 적은 판정. 없는 팔의 칸은 None이고 닫는 낱말은 "미완"이다."""
-    v = {"base": None, "pair1": None, "pair2": None, "control": None, "perm": None, "pair3": None, "word": None,
-         "notes": []}
-    for name in ("listen", "listen-far"):
-        mw = (arms.get(name) or {}).get("M_A_world", {}).get("mean")
-        if mw is not None and mw >= M_DOWN:
-            v["notes"].append(f"{name} 팔의 온 세계 박자 일치 {mw:.3f} — 박자가 온 세계에서 한쪽으로 모였다"
-                              "(귀 옮김 대조의 '안 내려옴'을 '듣기가 아님'으로 읽기 전에 볼 것)")
+    """팔별 요약(summarize) → 미리 적은 판정. 없는 팔의 칸은 None이고 닫는 낱말은 "미완"이다.
+    음성 대조는 listen-lag(제자리 · 늦춤 반반), listen-far(귀 옮김)는 서술이라 닫는 낱말을 안 바꾼다."""
+    v = {"base": None, "pair1": None, "pair2": None, "control": None, "far": None, "perm": None, "pair3": None,
+         "word": None, "notes": []}
     base = arms.get("base")
     if base is not None:
         bad = []
@@ -527,7 +596,7 @@ def verdict(arms: dict) -> dict:
         if (base.get("ledger_rel", {}).get("mean") or 0.0) > 1e-6:
             bad.append("장부 잔차")
         v["base"] = "맞음" if not bad else "벗어남 — " + " · ".join(bad)
-    missing = [name for name in ("base", "clock", "listen", "listen-far") if name not in arms]
+    missing = [name for name in ("base", "clock", "listen", "listen-lag") if name not in arms]
     c = arms.get("clock")
     if c is None:
         v["word"] = "미완 — 팔 없음: " + ", ".join(missing)
@@ -556,7 +625,7 @@ def verdict(arms: dict) -> dict:
     q = arms.get("cue")
     if q is not None:
         v["pair3"] = "공통 단서로 박자를 거는 길이 있다" if _m_stands(q) else "이 단서로는 안 선다"
-    li, far = arms.get("listen"), arms.get("listen-far")
+    li, lag, far = arms.get("listen"), arms.get("listen-lag"), arms.get("listen-far")
     if li is None:
         v["word"] = "미완 — 팔 없음: " + ", ".join(missing)
         return v
@@ -564,23 +633,36 @@ def verdict(arms: dict) -> dict:
     v["pair2"] = ("들어서는 못 닿음" if not m_ok else
                   "박자가 듣기로 맞고 값도 선다" if val_ok else "들어서 맞추나 값은 B와 못 가른다")
     if far is not None:
-        # "걸린 횟수" = 깬 A가 문턱을 넘는 값을 들은 스텝 수(armed). 실제로 바꾼 횟수(fixes)는 박자가 맞으면 줄어들어 못 쓴다
-        f_far, f_li = far.get("armed", {}).get("mean"), li.get("armed", {}).get("mean")
-        if f_far is not None and f_li and f_far < 0.5 * f_li:
-            v["control"] = "무효 — 고치기가 걸린 횟수가 짝 2의 절반 아래(옮김의 꼴을 다시 적는다)"
+        mw, fm, fw = (x.get("mean") for x in (li.get("M_A_world", {}), far.get("M_A", {}), far.get("M_A_world", {})))
+        where = "온 세계로 모임" if mw is not None and mw >= M_DOWN else "지역마다(온 세계 일치는 0.5 언저리)"
+        v["far"] = (f"서술 — {where}: 짝 2의 온 세계 일치 {_num(mw)} · 귀 옮김 팔의 곁 M {_num(fm)}"
+                    f" · 온 세계 일치 {_num(fw)}")
+    if lag is not None:
+        # 무효 조건은 곁에서 울린 개체 수(부호 무시)로 본다 — 걸림(H > thr인 스텝 수)은 엇박 반반이 서로 지워 줄 수 있어 서술로만
+        r_lag, r_li = lag.get("ring_n", {}).get("mean"), li.get("ring_n", {}).get("mean")
+        if r_lag is not None and r_li and r_lag < 0.5 * r_li:
+            v["control"] = "무효 — 곁에서 울린 개체 수가 짝 2의 절반 아래"
+        elif (lag.get("M_A", {}).get("mean") or 1.0) >= M_DOWN:
+            v["control"] = "안 내려옴"
         else:
-            v["control"] = "내려옴" if (far.get("M_A", {}).get("mean") or 1.0) < M_DOWN else "안 내려옴"
+            v["control"] = "내려옴 — 지문까지 섬" if _fingerprint(lag) else "내려옴, 지문 없음"
     if not m_ok:
         v["word"] = "들어서는 못 닿음"
-    elif far is None:
-        v["word"] = "미완 — 팔 없음: listen-far"
+    elif lag is None:
+        v["word"] = "미완 — 팔 없음: listen-lag"
     elif v["control"].startswith("무효"):
         v["word"] = "음성 대조 무효"
     elif v["control"] == "안 내려옴":
         v["word"] = "듣기가 아님"
+    elif v["control"] == "내려옴, 지문 없음":
+        v["word"] = "음성 대조 지문 없음"
     else:
         v["word"] = "통과" if val_ok else "박자만 통과"
     return v
+
+
+def _num(x) -> str:
+    return "—" if x is None else f"{x:.3f}"
 
 
 # ---------------------------------------------------------------- 명령줄
@@ -623,8 +705,9 @@ def cmd_judge(a) -> int:
         if arm in sm:
             x = sm[arm]
             print(f"[{arm}] n {x['n']} · D {_fmt(x['D'])} · d {_fmt(x['d'])} · M_A {_fmt(x.get('M_A'))}"
-                  f" · M_A − 0.5 {_fmt(x['M_A_off'])} · 한 입/끼니 {_fmt(x.get('bite_share'))}")
-    for key in ("base", "pair1", "pair2", "control", "perm", "pair3", "word"):
+                  f" · M_A − 0.5 {_fmt(x['M_A_off'])} · 같은 비트 {_fmt(x.get('M_A_same'))} · 다른 비트 {_fmt(x.get('M_A_cross'))}"
+                  f" · 한 입/끼니 {_fmt(x.get('bite_share'))}")
+    for key in ("base", "pair1", "pair2", "control", "far", "perm", "pair3", "word"):
         print(f"{key}: {vd[key]}")
     for note in vd["notes"]:
         print(f"덧: {note}")

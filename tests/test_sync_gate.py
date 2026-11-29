@@ -43,6 +43,20 @@ def test_coin_is_half_and_changes_with_the_step():
     assert 0.45 < (c0 == (sg.beat_bit(ids) == 1)).mean() < 0.55   # 박자 비트와 따로 논다
 
 
+def test_lag_bit_is_fixed_per_id_about_half_and_apart_from_the_beat_bit():
+    ids = np.arange(1, 20001)
+    g = sg.lag_bit(ids)
+    assert g.dtype == bool and 0.48 < g.mean() < 0.52
+    assert (sg.lag_bit(ids[::-1])[::-1] == g).all()
+    assert 0.45 < (g == (sg.beat_bit(ids) == 1)).mean() < 0.55      # 박자 비트와 따로 논다
+    assert 0.45 < (g == sg.coin(ids, 100)).mean() < 0.55
+
+
+def test_lagged_picks_the_step_before_only_for_the_lagged():
+    H, prev = np.array([0.5, 0.5, -0.2]), np.array([-0.3, 0.0, 0.9])
+    assert list(sg.lagged(H, prev, np.array([False, True, True]))) == [0.5, 0.0, 0.9]
+
+
 def test_ear_shift_is_a_quarter_to_three_quarters_of_the_world_on_each_axis():
     ids = np.arange(1, 5001)
     dx, dy = sg.ear_shift(ids, 512.0, 256.0)
@@ -239,6 +253,83 @@ def test_listen_arm_brings_two_neighbours_onto_one_beat_but_shifted_ears_do_not(
         assert hand.stats["armed"] > 0 if agree else hand.stats["armed"] == 0
 
 
+def test_lag_arm_turns_the_beat_of_the_lagged_half_upside_down():
+    """제자리 · 늦춤 반반 대조: 늦게 듣는 A는 곁의 고정 박자(B)와 엇박으로, 제때 듣는 A는 같은 박자로 굳는다."""
+    for late in (False, True):
+        w, hand = _gate_arena(2, "listen-lag")
+        s = w.s
+        a, b = np.flatnonzero(s.alive)
+        s.tag[a], s.tag[b] = sg.A, sg.B
+        hand.write()
+        hand.lag[a] = late
+        pb = int(hand.p[b])
+        hand.p[a] = pb if late else 1 - pb                   # 굳을 곳의 반대에서 시작
+        for _ in range(60):
+            s.x[[a, b]], s.y[[a, b]] = [98.0, 101.0], 100.0
+            hand.write()
+            w.step()
+        assert hand.p[b] == pb                               # B는 고정
+        assert (hand.p[a] == pb) == (not late)
+        assert hand.stats["armed"] > 10 and hand.stats["fixes"] >= 1
+
+
+def test_lag_arm_forgets_what_the_slot_heard_when_its_owner_changes():
+    w, hand = _gate_arena(2, "listen-lag")
+    s = w.s
+    a, b = np.flatnonzero(s.alive)
+    s.tag[[a, b]] = sg.A
+    for _ in range(12):
+        s.x[[a, b]], s.y[[a, b]] = [98.0, 101.0], 100.0
+        hand.write()
+        w.step()
+        if hand.h_prev[a] > sg.THR:
+            break
+    assert hand.h_prev[a] > sg.THR                           # 앞 주인이 문턱을 넘는 값을 들어 두었다
+    top = int(s.ids.max())
+    s.ids[a] = next(i for i in range(top + 1, top + 80) if sg.lag_bit(np.array([i]))[0])   # 늦게 듣는 새 주인
+    s.sig[:] = 0.0                                           # 이번 스텝에 들리는 것은 없다
+    hand.lag[b] = False
+    armed0 = hand.stats["armed"]
+    hand.write()
+    assert hand.lag[a]                                       # 늦춤 비트는 새 번호로 다시
+    assert hand.stats["armed"] == armed0                     # 앞 주인이 들은 값으로 걸리지 않는다
+
+
+def test_ring_count_counts_other_ringers_within_reach_across_the_edge():
+    x, y = np.array([1.0, 255.0, 30.0, 1.0, 2.0]), np.array([5.0, 5.0, 5.0, 5.0, 5.0])
+    listeners = np.array([True, False, False, True, False])
+    ringers = np.array([True, True, True, False, True])
+    tot, n = sg.ring_count(x, y, 256.0, 256.0, listeners, ringers, 24.0)
+    assert n == 2
+    assert tot == 2 + 3        # 0번: 1번(세계를 감아 2 떨어짐) · 4번 — 저 자신은 안 센다 / 3번: 0 · 1 · 4번
+
+
+def test_tally_splits_a_pairs_by_the_lag_bit(tmp_path):
+    w, hand = _gate_arena(7, "listen")                       # 홀수라 두 비트의 인원이 다르다
+    s = w.s
+    idx = np.flatnonzero(s.alive)
+    s.tag[idx] = sg.A
+    n1 = int(sg.lag_bit(s.ids[idx]).sum())
+    assert 0 < n1 < 7
+    tally = sg.Tally(w)
+    for _ in range(12):
+        _hold(w)
+        hand.write()
+        w.step()
+        tally.update()
+    assert tally.lag_tot.sum() == tally.pair_tot[sg.A] == 12 * 21   # 같은 비트 짝 + 다른 비트 짝 = A끼리 모든 짝
+    assert tally.lag_same.sum() == tally.pair_same[sg.A]
+    assert tally.lag_tot[1] == 12 * n1 * (7 - n1)            # 다른 비트 짝
+
+
+def test_arms_without_lag_never_use_the_step_before():
+    w, hand = _gate_arena(2, "listen")
+    assert not sg.ARMS["listen"].get("lag") and not sg.ARMS["listen-far"].get("lag")
+    assert sg.ARMS["listen-lag"]["lag"] and sg.ARMS["listen-lag"]["ear"] == "own"
+    hand.write()
+    assert not hand.lag.any()
+
+
 def test_listen_perm_arm_shuffles_what_is_heard_but_not_the_pulse_record():
     w, hand = _gate_arena(8, "listen-perm")
     s, ch = w.s, w.cfg.sync_channel
@@ -370,14 +461,21 @@ def _ms(mean, sd, n=6):
 def _arm(D=(0.05, 0.01), d=(0.05, 0.01), M=(1.0, 0.0), n=6, **kw):
     out = {"n": n, "D": _ms(*D, n), "d": _ms(*d, n), "M_A": {"mean": M[0], "sd": M[1], "n": n},
            "M_A_off": _ms(M[0] - 0.5, M[1], n), "armed": {"mean": 1000.0}, "fixes": {"mean": 5.0}, "bite_share": {"mean": 0.001},
+           "ring_n": {"mean": 6.0}, "M_A_world": {"mean": 0.5},
            "prey_n_min": {"mean": 4.0}, "ledger_rel": {"mean": 1e-8}, "n_prey": 4}
     out.update(kw)
     return out
 
 
+def _lag(M=(0.50, 0.01), same=(0.78, 0.03), cross=(0.24, 0.03), **kw):
+    """제자리 · 늦춤 반반 팔: 섞은 M · 같은 비트 M · 다른 비트 M."""
+    return _arm(M=M, M_A_same={"mean": same[0], "sd": same[1]}, M_A_same_off=_ms(same[0] - 0.5, same[1]),
+                M_A_cross={"mean": cross[0], "sd": cross[1]}, M_A_cross_off=_ms(cross[0] - 0.5, cross[1]), **kw)
+
+
 def _all(**over):
     arms = {"base": _arm(), "clock": _arm(), "listen": _arm(M=(0.85, 0.02)), "listen-far": _arm(M=(0.50, 0.01)),
-            "listen-perm": _arm(M=(0.50, 0.01)), "cue": _arm(M=(0.80, 0.02))}
+            "listen-lag": _lag(), "listen-perm": _arm(M=(0.50, 0.01)), "cue": _arm(M=(0.80, 0.02))}
     arms.update(over)
     return arms
 
@@ -385,7 +483,7 @@ def _all(**over):
 def test_verdict_passes_when_value_hearing_and_the_negative_control_all_stand():
     v = sg.verdict(_all())
     assert v["base"] == "맞음" and v["pair1"] == "선다" and v["pair2"] == "박자가 듣기로 맞고 값도 선다"
-    assert v["control"] == "내려옴" and v["perm"] == "지금 섞기 그대로"
+    assert v["control"] == "내려옴 — 지문까지 섬" and v["perm"] == "지금 섞기 그대로"
     assert v["pair3"] == "공통 단서로 박자를 거는 길이 있다"
     assert v["word"] == "통과"
 
@@ -402,15 +500,39 @@ def test_verdict_not_reached_when_agreement_stays_at_chance():
     assert v["word"] == "들어서는 못 닿음"
 
 
-def test_verdict_not_hearing_when_the_shifted_ear_arm_stays_up():
-    v = sg.verdict(_all(**{"listen-far": _arm(M=(0.70, 0.02))}))
+def test_verdict_not_hearing_when_the_lag_arm_stays_up():
+    v = sg.verdict(_all(**{"listen-lag": _lag(M=(0.70, 0.02))}))
     assert v["control"] == "안 내려옴" and v["word"] == "듣기가 아님"
 
 
-def test_verdict_voids_the_control_when_it_fixed_less_than_half_as_often():
-    v = sg.verdict(_all(**{"listen-far": _arm(M=(0.50, 0.01), armed={"mean": 400.0}, fixes={"mean": 900.0})}))
-    assert v["control"] == "무효 — 고치기가 걸린 횟수가 짝 2의 절반 아래(옮김의 꼴을 다시 적는다)"
+def test_verdict_wants_the_fingerprint_before_it_counts_the_control():
+    for same, cross in (((0.55, 0.02), (0.24, 0.03)),        # 같은 비트가 0.60에 못 미침
+                        ((0.78, 0.03), (0.48, 0.01)),        # 다른 비트가 0.45보다 높음
+                        ((0.78, 0.20), (0.24, 0.03)),        # 같은 비트가 0.5에서 못 가름
+                        ((0.78, 0.03), (0.40, 0.08))):       # 다른 비트가 0.5에서 못 가름
+        v = sg.verdict(_all(**{"listen-lag": _lag(same=same, cross=cross)}))
+        assert v["control"] == "내려옴, 지문 없음" and v["word"] == "음성 대조 지문 없음"
+
+
+def test_verdict_voids_the_control_when_far_fewer_neighbours_ring_around_it():
+    v = sg.verdict(_all(**{"listen-lag": _lag(ring_n={"mean": 2.9})}))
+    assert v["control"] == "무효 — 곁에서 울린 개체 수가 짝 2의 절반 아래"
     assert v["word"] == "음성 대조 무효"
+    v = sg.verdict(_all(**{"listen-lag": _lag(armed={"mean": 300.0})}))   # 걸림이 준 것은 무효가 아니다(서술)
+    assert v["word"] == "통과"
+
+
+def test_verdict_shifted_ears_are_a_description_and_never_change_the_word():
+    v = sg.verdict(_all(**{"listen-far": _arm(M=(0.70, 0.02))}))
+    assert v["word"] == "통과" and "지역마다" in v["far"]
+    v = sg.verdict(_all(listen=_arm(M=(0.85, 0.02), M_A_world={"mean": 0.81})))
+    assert v["word"] == "통과" and "온 세계로 모임" in v["far"]
+    arms = _all()
+    del arms["listen-far"]
+    v = sg.verdict(arms)
+    assert v["word"] == "통과" and v["far"] is None
+    del arms["listen-lag"]
+    assert sg.verdict(arms)["word"] == "미완 — 팔 없음: listen-lag"
 
 
 def test_verdict_pair1_asks_for_six_more_then_calls_the_tool_broken():
