@@ -44,6 +44,18 @@ def test_distill_sees_planted_memory_and_not_a_reflex():
     assert reflex["act"]["R2_A"][0] > 0.9
 
 
+def test_stale_slot_is_read_before_overwrite():
+    # 링 버퍼의 t % RING 칸은 덮어쓰기 전에 t − RING번째 값을 쥐고 있다(덮어쓴 뒤 읽으면 지금 값이 된다)
+    ring = np.zeros(pt.RING)
+    seen = []
+    for t in range(3 * pt.RING):
+        old = ring[t % pt.RING]
+        ring[t % pt.RING] = t
+        seen.append((t, old))
+    assert all(old == t - pt.RING for t, old in seen[pt.RING:])
+    assert pt.RING == max(pt.LAGS) + 1
+
+
 def test_gate_reads_null_and_planted():
     rep = lambda d0, d1: {t: {"dB": (d0 if t == "cut0" else d1), "dC": 0.0, "dC_shuf": 0.0, "dC_net": 0.0,   # noqa: E731
                               "R2_A": [0.5, 0.5]} for t in ("act",) + pt.CUTS} | {"exact_R2": {c: [1.0, 1.0] for c in pt.CUTS}}

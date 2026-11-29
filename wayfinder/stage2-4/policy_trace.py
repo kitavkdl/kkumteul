@@ -8,7 +8,7 @@ record  체크포인트를 씨앗만 바꿔 읽고 stride 스텝마다 깬 개�
         스텝 전 은닉, 출력, 가장 가까운 이웃의 스텝 전 상태, 뒤 5스텝의 공격·건넴. 같은 순간에 **가짜 뇌**의 출력도 적는다.
             cut0   스텝 전 은닉을 0으로 둔 출력 — 지금 감각만의 함수(진짜 반사)
             cut1·cut5·cut20   k스텝 전 은닉을 0으로 두고 그 뒤 실제 감각을 다시 먹인 출력 — 기억이 k스텝뿐인 뇌
-            stale  스텝 전 은닉 대신 같은 개체의 21스텝 전 은닉을 넣은 출력 — 낡은 속
+            stale  스텝 전 은닉 대신 같은 개체의 20스텝 더 낡은 은닉을 넣은 출력 — 낡은 속
         가짜 뇌는 세계를 움직이지 않는다(적기만 한다).
 distill 추력·회전 출력을 얕은 모형(무작위 tanh 특징 + 능형 회귀, 판 안에서 개체를 갈라 따로 둔 쪽으로 잼)으로 맞춘다.
             ㄱ 지금 감각 / ㄴ + 1·5·20스텝 전 감각 / ㄷ + 가장 가까운 이웃의 스텝 전 상태(대조: 같은 스텝 안에서 섞은 이웃)
@@ -16,6 +16,7 @@ distill 추력·회전 출력을 얕은 모형(무작위 tanh 특징 + 능형 �
         바꾸면 0 위여야 한다. 둘 다 같은 줄·같은 입력이라 달라지는 것은 과녁의 기억뿐이다.
         서술(판정 아님): 실제 출력과 가짜 뇌 출력 사이의 R² — 몇 스텝의 기억이면 실제 행동이 되살아나는가.
 readmind 속(은닉)이 그 개체의 뒤 5스텝 공격·건넴을 밖으로 보이는 것(신호 둘·속도)보다 얼마나 더 맞히는가(P47 싼 확인).
+        여기서 공격·건넴은 **출력이 0을 넘었는가**(하려 함)이다 — 실제로 닿아 일어난 사건이 아니다.
 판정(실측 전에 적음, `sessions/develop/kkumteul-communication.md` 4바퀴 C4): 판 평균 차의 크기 > 판 간 sd의 2배.
 """
 from __future__ import annotations
@@ -39,14 +40,15 @@ MOVE = (ACT_THRUST, ACT_TURN)
 CUTS = ("cut0", "cut1", "cut5", "cut20", "stale")
 
 
-def forward(s, rows, obs, h_prev, mind: bool):
-    """kernels._think_par / stages.think_plastic의 식을 그대로(노드 섭동 잡음 없음). (은닉, 출력)을 돌려준다."""
+def forward(s, rows, obs, h_prev, mind: bool, Hin=None, Hrec=None):
+    """kernels._think_par / stages.think_plastic의 식을 그대로(노드 섭동 잡음 없음). (은닉, 출력)을 돌려준다.
+    평생 학습은 생각한 직후 Hin·Hrec을 고치므로, 그 스텝의 생각과 맞추려면 스텝 전에 뜬 사본을 준다."""
     Win = s.Win[rows].astype(np.float64)
     Wrec = s.Wrec[rows].astype(np.float64)
     if mind:
         al = s.alpha[rows][:, None, :].astype(np.float64)
-        Win = Win + al * s.Hin[rows]
-        Wrec = Wrec + al * s.Hrec[rows]
+        Win = Win + al * (s.Hin if Hin is None else Hin)[rows]
+        Wrec = Wrec + al * (s.Hrec if Hrec is None else Hrec)[rows]
     H = Win.shape[2]
     mask = (np.arange(H)[None, :] < s.n_hidden[rows][:, None]).astype(np.float64)
     pre = s.bh[rows] + np.einsum("ri,rih->rh", obs, Win) + np.einsum("rj,rjh->rh", h_prev * mask, Wrec)
@@ -81,7 +83,7 @@ def record(path: Path, seed: int, steps: int = 3000, stride: int = 20, burn: int
     ring_h = np.zeros((RING, n, hm), dtype=np.float32)      # ring_h[t % RING] = t번째 스텝 **뒤** 은닉
     cont = np.zeros(n, dtype=np.int64)                      # 같은 개체가 이 자리에서 이어 산 스텝 수
     last_ids = s.ids.copy()
-    keys = ("ids", "step", "obs0", "obs1", "obs5", "obs20", "h_prev", "act", "nb", "nb_ok", "nb_cnt", "energy", "age",
+    keys = ("ids", "step", "obs0", "obs1", "obs5", "obs20", "h_prev", "h", "act", "nb", "nb_ok", "nb_cnt", "energy", "age",
             "fut_attack", "fut_give", "fut_ok", "sig", "speed") + CUTS
     out = {kk: [] for kk in keys}
     fit_err, pend = [], None
@@ -91,11 +93,13 @@ def record(path: Path, seed: int, steps: int = 3000, stride: int = 20, burn: int
             h_prev, act_prev = s.h.copy(), s.act.copy()
             e_prev, age_prev, x0, y0 = s.energy.copy(), s.age.copy(), s.x.copy(), s.y.copy()
             alive0 = s.alive.copy()
+            hin0, hrec0 = (s.Hin.copy(), s.Hrec.copy()) if mind else (None, None)   # 이 스텝의 생각이 쓴 배운 가중치
         world.step()
         same = s.alive & (s.ids == last_ids)
         cont = np.where(same, cont + 1, 0)
         last_ids = s.ids.copy()
         ring_obs[t % RING] = s.obs
+        h_stale = ring_h[t % RING].copy() if sample else None   # 덮어쓰기 전: t−21번째 스텝 뒤 은닉(진짜 스텝 전 은닉보다 20스텝 낡음)
         ring_h[t % RING] = s.h
         if pend is not None:                                # 앞 표본의 뒤 5스텝 공격·건넴
             rows_p, ids_p = pend["rows"], pend["ids"]
@@ -116,15 +120,16 @@ def record(path: Path, seed: int, steps: int = 3000, stride: int = 20, burn: int
         ob = lambda lag: ring_obs[(t - lag) % RING][rows].astype(np.float64)   # noqa: E731
         obs0 = ob(0)
         hp = h_prev[rows].astype(np.float64)
-        _, full = forward(s, rows, obs0, hp, mind)
+        fw = lambda o, hh: forward(s, rows, o, hh, mind, hin0, hrec0)   # noqa: E731 (과거 스텝도 이 사본으로 — 어림)
+        _, full = fw(obs0, hp)
         fit_err.append(float(np.abs(full - s.act[rows]).max()))
         cuts = {}
         for kcut in (0, 1, 5, 20):
             hid = np.zeros_like(hp)
             for lag in range(kcut, 0, -1):                  # t−k … t−1의 감각을 차례로 먹인다
-                hid, _ = forward(s, rows, ob(lag), hid, mind)
-            cuts[f"cut{kcut}"] = forward(s, rows, obs0, hid, mind)[1]
-        cuts["stale"] = forward(s, rows, obs0, ring_h[(t - RING) % RING][rows].astype(np.float64), mind)[1]
+                hid, _ = fw(ob(lag), hid)
+            cuts[f"cut{kcut}"] = fw(obs0, hid)[1]
+        cuts["stale"] = fw(obs0, h_stale[rows].astype(np.float64))[1]
         cnt, j, _ = nearest(x0, y0, alive0, rows, cfg.world_w, cfg.world_h, cfg.hear_range)
         okj = j >= 0
         jj = np.where(okj, j, 0)
@@ -132,7 +137,7 @@ def record(path: Path, seed: int, steps: int = 3000, stride: int = 20, burn: int
         nb[~okj] = 0.0
         out["ids"].append(s.ids[rows].copy()); out["step"].append(np.full(len(rows), t, dtype=np.int32))
         out["obs0"].append(obs0); out["obs1"].append(ob(1)); out["obs5"].append(ob(5)); out["obs20"].append(ob(20))
-        out["h_prev"].append(hp); out["act"].append(s.act[rows].copy())
+        out["h_prev"].append(hp); out["h"].append(s.h[rows].copy()); out["act"].append(s.act[rows].copy())
         out["nb"].append(nb); out["nb_ok"].append(okj); out["nb_cnt"].append(cnt)
         out["energy"].append(s.energy[rows] / cfg.e_repro); out["age"].append(s.age[rows] / cfg.max_age)
         out["sig"].append(s.sig[rows].copy()); out["speed"].append(np.hypot(s.vx[rows], s.vy[rows]))
@@ -272,7 +277,7 @@ def readmind_rep(d: dict, seed: int = 0, n_feat: int = 200) -> dict:
     te = split_ids(d["ids"], seed)
     rng = np.random.default_rng(seed + 2)
     outside = np.column_stack([d["sig"], d["speed"], d["act"][:, [ACT_SIG0, ACT_SIG0 + 1]]])
-    inside = d["h_prev"]
+    inside = d["h"]                                        # 스텝 뒤 은닉 — 밖(신호·속도)과 같은 순간
     perm = np.arange(len(te))
     for t in np.unique(d["step"]):
         m = np.flatnonzero(d["step"] == t)

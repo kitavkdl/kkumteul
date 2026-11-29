@@ -89,9 +89,11 @@ def run_rep(path: Path, seed: int, burn: int = 500) -> dict:
     world, _ = ckpt.load(path, saved.with_overrides([f"seed={seed}"]))
     cfg, s = world.cfg, world.s
     mind = bool(cfg.mind_enabled)
-    world.run(burn)
-    rows = np.flatnonzero(s.alive & (s.asleep <= 0.0))
-    obs, h = s.obs[rows].astype(np.float64), s.h[rows].astype(np.float64)
+    world.run(burn - 1)
+    h_before, ids_before = s.h.copy(), s.ids.copy()        # 마지막 스텝의 감각과 짝이 되는 것은 그 스텝 **전** 은닉
+    world.step()
+    rows = np.flatnonzero(s.alive & (s.ids == ids_before) & (s.asleep <= 0.0))
+    obs, h = s.obs[rows].astype(np.float64), h_before[rows].astype(np.float64)
     lv = levels(cfg, obs)
     real = read(responses(s, rows, obs, h, lv, mind))
     # 대조: 입력 배선을 뒤섞은 뇌(바이어스 칸은 제자리). 무리 전체에 같은 순열
