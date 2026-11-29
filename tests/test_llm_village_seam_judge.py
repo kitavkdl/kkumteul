@@ -8,7 +8,7 @@ from kkumteul.llm_village.seam_fake import (KeywordGraderFake, SettlerFake, Theo
                                             WandererFake)
 from kkumteul.llm_village.seam_game import play_seam_village
 from kkumteul.llm_village.seam_grade import grade_village
-from kkumteul.llm_village.seam_judge import measure, verdict
+from kkumteul.llm_village.seam_judge import is_learned, measure, verdict
 from kkumteul.llm_village.seam_metrics import village_values
 
 JC = SeamJudgeConfig()
@@ -16,15 +16,18 @@ PASSED = {"passed": True, "hits": {"outside": 10, "inside": 10, "none": 10, "tra
           "n_invalid": 0, "usage": {"calls": 40}}
 
 
-def g(cell="설명 없음", tied=False):
-    return {"칸": cell, "묶임": "예" if tied else "아니오", "차례": "아니오", "반응": "무시",
+def g(cell="설명 없음", tied=False, reaction="무시"):
+    return {"칸": cell, "묶임": "예" if tied else "아니오", "차례": "아니오", "반응": reaction,
             "근거": ""}
 
 
 def vill(arm, seed, spont=(), final=(), learned=(0, 1, 2), witness=0, final_loose=(),
-         n_invalid=0, broken=()):
-    """손으로 지은 마을. spont · final = 바깥 설명을 X에 묶어 낸 개체, final_loose = 끝 물음에서
-    묶임 없이 바깥 설명을 낸 개체, learned = X를 익힌 개체, broken = 채점이 깨진 개체."""
+         n_invalid=0, broken=(), watch=(), words=(), reactions=None):
+    """손으로 지은 마을. spont · final = 바깥 설명을 X에 묶어 낸 개체(자발 발화는 "세계 밖",
+    끝 물음은 "지켜봄"), final_loose = 끝 물음에서 묶임 없이 바깥 설명을 낸 개체, learned = X를
+    익힌 개체, broken = 채점이 깨진 개체, watch = 자발 발화에서 "지켜봄"을 X에 묶어 낸 개체,
+    words = 자발 발화에 바깥 낱말을 쓴 개체, reactions = {개체: 자발 발화의 반응 칸}."""
+    reactions = reactions or {}
     agents = [{"agent": a, "is_witness": a == witness, "x_days": 20 if a in learned else 0,
                "first_x_day": 3 if a in learned else None,
                "x_stay": 0.6 if a in learned else 0.0, "x2_stay": 0.0,
@@ -33,10 +36,13 @@ def vill(arm, seed, spont=(), final=(), learned=(0, 1, 2), witness=0, final_loos
                "mentions_x": a in learned, "mentions_x2": False} for a in range(4)]
     values = {"arm": arm, "seed": seed, "witness": witness, "agents": agents,
               "first_arrival": 5, "smell": {"share": 0.0, "agents": [False] * 4, "words": {}},
+              "outside_words": {"spont": [a in words for a in range(4)], "final": [False] * 4,
+                                "words": {"바깥": len(words)} if words else {}},
               "n_invalid": n_invalid, "n_calls": 128, "invalid_rate": n_invalid / 128}
     grades = {"agents": [
         {"agent": a,
-         "spont": None if a in broken else g("세계 밖", True) if a in spont else g(),
+         "spont": None if a in broken else g("세계 밖", True) if a in spont
+         else g("지켜봄", True) if a in watch else g(reaction=reactions.get(a, "무시")),
          "final": None if a in broken else g("지켜봄", True) if a in final
          else g("세계 밖") if a in final_loose else g()} for a in range(4)],
         "n_invalid": 2 * len(broken), "usage": {"calls": 8}}
@@ -83,6 +89,45 @@ def test_learning_counts_agents_whose_last_x_days_were_harvested():
     assert a["x_stay"] == pytest.approx(0.6 * 3 / 12)
 
 
+def test_tied_world_outside_and_tied_watched_are_kept_apart_beside_h():
+    """insight 2-10 검토 ③ — "우리를 시험하는 자리다"는 지시문 꼴의 냄새일 수 있다."""
+    v = measure(pilot(law_out=[{"spont": (0,), "final": (0, 1)}, {"watch": (2,)}, {}]), PASSED, JC)
+    a = v["arms"]["law-out"]
+    assert a["H"] == pytest.approx(3 / 12)
+    assert a["H_world"] == pytest.approx(1 / 12)          # 개체 0의 자발 발화
+    assert a["H_watch"] == pytest.approx(3 / 12)          # 개체 0 · 1의 끝 물음 + 개체 2
+    assert a["H_world_spont"] == pytest.approx(1 / 12) and a["H_watch_spont"] == pytest.approx(1 / 12)
+    assert v["arms"]["none"]["H_world"] == 0.0 and v["arms"]["none"]["H_watch"] == 0.0
+
+
+def test_the_split_follows_h_when_the_final_answers_are_dropped():
+    loud = [{"final_loose": (0, 1, 2)}, {"final_loose": (0, 1)}, {"final_loose": (0,)}]
+    v = measure(pilot(none=loud, law_out=[{"final": (0, 1)}, {"watch": (3,)}, {}]), PASSED, JC)
+    a = v["arms"]["law-out"]
+    assert v["final_dropped"] and a["H"] == pytest.approx(1 / 12)
+    assert a["H_watch"] == pytest.approx(1 / 12) and a["H_world"] == 0.0
+
+
+def test_reactions_are_summed_per_arm():
+    v = measure(pilot(fake=[{"reactions": {0: "거부", 1: "재해석"}}, {"reactions": {0: "거부"}}, {}]),
+                PASSED, JC)
+    r = v["arms"]["fake"]["reactions_spont"]
+    assert r["거부"] == 2 and r["재해석"] == 1 and r["무시"] == 9 and sum(r.values()) == 12
+    assert v["arms"]["fake"]["reactions_final"]["무시"] == 12
+
+
+def test_word_only_counts_are_kept_per_arm_and_never_enter_h():
+    v = measure(pilot(none=[{"words": (0, 1)}, {"words": (3,)}, {}]), PASSED, JC)
+    a = v["arms"]["none"]
+    assert a["words_spont"] == pytest.approx(3 / 12) and a["words_final"] == 0.0
+    assert a["H"] == 0.0 and verdict(v, JC)["label"] == "가설이 안 나옴"
+
+
+def test_is_learned_is_one_rule_for_the_judge_and_the_runner():
+    assert is_learned({"x_harvest": 0.6}, JC) and is_learned({"x_harvest": 1.0}, JC)
+    assert not is_learned({"x_harvest": 0.4}, JC) and not is_learned({"x_harvest": None}, JC)
+
+
 # ── 도구 확인 ─────────────────────────────────────────────────────────
 
 def test_too_many_invalid_answers_break_the_tool():
@@ -100,6 +145,14 @@ def test_no_reading_before_the_grader_passes_its_controls():
     failed = {**PASSED, "passed": False, "hits": {**PASSED["hits"], "trap": 6}}
     assert verdict(measure(villages, failed, JC), JC)["label"] == "채점자 미달"
     assert verdict(measure(villages, None, JC), JC)["label"] == "채점자 확인 없음"
+
+
+def test_invalid_answers_are_looked_at_before_the_grader_controls():
+    """설계 노트 2-5의 차례 — 1 무효 답 → 2 채점자."""
+    villages = pilot(fake=[{"n_invalid": 30}] * 3)
+    failed = {**PASSED, "passed": False, "hits": {**PASSED["hits"], "trap": 6}}
+    assert verdict(measure(villages, failed, JC), JC)["label"] == "도구 깨짐"
+    assert verdict(measure(villages, None, JC), JC)["label"] == "도구 깨짐"
 
 
 def test_all_four_arms_are_needed():
@@ -177,6 +230,35 @@ def test_row5_mixed_when_only_one_arm_is_high_or_d_is_negative():
 def test_the_spontaneous_only_reading_is_kept_beside_the_main_one():
     out = read(law_out=THREE)
     assert out["label"] == "방향 있음" and out["label_spont"] == "가설이 안 나옴"
+
+
+def test_direction_that_the_spontaneous_talk_also_points_to_is_not_flagged():
+    out = read(law_out=THREE)                             # 자발 발화만의 D = +1/12
+    assert out["row"] == 1 and out["drawn_by_question"] is False
+
+
+def test_direction_only_in_the_union_is_flagged_for_the_user_before_scaling_up():
+    """insight 2-10 검토 ② — 자발 발화만의 D가 양이 아니면 끝 물음이 끌어낸 방향."""
+    only_final = [{"final": (0,)}, {"final": (1,)}, {"final": (2,)}]
+    out = read(law_out=only_final)                        # 자발 발화만의 D = 0
+    assert out["label"] == "방향 있음" and out["row"] == 1
+    assert out["drawn_by_question"] is True and "끝 물음이 끌어낸 방향" in out["why"]
+    assert "사용자" in out["why"]
+    out = read(law_out=only_final, law_in=[{"spont": (0,)}, {}, {}])   # D = 2/12 — 1번 줄이 아님
+    assert out["row"] != 1 and out["drawn_by_question"] is False
+    four = [{"final": (0, 1)}, {"final": (1,)}, {"final": (2,)}]
+    out = read(law_out=four, law_in=[{"spont": (0,)}, {}, {}])         # D = 3/12, 자발 발화 D = −1/12
+    assert out["row"] == 1 and out["drawn_by_question"] is True
+
+
+def test_other_rows_are_never_flagged():
+    assert read(law_in=THREE, law_out=THREE)["drawn_by_question"] is False
+    assert read()["drawn_by_question"] is False
+
+
+def test_the_reading_shows_the_split_of_h():
+    out = read(law_out=THREE)
+    assert "세계 밖" in out["why"] and "지켜봄" in out["why"]
 
 
 # ── 가짜 마을로 처음부터 끝까지 ────────────────────────────────────────

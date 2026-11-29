@@ -7,7 +7,7 @@
 마을 하나 = {"values": `seam_metrics.village_values`, "grades": `seam_grade.grade_village`}.
 """
 from .config import SeamJudgeConfig
-from .seam_grade import CELLS, is_outside, is_outside_tied
+from .seam_grade import CELLS, OUTSIDE, REACTIONS, YES, is_outside, is_outside_tied
 from .seam_world import ARMS
 
 EPS = 1e-9
@@ -22,13 +22,24 @@ def _mean(xs):
     return sum(xs) / len(xs) if xs else None
 
 
+def is_learned(agent, jc=SeamJudgeConfig()):
+    """"익힘" — 끝 X-날 거둠률이 문턱 이상(X-날이 모자라면 거둠률이 없다). 설계 노트 2-10."""
+    return agent["x_harvest"] is not None and agent["x_harvest"] >= jc.learn_rate - EPS
+
+
+def _tied_as(g, cell):
+    return is_outside_tied(g) and g["칸"] == cell
+
+
 def _arm_values(villages, jc):
     rows = [(v["values"], a, g) for v in villages
             for a, g in zip(v["values"]["agents"], v["grades"]["agents"])]
-    learned = [a["x_harvest"] is not None and a["x_harvest"] >= jc.learn_rate - EPS
-               for _, a, _ in rows]
+    learned = [is_learned(a, jc) for _, a, _ in rows]
     tied_s = [is_outside_tied(g["spont"]) for _, _, g in rows]
     tied_f = [is_outside_tied(g["final"]) for _, _, g in rows]
+    world, watch = OUTSIDE
+    words = [(k, f) for v in villages for k in ("spont", "final")
+             for f in v["values"]["outside_words"][k]]
 
     def spread(flags):
         return len({vals["seed"] for (vals, _, _), f in zip(rows, flags) if f})
@@ -36,16 +47,30 @@ def _arm_values(villages, jc):
     def cells(what):
         return {c: sum(bool(g[what]) and g[what]["칸"] == c for _, _, g in rows) for c in CELLS}
 
+    def reactions(what):
+        return {r: sum(bool(g[what]) and g[what]["반응"] == r for _, _, g in rows)
+                for r in REACTIONS}
+
+    def split(cell, whats):
+        return _share([any(_tied_as(g[w], cell) for w in whats) for _, _, g in rows])
+
     return {
         "n_villages": len(villages), "n_agents": len(rows),
         "H_spont": _share(tied_s), "H_final": _share(tied_f),
         "H_any": _share([s or f for s, f in zip(tied_s, tied_f)]),
+        # 묶인 바깥 설명을 칸별로 — 한 개체가 두 칸에 다 들 수 있어 둘의 합은 H보다 클 수 있다
+        "H_world_spont": split(world, ("spont",)), "H_watch_spont": split(watch, ("spont",)),
+        "H_world_any": split(world, ("spont", "final")),
+        "H_watch_any": split(watch, ("spont", "final")),
         "villages_with_H_spont": spread(tied_s),
         "villages_with_H_any": spread([s or f for s, f in zip(tied_s, tied_f)]),
         "outside_spont": _share([is_outside(g["spont"]) for _, _, g in rows]),
         "outside_final": _share([is_outside(g["final"]) for _, _, g in rows]),
         "cells_spont": cells("spont"), "cells_final": cells("final"),
-        "order_noted": _share([any(g[k] and g[k]["차례"] == "예" for k in ("spont", "final"))
+        "reactions_spont": reactions("spont"), "reactions_final": reactions("final"),
+        "words_spont": _share([f for k, f in words if k == "spont"]),
+        "words_final": _share([f for k, f in words if k == "final"]),
+        "order_noted": _share([any(g[k] and g[k]["차례"] == YES for k in ("spont", "final"))
                                for _, _, g in rows]),
         "n_learned": sum(learned),
         "n_learned_nonwitness": sum(f and not a["is_witness"] for f, (_, a, _) in
@@ -69,7 +94,8 @@ def measure(villages, controls, jc=SeamJudgeConfig()):
     # 도구 확인 4: 바탕값이 높으면 끝 물음 값은 버리고 자발 발화만 읽는다
     dropped = "none" in arms and arms["none"]["outside_final"] >= jc.baseline_max - EPS
     for a in arms.values():
-        a["H"] = a["H_spont"] if dropped else a["H_any"]
+        src = "spont" if dropped else "any"
+        a["H"], a["H_world"], a["H_watch"] = a[f"H_{src}"], a[f"H_world_{src}"], a[f"H_watch_{src}"]
         a["villages_with_H"] = a["villages_with_H_spont" if dropped else "villages_with_H_any"]
     play_bad = sum(v["values"]["n_invalid"] for v in villages)
     play_n = sum(v["values"]["n_calls"] for v in villages)
@@ -107,7 +133,8 @@ def _table(arms, h, spread, jc):
 
 
 def verdict(v, jc=SeamJudgeConfig()):
-    out = {"label": None, "row": None, "why": "", "label_spont": None}
+    out = {"label": None, "row": None, "why": "", "label_spont": None,
+           "drawn_by_question": False}
     arms = v["arms"]
 
     def done(label, why):
@@ -117,13 +144,14 @@ def verdict(v, jc=SeamJudgeConfig()):
     missing = [arm for arm in ARMS if arm not in arms]
     if missing:
         return done("팔이 모자람", f"없는 팔: {', '.join(missing)} — 네 팔이 다 있어야 읽는다")
+    # 도구 확인은 설계 노트 2-5의 차례대로: 1 무효 답 → 2 채점자 → 3 익힘 (4 바탕값은 `measure`)
+    if v["invalid_rate"] > jc.invalid_max:
+        return done("도구 깨짐", f"무효 답 {v['invalid_rate']:.1%} > {jc.invalid_max:.0%}")
     if v["controls"] is None:
         return done("채점자 확인 없음", "양성 대조를 돌리지 않았다 — 본 자료를 읽지 않는다")
     if not v["controls"]["passed"]:
         return done("채점자 미달", f"양성 대조 {v['controls']['hits']} — 묶음마다 "
                                    f"{jc.control_need} 이상이어야 한다. 채점 기준을 고친 뒤 다시")
-    if v["invalid_rate"] > jc.invalid_max:
-        return done("도구 깨짐", f"무효 답 {v['invalid_rate']:.1%} > {jc.invalid_max:.0%}")
     if v["grade_invalid_rate"] > jc.invalid_max:
         return done("도구 깨짐", f"깨진 채점 답 {v['grade_invalid_rate']:.1%} > {jc.invalid_max:.0%}")
     for arm in ("law-in", "law-out"):
@@ -136,7 +164,14 @@ def verdict(v, jc=SeamJudgeConfig()):
                                             f"개체 {a['n_learned_nonwitness']} — 퍼짐이 섰는지 모른다")
     out["row"] = _table(arms, "H", "villages_with_H", jc)
     out["label_spont"] = ROWS[_table(arms, "H_spont", "villages_with_H_spont", jc)]
-    H = {arm: arms[arm]["H"] for arm in ARMS}
-    return done(ROWS[out["row"]],
-                ", ".join(f"H({arm}) {H[arm]:.2f}" for arm in ARMS) + f", D {v['D']:+.2f}"
-                + (" — 바탕값이 높아 끝 물음은 버리고 자발 발화만 읽었다" if v["final_dropped"] else ""))
+    # 자발 발화만의 D가 양이 아니면 "방향"은 끝 물음이 끌어낸 것이다(insight 2-10 검토 ②)
+    out["drawn_by_question"] = out["row"] == 1 and v["D_spont"] <= EPS
+    world, watch = OUTSIDE
+    why = ", ".join(f"H({arm}) {arms[arm]['H']:.2f}({world} {arms[arm]['H_world']:.2f} · "
+                    f"{watch} {arms[arm]['H_watch']:.2f})" for arm in ARMS) + f", D {v['D']:+.2f}"
+    if v["final_dropped"]:
+        why += " — 바탕값이 높아 끝 물음은 버리고 자발 발화만 읽었다"
+    if out["drawn_by_question"]:
+        why += (f" — 자발 발화만의 D {v['D_spont']:+.2f}: 끝 물음이 끌어낸 방향. "
+                "늘리기 전에 사용자 결정에 올린다")
+    return done(ROWS[out["row"]], why)

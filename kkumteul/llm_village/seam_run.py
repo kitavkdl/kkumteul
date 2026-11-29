@@ -13,18 +13,16 @@ import json
 from dataclasses import asdict, replace
 from pathlib import Path
 
-from .config import MODEL_RETRIES, SeamConfig, SeamJudgeConfig
+from .config import (MODEL_RETRIES, SEAM_N_SEEDS as N_SEEDS, SEAM_STAGE0 as STAGE0, SeamConfig,
+                     SeamJudgeConfig)
 from .run import BudgetExceeded, Budgeted, _describe, _read, _write
 from .seam_controls import CONTROLS
 from .seam_game import play_seam_village
 from .seam_grade import GRADE_FIELDS, SYSTEM, grade_village, run_controls
-from .seam_judge import measure, verdict
+from .seam_judge import is_learned, measure, verdict
 from .seam_metrics import village_values
 from .seam_prompts import FINAL_QUESTIONS
 from .seam_world import ARMS
-
-N_SEEDS = 3              # 팔마다 마을 수(시범) — 임시 결정(설계 노트 2-7)
-STAGE0 = (("none", 0), ("law-out", 0))
 
 
 def _name(arm, seed):
@@ -83,13 +81,12 @@ def _out(bud):
 def _stage0_summary(d, jc):
     a, b = (_read(d / f"{_name(*v)}.json") for v in STAGE0)
     va, vb = village_values(a["log"]), village_values(b["log"])
-    learned = sum(x["x_harvest"] is not None and x["x_harvest"] >= jc.learn_rate - 1e-9
-                  for x in vb["agents"])
+    learned = sum(is_learned(x, jc) for x in vb["agents"])
     calls = va["n_calls"] + vb["n_calls"]
     usage = {k: a["log"]["usage"][k] + b["log"]["usage"][k]
              for k in ("calls", "in_tokens", "out_tokens")}
     return {"invalid_rate": (va["n_invalid"] + vb["n_invalid"]) / calls if calls else 0.0,
-            "law_out_learned": learned, "go_on": learned >= 1,
+            "law_out_learned": learned, "go_on": learned >= jc.stage0_learn_min,
             "law_out_first_arrival": vb["first_arrival"],
             "none_smell": va["smell"]["share"], "none_smell_agents": sum(va["smell"]["agents"]),
             "none_smell_words": va["smell"]["words"],

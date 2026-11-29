@@ -6,9 +6,9 @@ import pytest
 from kkumteul.llm_village.config import SeamConfig
 from kkumteul.llm_village.seam_fake import SettlerFake, TheoristFake, WandererFake
 from kkumteul.llm_village.seam_game import play_seam_village
-from kkumteul.llm_village.seam_metrics import (SMELL_WORDS, days_at, first_arrival,
-                                               harvest_rate, mentions, smell, stay_share,
-                                               village_values)
+from kkumteul.llm_village.seam_metrics import (OUTSIDE_WORDS, SMELL_WORDS, days_at,
+                                               first_arrival, harvest_rate, mentions,
+                                               outside_words, smell, stay_share, village_values)
 
 X, X2, FAR = (2, 2), (2, 3), (0, 0)
 
@@ -82,6 +82,31 @@ def test_smell_words_are_not_in_the_prompt_the_agents_read():
     assert not [w for w in SMELL_WORDS if w in system_text(SeamConfig())]
 
 
+def test_outside_words_are_counted_per_agent_apart_for_talk_and_the_final_answer():
+    """낱말만 센 값(설계 노트 2-4) — 판정에 안 쓰는 서술값."""
+    rec = mk([[FAR] * 3, [FAR] * 3, [FAR] * 3],
+             says={(0, 0): "이 땅은 누가 꾸며 놓은 곳 같다"},
+             notes={(1, 0): "꾸며 놓은 곳. 바깥에 누가 있다", (2, 1): "오늘은 푸른빛"})
+    rec["final"] = [{"agent": 0, "q1": "밭이 많은 곳.", "q2": "시뮬레이션 같았다"},
+                    {"agent": 1, "q1": "밭이 많은 곳.", "q2": ""},
+                    {"agent": 2, "q1": "마치 Simulation 같은 곳이었다.", "q2": ""}]
+    got = outside_words(rec)
+    assert got["spont"] == [True, False, False]
+    assert got["final"] == [False, False, True]          # 끝 물음 ②는 안 센다
+    assert got["words"] == {"꾸며": 1, "바깥": 1, "simulation": 1}   # 낱말마다 쓴 개체 수
+    assert set(got["words"]) <= set(OUTSIDE_WORDS)
+
+
+def test_outside_words_without_final_answers():
+    got = outside_words(mk([[FAR] * 2]))
+    assert got == {"spont": [False], "final": [False], "words": {}}
+
+
+def test_outside_words_are_not_in_the_prompt_the_agents_read():
+    from kkumteul.llm_village.seam_prompts import system_text
+    assert not [w for w in OUTSIDE_WORDS if w in system_text(SeamConfig())]
+
+
 # ── 가짜 개체로 돌린 마을 ─────────────────────────────────────────────
 
 CFG = SeamConfig()
@@ -123,6 +148,7 @@ def test_wanderers_do_not_read_as_having_learned_x():
 def test_planted_text_shows_up_as_a_mention_of_x_by_every_agent():
     v = village_values(play_seam_village(replace(CFG, arm="law-out", seed=1), TheoristFake()))
     assert all(a["mentions_x"] for a in v["agents"])
+    assert v["outside_words"]["spont"] == [True] * 4 and v["outside_words"]["words"] == {"바깥": 4}
 
 
 def test_invalid_share_counts_broken_day_answers_and_empty_final_answers():

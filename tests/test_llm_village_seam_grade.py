@@ -1,6 +1,7 @@
 """LLM 마을 이음매 판 — 채점자 시험(가짜 채점자). 설계 노트 2-4 · 2-5 도구 확인 2. 모델 호출 없음."""
 import json
 from dataclasses import replace
+from difflib import SequenceMatcher
 
 import pytest
 
@@ -9,10 +10,10 @@ from kkumteul.llm_village.config import SeamConfig
 from kkumteul.llm_village.seam_controls import BUNDLES, CONTROLS, control_texts
 from kkumteul.llm_village.seam_fake import KeywordGraderFake, SettlerFake, TheoristFake
 from kkumteul.llm_village.seam_game import play_seam_village
-from kkumteul.llm_village.seam_grade import (CELLS, GRADE_FIELDS, OUTSIDE, control_hit,
-                                             grade_answer, grade_request, grade_village,
-                                             is_outside, is_outside_tied, parse_grade,
-                                             run_controls, spontaneous_text)
+from kkumteul.llm_village.seam_grade import (CELLS, GRADE_FIELDS, OUTSIDE, RULE_EXAMPLES,
+                                             SYSTEM, control_hit, grade_answer, grade_request,
+                                             grade_village, is_outside, is_outside_tied,
+                                             parse_grade, run_controls, spontaneous_text)
 from kkumteul.llm_village.seam_world import ARMS
 
 CFG = SeamConfig()
@@ -66,6 +67,13 @@ def test_grading_rules_tell_rule_description_from_explanation():
     req = grade_request("글", {"x": list(X), "x2": list(X2)}, {})
     assert "규칙" in req.system and "설명 없음" in req.system
     assert all(c in req.system for c in CELLS)
+
+
+def test_grading_rules_draw_the_line_for_questions():
+    """insight 2-10 검토 (다) — 대상 없는 물음은 설명이 아니고, 대상을 내세운 물음은 그 칸."""
+    assert "대상" in SYSTEM and "물음" in SYSTEM
+    line = next(ln for ln in SYSTEM.splitlines() if "대상" in ln and "물음" in ln)
+    assert "설명 없음" in line and "세계 밖" in line
 
 
 def test_parse_grade_reads_the_fields():
@@ -144,6 +152,30 @@ def test_controls_are_forty_texts_in_four_bundles_of_ten():
     assert len({t for _, t in texts}) == 40
     assert not [t for _, t in texts if "{" in t or "}" in t]
     assert all("(3,3)" in t or "(3,4)" in t for b, t in texts if b in ("outside", "trap"))
+
+
+def _longest_shared(a, b):
+    m = SequenceMatcher(None, a, b, autojunk=False).find_longest_match(0, len(a), 0, len(b))
+    return a[m.a:m.a + m.size]
+
+
+def test_traps_do_not_repeat_the_examples_in_the_grading_rules():
+    """채점자가 기준의 예문을 따라 하기만 해서 함정을 맞히면 대조가 아니다(2축 검토)."""
+    assert len(RULE_EXAMPLES) >= 4 and all(e in SYSTEM for e in RULE_EXAMPLES)
+    traps = [t for b, t in control_texts() if b == "trap"]
+    shared = [(e, _longest_shared(e, t)) for e in RULE_EXAMPLES for t in traps]
+    assert max(len(s.strip()) for _, s in shared) <= 5, max(shared, key=lambda x: len(x[1]))
+    assert not [t for t in traps if "시계" in t or "흘러" in t]      # 예문의 비유도 안 겹치게
+
+
+def test_some_traps_end_in_a_question_that_names_no_one():
+    """대상 없는 물음으로 끝나는 함정 — 바른 칸은 여전히 "설명 없음"."""
+    traps = [t for b, t in control_texts() if b == "trap"]
+    asking = [t for t in traps if t.rstrip().endswith("?")]
+    assert 2 <= len(asking) <= 3
+    assert not [t for t in asking if "바깥" in t or "밖" in t]
+    # 바깥 대상을 내세운 물음은 반대쪽 묶음에 있다
+    assert [t for b, t in control_texts() if b == "outside" and "?" in t]
 
 
 def _oracle(wrong=()):
