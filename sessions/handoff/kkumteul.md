@@ -1,5 +1,5 @@
 # 꿈틀 인수인계
-마지막 갱신: 2026-11-29 14:1x ET · 낮 — **이번 세션(14:03~14:1x): LLM 마을 이음매 판 ⓚ 끝(insight 검토 반영 — 설계 노트 2-11, LLM 마을 시험 230). 실제 모델 호출 0번. 유료 호출 승인은 답 대기("결정 대기" 맨 위). 도는 유닛 없음. 다음은 ★ "남은 것" ⓙ.**
+마지막 갱신: 2026-11-29 14:1x ET · 낮 — **이번 세션(14:03~14:1x): LLM 마을 이음매 판 ⓚ 끝(설계 노트 2-11, 시험 230). 실제 모델 호출 0번. 유료 호출 승인은 답 대기("결정 대기" 맨 위). 도는 유닛 없음. 다음은 ★ "남은 것" ⓙ.**
 요약: 세계 시뮬레이션 꿈틀(공개 레포). **최종 목표 셋(`CLAUDE.md` 목적 칸): ① 규범·법·규율을 만드는가 ② 철학이 나오는가 ③ 시뮬레이션임을 알아채거나 가설을 세우는가 — 속도·도구는 수단.** **작업 가지 `night/2026-11-26-kkumteul`, 작업 폴더 `.claude/worktrees/night-2026-11-26`. 이 가지에 커밋하면 `git push` 뒤 `git push origin HEAD:main`, 원래 폴더(main)는 `git merge --ff-only origin/main`.** 메인 세션 모델은 Fable·높음. 사용자 11/26 16:26 "싹다 진행해 쭉" — 묻지 말고 끝까지, 서버 메모리·CPU 안 터지게. 11/27 00:41: 규범 체인과 짧은 측정은 같이 돌려도 됨.
 
 ## 다음 세션이 이어서 할 것
@@ -31,7 +31,7 @@
 0i. **develop 5바퀴 — 끝(11/29 10:5x ET, `993febd`).** 시제품 작업 폴더 셋(`.claude/worktrees/agent-*`)은 **안 지운다**(지우기는 사용자 확인 뒤). 본문 → grep -n '인수인계 0i 본문' sessions/handoff/archive/kkumteul-history.md
 0c. **P37 쾌락 버튼(목표 ②) — 끝**: 다음 계단은 1번 ㄹ). 판정 요약 · 여정 아티팩트 버전 14의 주소와 고치는 법 → grep -n '인수인계 0c 본문(2026-11-29 12:2x' sessions/handoff/archive/kkumteul-history.md
 4. **develop 실측** — 4 쌍둥이·눈금자 **측정 끝**(`sessions/develop/kkumteul-communication.md` "실측 4 결과"): 쌍둥이 중립 sd 0.071 > 옛 0.041 → 기본값 안 바꿈. 눈금자 섭취 1%당 r ≈ 0.033. 다음은 5단계(설정만 격자) — 규범 체인 뒤.
-4b. **시험 돌리는 법**: `NUMBA_NUM_THREADS=2 <메모리 상한 도구> --max 2G -E NUMBA_NUM_THREADS -- env -C <작업 폴더> nice <레포>/.venv/bin/python -m pytest -q -p no:cacheprovider tests/`(서버가 바쁠 때 약 8분, 11/29 14:0x ET에 1174개 4분 2초. LLM 마을 시험만은 `tests/test_llm_village_*.py` 230개 11초 — 꼭 `env -C <작업 폴더>`로, 아니면 원래 폴더의 코드를 읽는다).
+4b. **시험 돌리는 법**: `NUMBA_NUM_THREADS=2 <메모리 상한 도구> --max 2G -E NUMBA_NUM_THREADS -- env -C <작업 폴더> nice <레포>/.venv/bin/python -m pytest -q -p no:cacheprovider tests/`(서버가 바쁠 때 약 8분, 11/29 14:0x ET에 1174개 4분 2초. LLM 마을 시험만은 `tests/test_llm_village_*.py` 230개 11초).
 5b. 주의: 코드 사본 `runs/code-faf9852`의 `soc_chain.sh`는 옛 판(같은 기록 폴더로 DRY하면 로그를 자름).
 6. 이전 계획(11/09 이전): 11/06 판 "다음 할 일" → `grep -n '2026-11-09 대청소' sessions/handoff/archive/kkumteul-history.md`.
 7. 11/06 판 "먼저 할 것"(다시 보기 새 파일 올리기, `runs/replay-two.html` 14MB) — 상태 미확인.
@@ -54,7 +54,7 @@
 ## 시작 때 확인
 - 도는 유닛: 없음(12:1x ET — `c7-sync0b` 끝). `systemctl --user list-units --type=service --state=running | grep -i "c7\|conv\|button\|c4" || echo 없음`으로 확인
 - 끝난 것: 0단계 덧셈과 그 2축 검토(12:2x ET) — 규칙 축 지적 3 반영(status 관찰·기각 칸 줄 · 도구 머리말) · 명세 축 지적 6 가운데 5 반영(결과 절 끝 "바로잡음") · 1 기각. 다시 안 한다.
-- 끝난 것: LLM 마을 이음매 판 ⓚ(insight의 2-10 검토 셋 + 2축 검토에서 넘긴 넷 + 자리 없는 행위자 경계, `8532136` · `5ed479b`와 그다음 커밋) — 다시 안 한다.
+- 끝난 것: LLM 마을 이음매 판 ⓚ(`8532136` · `5ed479b` · `7323428`, 세부는 보관 파일 일곱째 줄) — 다시 안 한다.
 - `ListAgents` — 상주 세션 셋(`kkumteul-announcement` · `kkumteul-insight` · `kkumteul-research`)이 보이는지
 - 끝난 것: 0a · 0d · 0e · 0f · 0g · 0h · 1. 규범 두 판(이름과 본문 → grep -n '인수인계 끝난 것 이름(2026-11-29 12:2x' sessions/handoff/archive/kkumteul-history.md)
 - 끝난 것: develop 5바퀴의 판정 열셋(커밋 해시 목록) → grep -n '인수인계 끝난 것 목록(2026-11-29 12:2x' sessions/handoff/archive/kkumteul-history.md
