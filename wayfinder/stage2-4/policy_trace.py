@@ -310,9 +310,16 @@ def readmind_rep(d: dict, seed: int = 0, n_feat: int = 200) -> dict:
     return res
 
 
-def load(path: Path) -> dict:
+def load(path: Path, max_rows: int = 0, seed: int = 0) -> dict:
+    """기록 한 판을 읽는다. max_rows > 0이고 줄이 더 많으면 줄을 무작위로 솎는다(순서 유지) — 16만 줄을 통째로 맞추면
+    특징 행렬이 수 GB라 메모리 상한을 넘는다."""
     with np.load(path, allow_pickle=False) as f:
-        return {kk: f[kk] for kk in f.files}
+        d = {kk: f[kk] for kk in f.files}
+    n = len(d["ids"])
+    if max_rows and n > max_rows:
+        keep = np.sort(np.random.default_rng(seed + 77).choice(n, size=max_rows, replace=False))
+        d = {kk: (v[keep] if getattr(v, "ndim", 0) >= 1 and v.shape[0] == n else v) for kk, v in d.items()}
+    return d
 
 
 def main(argv=None) -> int:
@@ -329,6 +336,7 @@ def main(argv=None) -> int:
         p = sub.add_parser(name)
         p.add_argument("traces", type=Path, nargs="+")
         p.add_argument("--json", type=Path)
+        p.add_argument("--max-rows", type=int, default=40000, help="판마다 쓸 줄 수 상한(0 = 전부)")
         if name == "distill":
             p.add_argument("--hide", help="지금 감각에서 뺄 칸 a:b(맛 기억 계통의 맛 블록)")
     a = ap.parse_args(argv)
@@ -341,7 +349,9 @@ def main(argv=None) -> int:
     hide = tuple(int(v) for v in a.hide.split(":")) if getattr(a, "hide", None) else None
     reps = []
     for i, p in enumerate(a.traces):
-        reps.append(distill_rep(load(p), seed=i, hide=hide) if a.cmd == "distill" else readmind_rep(load(p), seed=i))
+        d = load(p, a.max_rows, i)
+        reps.append(distill_rep(d, seed=i, hide=hide) if a.cmd == "distill" else readmind_rep(d, seed=i))
+        del d
         print(f"{p.name} 끝", file=sys.stderr, flush=True)
     if a.cmd == "distill":
         summ = distill_summary(reps)

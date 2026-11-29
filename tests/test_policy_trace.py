@@ -84,3 +84,13 @@ def test_battery_reads_main_effect_and_interaction():
     assert abs(r["give"]["kin_x_energy"] - 1.0) < 1e-9 and abs(r["give"]["kin"] - 0.5) < 1e-9
     assert abs(r["attack"]["seen"] + 1.0) < 1e-9 and r["attack"]["seen_agree"] == 1.0
     assert r["attack"]["kin"] == 0.0 and r["give"]["fire"] == 0.25
+
+
+def test_load_thins_rows_and_keeps_columns_aligned(tmp_path):
+    n = 1000
+    ids = np.arange(n)
+    np.savez_compressed(tmp_path / "t.npz", ids=ids, obs0=np.column_stack([ids, ids * 2.0]), meta=np.array("m"))
+    d = pt.load(tmp_path / "t.npz", max_rows=100, seed=3)
+    assert len(d["ids"]) == 100 and (np.diff(d["ids"]) > 0).all()
+    assert np.array_equal(d["obs0"][:, 0], d["ids"]) and str(d["meta"]) == "m"
+    assert len(pt.load(tmp_path / "t.npz")["ids"]) == n
