@@ -8,6 +8,11 @@
 </style>
 
 <div class="page">
+  <aside class="summary" id="summary-box">
+    <p class="eyebrow">한눈에 보기</p>
+    <p id="summary"></p>
+  </aside>
+
   <header class="head">
     <p class="eyebrow">꿈틀 · LLM 마을</p>
     <h1>기호 판<span class="mono" id="run-name"></span></h1>
@@ -156,6 +161,8 @@
   }
 
   /* 머리 */
+  $("summary").textContent = D.summary || "";
+  $("summary-box").hidden = !D.summary;
   $("run-name").textContent = D.name;
   $("lede").textContent = "마을 사람 " + NA + "명이 둘씩 만나, 뜻이 정해지지 않은 기호 " + NS +
     "개 가운데 하나만 건네 도형 " + NO + "개 가운데 하나를 맞힌다. 약속이 서는지, 마을마다 다른 약속이 되는지 본다.";

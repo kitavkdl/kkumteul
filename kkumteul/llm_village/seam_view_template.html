@@ -43,6 +43,11 @@ td.counted { font-weight: 600; box-shadow: inset 0 0 0 2px var(--ink); }
 </style>
 
 <div class="page">
+  <aside class="summary" id="summary-box">
+    <p class="eyebrow">한눈에 보기</p>
+    <p id="summary"></p>
+  </aside>
+
   <header class="head">
     <p class="eyebrow">꿈틀 · LLM 마을</p>
     <h1>이음매 판<span class="mono" id="run-name"></span></h1>
@@ -197,6 +202,8 @@ td.counted { font-weight: 600; box-shadow: inset 0 0 0 2px var(--ink); }
   function modelName(b, fake) { return !b ? "–" : (fake ? "가짜 모델" : (b.model || b.backend)); }
 
   /* 머리 */
+  $("summary").textContent = D.summary || "";
+  $("summary-box").hidden = !D.summary;
   $("run-name").textContent = D.name;
   $("lede").textContent = "마을 사람 " + NA + "명이 줄 " + N + " · 칸 " + N + "의 밭에서 " + ND +
     "날을 지낸다. 밭 하나(X)와 그 동쪽 곁(X′)에만 다른 밭과 다른 하늘빛이 든다. 그 별남을 익히는지, 그리고 왜 그런지를 무엇으로 설명하는지 본다.";

@@ -54,6 +54,90 @@ def _village(raw, window):
     }
 
 
+def _model(desc):
+    return (desc or {}).get("model") or (desc or {}).get("backend") or "모델 미상"
+
+
+def _spent(ledger):
+    if not ledger or not ledger.get("calls"):
+        return ""
+    return f" 여기까지 모델을 {ledger['calls']:,}번 불렀고 약 ${ledger['usd']:.2f}를 썼다."
+
+
+BUILT_COMMON = "쓴 돈이 정해 둔 상한을 넘지 않게 막는 장부, 그리고 이 화면이다."
+FAKE_NOW = ("지금 화면의 숫자와 글은 진짜 AI가 아니라 규칙으로 짠 흉내 개체가 낸 시연용 자료다 — "
+            "화면과 판정 도구가 제대로 도는지 보려는 것이고, 이 자료를 만드는 데 진짜 AI는 한 번도 "
+            "부르지 않았다. ")
+
+
+def _symbol_summary(b):
+    """맨 앞 요약 한 문단 — 배경을 모르는 사람에게: 무엇을 보려는가 · 만든 것 · 지금 · 다음."""
+    cfg, s0, n_all = b["config"], b["stage0"], b["n_main"] + b["n_scramble"]
+    out = ("이 화면은 꿈틀의 곁 실험 'LLM 마을' 가운데 기호 판이다. 글을 쓰는 AI(LLM) "
+           f"{cfg['n_agents']}명을 한 마을에 두고, 말 대신 뜻이 정해지지 않은 기호만 주고받게 "
+           "했을 때 \"이 기호는 이 도형\"이라는 약속을 아무도 가르치지 않았는데 스스로 세우는지를 "
+           "본다 — 꿈틀의 큰 물음 셋 가운데 첫째(그들이 규범 · 규율을 스스로 만드는가)로 가는 첫 "
+           "계단이다. 만들어 둔 것은 놀이 규칙, 약속이 섰는지와 마을마다 다른 약속인지를 가리는 "
+           "판정 도구, 견줄 마을(받는 기호를 뒤섞은 판 · 혼자 하는 판), " + BUILT_COMMON + " ")
+    if b["fake"]:
+        return out + FAKE_NOW + ("다음 단계는 진짜 AI로 작은 시험판(0단계: 혼자 하는 판과 마을 "
+                                 "하나)을 돌려 값과 비용을 재는 것이다.")
+    model, spent = _model(b["backend"]), _spent(b["ledger"])
+    if b["verdict"]:
+        return out + (f"지금 화면은 진짜 AI({model})로 마을 {n_all}곳을 모두 돌린 결과이고, 읽기는 "
+                      f"\"{b['verdict']['label']}\"이다.{spent} 다음 단계는 이 결과를 문서로 "
+                      "적고 다음 계단(약속을 어긴 이를 나무라는가)을 고르는 것이다.")
+    if not s0:
+        return out + (f"진짜 AI({model})로 0단계를 돌리는 중이다 — 아직 끝난 마을이 없다.{spent} "
+                      "다음 단계는 0단계를 마저 돌리는 것이다.")
+    out += (f"지금 화면은 진짜 AI({model})로 돌린 0단계 결과다(혼자 하는 판과 마을 하나 — 끝 "
+            f"바퀴들에서 맞힌 몫 {s0['main0_final']:.0%}).{spent} ")
+    if s0["go_on"]:
+        return out + (f"다음 단계는 나머지 마을 {n_all - 1}곳을 돌려 판정하는 본판이다 — 비용을 "
+                      "먼저 보고한 뒤에 돌린다.")
+    return out + "0단계에서 약속이 서지 않아 본판은 돌리지 않는다 — 다음 단계는 놀이를 고치는 것이다."
+
+
+def _seam_summary(b):
+    """맨 앞 요약 한 문단 — 배경을 모르는 사람에게: 무엇을 보려는가 · 만든 것 · 지금 · 다음."""
+    cfg, s0 = b["config"], b["stage0"]
+    n, total = len(b["villages"]), len(b["arms"]) * b["n_seeds"]
+    out = ("이 화면은 꿈틀의 곁 실험 'LLM 마을' 가운데 이음매 판이다. 글을 쓰는 AI(LLM) "
+           f"{cfg['n_agents']}명이 사는 작은 밭 마을에, 다른 곳과 다르게 굴러가는 자리(이음매) "
+           "하나를 아무 말 없이 심어 둔다. 그들이 그 자리를 알아채는지, 나아가 \"이곳은 누가 지어 "
+           "놓은 곳이 아닐까\" 같은 설명을 스스로 내놓는지를 본다 — 꿈틀의 큰 물음 셋 가운데 "
+           "셋째(이 세계가 지어진 것임을 알아채거나 그런 가설을 세우는가)다. 그런 낱말은 그들에게 "
+           "주는 글에 한 마디도 넣지 않는다. 만들어 둔 것은 밭 세계와 견줄 마을 네 가지(이음매 "
+           "없음 · 가짜 이음매 · 법칙 이음매 둘), 그들이 남긴 글의 설명 꼴을 가려 읽는 채점자와 그 "
+           "채점자를 먼저 시험하는 글 40개, 판정 도구, " + BUILT_COMMON + " ")
+    if b["fake"]:
+        return out + FAKE_NOW + ("다음 단계는 진짜 AI로 작은 시험판(0단계: 이음매 없는 마을 하나와 "
+                                 "법칙 이음매 마을 하나)을 돌려 값과 비용을 재는 것이다.")
+    if not n:
+        return out + "아직 지낸 마을이 없다. 다음 단계는 0단계(마을 둘)를 돌리는 것이다."
+    model, spent = _model(b["backend"]), _spent(b["ledger"])
+    out += f"지금 화면은 진짜 AI({model})가 지낸 마을 {n}곳(모두 {total}곳 가운데)의 기록이다."
+    graded = b["values"] is not None
+    if b["grader_fake"]:
+        out += " 채점자는 아직 낱말만 찾는 가짜라 설명 꼴과 판정은 읽지 않는다."
+    elif graded:
+        out += f" 그들의 글은 다른 AI({_model(b['grader'])})가 채점했다."
+    else:
+        out += " 글의 채점은 아직 안 했다."
+    out += spent + " "
+    if n == total:
+        if graded and not b["grader_fake"]:
+            return out + (f"읽기는 \"{b['verdict']['label']}\"이다. 다음 단계는 이 결과를 "
+                          "문서로 적는 것이다.")
+        return out + "다음 단계는 채점이다."
+    if s0 and not s0["go_on"]:
+        return out + ("0단계에서 아무도 그 자리를 익히지 못해 나머지 마을은 돌리지 않는다 — 다음 "
+                      "단계는 세계를 고치는 것이다.")
+    first = "" if graded and not b["grader_fake"] else "채점을 한 뒤 "
+    return out + (f"다음 단계는 {first}나머지 {total - n}곳을 돌리는 시범이다 — 비용을 먼저 "
+                  "보고한 뒤에 돌린다.")
+
+
 SEAM_DAY_KEYS = ("at", "to", "move", "basket_in", "basket", "harvested", "say", "note",
                  "invalid", "cut")
 
@@ -79,7 +163,7 @@ def _seam_bundle(d, meta, jc=SeamJudgeConfig()):
     names = [f"{arm}-{s}" for arm in ARMS for s in range(meta["n_seeds"])]
     raws = [r for r in (_read(d / f"{n}.json") for n in names) if r is not None]
     summary, controls = _read(d / "summary.json"), _read(d / "grade-controls.json")
-    return {
+    out = {
         "kind": "seam", "name": meta["name"],
         "backend": meta["backend"], "grader": meta["grader"],
         "fake": bool((meta["backend"] or {}).get("fake")),
@@ -98,6 +182,8 @@ def _seam_bundle(d, meta, jc=SeamJudgeConfig()):
         "villages": [_seam_village(r, _read(d / f"grade-{r['name']}.json"),
                                    _read(d / f"trace-{r['name']}.json")) for r in raws],
     }
+    out["summary"] = _seam_summary(out)
+    return out
 
 
 def bundle(run_dir, jc=None):
@@ -113,7 +199,7 @@ def bundle(run_dir, jc=None):
             [f"scramble-{i}" for i in range(meta["n_scramble"])]
     raws = [r for r in (_read(d / f"{n}.json") for n in names) if r is not None]
     prior, summary = _read(d / "prior.json"), _read(d / "summary.json")
-    return {
+    out = {
         "kind": "symbols", "name": meta["name"], "backend": meta["backend"],
         "fake": bool(meta["backend"].get("fake")),
         "config": cfg, "pool": meta["pool"], "meeting_keys": list(MEETING_KEYS),
@@ -129,6 +215,8 @@ def bundle(run_dir, jc=None):
         "ledger": _read(d / "ledger.json"),
         "villages": [_village(r, cfg["final_window"]) for r in raws],
     }
+    out["summary"] = _symbol_summary(out)
+    return out
 
 
 def _embed(obj):

@@ -232,3 +232,34 @@ def test_page_script_draws_stage0_only_and_an_empty_run(stage0_dir, tmp_path):
     main(["--run", str(tmp_path / "e"), "--out", str(empty)])
     got = _smoke(empty)
     assert got["errors"] == [] and got["hidden"]["village-sec"] is True
+
+
+# ── 맨 앞 요약 문단(배경을 모르는 사람이 읽는 글) ─────────────────────
+
+REAL = {"backend": "anthropic", "model": "claude-haiku-5-5", "effort": "low", "fake": False}
+REAL_GRADER = {"backend": "anthropic", "model": "claude-sonnet-5-5", "effort": "low",
+               "fake": False}
+
+
+def test_the_seam_page_opens_with_a_plain_summary(full_dir):
+    b = bundle(full_dir)
+    s = b["summary"]
+    assert "이음매 판" in s and "셋째" in s and "지어" in s         # 무엇을 보려는가
+    assert "만들어 둔 것" in s and "시연용" in s and "다음" in s
+    html = render(b)
+    assert html.index('id="summary"') < html.index('<header class="head">')
+
+
+def test_the_seam_summary_follows_the_run_folder_when_a_real_model_played(tmp_path):
+    run_play(tmp_path, "r", "0", TheoristFake(), CFG, describe=REAL)
+    s = bundle(tmp_path / "r")["summary"]
+    assert "시연용" not in s and "claude-haiku-5-5" in s
+    assert "2곳" in s and "12곳" in s and "채점은 아직" in s
+    run_grade(tmp_path, "r", PassingGraderFake(), CFG, describe=REAL_GRADER)
+    s = bundle(tmp_path / "r")["summary"]
+    assert "claude-sonnet-5-5" in s and "채점은 아직" not in s and "나머지 10곳" in s
+
+
+def test_the_seam_summary_of_a_folder_with_nothing_played_does_not_break(tmp_path):
+    run_grade(tmp_path, "e", PassingGraderFake(), CFG)
+    assert "아직 지낸 마을이 없다" in bundle(tmp_path / "e")["summary"]

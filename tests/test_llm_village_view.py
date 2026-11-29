@@ -150,3 +150,32 @@ def test_render_refuses_nan_instead_of_writing_a_page_that_cannot_parse(full_dir
     b["values"]["gap"] = float("nan")
     with pytest.raises(ValueError):
         render(b)
+
+
+# ── 맨 앞 요약 문단(배경을 모르는 사람이 읽는 글) ─────────────────────
+
+REAL = {"backend": "anthropic", "model": "claude-haiku-5-5", "effort": "low", "fake": False}
+
+
+def test_the_page_opens_with_a_plain_summary_of_what_this_is_and_where_it_stands(full_dir):
+    b = bundle(full_dir)
+    s = b["summary"]
+    assert "기호 판" in s and "규범" in s and "첫째" in s         # 무엇을 보려는가(목표 셋 가운데)
+    assert "만들어 둔 것" in s and "시연용" in s and "다음" in s    # 만든 것 · 지금 · 다음
+    html = render(b)
+    assert html.index('id="summary"') < html.index('<header class="head">')
+
+
+def test_the_summary_of_a_fake_stage0_run_says_no_real_model_was_called(stage0_dir):
+    s = bundle(stage0_dir)["summary"]
+    assert "진짜 AI는 한 번도 부르지 않았다" in s and "0단계" in s
+
+
+def test_the_summary_follows_the_run_folder_when_a_real_model_played(tmp_path):
+    run_stage(tmp_path, "r", "0", LearnerFake(seed=0), CFG, describe=REAL)
+    s = bundle(tmp_path / "r")["summary"]
+    assert "시연용" not in s and "claude-haiku-5-5" in s and "0단계" in s
+    assert "780번" in s and "본판" in s                           # 부른 수 · 다음 단계
+    run_stage(tmp_path, "r", "main", LearnerFake(seed=0), CFG, describe=REAL)
+    s = bundle(tmp_path / "r")["summary"]
+    assert "마을마다 다른 약속" in s and "0단계 결과" not in s

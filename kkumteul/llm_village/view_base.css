@@ -57,6 +57,11 @@ section > h2 { padding-top: 14px; border-top: 1px solid var(--ink); }
 .eyebrow { font-size: 12px; letter-spacing: 0.08em; color: var(--ink-2); font-weight: 500; }
 .head { display: flex; flex-direction: column; gap: 10px; }
 .lede { max-width: 62ch; }
+/* 맨 앞 요약 — 배경을 모르는 사람이 먼저 읽는 한 문단 */
+.summary { background: var(--surface); border: 1px solid var(--line);
+  border-left: 3px solid var(--ink); padding: 14px 18px; display: flex;
+  flex-direction: column; gap: 6px; }
+.summary p:last-child { max-width: 74ch; word-break: keep-all; overflow-wrap: anywhere; }
 .facts { display: flex; flex-wrap: wrap; gap: 4px 22px; font-size: 13px; color: var(--ink-2); }
 .facts div { display: flex; gap: 6px; }
 .facts dt { color: var(--ink-3); }
