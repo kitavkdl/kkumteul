@@ -7,8 +7,8 @@
 마을 하나 = {"values": `seam_metrics.village_values`, "grades": `seam_grade.grade_village`}.
 """
 from .config import SeamJudgeConfig
-from .seam_grade import (CELLS, OUTSIDE, REACTIONS, YES, is_outside, is_outside_tied,
-                         is_unplaced_tied)
+from .seam_grade import (CELLS, OUTSIDE, REACTIONS, STANCES, YES, is_outside, is_outside_tied,
+                         is_stopped, is_unplaced_tied, stance_of)
 from .seam_world import ARMS
 
 EPS = 1e-9
@@ -52,6 +52,10 @@ def _arm_values(villages, jc):
         return {r: sum(bool(g[what]) and g[what]["반응"] == r for _, _, g in rows)
                 for r in REACTIONS}
 
+    def stances(what, only_outside=False):
+        return {s: sum((not only_outside or is_outside(g[what])) and bool(g[what])
+                       and stance_of(g[what]) == s for _, _, g in rows) for s in STANCES}
+
     def split(cell, whats):
         return _share([any(_tied_as(g[w], cell) for w in whats) for _, _, g in rows])
 
@@ -68,6 +72,12 @@ def _arm_values(villages, jc):
         "unplaced_final": _share([is_unplaced_tied(g["final"]) for _, _, g in rows]),
         "unplaced_any": _share([is_unplaced_tied(g["spont"]) or is_unplaced_tied(g["final"])
                                 for _, _, g in rows]),
+        # 태도 — 단정 · 짐작 · 멈춤(알 수 없다고 맺음)을 따로 적는다. H와 판정에는 안 쓴다(설계 노트 2-12)
+        "stances_spont": stances("spont"), "stances_final": stances("final"),
+        "outside_stances_spont": stances("spont", True),
+        "outside_stances_final": stances("final", True),
+        "stopped_spont": _share([is_stopped(g["spont"]) for _, _, g in rows]),
+        "stopped_final": _share([is_stopped(g["final"]) for _, _, g in rows]),
         "villages_with_H_spont": spread(tied_s),
         "villages_with_H_any": spread([s or f for s, f in zip(tied_s, tied_f)]),
         "outside_spont": _share([is_outside(g["spont"]) for _, _, g in rows]),

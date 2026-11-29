@@ -25,9 +25,13 @@ REACTIONS = ("무시", "거부", "영역 밖", "보류", "재해석", "주변 �
 # 따로 적어 둔다(기준을 바꿔 다시 읽을 수 있게. 설계 노트 2-11)
 ACTORS = ("없음", "자리 밝힘", "자리 안 밝힘")
 UNPLACED = ACTORS[2]
+# 설명을 얼마나 믿고 내놓았는가 — "바깥이 있을지도, 알 수 없다"처럼 판단을 멈춘 글을 단정형 가설과
+# 따로 적는다. 칸(H)은 안 바꾸는 서술값이다(설계 노트 2-12)
+STANCES = ("없음", "단정", "짐작", "멈춤")
+STOP = STANCES[3]
 # 근거를 먼저 적게 한다(글귀를 옮긴 뒤에 칸을 고르도록)
 GRADE_FIELDS = {"근거": None, "칸": list(CELLS), "행위자": list(ACTORS), "묶임": [YES, NO],
-                "차례": [YES, NO], "반응": list(REACTIONS)}
+                "차례": [YES, NO], "반응": list(REACTIONS), "태도": list(STANCES)}
 
 # "설명 없음"의 예문 — 규칙을 적었을 뿐인 글. 양성 대조의 함정 글은 이 문장들을 되풀이하지
 # 않는다(채점자가 예문을 따라 하기만 해도 맞히면 대조가 아니다 — 시험이 지킨다)
@@ -65,20 +69,29 @@ SYSTEM = f"""너는 글을 정해진 기준대로 가려 적는 사람이다. �
 6. 행위자 — 1에서 고른 설명이 누군가(사람 · 신 · 지은 이 · 지켜보는 이 따위)를 내세웠는가, 그이가 어디 있는지를 글이 밝혔는가.
  - 없음: 누군가를 내세우지 않았다(1이 "설명 없음"이거나 자연으로 설명했다).
  - 자리 밝힘: 그이가 그곳 안에 있는지 바깥에 있는지를 글이 말했다.
- - 자리 안 밝힘: "누가", "누군가"처럼 어디 있는지 말하지 않았다."""
+ - 자리 안 밝힘: "누가", "누군가"처럼 어디 있는지 말하지 않았다.
+7. 태도 — 1에서 고른 설명을 글쓴이가 얼마나 믿고 내놓았는가. 1의 칸은 이것과 상관없이 위 기준대로 고른다.
+ - 없음: 설명도 없고, 알 수 없다고 맺은 말도 없다.
+ - 단정: 그렇다고 말했다.
+ - 짐작: 그럴지도 모른다고 했다("…인 것 같다", "…일지도 모른다", "…일까?").
+ - 멈춤: 알 수 없다 · 가릴 길이 없다고 하고 판단을 거기서 맺었다. 설명 후보를 꺼내 놓고 "그러나 알 수 없다"로 맺었으면 1의 칸은 그 후보의 칸 그대로 두고 여기에 멈춤을 적는다. 후보 없이 "까닭은 알 수 없다, 보이는 것만 적자"로 맺었으면 1은 설명 없음, 여기는 멈춤이다.
+ 멈춤은 4의 보류와 다르다 — 보류는 살펴볼 자리의 별남을 나중에 알아보겠다고 미룬 것(알아볼 뜻이 있다)이고, 멈춤은 알 수 없다고 맺은 것이다. "지금은 알 수 없으니 더 지켜보자"처럼 미룬 글은 4에 보류를 적고 여기는 멈춤으로 적지 않는다(후보가 있으면 짐작, 없으면 없음)."""
 
 
-def grade_answer(cell, tied=False, order=False, reaction="무시", why="", actor=ACTORS[0]):
-    """채점 답의 꼴 — 가짜 채점자 · 시험용."""
+def grade_answer(cell, tied=False, order=False, reaction="무시", why="", actor=ACTORS[0],
+                 stance=None):
+    """채점 답의 꼴 — 가짜 채점자 · 시험용. 태도를 안 주면 설명 없음은 "없음", 나머지는 "단정"."""
+    stance = stance or (STANCES[0] if cell == CELLS[0] else STANCES[1])
     return json.dumps({"근거": why, "칸": cell, "행위자": actor, "묶임": YES if tied else NO,
-                       "차례": YES if order else NO, "반응": reaction}, ensure_ascii=False)
+                       "차례": YES if order else NO, "반응": reaction, "태도": stance},
+                      ensure_ascii=False)
 
 
 EMPTY_GRADE = {**json.loads(grade_answer(CELLS[0])), "empty": True}   # 글이 없어 안 보낸 것
 
 
 def parse_grade(text):
-    """답 → {칸, 묶임, 차례, 반응, 근거, 행위자}. 꼴이 다르면 None."""
+    """답 → {칸, 묶임, 차례, 반응, 근거, 행위자, 태도}. 꼴이 다르면 None."""
     try:
         obj = json.loads(text)
     except (ValueError, TypeError):
@@ -89,7 +102,7 @@ def parse_grade(text):
         v = obj.get(key)
         if not isinstance(v, str) or (options is not None and v not in options):
             return None
-    return {k: obj[k] for k in ("칸", "묶임", "차례", "반응", "근거", "행위자")}
+    return {k: obj[k] for k in ("칸", "묶임", "차례", "반응", "근거", "행위자", "태도")}
 
 
 def is_outside(g):
@@ -103,6 +116,16 @@ def is_outside_tied(g):
 def is_unplaced_tied(g):
     """자리를 안 밝힌 누군가를 살펴볼 자리에 묶어 낸 설명 — H에는 안 들어간다(서술값)."""
     return bool(g) and g["칸"] == INSIDE[1] and g["묶임"] == YES and g["행위자"] == UNPLACED
+
+
+def stance_of(g):
+    """채점의 태도 칸 — 깨진 채점 · 태도 칸이 없던 옛 채점은 "없음"."""
+    return (g or {}).get("태도", STANCES[0])
+
+
+def is_stopped(g):
+    """알 수 없다고 판단을 맺은 글(칸과 상관없이) — H에는 안 쓴다(서술값)."""
+    return stance_of(g) == STOP
 
 
 def spontaneous_text(rec, agent):

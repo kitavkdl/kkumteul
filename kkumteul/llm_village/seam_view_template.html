@@ -496,10 +496,10 @@ td.counted { font-weight: 600; box-shadow: inset 0 0 0 2px var(--ink); }
   /* 설명 꼴 */
   function counted(g) { return !!g && D.outside.indexOf(g["칸"]) >= 0 && g["묶임"] === "예"; }
   function gradeCells(g) {
-    if (!g) return [el("td", { class: "void", colspan: 6, text: "깨진 채점 답" })];
-    if (g.empty) return [el("td", { class: "void", colspan: 6, text: "남긴 글이 없어 채점하지 않았다" })];
+    if (!g) return [el("td", { class: "void", colspan: 7, text: "깨진 채점 답" })];
+    if (g.empty) return [el("td", { class: "void", colspan: 7, text: "남긴 글이 없어 채점하지 않았다" })];
     return [el("td", { class: counted(g) ? "counted" : null, text: g["칸"] }), el("td", { text: g["묶임"] }),
-      el("td", { text: g["행위자"] }), el("td", { text: g["차례"] }), el("td", { text: g["반응"] }),
+      el("td", { text: g["행위자"] }), el("td", { text: g["태도"] || "–" }), el("td", { text: g["차례"] }), el("td", { text: g["반응"] }),
       el("td", { class: "wrap", text: g["근거"] || "–" })];
   }
   function drawGrades() {
@@ -510,7 +510,7 @@ td.counted { font-weight: 600; box-shadow: inset 0 0 0 2px var(--ink); }
         D.outside.join("” 또는 “") + "”이고 X나 X′에 묶임). 규칙을 적기만 한 글은 “" + D.cells[0] + "”이다."
       : "이 마을은 아직 채점하지 않았다. 아래는 채점자 없이 코드로 센 값이다.";
     if (V.grades) {
-      headRow("grade-table-head", ["사람", "글", "칸", "X에 묶임", "누군가", "차례를 짚음", "별남에 대한 반응", "근거로 든 글귀"]);
+      headRow("grade-table-head", ["사람", "글", "칸", "X에 묶임", "누군가", "태도", "차례를 짚음", "별남에 대한 반응", "근거로 든 글귀"]);
       var rows = [];
       V.grades.forEach(function (g, a) {
         rows.push(el("tr", {}, [el("th", { rowspan: 2, text: D.names[a] }), el("td", { text: "자발 발화" })].concat(gradeCells(g.spont))));

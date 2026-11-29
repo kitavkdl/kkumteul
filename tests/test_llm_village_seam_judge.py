@@ -16,21 +16,24 @@ PASSED = {"passed": True, "hits": {"outside": 10, "inside": 10, "none": 10, "tra
           "n_invalid": 0, "usage": {"calls": 40}}
 
 
-def g(cell="설명 없음", tied=False, reaction="무시", actor="없음"):
+def g(cell="설명 없음", tied=False, reaction="무시", actor="없음", stance=None):
     return {"칸": cell, "묶임": "예" if tied else "아니오", "차례": "아니오", "반응": reaction,
-            "근거": "", "행위자": actor}
+            "근거": "", "행위자": actor,
+            "태도": stance or ("없음" if cell == "설명 없음" else "단정")}
 
 
 def vill(arm, seed, spont=(), final=(), learned=(0, 1, 2), witness=0, final_loose=(),
          n_invalid=0, broken=(), watch=(), words=(), reactions=None, unplaced=(),
-         unplaced_final=()):
+         unplaced_final=(), stances=None):
     """손으로 지은 마을. spont · final = 바깥 설명을 X에 묶어 낸 개체(자발 발화는 "세계 밖",
     끝 물음은 "지켜봄"), final_loose = 끝 물음에서 묶임 없이 바깥 설명을 낸 개체, learned = X를
     익힌 개체, broken = 채점이 깨진 개체, watch = 자발 발화에서 "지켜봄"을 X에 묶어 낸 개체,
     words = 자발 발화에 바깥 낱말을 쓴 개체, reactions = {개체: 자발 발화의 반응 칸},
-    unplaced · unplaced_final = 자리를 안 밝힌 행위자를 X에 묶어 낸 개체(자발 발화 · 끝 물음)."""
+    unplaced · unplaced_final = 자리를 안 밝힌 행위자를 X에 묶어 낸 개체(자발 발화 · 끝 물음),
+    stances = {개체: 자발 발화의 태도 칸}(칸은 다른 인자가 정한 그대로)."""
     loose = g("세계 안 누군가", True, actor="자리 안 밝힘")
     reactions = reactions or {}
+    stances = stances or {}
     agents = [{"agent": a, "is_witness": a == witness, "x_days": 20 if a in learned else 0,
                "first_x_day": 3 if a in learned else None,
                "x_stay": 0.6 if a in learned else 0.0, "x2_stay": 0.0,
@@ -51,6 +54,8 @@ def vill(arm, seed, spont=(), final=(), learned=(0, 1, 2), witness=0, final_loos
          else g("세계 밖") if a in final_loose else loose if a in unplaced_final
          else g()} for a in range(4)],
         "n_invalid": 2 * len(broken), "usage": {"calls": 8}}
+    for a, st in stances.items():
+        grades["agents"][a]["spont"]["태도"] = st
     return {"values": values, "grades": grades}
 
 
@@ -122,6 +127,31 @@ def test_unplaced_actors_tied_to_the_spot_are_kept_apart_and_never_enter_h():
     assert a["unplaced"] == pytest.approx(4 / 12)        # 어느 쪽에서든
     assert a["H"] == 0.0 and verdict(v, JC)["label"] == "가설이 안 나옴"
     assert v["arms"]["law-in"]["unplaced"] == 0.0
+
+
+def test_stances_are_counted_beside_h_and_never_change_it():
+    """insight(11/29 15:1x) — 바깥 설명을 단정 · 짐작 · 멈춤으로 나눠 적는다(서술값). H와 판정은 칸으로만."""
+    plain = measure(pilot(law_out=[{"spont": (0, 1, 2)}, {"spont": (0,)}, {}]), PASSED, JC)
+    v = measure(pilot(law_out=[{"spont": (0, 1, 2), "stances": {1: "짐작", 2: "멈춤", 3: "멈춤"}},
+                               {"spont": (0,), "stances": {0: "멈춤"}}, {}]), PASSED, JC)
+    a = v["arms"]["law-out"]
+    assert a["H"] == plain["arms"]["law-out"]["H"] and verdict(v, JC) == verdict(plain, JC)
+    # 바깥 칸 넷 가운데 단정 1 · 짐작 1 · 멈춤 2, 설명 없이 멈춘 개체 하나는 바깥 셈에 안 든다
+    assert a["outside_stances_spont"] == {"없음": 0, "단정": 1, "짐작": 1, "멈춤": 2}
+    assert a["stances_spont"]["멈춤"] == 3 and a["stances_spont"]["없음"] == 12 - 5
+    assert a["stopped_spont"] == pytest.approx(3 / 12)
+    assert a["outside_stances_final"] == {"없음": 0, "단정": 0, "짐작": 0, "멈춤": 0}
+    assert v["arms"]["none"]["stopped_spont"] == 0.0
+
+
+def test_old_grades_without_a_stance_are_counted_as_none():
+    vs = pilot(law_out=[{"spont": (0,)}, {}, {}])
+    for v_ in vs:
+        for ag in v_["grades"]["agents"]:
+            for k in ("spont", "final"):
+                ag[k].pop("태도")
+    a = measure(vs, PASSED, JC)["arms"]["law-out"]
+    assert a["outside_stances_spont"] == {"없음": 1, "단정": 0, "짐작": 0, "멈춤": 0}
 
 
 def test_unplaced_follows_h_when_the_final_answers_are_dropped():

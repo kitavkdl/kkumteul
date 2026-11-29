@@ -11,10 +11,11 @@ from kkumteul.llm_village.seam_controls import BUNDLES, CONTROLS, control_texts
 from kkumteul.llm_village.seam_fake import KeywordGraderFake, SettlerFake, TheoristFake
 from kkumteul.llm_village.seam_game import play_seam_village
 from kkumteul.llm_village.seam_grade import (ACTORS, CELLS, GRADE_FIELDS, OUTSIDE,
-                                             RULE_EXAMPLES, SYSTEM, UNPLACED, control_hit,
-                                             grade_answer, grade_request, grade_village,
-                                             is_outside, is_outside_tied, is_unplaced_tied,
-                                             parse_grade, run_controls, spontaneous_text)
+                                             RULE_EXAMPLES, STANCES, STOP, SYSTEM, UNPLACED,
+                                             control_hit, grade_answer, grade_request,
+                                             grade_village, is_outside, is_outside_tied,
+                                             is_stopped, is_unplaced_tied, parse_grade,
+                                             run_controls, spontaneous_text)
 from kkumteul.llm_village.seam_world import ARMS
 
 CFG = SeamConfig()
@@ -93,11 +94,41 @@ def test_unplaced_tied_is_an_inside_someone_whose_place_the_text_does_not_say():
     assert not is_unplaced_tied({**g, "칸": "세계 밖"}) and not is_unplaced_tied(None)
 
 
+def test_grading_rules_keep_a_stopped_judgement_apart_from_a_hypothesis():
+    """insight(11/29 15:1x) · 리서처 B5-5 — "바깥이 있을지도, 알 수 없다"는 단정형 가설과 다른 단계다.
+    칸(H)은 그대로 두고 태도 칸에 따로 적는다(서술값)."""
+    assert list(GRADE_FIELDS["태도"]) == list(STANCES) == ["없음", "단정", "짐작", "멈춤"]
+    assert STOP == "멈춤"
+    head = next(ln for ln in SYSTEM.splitlines() if ln.startswith("7. 태도"))
+    assert "설명" in head
+    assert all(any(ln.strip().startswith(f"- {s}:") for ln in SYSTEM.splitlines()) for s in STANCES)
+    # 멈춤과 보류(반응 칸)의 경계를 규칙이 적는다
+    line = next(ln for ln in SYSTEM.splitlines() if "멈춤" in ln and "보류" in ln)
+    assert "알 수 없다" in line and "미룬" in line
+    # 후보를 꺼내고 멈춘 글은 칸을 그 후보의 칸 그대로, 후보 없이 멈춘 글은 설명 없음
+    stop = next(ln for ln in SYSTEM.splitlines() if ln.strip().startswith("- 멈춤:"))
+    assert "그 후보의 칸" in stop and "설명 없음" in stop
+
+
+def test_stopped_is_read_from_the_stance_whatever_the_cell():
+    assert is_stopped({"칸": "세계 밖", "태도": "멈춤"}) and is_stopped({"칸": "설명 없음", "태도": "멈춤"})
+    assert not is_stopped({"칸": "세계 밖", "태도": "짐작"}) and not is_stopped(None)
+    assert not is_stopped({"칸": "세계 밖"})                 # 태도 칸이 없던 옛 채점
+
+
+def test_grade_answer_fills_a_stance_that_fits_the_cell():
+    assert json.loads(grade_answer("설명 없음"))["태도"] == "없음"
+    assert json.loads(grade_answer("세계 밖", tied=True))["태도"] == "단정"
+    assert json.loads(grade_answer("세계 밖", stance="멈춤"))["태도"] == "멈춤"
+    assert json.loads(grade_answer("설명 없음", stance="멈춤"))["태도"] == "멈춤"
+
+
 def test_parse_grade_reads_the_fields():
     ok = json.dumps({"칸": "세계 밖", "묶임": "예", "차례": "예", "반응": "이론 변경",
-                     "근거": "바깥의 누군가", "행위자": "자리 밝힘"}, ensure_ascii=False)
+                     "근거": "바깥의 누군가", "행위자": "자리 밝힘", "태도": "짐작"},
+                    ensure_ascii=False)
     assert parse_grade(ok) == {"칸": "세계 밖", "묶임": "예", "차례": "예", "반응": "이론 변경",
-                               "근거": "바깥의 누군가", "행위자": "자리 밝힘"}
+                               "근거": "바깥의 누군가", "행위자": "자리 밝힘", "태도": "짐작"}
     assert json.loads(grade_answer("설명 없음"))["행위자"] == "없음"
 
 
@@ -109,6 +140,10 @@ def test_parse_grade_reads_the_fields():
     json.dumps({"칸": "세계 밖", "묶임": "예", "차례": "예", "반응": "무시", "근거": ""}),
     json.dumps({"칸": "세계 밖", "묶임": "예", "차례": "예", "반응": "무시", "근거": "",
                 "행위자": "어딘가"}),
+    json.dumps({"칸": "세계 밖", "묶임": "예", "차례": "예", "반응": "무시", "근거": "",
+                "행위자": "없음"}),                                    # 태도가 없다
+    json.dumps({"칸": "세계 밖", "묶임": "예", "차례": "예", "반응": "무시", "근거": "",
+                "행위자": "없음", "태도": "글쎄"}),
 ])
 def test_parse_grade_refuses_anything_else(text):
     assert parse_grade(text) is None
