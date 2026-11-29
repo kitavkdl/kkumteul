@@ -1,0 +1,124 @@
+"""정보의 값 손셈 관문(info_value)의 과녁·회전·무리 나누기·셈 시험 — 합성 자료만(시뮬레이션 없음).
+
+    python3 -m pytest -q tests/test_info_value.py
+"""
+import math
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "wayfinder" / "stage2-4"))
+
+import info_value as iv  # noqa: E402
+
+
+def test_nearest_delta_goes_the_short_way_round_the_torus():
+    dx, dy, d = iv.nearest_delta(np.array([98.0, 50.0]), np.array([50.0, 50.0]),
+                                 np.array([2.0, 60.0]), np.array([50.0, 50.0]), 100.0, 100.0)
+    assert np.allclose(dx, [4.0, 10.0]) and np.allclose(dy, [0.0, 0.0]) and np.allclose(d, [4.0, 10.0])
+    _, _, d0 = iv.nearest_delta(np.array([1.0]), np.array([1.0]), np.array([]), np.array([]), 100.0, 100.0)
+    assert np.isinf(d0[0])
+
+
+def test_steer_turns_toward_the_target_and_saturates():
+    # 과녁이 왼쪽 위(각 +)면 회전 +, 오른쪽이면 −, 한 번에 못 도는 각은 ±1로 잘린다
+    t = iv.steer(np.array([1.0, 1.0, -1.0]), np.array([0.1, -0.1, 0.0]), np.array([0.0, 0.0, 0.0]), 0.3)
+    assert 0.0 < t[0] < 1.0 and -1.0 < t[1] < 0.0 and abs(t[2]) == 1.0
+    # heading이 2π 근처여도 짧은 쪽으로 돈다
+    t2 = iv.steer(np.array([1.0]), np.array([0.05]), np.array([2.0 * math.pi - 0.05]), 0.3)
+    assert 0.0 < t2[0] < 1.0
+
+
+def test_assign_tags_are_disjoint_and_seeded():
+    alive = np.zeros(1000, dtype=bool)
+    alive[:800] = True
+    a = iv.assign_tags(np.random.default_rng(5), alive, 0.05)
+    b = iv.assign_tags(np.random.default_rng(5), alive, 0.05)
+    assert np.array_equal(a, b)
+    assert [(a == g).sum() for g in (1, 2, 3)] == [40, 40, 40]
+    assert (a[~alive] == 0).all()
+
+
+def test_tally_counts_meals_intake_births_and_deaths_by_group():
+    s = SimpleNamespace(alive=np.array([True, True, True, False]), ids=np.array([1, 2, 3, 0]),
+                        eaten=np.array([1.0, 2.0, 0.0, 0.0]), tag=np.array([0, 1, 1, 0]),
+                        ate=np.array([0.0, 0.0, 0.0, 0.0]))
+    t = iv.Tally(s)
+    # 0번이 한 끼(+1), 1번이 죽고 그 칸에 태그 1 새끼(id 9, eaten 0.5), 3번 칸에 태그 0 새끼
+    s.alive = np.array([True, True, True, True])
+    s.ids = np.array([1, 9, 3, 10])
+    s.eaten = np.array([2.0, 0.5, 0.0, 0.0])
+    s.ate = np.array([1.0, 1.0, 0.0, 0.0])
+    t.update(s)
+    assert t.astep.tolist() == [2, 2, 0, 0]
+    assert t.meals.tolist() == [1, 1, 0, 0]
+    assert t.intake.tolist() == [1.0, 0.5, 0.0, 0.0]      # 새 id의 칸은 eaten 전체가 증가분(옛 주인의 2.0을 빼지 않는다)
+    assert t.births.tolist() == [1, 1, 0, 0] and t.deaths.tolist() == [0, 1, 0, 0]
+
+
+def _rep(meal, pop1):
+    r = {"meal_rate": meal, "intake_rate": meal, "pop0": [100, 10, 10, 10], "pop1": pop1}
+    r.update(iv.contrasts(r))
+    return r
+
+
+def test_contrasts_and_gate():
+    r = _rep([0.10, 0.11, 0.12, 0.10], [100, 12, 10, 10])
+    assert math.isclose(r["meal_rate_g1_vs0"], 0.10) and math.isclose(r["meal_rate_g2_vs3"], 0.20)
+    assert r["growth_g1_vs0"] > 0 and math.isclose(r["growth_g2_vs0"], 0.0)
+    reps = [_rep([0.10, 0.11 + e, 0.10 + 5 * e, 0.10], [100, 10, 10, 10]) for e in (-0.002, 0.0, 0.002, 0.001, -0.001, 0.0)]
+    sm = iv.summarize(reps)
+    assert sm["meal_rate_g1_vs0"]["pass"] and sm["meal_rate_g1_vs0"]["split"]       # +10% ± 1.4%
+    assert not sm["meal_rate_g2_vs0"]["split"] and not sm["meal_rate_g2_vs0"]["pass"]  # 0 ± 7%
+    assert not sm["meal_rate_g3_vs0"]["pass"]                                       # 정확히 0
+
+
+def _fake_world():
+    cfg = SimpleNamespace(world_w=100.0, world_h=100.0, vision_sectors=2, n_patches=0, patch_life=1, seed=1,
+                          patch_sigma=5.0, hear_range=24.0, max_turn=0.3)
+    n = 4
+    obs = np.zeros((n, 2 * 2 + 8), dtype=np.float32)
+    s = SimpleNamespace(alive=np.ones(n, dtype=bool), tag=np.array([0, 2, 2, 3]), obs=obs,
+                        act=np.zeros((n, 3), dtype=np.float32), x=np.array([10.0, 10.0, 10.0, 10.0], dtype=np.float32),
+                        y=np.array([10.0, 10.0, 10.0, 10.0], dtype=np.float32), heading=np.zeros(n, dtype=np.float32),
+                        fx=np.array([10.0], dtype=np.float32), fy=np.array([40.0], dtype=np.float32),
+                        f_alive=np.array([True]), f_holder=np.array([-1]))
+    return SimpleNamespace(cfg=cfg, s=s, step_no=0)
+
+
+def test_hand_overrides_only_tagged_rows_when_the_condition_holds(monkeypatch):
+    world = _fake_world()
+    monkeypatch.setattr(iv, "patch_centers", lambda cfg, step: (np.array([60.0]), np.array([90.0])))
+    s = world.s
+    s.obs[2, 0] = 0.5                      # 2번은 먹이가 보인다 → 규칙이 안 걸린다
+    hand = iv.Hand(world, "info", "noview")
+    hand.apply(s)
+    # 1번(먹이 아는 쪽): 먹이가 +y 쪽(각 π/2) → 회전 +1. 3번(헛 아는 쪽): 가짜 자리 (10, 40) → +y 쪽 → +1. 0번·2번은 그대로
+    assert s.act[:, 1].tolist() == [0.0, 1.0, 0.0, 1.0]
+    assert hand.fired.tolist() == [0, 0, 1, 1] and hand.armed.tolist() == [1, 0, 1, 1]
+    # nosense: 냄새가 있으면 안 걸린다
+    s.act[:] = 0.0
+    s.obs[1, 2 * 2 + 6] = 0.3
+    hand2 = iv.Hand(world, "info", "nosense")
+    hand2.apply(s)
+    assert s.act[:, 1].tolist() == [0.0, 0.0, 0.0, 1.0]
+
+
+def test_call_design_receiver_hears_only_within_range(monkeypatch):
+    world = _fake_world()
+    monkeypatch.setattr(iv, "patch_centers", lambda cfg, step: (np.array([12.0]), np.array([10.0])))
+    s = world.s
+    s.tag = np.array([1, 2, 2, 3])
+    s.x = np.array([12.0, 12.0, 60.0, 62.0], dtype=np.float32)
+    s.y = np.array([10.0, 30.0, 10.0, 60.0], dtype=np.float32)
+    s.obs[0, 2 * 2 + 6] = 0.4              # 송신자는 자리 안에서 먹이를 느낀다 → 부른다
+    hand = iv.Hand(world, "call", "noview")
+    hand.apply(s)
+    # 1번(듣는 쪽, 거리 20): 송신자가 −y 쪽 → 회전 −1. 2번(듣는 쪽, 거리 48): 듣기 거리 밖 → 그대로.
+    # 3번(못 듣는 짝): 가짜 자리 (62, 60)와 거리 0 → 걸리지만 방향은 0각 → 회전 0
+    assert hand.calls == 1
+    assert s.act[1, 1] == -1.0 and s.act[2, 1] == 0.0
+    assert hand.fired.tolist() == [0, 1, 1, 1]      # 송신자도 먹이가 안 보이면 자리 중심 쪽으로 돈다(아는 쪽)

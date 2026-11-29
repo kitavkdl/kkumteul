@@ -1,0 +1,301 @@
+"""정보의 값 손셈 관문(P38)과 알릴 까닭 손 송·수신(P09): 감각 밖의 것을 공짜로 아는 손 개체가 얼마나 더 먹는가.
+
+진화 갈래를 열기 전에 "알면 이득인가"부터 본다. 세계는 그대로 두고, 체크포인트의 생물 가운데 무작위 몫(frac)에
+태그를 붙여(자손이 물려받는다) **회전 출력만** 손 규칙으로 바꿔치기한다 — 뇌가 낸 출력이 정해진 뒤, 움직이기 직전에.
+추력·번식·그 밖의 행동은 원래 뇌 그대로다(go > 0이면 규칙이 걸린 스텝의 추력 하한만 올린다).
+규칙이 걸리는 때(when):
+    noview  — 먹이 시야 칸(앞 부채꼴)이 전부 0일 때
+    nosense — 거기에 냄새 칸(시야 거리 안 사방)도 0일 때: 감각이 먹이에 대해 아무것도 주지 않는 스텝
+설계 info(P38) — 태그 1·2·3:
+    1 자리 아는 쪽  : 가장 가까운 먹이 자리 중심(앞으로 먹이가 날 곳) 쪽으로 돈다
+    2 먹이 아는 쪽  : 가장 가까운 지금 있는 먹이(시야 밖 포함) 쪽으로 돈다
+    3 헛 아는 쪽    : 같은 규칙, 과녁만 가짜 — 먹이 자리 중심들을 세계 절반만큼 옮긴 자리(정보 0, 규칙의 몸짓은 같다)
+설계 call(P09) — 태그 1·2·3:
+    1 아는 송신자   : 위 "자리 아는 쪽"과 같고, 먹이 자리 안(중심에서 σ 안)에서 먹이를 느끼는(냄새 > 0) 동안 "부른다"
+    2 듣는 쪽       : 듣기 거리 안에 부르는 송신자가 있으면 가장 가까운 쪽으로 돈다
+    3 못 듣는 짝    : 같은 규칙, 부르는 자리를 세계 절반만큼 옮긴 가짜 자리로 듣는다(정보 0)
+읽는 값: 무리별 끼니율(끼니 / 개체-스텝)·섭취(eaten 증가분 / 개체-스텝)의 비 − 1. 대조는 태그 0(손 안 댄 쪽)과 태그 3(정보만 뺀 쪽).
+판 사이 독립: reseed=False(기본)는 저장된 씨앗 그대로 이어 돌리고 판 r을 burn + r × gap 스텝 뒤에서 시작한다
+(씨앗을 바꾸면 먹이 자리가 통째로 옮겨져 무리가 길을 잃은 상태를 재게 된다 — patch_center가 seed로 정해진다).
+reseed=True는 그 "모든 자리가 방금 옮겨진" 상태를 일부러 잰다.
+
+한계: 손 규칙은 정보를 쓰는 한 가지 방법일 뿐이라 이득은 그 정보 값의 **하한**이다(더 잘 쓰는 규칙이면 더 클 수 있다).
+회전만 바꾸므로 원래 뇌가 안 움직이는 스텝에는 규칙이 걸려도 못 간다.
+
+    PYTHONPATH=<코드> python wayfinder/stage2-4/info_value.py <체크포인트.npz> [--design info|call] [--when nosense|noview]
+        [--reps 6 --seed 7600 --steps 3000 --burn 200 --gap 3000 --frac 0.05 --go 0.0 --reseed] [--json <출력.json>]
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import sys
+from contextlib import contextmanager
+from pathlib import Path
+
+import numpy as np
+
+GROUPS = {"info": ("손 안 댐", "자리 아는 쪽", "먹이 아는 쪽", "헛 아는 쪽"),
+          "call": ("손 안 댐", "아는 송신자", "듣는 쪽", "못 듣는 짝")}
+N_TAG = 4
+
+
+def wrap(d, size: float):
+    """토러스 위의 차이(−size/2 ~ size/2)."""
+    return (d + 0.5 * size) % size - 0.5 * size
+
+
+def nearest_delta(x, y, tx, ty, w: float, h: float):
+    """점마다 가장 가까운 과녁까지의 (dx, dy, 거리). 과녁이 없으면 거리는 inf, 차이는 0."""
+    n = len(x)
+    if len(tx) == 0 or n == 0:
+        return np.zeros(n), np.zeros(n), np.full(n, np.inf)
+    dx = wrap(np.asarray(tx)[None, :] - np.asarray(x)[:, None], w)
+    dy = wrap(np.asarray(ty)[None, :] - np.asarray(y)[:, None], h)
+    d2 = dx * dx + dy * dy
+    j = d2.argmin(axis=1)
+    r = np.arange(n)
+    return dx[r, j], dy[r, j], np.sqrt(d2[r, j])
+
+
+def steer(dx, dy, heading, max_turn: float):
+    """과녁 쪽으로 도는 회전 출력(−1 ~ 1). kernels.move는 heading += turn × max_turn이다."""
+    diff = wrap(np.arctan2(dy, dx) - heading, 2.0 * math.pi)
+    return np.clip(diff / max_turn, -1.0, 1.0)
+
+
+def patch_centers(cfg, step: int):
+    from kkumteul import kernels as k
+    c = np.array([k.patch_center(cfg.seed, i, step, cfg.n_patches, cfg.patch_life, cfg.world_w, cfg.world_h)
+                  for i in range(cfg.n_patches)], dtype=np.float64)
+    return c[:, 0], c[:, 1]
+
+
+def assign_tags(rng, alive: np.ndarray, frac: float) -> np.ndarray:
+    """산 개체의 frac씩을 태그 1·2·3으로(겹치지 않게), 나머지는 0. 죽은 칸은 0."""
+    tag = np.zeros(alive.shape[0], dtype=np.int64)
+    idx = rng.permutation(np.flatnonzero(alive))
+    m = int(round(frac * len(idx)))
+    for g in (1, 2, 3):
+        tag[idx[(g - 1) * m:g * m]] = g
+    return tag
+
+
+class Hand:
+    """움직이기 직전에 태그 붙은 개체의 회전을 바꿔치기한다. fired[g]·armed[g]는 규칙이 걸린/걸릴 수 있던 개체-스텝."""
+
+    def __init__(self, world, design: str, when: str, go: float = 0.0):
+        from kkumteul.config import ACT_THRUST, ACT_TURN
+        self.world, self.design, self.when, self.go = world, design, when, go
+        self.a_thrust, self.a_turn = ACT_THRUST, ACT_TURN
+        self.fired = np.zeros(N_TAG)
+        self.armed = np.zeros(N_TAG)      # when 조건이 참이던 개체-스텝(태그 0 포함 — 손 안 댄 쪽이 얼마나 자주 그 처지인가)
+        self.thrust_armed = np.zeros(N_TAG)
+        self.calls = 0.0
+
+    def cond(self, s, idx):
+        cfg = self.world.cfg
+        nsec = cfg.vision_sectors
+        c = np.abs(s.obs[idx, :nsec]).max(axis=1) == 0.0
+        if self.when == "nosense":
+            c &= s.obs[idx, 2 * nsec + 6] == 0.0
+        return c
+
+    def apply(self, s):
+        world, cfg = self.world, self.world.cfg
+        w, h = float(cfg.world_w), float(cfg.world_h)
+        idx = np.flatnonzero(s.alive)
+        if len(idx) == 0:
+            return
+        tag = np.clip(s.tag[idx], 0, N_TAG - 1)
+        c = self.cond(s, idx)
+        for g in range(N_TAG):
+            m = c & (tag == g)
+            self.armed[g] += m.sum()
+            self.thrust_armed[g] += float(s.act[idx[m], self.a_thrust].sum())
+        px, py = patch_centers(cfg, world.step_no)
+        x, y, hd = s.x[idx].astype(np.float64), s.y[idx].astype(np.float64), s.heading[idx].astype(np.float64)
+        targets = {}
+        if self.design == "info":
+            targets[1] = (px, py, np.inf)
+            fa = s.f_alive & (s.f_holder < 0)
+            targets[2] = (s.fx[fa].astype(np.float64), s.fy[fa].astype(np.float64), np.inf)
+            targets[3] = ((px + 0.5 * w) % w, (py + 0.5 * h) % h, np.inf)
+        else:
+            targets[1] = (px, py, np.inf)
+            snd = tag == 1
+            _, _, dc = nearest_delta(x[snd], y[snd], px, py, w, h)
+            calling = np.flatnonzero(snd)[(dc < cfg.patch_sigma) & (s.obs[idx[snd], 2 * cfg.vision_sectors + 6] > 0.0)]
+            self.calls += len(calling)
+            cx, cy = x[calling], y[calling]
+            targets[2] = (cx, cy, float(cfg.hear_range))
+            targets[3] = ((cx + 0.5 * w) % w, (cy + 0.5 * h) % h, float(cfg.hear_range))
+        for g, (tx, ty, reach) in targets.items():
+            m = np.flatnonzero(c & (tag == g))
+            if len(m) == 0:
+                continue
+            dx, dy, d = nearest_delta(x[m], y[m], tx, ty, w, h)
+            ok = d < reach
+            rows = idx[m[ok]]
+            s.act[rows, self.a_turn] = steer(dx[ok], dy[ok], hd[m[ok]], float(cfg.max_turn)).astype(s.act.dtype)
+            if self.go > 0.0:
+                s.act[rows, self.a_thrust] = np.maximum(s.act[rows, self.a_thrust], self.go)
+            self.fired[g] += len(rows)
+
+
+@contextmanager
+def patched_move(hand: Hand):
+    """world.step이 부르는 kernels.move 앞에 손 규칙을 끼운다(끝나면 원래대로)."""
+    from kkumteul import kernels as k
+    real = k.move
+
+    def move(s, fp, ip, basal_mult=1.0):
+        hand.apply(s)
+        return real(s, fp, ip, basal_mult)
+
+    k.move = move
+    try:
+        yield
+    finally:
+        k.move = real
+
+
+class Tally:
+    """스텝마다 무리별 개체-스텝·끼니·섭취·출생·사망을 센다."""
+
+    def __init__(self, s):
+        self.astep = np.zeros(N_TAG)
+        self.meals = np.zeros(N_TAG)
+        self.intake = np.zeros(N_TAG)
+        self.births = np.zeros(N_TAG)
+        self.deaths = np.zeros(N_TAG)
+        self.remember(s)
+
+    def remember(self, s):
+        self.p_alive, self.p_ids = s.alive.copy(), s.ids.copy()
+        self.p_eaten, self.p_tag = s.eaten.copy(), np.clip(s.tag, 0, N_TAG - 1).copy()
+
+    def update(self, s):
+        alive = s.alive
+        tag = np.clip(s.tag, 0, N_TAG - 1)
+        same = alive & self.p_alive & (s.ids == self.p_ids)
+        new = alive & ~same
+        gone = self.p_alive & ~same
+        d = np.where(same, s.eaten - self.p_eaten, np.where(new, s.eaten, 0.0))
+        for g in range(N_TAG):
+            m = alive & (tag == g)
+            self.astep[g] += m.sum()
+            self.meals[g] += (s.ate[m] > 0.0).sum()
+            self.intake[g] += float(d[m].sum())
+            self.births[g] += (new & (tag == g)).sum()
+            self.deaths[g] += (gone & (self.p_tag == g)).sum()
+        self.remember(s)
+
+
+def run_rep(path: Path, rep: int, seed: int, design: str = "info", when: str = "nosense", steps: int = 3000,
+            burn: int = 200, gap: int = 3000, frac: float = 0.05, go: float = 0.0, reseed: bool = False) -> dict:
+    from kkumteul import checkpoint as ckpt
+
+    saved = ckpt.read_config(path)
+    cfg = saved.with_overrides([f"seed={seed + rep}"]) if reseed else saved
+    world, _ = ckpt.load(path, cfg)
+    s = world.s
+    world.run(burn + (0 if reseed else rep * gap))
+    if int(np.abs(s.tag[s.alive]).max(initial=0)) != 0:
+        raise ValueError("체크포인트에 이미 태그가 붙어 있다")
+    s.tag[:] = assign_tags(np.random.default_rng(seed + rep), s.alive, frac).astype(s.tag.dtype)
+    pop0 = np.array([int((s.alive & (s.tag == g)).sum()) for g in range(N_TAG)])
+    hand = Hand(world, design, when, go)
+    tally = Tally(s)
+    with patched_move(hand):
+        for _ in range(steps):
+            world.step()
+            tally.update(s)
+            if not s.alive.any():
+                break
+    pop1 = np.array([int((s.alive & (np.clip(s.tag, 0, N_TAG - 1) == g)).sum()) for g in range(N_TAG)])
+    bal = world.energy_balance()
+    den = bal["spawn"] + bal["inject"]
+    a = np.maximum(tally.astep, 1.0)
+    out = {"rep": rep, "seed": seed + rep, "start_step": int(world.step_no - steps), "design": design, "when": when,
+           "pop0": pop0.tolist(), "pop1": pop1.tolist(), "agent_steps": tally.astep.tolist(),
+           "meal_rate": (tally.meals / a).tolist(), "intake_rate": (tally.intake / a).tolist(),
+           "birth_rate": (tally.births / a).tolist(), "death_rate": (tally.deaths / a).tolist(),
+           "armed_frac": (hand.armed / a).tolist(), "fired_frac": (hand.fired / a).tolist(),
+           "thrust_when_armed": (hand.thrust_armed / np.maximum(hand.armed, 1.0)).tolist(),
+           "calls_per_step": hand.calls / steps, "ledger_rel": abs(bal["residual"]) / den if den > 0 else 0.0}
+    out.update(contrasts(out))
+    return out
+
+
+def contrasts(r: dict) -> dict:
+    """한 판의 대비: 무리 g의 값 / 대조 값 − 1(끼니율·섭취), 머릿수 로그 성장 차. 대조는 태그 0과 태그 3."""
+    c = {}
+    for name in ("meal_rate", "intake_rate"):
+        v = r[name]
+        for g in (1, 2, 3):
+            c[f"{name}_g{g}_vs0"] = v[g] / v[0] - 1.0 if v[0] > 0 else None
+        for g in (1, 2):
+            c[f"{name}_g{g}_vs3"] = v[g] / v[3] - 1.0 if v[3] > 0 else None
+    gr = [math.log((r["pop1"][g] + 0.5) / (r["pop0"][g] + 0.5)) for g in range(N_TAG)]
+    for g in (1, 2, 3):
+        c[f"growth_g{g}_vs0"] = gr[g] - gr[0]
+    for g in (1, 2):
+        c[f"growth_g{g}_vs3"] = gr[g] - gr[3]
+    return c
+
+
+def summarize(reps: list[dict], gain: float = 0.02) -> dict:
+    """판 간 평균 ± sd(표본). split: |평균| > 2 sd. pass: 평균 ≥ gain이고 split(섭취 이득 관문)."""
+    keys = [k for k in reps[0] if "_vs" in k]
+    out = {}
+    for key in keys:
+        v = np.array([r[key] for r in reps if r[key] is not None], dtype=float)
+        if len(v) < 2:
+            out[key] = {"n": len(v)}
+            continue
+        mean, sd = float(v.mean()), float(v.std(ddof=1))
+        out[key] = {"mean": mean, "sd": sd, "n": len(v), "pos": int((v > 0).sum()),
+                    "split": bool(abs(mean) > 2.0 * sd), "pass": bool(mean >= gain and abs(mean) > 2.0 * sd)}
+    for name in ("armed_frac", "fired_frac", "thrust_when_armed", "meal_rate", "intake_rate"):
+        if all(name in r for r in reps):
+            out[name] = np.mean([r[name] for r in reps], axis=0).tolist()
+    return out
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("ckpt", type=Path)
+    ap.add_argument("--design", choices=("info", "call"), default="info")
+    ap.add_argument("--when", choices=("nosense", "noview"), default="nosense")
+    ap.add_argument("--reps", type=int, default=6)
+    ap.add_argument("--seed", type=int, default=7600)
+    ap.add_argument("--steps", type=int, default=3000)
+    ap.add_argument("--burn", type=int, default=200)
+    ap.add_argument("--gap", type=int, default=3000)
+    ap.add_argument("--frac", type=float, default=0.05)
+    ap.add_argument("--go", type=float, default=0.0)
+    ap.add_argument("--reseed", action="store_true")
+    ap.add_argument("--json", type=Path)
+    a = ap.parse_args(argv)
+    reps = []
+    for r in range(a.reps):
+        rep = run_rep(a.ckpt, r, a.seed, a.design, a.when, a.steps, a.burn, a.gap, a.frac, a.go, a.reseed)
+        reps.append(rep)
+        print(f"판 {r}: 끼니율 {['%.4f' % v for v in rep['meal_rate']]} 걸림 {['%.3f' % v for v in rep['fired_frac']]} "
+              f"머릿수 {rep['pop0']} → {rep['pop1']}", file=sys.stderr, flush=True)
+        res = {"args": {k: (str(v) if isinstance(v, Path) else v) for k, v in vars(a).items()},
+               "groups": GROUPS[a.design], "reps": reps, "summary": summarize(reps) if len(reps) > 1 else {}}
+        if a.json:
+            a.json.write_text(json.dumps(res, ensure_ascii=False, indent=1))
+    sm = res["summary"]
+    for key, v in sm.items():
+        if isinstance(v, dict) and "mean" in v:
+            print(f"{key}: {v['mean']:+.4f} ± {v['sd']:.4f} ({v['pos']}/{v['n']} 양) "
+                  f"{'갈림' if v['split'] else '못 가름'}{' · 관문 통과' if v['pass'] else ''}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
