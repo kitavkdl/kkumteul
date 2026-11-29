@@ -99,3 +99,35 @@ def test_pattern_offset_depends_on_seed_and_epoch_only():
     assert be.pattern_offset(8100, 3, 64.0) != be.pattern_offset(8101, 3, 64.0)
     ox, oy = be.pattern_offset(8100, 3, 64.0)
     assert 0.0 <= ox < 128.0 and 0.0 <= oy < 128.0
+
+
+# --- 체크무늬 탐침(--zone checker): 버튼 세계와 같은 꼴의 자리 ---
+
+def test_make_zone_circles_is_the_old_seeded_circles():
+    w = h = 512.0
+    inz, info = bp.make_zone("circles", 7, w, h, k=16, r=20.0, sep=60.0, cell=64.0)
+    cx, cy = bp.pick_zones(np.random.default_rng(7), 16, 20.0, 60.0, w, h)
+    g = np.random.default_rng(1)
+    x, y = g.uniform(0, w, 500), g.uniform(0, h, 500)
+    assert np.array_equal(inz(x, y), bp.in_zones(x, y, cx, cy, 20.0, w, h))
+    assert info["k"] == 16 and np.isclose(info["area_frac"], 16 * math.pi * 400 / (w * h))
+
+
+def test_make_zone_checker_matches_the_button_world_pattern():
+    w = h = 512.0
+    inz, info = bp.make_zone("checker", 7, w, h, k=16, r=20.0, sep=60.0, cell=64.0)
+    ox, oy = be.pattern_offset(7, 0, 64.0)
+    g = np.random.default_rng(2)
+    x, y = g.uniform(0, w, 20000), g.uniform(0, h, 20000)
+    m = inz(x, y)
+    assert np.array_equal(m, be.checker_zone(x, y, ox, oy, 64.0))
+    assert abs(m.mean() - 0.5) < 0.02 and info == {"kind": "checker", "cell": 64.0, "area_frac": 0.5}
+    other, _ = bp.make_zone("checker", 8, w, h, k=16, r=20.0, sep=60.0, cell=64.0)
+    assert not np.array_equal(other(x, y), m)        # 씨앗이 다르면 무늬가 밀린다
+
+
+def test_make_zone_checker_refuses_a_world_with_a_seam():
+    with pytest.raises(ValueError):
+        bp.make_zone("checker", 7, 500.0, 512.0, k=16, r=20.0, sep=60.0, cell=64.0)
+    with pytest.raises(ValueError):
+        bp.make_zone("squares", 7, 512.0, 512.0, k=16, r=20.0, sep=60.0, cell=64.0)

@@ -14,6 +14,9 @@
 판정(실측 전에 적음, `sessions/develop/kkumteul-communication.md` 3바퀴 "P37"): 주 지표는 하나,
     끌림 d = ln(Z의 원 안 비율 / S의 원 안 비율), STEADY 창(301 ~ 끝) 평균
 판 평균의 크기가 판 간 sd의 2배를 넘으면 양은 "끌린다", 음은 "피한다", 아니면 "가를 수 없음".
+
+--zone checker: 원 대신 버튼 세계(`button_evolve.py`)와 같은 체크무늬(한 변 --cell, 넓이 50%)를 자리로 쓴다. 무늬의 밀림은
+씨앗만으로 정해지고(`pattern_offset(seed, 0, cell)`) 탐침 동안 안 옮긴다. 나머지(팔 · 창 · 주 지표)는 같다.
 """
 from __future__ import annotations
 
@@ -60,6 +63,21 @@ def in_zones(x, y, cx, cy, r: float, w: float, h: float):
     return ((dx * dx + dy * dy) <= r * r).any(axis=1)
 
 
+def make_zone(kind: str, seed: int, w: float, h: float, k: int, r: float, sep: float, cell: float):
+    """자리 고르기 → (점들이 자리 안인가를 내는 함수, 자리 설명). circles는 씨앗으로 고른 원들(옛 꼴 그대로), checker는 체크무늬."""
+    if kind == "circles":
+        cx, cy = pick_zones(np.random.default_rng(seed), k, r, sep, w, h)
+        return (lambda x, y: in_zones(x, y, cx, cy, r, w, h)), {"k": k, "r": r, "area_frac": k * math.pi * r * r / (w * h)}
+    if kind == "checker":
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from button_evolve import checker_zone, pattern_offset
+        if (w / (2 * cell)) % 1 or (h / (2 * cell)) % 1:
+            raise ValueError(f"세계 크기 {w}x{h}가 2 × cell({cell})의 배수가 아니다")
+        ox, oy = pattern_offset(seed, 0, cell)
+        return (lambda x, y: checker_zone(x, y, ox, oy, cell)), {"kind": "checker", "cell": cell, "area_frac": 0.5}
+    raise ValueError(f"zone은 circles 아니면 checker: {kind}")
+
+
 class Visits:
     """원 안에 들어와서 나갈 때까지의 길이. 시작 때 이미 안에 있던 개체와 끝까지 안 나간 개체는 뺀다(잘린 방문)."""
 
@@ -89,7 +107,7 @@ class Visits:
 
 
 def run_arm(path: Path, seed: int, arm: str, steps: int = 3000, burn: int = 200, k: int = 16, r: float = 20.0,
-            sep: float = 60.0, eta: float = 0.001) -> dict:
+            sep: float = 60.0, eta: float = 0.001, zone: str = "circles", cell: float = 64.0) -> dict:
     """한 팔: 체크포인트를 씨앗만 바꿔 읽고 burn 스텝 뒤 원을 정해 steps 스텝을 본다. 원 자리는 씨앗만으로 정해져 팔끼리 같다."""
     from kkumteul import checkpoint as ckpt
     from kkumteul.config import ACT_THRUST
@@ -98,7 +116,7 @@ def run_arm(path: Path, seed: int, arm: str, steps: int = 3000, burn: int = 200,
     world, _ = ckpt.load(path, saved.with_overrides([f"seed={seed}"]))
     cfg, s = world.cfg, world.s
     w, h = float(cfg.world_w), float(cfg.world_h)
-    cx, cy = pick_zones(np.random.default_rng(seed), k, r, sep, w, h)
+    zone_of, zone_info = make_zone(zone, seed, w, h, k, r, sep, cell)
     world.run(burn)
     plant = arm in ("Z", "Ze")
     if arm in ("Se", "Ze"):
@@ -110,7 +128,7 @@ def run_arm(path: Path, seed: int, arm: str, steps: int = 3000, burn: int = 200,
     occ_steps = 0
     alive = s.alive.copy()
     inz = np.zeros(alive.shape, dtype=bool)
-    inz[alive] = in_zones(s.x[alive], s.y[alive], cx, cy, r, w, h)
+    inz[alive] = zone_of(s.x[alive], s.y[alive])
     vis = Visits(alive.shape[0])
     vis.start(inz, alive, s.ids)
     for t in range(1, steps + 1):
@@ -119,7 +137,7 @@ def run_arm(path: Path, seed: int, arm: str, steps: int = 3000, burn: int = 200,
         world.step()
         alive = s.alive.copy()
         inz = np.zeros(alive.shape, dtype=bool)
-        inz[alive] = in_zones(s.x[alive], s.y[alive], cx, cy, r, w, h)
+        inz[alive] = zone_of(s.x[alive], s.y[alive])
         vis.update(t, inz, alive, s.ids)
         win = "early" if t <= EARLY_END else "steady"
         n_alive = int(alive.sum())
@@ -148,7 +166,7 @@ def run_arm(path: Path, seed: int, arm: str, steps: int = 3000, burn: int = 200,
            "visit_median": float(np.median(vis.lengths)) if vis.lengths else None,
            "deaths_in_per_kstep": 1000.0 * vis.deaths_in / occ_steps if occ_steps else None,
            "ledger_rel": abs(bal["residual"]) / den if den > 0 else 0.0,
-           "zones": {"k": k, "r": r, "area_frac": k * math.pi * r * r / (w * h)}}
+           "zones": zone_info}
     return out
 
 
@@ -197,6 +215,8 @@ def main(argv=None) -> int:
     ap.add_argument("--steps", type=int, default=3000)
     ap.add_argument("--arms", default=",".join(ARMS))
     ap.add_argument("--eta", type=float, default=0.001, help="탐색 팔에서 억지로 켜는 학습률")
+    ap.add_argument("--zone", choices=("circles", "checker"), default="circles", help="자리의 꼴: 원 16개(기본) · 버튼 세계와 같은 체크무늬")
+    ap.add_argument("--cell", type=float, default=64.0, help="체크무늬 한 변(--zone checker)")
     ap.add_argument("--json", type=Path)
     a = ap.parse_args(argv)
     arms = [x for x in a.arms.split(",") if x]
@@ -206,14 +226,15 @@ def main(argv=None) -> int:
     for i in range(a.reps):
         rep = {}
         for arm in arms:
-            rep[arm] = run_arm(a.ckpt, a.seed + i, arm, steps=a.steps, eta=a.eta)
+            rep[arm] = run_arm(a.ckpt, a.seed + i, arm, steps=a.steps, eta=a.eta, zone=a.zone, cell=a.cell)
             o = rep[arm]
             print(f"판 {i} 팔 {arm}: 원 안 비율 early {o['occ']['early']:.4f} steady {o['occ']['steady']:.4f}, "
                   f"방문 {o['visits']} 평균 {o['visit_mean']:.1f}, 끝 개체 {o['pop_end']}, 장부 잔차 {o['ledger_rel']:.1e}",
                   file=sys.stderr, flush=True)
         reps.append(rep)
     summ = summarize(reps)
-    out = {"ckpt": str(a.ckpt.name), "reps": reps, "summary": summ, "primary": "ZvS.lnocc_steady", "eta": a.eta}
+    out = {"ckpt": str(a.ckpt.name), "reps": reps, "summary": summ, "primary": "ZvS.lnocc_steady", "eta": a.eta, "zone": a.zone,
+           "seed": a.seed, "steps": a.steps}
     if a.json:
         a.json.write_text(json.dumps(out, indent=1, ensure_ascii=False, default=float))
     for name in ("ZvS", "ZevSe", "SevS", "learn_share"):
