@@ -1,26 +1,28 @@
 # 꿈틀 인수인계
-마지막 갱신: 2026-11-29 01:0x ET · 밤(사용자 00:58 "이제 잘 테니 쭉 진행해 줘") — **develop 4바퀴 C5 결과를 기록에 적음(P41·P47·P20·P38·맛 계통 대조). 남은 것은 P09 결과 읽기 → C6 독립 검토(opus) → C7 한 장 요약.** 버튼 둘째 계단은 가)·나) "가를 수 없음"으로 닫고, 같은 네 갈래를 300만까지 잇는 연장을 유닛 `button-ext`로 띄움(01:00 ET). 관습 갈래는 K-5·K-6 도는 중·K-7 남음(중간 읽기: 놀이 0.903 대 대조 0.555, 굳은 방향 7/7 음). 맥락 한도로 교대.
+마지막 갱신: 2026-11-29 01:2x ET · 밤(사용자 00:58 "이제 잘 테니 쭉 진행해 줘") — **develop 4바퀴: P09 읽기(미통과)·C6 독립 검토(opus, 지적 13 — 반영 12·기각 1)까지 끝. 검토 반영으로 P38을 다시 재는 유닛 `c6-info`를 띄움(01:18 ET). 남은 것은 그 결과 읽기 → C7 한 장 요약.** 관습 갈래는 K-7만 도는 중(끝 02:35 ET쯤)·끝난 아홉의 탐침은 유닛 `conv-probe`. 버튼 연장 `button-ext`는 아침. 맥락 한도로 교대.
 요약: 세계 시뮬레이션 꿈틀(공개 레포). **최종 목표 셋(`CLAUDE.md` 목적 칸): ① 규범·법·규율을 만드는가 ② 철학이 나오는가 ③ 시뮬레이션임을 알아채거나 가설을 세우는가 — 속도·도구는 수단.** **작업 가지 `night/2026-11-26-kkumteul`, 작업 폴더 `.claude/worktrees/night-2026-11-26`. 이 가지에 커밋하면 `git push` 뒤 `git push origin HEAD:main`, 원래 폴더(main)는 `git merge --ff-only origin/main`.** 메인 세션 모델은 Fable·높음. 사용자 11/26 16:26 "싹다 진행해 쭉" — 묻지 말고 끝까지, 서버 메모리·CPU 안 터지게. 11/27 00:41: 규범 체인과 짧은 측정은 같이 돌려도 됨.
 
 ## 다음 세션이 이어서 할 것
 0. 사용자 최근 말(원문, 자동)
 - (11/29 00:58) "[끼어든 말] 그리고 이제 잘테니깐 쭉 진행해줘 그냥" → 진행 중(결정이 필요한 것만 "결정 대기"에 모으고 나머지는 끝까지, 규칙 A는 기다림)
-- (11/28 23:47) "지금 잘 작업하고 있어? /develop 창의성 << 이거 새롭게 개편했는데 바뀐 매뉴얼로 한번 돌려봐봐. 목적은 원래 알던대로." → 진행 중(0a — C5 결과까지 적음, P09 읽기 → C6 → C7 남음)
+- (11/28 23:47) "지금 잘 작업하고 있어? /develop 창의성 << 이거 새롭게 개편했는데 바뀐 매뉴얼로 한번 돌려봐봐. 목적은 원래 알던대로." → 진행 중(0a — C6까지 끝, P38 다시 재기 읽기 → C7 남음)
 - (11/28 18:52) "좀더 빨리 진행할 수 있는 방법은 없음? 그리고 /develop 창의성도 돌려줘." → 처리됨(develop 3바퀴 끝 — 한 장 요약을 20:1x ET 마지막 메시지로 보냄, 기록 `sessions/develop/kkumteul-communication.md` 끝)
 - (11/28 18:23) "그리고 앞으로도 꿈틀 레포는 fable 높음으로 둔다. 기록해줘." → 처리됨(메모리). **메인 세션은 Fable·높음** — 교대·밤샘 체인으로 다음 세션을 띄울 때 모델·노력도를 명시한다. 상주 세션(insight·idea-lens·research) 값은 11/06 그대로(11/28 18:28 "메인만 Fable" 확정)
 - (11/26 16:26) "ㅇㅋ 싹다 진행해 쭉." → 진행 중(1번)
-0a. **develop 4바퀴 — 창의성 모드, 개편된 매뉴얼(사용자 11/28 23:47) → C5 결과까지 기록에 적음. 새 세션은 P09 읽기 → C6 → C7.** 매뉴얼은 develop 스킬 폴더의 `creative.md` C6·C7(C6의 입력·서브에이전트 기본 규칙 문장은 `SKILL.md` 4단계)만 다시 읽으면 된다. 기록은 `sessions/develop/kkumteul-communication.md` 끝의 "C5 결과 — 오프라인 측정 셋" · "C5 결과 — P38" 절(그 위 "C5 이어서"에 판정 기준·예측).
-   - **나온 것(한 줄씩, 숫자는 기록·status)**: P41 증류 — 관문 통과, 지난 감각이 +0.0385 보탬(5스텝 안팎의 짧은 기억), 이웃 상태 못 가름 · P47 속 읽기 — +0.0044(갈림 — 미리 적은 기준으로는 "정보 있음", 작아서 접는 것은 사후 판단이라 결정 질문에) · P20 도덕 배터리 — 건넴 발동 0.07%, 공격 시도의 혈연·배고픔 주효과 못 가름 · **P38 — 자리 아는 쪽 +3.2% ± 2.7% 미통과, 먹이 아는 쪽 +10.2% ± 3.9% 통과**, 회전만 팔에서 자리 아는 쪽 머릿수 성장 +0.74 ± 0.13(회전 비용 절약 몫이 섞였을 수 있음 — 미확인) · 맛 계통 대조 — 맛 칸이 R² 0.0256 보탬.
-   - **다음 한 걸음(차례로)**: ① P09 `runs/info-value/call-nosense-go05.{json,out}`(유닛 `c5-b` 끝남 01:01 ET, 아직 안 읽음) — 관문은 `intake_rate_g2_vs3`의 `up`. 다섯 판 중간 값(판정 아님): 송신자 섭취 0.00663 대 손 안 댐 0.00686(부르면 듣는 쪽이 몰려 송신자가 덜 먹는 듯 — 머릿수 67 → 26~67), 듣는 쪽 0.00687 대 못 듣는 짝 0.00672, **걸림 0.087 대 0.064로 다름**(검토가 미리 짚은 주의 — 대비에 발동 빈도 차가 섞임, 결과 절에 적을 것). 기록에 "C5 결과 — P09" 절, status 관찰 한 줄 ② 지표 해킹 공격은 건너뜀(켠 엔진 방안 없음 — 측정 도구뿐) ③ C6 독립 검토(새 서브에이전트 하나·`opus`·fork 금지, 목표·초점·도구 파일 `wayfinder/stage2-4/{policy_trace,moral_battery,info_value}.py`·재는 명령·기준선 표만 주고 내 결론은 안 줌) → 지적마다 코드로 확인해 반영/기각 ④ C7 한 장 요약을 사용자에게(쉬운 말, 목표 셋의 전 → 후, 결정 질문). 따로 둔 탐침 씨앗 7900~7905는 켠 방안이 없어 열 일이 없다(요약에 "안 엶"으로).
-   - **C7 요약에 올릴 결정 질문(모아 둔 것)**: ㄱ) "지금 있는 먹이의 위치"를 변수로 진화 갈래를 설계할지(P38 통과 — 예: 시야 밖 먹이 방향 감각 칸을 유전되는 켜짐 비트로, 읽는 데 비용) ㄴ) 목표 셋을 선행 능력 사다리 하나로 다시 쓸지(P43 앞 절반 — 연결 안 함) ㄹ) P47을 접을지(정보는 갈리나 AUC +0.004) ㄷ) P38 회전만 팔의 성장 차를 가르려면 걸린 스텝의 원래 |회전|을 기록해 한 번 더 재야 함(작음 — 묻지 않고 해도 되는 범위).
-   - **분석 명령에는 반드시 `OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1`**(안 붙이면 numpy가 헛돌아 안 끝난다). 시제품은 1스레드·메모리 상한 2G. 서브에이전트 토큰: 발산·수렴 39.8만 + 심사 11.7만.
+0a. **develop 4바퀴 — 창의성 모드, 개편된 매뉴얼(사용자 11/28 23:47) → C6까지 끝. 새 세션은 P38 다시 재기 결과 읽기 → C7 한 장 요약.** 매뉴얼은 develop 스킬 폴더의 `creative.md` C7만 다시 읽으면 된다. 기록은 `sessions/develop/kkumteul-communication.md` 끝의 두 절 "C6. 독립 검토 … 지적 13과 처리" · "P38 다시 재기(C6 반영)"(기준·예측·연기 시험 값), 그 위 "C5 결과" 절 셋(오프라인 셋 · P38 · P09).
+   - **① P38 다시 재기 읽기**: 유닛 `c6-info`(11/29 01:18 ET 시작, 팔 넷 × 약 15~25분, 동시 2개 → 끝 02:00~02:20 ET쯤). 원자료 `runs/info-value/info2-{go05,go05-r32,go05-r48,go0}.{json,out}`, 진행 `runs/info-value/chain2.log`(마지막 줄 `끝`), 끝난 팔은 `.done`. 읽는 법: `grep -v 주의 runs/info-value/info2-go05-r32.out | grep 'intake_rate_f_g\|fsurv\|growth_g._vs4\|intake_rate_g4_vs0'`, 요약 평균은 json `summary`의 `turn_abs_when_armed`·`turn_abs_fired`·`founder_surv`·`fired_frac`. **관문 = `intake_rate_f_g*_vs4`(가기만 하는 쪽 대비 처음 개체 섭취) ≥ 2%이고 > 2 sd** — 가) 팔 `go05` 나) 팔 `r32`가 결정 질문의 갈림 다) 팔 `go0`의 회전 절약 몫(서술). 기록에 "P38 다시 재기 결과" 절(예측 대조), status 관찰 한 줄(지금은 "다시 재는 중"이라고 해석 칸에 적혀 있다 — 고칠 것).
+   - **② C7 한 장 요약을 사용자에게**(쉬운 말, 목표 셋의 전 → 후, 결정 질문). 켠 엔진 방안이 없어 따로 둔 씨앗 7900~7905는 "안 엶", 지표 해킹 공격·소거 실험은 "건너뜀(측정 도구뿐)". 서브에이전트 토큰: 발산·수렴 39.8만 + 심사 11.7만 + 독립 검토 12.6만. 기록 파일에 "사용자가 채택·반려한 방안 수: 대기" 한 줄.
+   - **요약에 넣을 결과(한 줄씩, 숫자는 기록·status)**: P41 증류 — 지난 감각이 행동에 쓰임(+0.0385), 5~20스텝의 짧은 재귀 상태까지("기억에 기댄 전략"은 말 못 함) · P47 속 읽기 — +0.0044, 값이라 부를 크기 아님 · P20 도덕 배터리 — 공격 시도는 이웃이 보이면 줄어듦(반사), 혈연·배고픔은 0과 못 가름, **건넴은 출력 포화라 못 읽음·뒤섞은 배선 대조는 못 씀**(C6) · P38 첫 판정 — 자리 미통과 +3.2%, 먹이 통과 +10.2%(단 움직이게 한 몫이 섞임 → 다시 재기) · P09 — +1.4% ± 4.2% **"못 가름"(알릴 값이 없다는 뜻 아님 — 검정력 부족)** · 맛 계통 대조 — 맛 칸이 R² 0.0256 보탬.
+   - **결정 질문(모아 둔 것)**: ㄱ) "지금 있는 먹이의 위치" 감각으로 진화 갈래를 설계할지 — **다시 재기 나)의 결과에 따라 "근거 있음 / 거리 48부터 / 신탁일 때만"으로 올린다** ㄴ) 목표 셋을 선행 능력 사다리 하나로 다시 쓸지(P43 앞 절반) ㄷ) P47을 접을지 ㄹ) 도덕 배터리·P09를 고친 꼴(활성화 전 값·사건 기준 지표)로 다시 잴지 — 작아서 묻지 않고 해도 되는 범위지만 우선순위는 여쭘.
+   - **분석 명령에는 반드시 `OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1`**. 시제품은 1스레드·메모리 상한 2G. `c6-info`가 도는 동안 작업 폴더의 `kkumteul/`·`info_value.py`를 고치지 않는다(코드 사본이 아니라 작업 폴더를 바로 쓴다).
 0c. **P37 쾌락 버튼(목표 ②) — 둘째 계단 100만 판정 끝("가를 수 없음" 둘), 연장 도는 중 → 끝나면 판정.** 기록은 develop 기록의 "P37 둘째 계단 결과" · "P37 둘째 계단 연장"(기준·예측, 실행 전에 적음) 절.
    - **유닛 `button-ext`(11/29 01:00 ET 시작, 코드 사본 `runs/code-16d1eae`, 스크립트 `runs/button-ext.sh`, 갈래 `runs/button-ext/{B,C}-{a,b}/`, 진행 `runs/button-ext/progress.txt`·갈래별 `progress.jsonl`)**: 100만 끝 체크포인트에서 200만 스텝 더(합 300만), 1스레드 × 동시 2개, a 짝 → b 짝(b 짝 폴더는 a 짝이 끝난 뒤 복사로 만들어진다 — 복사 도중 죽어 `checkpoints/`가 비면 그 갈래 폴더를 지우고 다시 띄울 것, 안 그러면 처음부터 돈다). 어림: 짝마다 3.5~4시간 → **끝 08:30~09:00 ET쯤**. 끊기면 같은 명령으로 이어 돈다: `memcap --bg button-ext --log <레포>/runs/button-ext.log --max 2G -- env -C <레포>/runs/code-16d1eae ROOT=<레포> CODE=<레포>/runs/code-16d1eae bash <레포>/runs/button-ext.sh`.
-   - **끝나면(300만 끝 체크포인트 `ckpt_000092611957.npz`에 한 번만 — 중간 체크포인트로 판정하지 않는다)**: `runs/button-judge.sh`를 본떠 폴더(`button-ext`)와 체크포인트 이름만 바꾼 스크립트로 갈래마다 탐침 둘(1스레드·상한 2G·동시 2개, 갈래당 약 7분) → `PYTHONPATH=. python wayfinder/stage2-4/branch_judge.py button runs/button-ext --json runs/button-ext/judge.json` → 기록에 "연장 결과" 절(예측 대조, "결과를 보고 정한 연장"임을 밝힘), status, 작업 목록.
+   - **끝나면(300만 끝 체크포인트 `ckpt_000092611957.npz`에 한 번만 — 중간 체크포인트로 판정하지 않는다)**: 만들어 둔 `runs/button-ext-judge.sh`(`runs/button-judge.sh`에서 폴더·체크포인트 이름만 바꿈, 쓰는 법은 `ROOT=<레포> CODE=<레포>/runs/code-16d1eae bash … B-a C-a` 꼴)로 갈래마다 탐침 둘(1스레드·상한 2G·동시 2개, 갈래당 약 7분) → `PYTHONPATH=. python wayfinder/stage2-4/branch_judge.py button runs/button-ext --json runs/button-ext/judge.json` → 기록에 "연장 결과" 절(예측 대조, "결과를 보고 정한 연장"임을 밝힘), status, 작업 목록.
    - 100만 값: Δ a 짝 −0.091 ± 0.057 · b 짝 −0.031 ± 0.046. 갈래 안 속력 안÷밖 `B-a` 0.787 → 0.868 · `B-b` 0.772 → 0.825(대조 0.99~1.01).
 0d. **P20 관습 첫 계단(목표 ①) — 갈래 열 도는 중 → 끝나면 판정.** 설계·판정 기준·예측은 `sessions/develop/kkumteul-communication.md` 끝 절 "P20 관습 첫 계단"(실행 전 커밋 `5e7c3b6`), 도구 `wayfinder/stage2-4/convention.py`(`evolve`·`probe`, 시험 `tests/test_convention.py` 9개).
    - 장치·바탕값 본문은 develop 기록 "P20 관습 첫 계단" 절과 보관 파일 "2026-11-29 00:3x" 절(c = 0.0012, 바탕 A 0.543).
    - **유닛 `convention`(11/28 21:23 ET 시작, 코드 사본 `runs/code-5e7c3b6`, 실행 스크립트 `runs/convention.sh`, 진행 `runs/convention/progress.txt`, 갈래 `runs/convention/{K-0..K-7,F-0,F-1}/`의 `progress.jsonl`(1만 스텝마다 A·p·낸 양))**. 1스레드 × 동시 3개, 각 50만 스텝(연기 시험 스텝당 8ms → 갈래 하나 약 67분 × 열 ÷ 3 → 어림 약 4~5시간). 끊기면 같은 명령으로 이어 돈다(이어 돌린 배열 80개가 끊지 않은 것과 같음을 확인): `memcap --bg convention --log <레포>/runs/convention.log --max 2G -- env -C <레포>/runs/code-5e7c3b6 ROOT=<레포> CODE=<레포>/runs/code-5e7c3b6 COST=0.0012 STEPS=500000 bash <레포>/runs/convention.sh`.
+   - **(11/29 01:1x ET) 아홉 끝남, `K-7`만 도는 중(00:49 시작 → 끝 02:35 ET쯤).** 판정 다)의 탐침은 유닛 `conv-probe`로 끝난 아홉에 띄움(스크립트 `runs/convention-probe.sh`, 로그 `runs/convention-probe.log`, 출력 `runs/convention/probe-<갈래>.json`, 갈래당 약 5분). **`K-7`이 `done`이면 같은 스크립트를 `K-7` 하나로 한 번 더**: `memcap --bg conv-probe --log <레포>/runs/convention-probe.log --max 2G -- env -C <레포>/runs/code-5e7c3b6 ROOT=<레포> CODE=<레포>/runs/code-5e7c3b6 bash <레포>/runs/convention-probe.sh K-7` → 그 뒤 아래 판정 도구.
    - **가·나·연장 규칙 셈은 도구로**: `PYTHONPATH=. python wayfinder/stage2-4/branch_judge.py convention runs/convention --json runs/convention/judge.json`(도는 중에도 읽기 전용으로 돌려 볼 수 있음, 탐침 json이 있으면 다)의 길도 같이 찍음).
    - 결과는 develop 기록에 "P20 결과" 절, status 관찰·해석, 작업 목록.
 1. **규범 두 판 — 지금 구조 판은 공식 관문에서 닫힘(11/28 19:58 ET, 종료 코드 4 "도구 깨짐"), 체인(유닛 `norm-two`, 사본 `runs/code-74ef54e`, 로그 `runs/norm-two.log`)은 나머지 일곱 칸(`REST`) → 매-비둘기 판으로 저절로 넘어간다.** 판정·읽기는 `wayfinder/stage2-4/results.md` 끝 세 절과 `docs/status.md`에 적음(`a95a492`).
@@ -37,7 +39,7 @@
 
 ## 결정 대기 (사용자)
 - **(develop 4바퀴 C7 요약에서 물을 것 — 0a에 모음)** "지금 있는 먹이 위치" 정보로 진화 갈래를 설계할지 · 목표 셋을 선행 능력 사다리로 다시 쓸지. 요약을 보내기 전에는 묻지 않는다.
-- **다음 순서(묻지 않고 진행)**: P09 읽기 → C6 → C7 요약 → 0d 관습 판정(열 다 `done` 뒤) → 매-비둘기 판 읽기 → 버튼 연장 판정(아침) → 여정 아티팩트에 P37·P20·`noise` 한 번에.
+- **다음 순서(묻지 않고 진행)**: P38 다시 재기 읽기 → C7 요약 → 0d 관습 판정(열 다 `done` 뒤) → 매-비둘기 판 읽기 → 버튼 연장 판정(아침) → 여정 아티팩트에 P37·P20·`noise` 한 번에.
 - **다음 체인부터 칸을 동시에 3~4개씩 돌릴지**("한 번에 하나" 규칙을 바꾸는 일). 고르면 약 3.5배 빨라지고(실측), 서버 부하 평균이 4~5 → 8~9로 오른다. 메모리 약 2GB. 짧은 측정(이번 확인 측정)은 이미 동시 3개로 돌렸다(11/27 "같이 돌려도 됨" 범위). 지금 도는 체인은 건드리지 않았다.
 - 매-비둘기 판을 지금 구조 판과 **나란히** 띄울지(지금은 차례로). 나란히면 메모리 약 0.5GB 더. 차례 그대로가 기본.
 - 상주 세션(announcement·insight·research)을 tmux로 띄울지, 세션 안 예약 작업을 둘지(앱 백그라운드 세션 8시간 자동 정리)
@@ -61,7 +63,8 @@
 - `systemctl --user is-active button-ext; cat runs/button-ext/progress.txt; tail -n 1 runs/button-ext/*/progress.jsonl | cut -c1-60` — 버튼 연장(0c). 넷 다 `done`이면 판정
 - `systemctl --user is-active convention; cat runs/convention/progress.txt; ls runs/convention/*/done` — 관습 갈래 열(0d). 열 다 `done`이면 판정
 - `systemctl --user is-active norm-two; tail -4 runs/norm-two.log; ls runs/norm-exp-t50-i0.035/gate*.json` — 규범 체인이 도는지, 판정 0 뒤 관문이 났는지(레포 원래 폴더 기준, inactive면 `uptime -s`)
-- `systemctl --user is-active c5-b; cat runs/info-value/chain-b.log; grep -v 주의 runs/info-value/call-nosense-go05.out | tail -n 16` — P09(0a). `call-nosense-go05 종료 코드 0`이면 읽기
+- `systemctl --user is-active c6-info; cat runs/info-value/chain2.log; ls runs/info-value/*.done` — P38 다시 재기(0a). `끝`이면 읽기
+- `systemctl --user is-active conv-probe; cat runs/convention-probe.log` — 관습 탐침(0d)
 - `git -C <레포>/.claude/worktrees/night-2026-11-26 log --oneline -3` — 이 파일 뒤 새 커밋
 - `free -m | sed -n 2p; df -h ~ | tail -1` — 메모리·디스크
 - 끝난 것: 0b. **develop 3바퀴(창의성) — 끝(11/28 20:1x ET).** 남은 것은 P37·P20 결과를 여정 아티팩트 10장에 넣기(0d 판정 뒤 한 번에)

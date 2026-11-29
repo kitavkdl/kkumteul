@@ -38,7 +38,7 @@ def test_assign_tags_are_disjoint_and_seeded():
     a = iv.assign_tags(np.random.default_rng(5), alive, 0.05)
     b = iv.assign_tags(np.random.default_rng(5), alive, 0.05)
     assert np.array_equal(a, b)
-    assert [(a == g).sum() for g in (1, 2, 3)] == [40, 40, 40]
+    assert [(a == g).sum() for g in (1, 2, 3, 4)] == [40, 40, 40, 40]
     assert (a[~alive] == 0).all()
 
 
@@ -53,10 +53,13 @@ def test_tally_counts_meals_intake_births_and_deaths_by_group():
     s.eaten = np.array([2.0, 0.5, 0.0, 0.0])
     s.ate = np.array([1.0, 1.0, 0.0, 0.0])
     t.update(s)
-    assert t.astep.tolist() == [2, 2, 0, 0]
-    assert t.meals.tolist() == [1, 1, 0, 0]
-    assert t.intake.tolist() == [1.0, 0.5, 0.0, 0.0]      # 새 id의 칸은 eaten 전체가 증가분(옛 주인의 2.0을 빼지 않는다)
-    assert t.births.tolist() == [1, 1, 0, 0] and t.deaths.tolist() == [0, 1, 0, 0]
+    assert t.astep.tolist() == [2, 2, 0, 0, 0]
+    assert t.meals.tolist() == [1, 1, 0, 0, 0]
+    assert t.intake.tolist() == [1.0, 0.5, 0.0, 0.0, 0.0]      # 새 id의 칸은 eaten 전체가 증가분(옛 주인의 2.0을 빼지 않는다)
+    assert t.births.tolist() == [1, 1, 0, 0, 0] and t.deaths.tolist() == [0, 1, 0, 0, 0]
+    # 처음 태그를 받은 개체만: 0번(태그 0)과 2번(태그 1)만 남았다 — 새끼(id 9·10)의 개체-스텝·섭취는 안 센다
+    assert t.astep_f.tolist() == [1, 1, 0, 0, 0] and t.intake_f.tolist() == [1.0, 0.0, 0.0, 0.0, 0.0]
+    assert t.founders_left(s).tolist() == [1, 1, 0, 0, 0]
 
 
 def _rep(meal, pop1):
@@ -100,7 +103,7 @@ def test_hand_overrides_only_tagged_rows_when_the_condition_holds(monkeypatch):
     hand.apply(s)
     # 1번(먹이 아는 쪽): 먹이가 +y 쪽(각 π/2) → 회전 +1. 3번(헛 아는 쪽): 가짜 자리 (10, 40) → +y 쪽 → +1. 0번·2번은 그대로
     assert s.act[:, 1].tolist() == [0.0, 1.0, 0.0, 1.0]
-    assert hand.fired.tolist() == [0, 0, 1, 1] and hand.armed.tolist() == [1, 0, 1, 1]
+    assert hand.fired.tolist() == [0, 0, 1, 1, 0] and hand.armed.tolist() == [1, 0, 1, 1, 0]
     # nosense: 냄새가 있으면 안 걸린다
     s.act[:] = 0.0
     s.obs[1, 2 * 2 + 6] = 0.3
@@ -123,7 +126,7 @@ def test_call_design_receiver_hears_only_within_range(monkeypatch):
     # 3번(못 듣는 짝): 가짜 자리 (62, 60)와 거리 0 → 걸리지만 방향은 0각 → 회전 0
     assert hand.calls == 1
     assert s.act[1, 1] == -1.0 and s.act[2, 1] == 0.0
-    assert hand.fired.tolist() == [0, 1, 1, 1]      # 송신자도 먹이가 안 보이면 자리 중심 쪽으로 돈다(아는 쪽)
+    assert hand.fired.tolist() == [0, 1, 1, 1, 0]      # 송신자도 먹이가 안 보이면 자리 중심 쪽으로 돈다(아는 쪽)
 
 
 def test_sleeping_rows_are_never_steered(monkeypatch):
@@ -134,4 +137,41 @@ def test_sleeping_rows_are_never_steered(monkeypatch):
     hand = iv.Hand(world, "info", "noview", go=0.5)
     hand.apply(s)
     assert s.act[1].tolist() == [0.0, 0.0, 0.0] and s.act[3, 0] == 0.5
-    assert hand.fired.tolist() == [0, 0, 1, 1] and hand.armed.tolist() == [1, 0, 1, 1]
+    assert hand.fired.tolist() == [0, 0, 1, 1, 0] and hand.armed.tolist() == [1, 0, 1, 1, 0]
+
+
+def test_go_only_group_keeps_its_own_turn_and_food_reach_limits_the_food_knower(monkeypatch):
+    world = _fake_world()
+    monkeypatch.setattr(iv, "patch_centers", lambda cfg, step: (np.array([60.0]), np.array([90.0])))
+    s = world.s
+    s.tag = np.array([0, 2, 4, 4])
+    s.act[:, 1] = 0.25                     # 뇌가 낸 회전
+    s.obs[3, 0] = 0.5                      # 3번은 먹이가 보인다 → 규칙이 안 걸린다
+    hand = iv.Hand(world, "info", "noview", go=0.5, food_reach=20.0)
+    hand.apply(s)
+    # 1번(먹이 아는 쪽): 먹이까지 30 > 닿는 거리 20 → 그대로. 2번(가기만 하는 쪽): 회전은 뇌 그대로, 추력 하한만
+    assert s.act[:, 1].tolist() == [0.25, 0.25, 0.25, 0.25]
+    assert s.act[:, 0].tolist() == [0.0, 0.0, 0.5, 0.0]
+    assert hand.fired.tolist() == [0, 0, 0, 0, 1] and hand.armed.tolist() == [1, 0, 1, 0, 1]
+    assert np.allclose(hand.turn_armed, [0.25, 0.0, 0.25, 0.0, 0.25])     # 걸릴 수 있던 스텝에 뇌가 낸 |회전|
+    # 닿는 거리를 넓히면 걸리고, 걸린 뒤의 |회전|이 따로 적힌다
+    hand2 = iv.Hand(world, "info", "noview", go=0.5, food_reach=40.0)
+    hand2.apply(s)
+    assert s.act[1, 1] == 1.0 and hand2.fired[2] == 1 and hand2.turn_fired[2] == 1.0
+
+
+def test_contrasts_against_the_go_only_group():
+    r = {"meal_rate": [0.10, 0.11, 0.12, 0.09, 0.10], "intake_rate": [0.10, 0.11, 0.12, 0.09, 0.08],
+         "intake_rate_f": [0.10, 0.12, 0.12, 0.09, 0.10], "founder_surv": [0.5, 0.6, 0.5, 0.2, 0.3],
+         "pop0": [100, 10, 10, 10, 10], "pop1": [100, 12, 10, 10, 5]}
+    c = iv.contrasts(r)
+    assert math.isclose(c["intake_rate_g2_vs4"], 0.5) and math.isclose(c["intake_rate_g4_vs0"], -0.2)
+    assert math.isclose(c["intake_rate_f_g1_vs4"], 0.2) and math.isclose(c["fsurv_g1_vs4"], 0.3)
+    assert c["growth_g1_vs4"] > 0 and "meal_rate_g4_vs4" not in c
+    reps = []
+    for e in (-0.002, 0.0, 0.002, 0.001, -0.001, 0.0):
+        q = dict(r, intake_rate=[0.10, 0.11, 0.12 + e, 0.09, 0.08])
+        q.update(iv.contrasts(q))
+        reps.append(q)
+    sm = iv.summarize(reps)
+    assert sm["intake_rate_g2_vs4"]["pass"] and "pass" not in sm["growth_g1_vs4"]
