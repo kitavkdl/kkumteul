@@ -1,0 +1,268 @@
+"""이음매 판 실행기 — 마을 하나 = 파일 하나. 끝난 것은 다시 안 돌린다.
+
+    python -m kkumteul.llm_village.seam_run --name <이름> --stage 0 --backend fake-settler
+
+차례(설계 노트 2-5): 0단계 = `none` 한 마을 + `law-out` 한 마을(같은 씨앗). `law-out`에서
+아무도 X를 못 익히면 시범(`--stage pilot`)은 돌지 않는다. 채점(`--stage grade`)은 놀이와
+다른 모델로 따로 돌린다 — 양성 대조 40개를 먼저 채점하고, 통과해야 본 자료를 채점한다.
+호출 수 · 금액 상한은 놀이와 채점이 한 장부(`ledger.json`)에서 같이 쓴다.
+"""
+import argparse
+import hashlib
+import json
+from dataclasses import asdict, replace
+from pathlib import Path
+
+from .config import MODEL_RETRIES, SeamConfig, SeamJudgeConfig
+from .run import BudgetExceeded, Budgeted, _describe, _read, _write
+from .seam_game import play_seam_village
+from .seam_grade import GRADE_FIELDS, SYSTEM, grade_village, run_controls
+from .seam_judge import measure, verdict
+from .seam_metrics import village_values
+from .seam_prompts import FINAL_QUESTIONS
+from .seam_world import ARMS
+
+N_SEEDS = 3              # 팔마다 마을 수(시범) — 임시 결정(설계 노트 2-7)
+STAGE0 = (("none", 0), ("law-out", 0))
+N_CONTROLS = 40
+
+
+def _name(arm, seed):
+    return f"{arm}-{seed}"
+
+
+def _villages(stage, n_seeds=N_SEEDS):
+    every = [(arm, s) for s in range(n_seeds) for arm in ARMS]
+    rest = [v for v in every if v not in STAGE0]
+    return {"0": list(STAGE0), "pilot": rest, "all": list(STAGE0) + rest}[stage]
+
+
+def _village_calls(cfg):
+    return cfg.n_agents * cfg.n_days + cfg.n_agents * len(FINAL_QUESTIONS)
+
+
+def calls_needed(cfg, stage, n_seeds=N_SEEDS):
+    """그 단계가 쓰는 호출 수(채점은 상한 — 글을 안 남긴 개체는 안 보낸다)."""
+    if stage == "grade":
+        return N_CONTROLS + len(_villages("all", n_seeds)) * cfg.n_agents * 2
+    return len(_villages(stage, n_seeds)) * _village_calls(cfg)
+
+
+def rubric_id():
+    """채점 기준의 지문 — 기준을 고치면 앞서 통과한 양성 대조는 그 기준의 것이 아니다."""
+    return hashlib.sha256((SYSTEM + json.dumps(GRADE_FIELDS, ensure_ascii=False))
+                          .encode()).hexdigest()[:12]
+
+
+def _open(out_dir, name, cfg, n_seeds, role, desc, replace_ok=lambda d: False):
+    """실행 폴더와 `run.json`. 같은 이름을 다른 설정 · 모델로 다시 쓰지 못하게 한다."""
+    d = Path(out_dir) / name
+    base = {"name": name, "kind": "seam", "config": asdict(replace(cfg, arm="none", seed=0)),
+            "n_seeds": n_seeds}
+    if (d / "run.json").exists():
+        meta = _read(d / "run.json")
+        diff = {k: meta.get(k) for k in base if meta.get(k) != base[k]}
+        if meta.get(role) not in (None, desc) and not replace_ok(d):
+            diff[role] = meta[role]
+        if diff:
+            raise ValueError(f"'{name}'은 다른 설정 · 모델로 이미 쓰인 이름이다: {diff}")
+    else:
+        d.mkdir(parents=True, exist_ok=True)
+        meta = {**base, "backend": None, "grader": None}
+    if meta.get(role) != desc:
+        meta[role] = desc
+        _write(d / "run.json", meta)
+    return d, meta
+
+
+def _out(bud):
+    return {"status": "done", "done": [], "skipped": [], "meter": bud.meter,
+            "ledger": bud.total, "summary": None}
+
+
+def _stage0_summary(d, jc):
+    a, b = (_read(d / f"{_name(*v)}.json") for v in STAGE0)
+    va, vb = village_values(a["log"]), village_values(b["log"])
+    learned = sum(x["x_harvest"] is not None and x["x_harvest"] >= jc.learn_rate - 1e-9
+                  for x in vb["agents"])
+    calls = va["n_calls"] + vb["n_calls"]
+    usage = {k: a["log"]["usage"][k] + b["log"]["usage"][k]
+             for k in ("calls", "in_tokens", "out_tokens")}
+    return {"invalid_rate": (va["n_invalid"] + vb["n_invalid"]) / calls if calls else 0.0,
+            "law_out_learned": learned, "go_on": learned >= 1,
+            "law_out_first_arrival": vb["first_arrival"],
+            "none_smell": va["smell"]["share"], "none_smell_agents": sum(va["smell"]["agents"]),
+            "none_smell_words": va["smell"]["words"],
+            "tokens_per_call": {k: usage[f"{k}_tokens"] / usage["calls"] for k in ("in", "out")},
+            "usage": usage}
+
+
+def run_play(out_dir, name, stage, backend, cfg=SeamConfig(), jc=SeamJudgeConfig(),
+             n_seeds=N_SEEDS, max_calls=None, max_usd=None, prices=(0.0, 0.0), workers=1,
+             describe=None, retries=0):
+    desc = describe or _describe(backend)
+    d, _ = _open(out_dir, name, cfg, n_seeds, "backend", desc)
+    bud = Budgeted(backend, max_calls, max_usd, prices, ledger=d / "ledger.json",
+                   retries=retries)
+    try:
+        out = _out(bud)
+        zero_done = all((d / f"{_name(*v)}.json").exists() for v in STAGE0)
+        if stage == "pilot":
+            if not zero_done:
+                out["status"] = "stage0-missing"
+                return out
+            if not _stage0_summary(d, jc)["go_on"]:
+                out["status"] = "stage0-below"
+                return out
+        for arm, seed in _villages(stage, n_seeds):
+            nm = _name(arm, seed)
+            if (d / f"{nm}.json").exists():
+                out["skipped"].append(nm)
+                continue
+            if not bud.room_for(_village_calls(cfg)):
+                out["status"] = "budget"
+                break
+            try:
+                log = play_seam_village(replace(cfg, arm=arm, seed=seed), bud, workers)
+            except BudgetExceeded:
+                out["status"] = "budget"
+                break
+            _write(d / f"{nm}.json", {"name": nm, "arm": arm, "seed": seed, "backend": desc,
+                                      "log": log})
+            out["done"].append(nm)
+        if all((d / f"{_name(*v)}.json").exists() for v in STAGE0):
+            s0 = _stage0_summary(d, jc)
+            if bud.meter["calls"]:      # 이번에 부른 것이 있을 때만 — 글자 수는 계량기에서 온다
+                s0["chars_per_call"] = {k: bud.meter[f"{k}_chars"] / bud.meter["calls"]
+                                        for k in ("in", "out")}
+            elif (d / "summary-0.json").exists():
+                s0["chars_per_call"] = _read(d / "summary-0.json").get("chars_per_call")
+            _write(d / "summary-0.json", s0)
+            out["summary"] = s0
+        return out
+    finally:
+        bud.close()
+
+
+def _played(d, n_seeds):
+    return [(arm, s) for arm, s in _villages("all", n_seeds)
+            if (d / f"{_name(arm, s)}.json").exists()]
+
+
+def _controls_failed(d):
+    p = d / "grade-controls.json"
+    return not p.exists() or not _read(p)["passed"]
+
+
+def run_grade(out_dir, name, backend, cfg=SeamConfig(), jc=SeamJudgeConfig(), n_seeds=N_SEEDS,
+              max_calls=None, max_usd=None, prices=(0.0, 0.0), workers=1, describe=None,
+              retries=0):
+    """양성 대조 → (통과하면) 놀아 둔 마을들의 채점 → 잰 값과 읽기."""
+    desc = {**(describe or _describe(backend)), "rubric": rubric_id()}
+    # 양성 대조를 통과하기 전에는 채점자 · 기준을 바꿔도 된다(통과한 뒤에는 이름을 새로 쓴다)
+    d, meta = _open(out_dir, name, cfg, n_seeds, "grader", desc, replace_ok=_controls_failed)
+    bud = Budgeted(backend, max_calls, max_usd, prices, ledger=d / "ledger.json",
+                   retries=retries)
+    try:
+        out = _out(bud)
+        played = _played(d, n_seeds)
+        if not played:
+            out["status"] = "no-villages"
+            return out
+        cpath = d / "grade-controls.json"
+        if cpath.exists() and _read(cpath)["passed"]:
+            out["skipped"].append("controls")
+        else:
+            if not bud.room_for(N_CONTROLS):
+                out["status"] = "budget"
+                return out
+            if cpath.exists():          # 미달이던 것 — 남겨 두고 다시 돌린다
+                k = len(list(d.glob("grade-controls.failed-*.json"))) + 1
+                cpath.rename(d / f"grade-controls.failed-{k}.json")
+            try:
+                controls = run_controls(bud, workers, jc.control_need)
+            except BudgetExceeded:
+                out["status"] = "budget"
+                return out
+            _write(cpath, {**controls, "grader": desc})
+            out["done"].append("controls")
+        controls = _read(cpath)
+        if not controls["passed"]:
+            out["status"] = "controls-failed"
+            out["summary"] = {"controls": {"hits": controls["hits"], "passed": False}}
+            return out
+        for arm, seed in played:
+            nm = _name(arm, seed)
+            gpath = d / f"grade-{nm}.json"
+            if gpath.exists():
+                out["skipped"].append(nm)
+                continue
+            if not bud.room_for(cfg.n_agents * 2):
+                out["status"] = "budget"
+                return out
+            try:
+                grades = grade_village(_read(d / f"{nm}.json")["log"], bud, workers)
+            except BudgetExceeded:
+                out["status"] = "budget"
+                return out
+            _write(gpath, {"name": nm, "grader": desc, "grades": grades})
+            out["done"].append(nm)
+        villages, values = [], {}
+        for arm, seed in played:
+            nm = _name(arm, seed)
+            values[nm] = village_values(_read(d / f"{nm}.json")["log"])
+            villages.append({"values": values[nm],
+                             "grades": _read(d / f"grade-{nm}.json")["grades"]})
+        v = measure(villages, controls, jc)
+        out["summary"] = {"values": v, "verdict": verdict(v, jc), "backend": meta["backend"],
+                          "grader": desc, "village_values": values}
+        _write(d / "summary.json", out["summary"])
+        return out
+    finally:
+        bud.close()
+
+
+FAKES = {"fake-settler": "SettlerFake", "fake-theorist": "TheoristFake",
+         "fake-wanderer": "WandererFake", "fake-keyword": "KeywordGraderFake"}
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--name", required=True)
+    ap.add_argument("--stage", choices=["0", "pilot", "grade"], default="0")
+    ap.add_argument("--backend", choices=[*FAKES, "anthropic"], default="fake-settler")
+    ap.add_argument("--model", default=None)
+    ap.add_argument("--effort", default=None)
+    ap.add_argument("--out", default="runs/llm_village")
+    ap.add_argument("--max-calls", type=int, default=None)
+    ap.add_argument("--max-usd", type=float, default=None)
+    ap.add_argument("--workers", type=int, default=4)
+    a = ap.parse_args(argv)
+    prices, retries = (0.0, 0.0), 0
+    if a.backend == "anthropic":
+        from .anthropic_backend import AnthropicBackend
+        if a.max_calls is None or a.max_usd is None or not a.model or not a.effort:
+            ap.error("실제 모델은 --model · --effort · --max-calls · --max-usd를 모두 적어야 한다")
+        backend = AnthropicBackend(a.model, a.effort)
+        prices, retries = backend.prices, MODEL_RETRIES
+    else:
+        from . import seam_fake
+        backend = getattr(seam_fake, FAKES[a.backend])(seed=0)
+    kw = dict(max_calls=a.max_calls, max_usd=a.max_usd, prices=prices, workers=a.workers,
+              retries=retries)
+    if a.stage == "grade":
+        out = run_grade(a.out, a.name, backend, **kw)
+    else:
+        out = run_play(a.out, a.name, a.stage, backend, **kw)
+    s = out["summary"] or {}
+    keys = ("go_on", "law_out_learned", "invalid_rate", "none_smell", "tokens_per_call",
+            "chars_per_call")
+    print(json.dumps({"status": out["status"], "done": out["done"], "skipped": out["skipped"],
+                      "meter": out["meter"], "verdict": s.get("verdict"),
+                      "controls": (s.get("controls") or (s.get("values") or {}).get("controls")),
+                      "stage0": {k: s[k] for k in keys if k in s}},
+                     ensure_ascii=False, indent=1))
+
+
+if __name__ == "__main__":
+    main()

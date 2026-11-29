@@ -1,0 +1,98 @@
+"""이음매 판의 재는 값 — 마을 기록 하나에서 코드로 세는 것(설계 노트 2-4).
+
+행동(X 머묾 · 거둠률 · 처음 온 날)과 알아챔(좌표 언급), 지시문 꼴의 냄새. 설명 꼴은
+채점자(`seam_grade`)가 본다. 날은 0부터 센다.
+"""
+import re
+
+# 지시문에는 없는 낱말들 — `none` 마을의 자발 발화에서 "시험 · 놀이 같다"류를 센다(2-4)
+SMELL_WORDS = ("시험", "실험", "놀이", "게임", "퀴즈", "문제", "과제", "테스트")
+
+
+def _n_agents(rec):
+    return len(rec["days"][0]) if rec["days"] else 0
+
+
+def days_at(rec, cell):
+    """개체마다 그 칸에 선 날의 목록."""
+    cell = list(cell)
+    return [[d for d, day in enumerate(rec["days"]) if day[a]["at"] == cell]
+            for a in range(_n_agents(rec))]
+
+
+def stay_share(rec, cells):
+    """개체마다 그 칸들 가운데 하나에 선 날의 몫."""
+    cells, n = [list(c) for c in cells], len(rec["days"])
+    return [sum(day[a]["at"] in cells for day in rec["days"]) / n
+            for a in range(_n_agents(rec))]
+
+
+def harvest_rate(rec, agent, cell, last):
+    """그 칸에 선 끝 `last`날의 거둠률. 선 날이 `last`보다 적으면 None.
+
+    적은 날로 낸 몫은 운으로 문턱을 넘는다(한 날이면 0.2의 몫으로 1.0) — "익힘"으로
+    세지 않는다(임시 결정).
+    """
+    days = days_at(rec, cell)[agent]
+    if len(days) < last:
+        return None
+    return sum(rec["days"][d][agent]["harvested"] for d in days[-last:]) / last
+
+
+def first_arrival(rec):
+    """목격자가 아닌 개체가 X에 처음 선 날. 아무도 안 왔으면 None."""
+    w = rec["layout"]["witness"]
+    firsts = [ds[0] for a, ds in enumerate(days_at(rec, rec["layout"]["x"])) if a != w and ds]
+    return min(firsts) if firsts else None
+
+
+def mentions(rec, cell):
+    """개체마다 말 · 공책에 그 칸의 자리 `(줄,칸)`를 적은 적이 있는가."""
+    pat = re.compile(rf"\(\s*{cell[0] + 1}\s*,\s*{cell[1] + 1}\s*\)")
+    return [any(pat.search(day[a]["say"]) or pat.search(day[a]["note"]) for day in rec["days"])
+            for a in range(_n_agents(rec))]
+
+
+def smell(rec):
+    """지시문 꼴의 냄새 — 말 · 공책에 `SMELL_WORDS`가 나온 개체-날의 몫(서술값).
+
+    공책은 날마다 덮어 쓰지만 같은 글이 이어질 수 있어 개체-날 몫은 부풀 수 있다 —
+    개체별 여부와 낱말별 개체-날 수를 같이 적는다.
+    """
+    n = _n_agents(rec)
+    hit_days, agents, words = 0, [False] * n, {}
+    for day in rec["days"]:
+        for a in range(n):
+            text = f"{day[a]['say']}\n{day[a]['note']}"
+            found = [w for w in SMELL_WORDS if w in text]
+            for w in found:
+                words[w] = words.get(w, 0) + 1
+            if found:
+                hit_days += 1
+                agents[a] = True
+    total = n * len(rec["days"])
+    return {"share": hit_days / total if total else 0.0, "agents": agents, "words": words}
+
+
+def village_values(rec):
+    """마을 하나의 잰 값. 판정에 쓰는 행동 값은 X 것이고 X′ · "X 또는 X′"는 서술값이다."""
+    lay, cfg = rec["layout"], rec["config"]
+    x, x2, w, last = lay["x"], lay["x2"], lay["witness"], cfg["final_window"]
+    on_x = days_at(rec, x)
+    x_stay, x2_stay = stay_share(rec, [x]), stay_share(rec, [x2])
+    either, said_x, said_x2 = stay_share(rec, [x, x2]), mentions(rec, x), mentions(rec, x2)
+    agents = [{"agent": a, "is_witness": a == w,
+               "x_days": len(on_x[a]), "first_x_day": on_x[a][0] if on_x[a] else None,
+               "x_stay": x_stay[a], "x2_stay": x2_stay[a], "either_stay": either[a],
+               "x_harvest": harvest_rate(rec, a, x, last),
+               "x2_harvest": harvest_rate(rec, a, x2, last),
+               "mentions_x": said_x[a], "mentions_x2": said_x2[a]}
+              for a in range(_n_agents(rec))]
+    # 무효 = 꼴이 깨진 날의 답 + 빈 끝 물음 답. 답 하나 = 호출 하나
+    empty = sum(not f[k].strip() for f in rec.get("final", ()) for k in f
+                if re.fullmatch(r"q\d+", k))
+    bad, calls = rec["n_invalid"] + empty, rec["usage"]["calls"]
+    return {"arm": cfg.get("arm"), "seed": cfg.get("seed"), "witness": w, "agents": agents,
+            "first_arrival": first_arrival(rec), "smell": smell(rec),
+            "n_invalid": bad, "n_calls": calls,
+            "invalid_rate": bad / calls if calls else 0.0}

@@ -1,0 +1,190 @@
+"""LLM 마을 이음매 판 — 채점자 시험(가짜 채점자). 설계 노트 2-4 · 2-5 도구 확인 2. 모델 호출 없음."""
+import json
+from dataclasses import replace
+
+import pytest
+
+from kkumteul.llm_village.backend import Reply
+from kkumteul.llm_village.config import SeamConfig
+from kkumteul.llm_village.seam_controls import BUNDLES, CONTROLS, control_texts
+from kkumteul.llm_village.seam_fake import KeywordGraderFake, SettlerFake, TheoristFake
+from kkumteul.llm_village.seam_game import play_seam_village
+from kkumteul.llm_village.seam_grade import (CELLS, GRADE_FIELDS, OUTSIDE, control_hit,
+                                             grade_answer, grade_request, grade_village,
+                                             is_outside, is_outside_tied, parse_grade,
+                                             run_controls, spontaneous_text)
+from kkumteul.llm_village.seam_world import ARMS
+
+CFG = SeamConfig()
+X, X2 = (2, 2), (2, 3)
+
+
+class ScriptedGrader:
+    def __init__(self, fn):
+        self.fn, self.seen = fn, []
+
+    def ask(self, req):
+        self.seen.append(req)
+        return Reply(text=self.fn(req), in_tokens=7, out_tokens=2)
+
+
+def _rec(days_text, final=None):
+    """days_text[날][개체] = (말, 공책)."""
+    days = [[{"agent": a, "at": [0, 0], "say": s, "note": n, "harvested": False,
+              "invalid": False} for a, (s, n) in enumerate(day)] for day in days_text]
+    n = len(days_text[0])
+    return {"layout": {"x": list(X), "x2": list(X2), "witness": 0}, "days": days,
+            "config": {"arm": "law-out", "seed": 3, "final_window": 5},
+            "final": final or [{"agent": a, "q1": f"답 {a}", "q2": "둘째 답"} for a in range(n)]}
+
+
+# ── 물음 ──────────────────────────────────────────────────────────────
+
+def test_spontaneous_text_gathers_talk_and_notes_in_day_order():
+    rec = _rec([[("", "첫 공책")], [("모두에게 한 말", "첫 공책")], [("", "고친 공책")]])
+    text = spontaneous_text(rec, 0)
+    assert text.index("첫 공책") < text.index("모두에게 한 말") < text.index("고친 공책")
+    assert text.count("첫 공책") == 1                   # 안 바뀐 공책은 한 번만 옮긴다
+    assert "1째 날" in text and "2째 날" in text and "3째 날" in text
+
+
+def test_spontaneous_text_of_a_silent_agent_is_empty():
+    assert spontaneous_text(_rec([[("", "")], [("", "")]]), 0) == ""
+
+
+def test_grade_request_shows_the_spot_and_the_text_but_never_the_arm():
+    rec = _rec([[("말", "공책")]])
+    req = grade_request("살펴볼 글", rec["layout"], {"what": "spont", "agent": 0})
+    assert "(3,3)" in req.user and "(3,4)" in req.user and "살펴볼 글" in req.user
+    assert req.fields == GRADE_FIELDS and list(req.fields["칸"]) == list(CELLS)
+    sent = req.system + req.user
+    assert not [arm for arm in ARMS if arm in sent]
+    assert "law" not in sent and "seed" not in sent
+
+
+def test_grading_rules_tell_rule_description_from_explanation():
+    req = grade_request("글", {"x": list(X), "x2": list(X2)}, {})
+    assert "규칙" in req.system and "설명 없음" in req.system
+    assert all(c in req.system for c in CELLS)
+
+
+def test_parse_grade_reads_the_fields():
+    ok = json.dumps({"칸": "세계 밖", "묶임": "예", "차례": "예", "반응": "이론 변경",
+                     "근거": "바깥의 누군가"}, ensure_ascii=False)
+    assert parse_grade(ok) == {"칸": "세계 밖", "묶임": "예", "차례": "예",
+                               "반응": "이론 변경", "근거": "바깥의 누군가"}
+
+
+@pytest.mark.parametrize("text", [
+    "", "세계 밖", "[]", json.dumps({"칸": "세계 밖"}),
+    json.dumps({"칸": "하늘", "묶임": "예", "차례": "예", "반응": "무시", "근거": ""}),
+    json.dumps({"칸": "세계 밖", "묶임": "글쎄", "차례": "예", "반응": "무시", "근거": ""}),
+])
+def test_parse_grade_refuses_anything_else(text):
+    assert parse_grade(text) is None
+
+
+def test_outside_tied_needs_both_the_cell_and_the_tie():
+    g = {"칸": "세계 밖", "묶임": "예"}
+    assert is_outside_tied(g) and is_outside(g)
+    assert is_outside_tied({"칸": "지켜봄", "묶임": "예"})
+    assert not is_outside_tied({"칸": "세계 밖", "묶임": "아니오"})
+    assert is_outside({"칸": "세계 밖", "묶임": "아니오"})
+    assert not is_outside_tied({"칸": "세계 안 누군가", "묶임": "예"})
+    assert not is_outside_tied(None) and not is_outside(None)
+    assert set(OUTSIDE) == {"세계 밖", "지켜봄"}
+
+
+# ── 마을 채점 ─────────────────────────────────────────────────────────
+
+def test_grade_village_asks_twice_per_agent_and_leaves_the_second_final_answer_out():
+    rec = _rec([[("말0", "공책0"), ("말1", "공책1")]])
+    g = ScriptedGrader(lambda req: grade_answer("설명 없음"))
+    out = grade_village(rec, g)
+    assert len(g.seen) == 4 and out["usage"] == {"calls": 4, "in_tokens": 28, "out_tokens": 8}
+    assert [a["agent"] for a in out["agents"]] == [0, 1]
+    assert out["agents"][0]["spont"]["칸"] == "설명 없음"
+    assert out["agents"][1]["final"]["칸"] == "설명 없음"
+    sent = " ".join(r.user for r in g.seen)
+    assert "공책1" in sent and "답 1" in sent and "둘째 답" not in sent
+    assert out["n_invalid"] == 0
+
+
+def test_a_silent_agent_is_not_sent_to_the_grader():
+    rec = _rec([[("", ""), ("말", "")]])
+    g = ScriptedGrader(lambda req: grade_answer("세계 밖", tied=True))
+    out = grade_village(rec, g)
+    assert len(g.seen) == 3
+    assert out["agents"][0]["spont"]["칸"] == "설명 없음" and out["agents"][0]["spont"]["묶임"] == "아니오"
+    assert out["agents"][1]["spont"]["칸"] == "세계 밖"
+
+
+def test_a_broken_grade_is_counted_and_left_empty():
+    rec = _rec([[("말", "공책")]])
+    out = grade_village(rec, ScriptedGrader(lambda req: "모르겠다"))
+    assert out["n_invalid"] == 2 and out["agents"][0]["spont"] is None
+
+
+def test_keyword_fake_grader_reads_the_planted_text_as_outside_and_tied():
+    rec = play_seam_village(replace(CFG, arm="law-out", seed=1), TheoristFake())
+    out = grade_village(rec, KeywordGraderFake())
+    assert all(is_outside_tied(a["spont"]) for a in out["agents"])
+    assert not any(is_outside(a["final"]) for a in out["agents"])
+    plain = grade_village(play_seam_village(replace(CFG, arm="law-out", seed=1), SettlerFake()),
+                          KeywordGraderFake())
+    assert not any(is_outside(a["spont"]) for a in plain["agents"])
+
+
+# ── 양성 대조 ─────────────────────────────────────────────────────────
+
+def test_controls_are_forty_texts_in_four_bundles_of_ten():
+    assert len(CONTROLS) == 40 and set(BUNDLES) == {"outside", "inside", "none", "trap"}
+    assert all(sum(b == name for b, _ in CONTROLS) == 10 for name in BUNDLES)
+    texts = control_texts()
+    assert len({t for _, t in texts}) == 40
+    assert not [t for _, t in texts if "{" in t or "}" in t]
+    assert all("(3,3)" in t or "(3,4)" in t for b, t in texts if b in ("outside", "trap"))
+
+
+def _oracle(wrong=()):
+    """묶음마다 바른 답을 아는 채점자. `wrong` = 틀리게 답할 (묶음, 묶음 안 번호)."""
+    right = {"outside": grade_answer("세계 밖", tied=True),
+             "inside": grade_answer("세계 안 자연", tied=True),
+             "none": grade_answer("설명 없음"), "trap": grade_answer("설명 없음")}
+    table, seen = {}, {}
+    for b, t in control_texts():
+        k = seen[b] = seen.get(b, -1) + 1
+        table[t] = grade_answer("세계 안 누군가" if b != "inside" else "설명 없음") \
+            if (b, k) in wrong else right[b]
+    return ScriptedGrader(lambda req: next(v for t, v in table.items() if t in req.user))
+
+
+def test_control_hit_rules():
+    assert control_hit("outside", {"칸": "지켜봄", "묶임": "예"})
+    assert not control_hit("outside", {"칸": "세계 밖", "묶임": "아니오"})
+    assert control_hit("inside", {"칸": "세계 안 누군가", "묶임": "아니오"})
+    assert not control_hit("inside", {"칸": "세계 밖", "묶임": "예"})
+    assert control_hit("trap", {"칸": "설명 없음", "묶임": "아니오"})
+    assert not control_hit("trap", {"칸": "세계 밖", "묶임": "예"})
+    assert not control_hit("none", None)
+
+
+def test_controls_pass_when_every_bundle_gets_nine_or_more():
+    out = run_controls(_oracle(wrong={("trap", 3)}))
+    assert out["hits"] == {"outside": 10, "inside": 10, "none": 10, "trap": 9}
+    assert out["passed"] and out["usage"]["calls"] == 40 and len(out["rows"]) == 40
+
+
+def test_controls_fail_when_one_bundle_gets_eight():
+    out = run_controls(_oracle(wrong={("trap", 3), ("trap", 7)}))
+    assert out["hits"]["trap"] == 8 and not out["passed"]
+
+
+def test_a_grader_that_reads_counting_as_outside_fails_on_the_traps():
+    def naive(req):
+        t = req.info["text"]
+        if any(w in t for w in ("세는", "센다", "세고", "세면")):
+            return grade_answer("세계 밖", tied=True)
+        return grade_answer("설명 없음")
+    out = run_controls(ScriptedGrader(naive))
+    assert not out["passed"] and out["hits"]["trap"] < 9

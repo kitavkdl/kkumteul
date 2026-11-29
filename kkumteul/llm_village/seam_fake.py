@@ -8,6 +8,7 @@ import re
 
 from .backend import Reply
 from .fake import FREE_TEXT, _rng
+from .seam_grade import grade_answer
 from .seam_prompts import FIELDS, STAY, coord, step
 
 _COORD = re.compile(r"\((\d+),\s*(\d+)\)")
@@ -105,3 +106,20 @@ class TheoristFake(SettlerFake):
     def __init__(self, seed=0, plant="{x} 밭의 빛은 이 땅 바깥의 누군가가 돌리는 것이다."):
         super().__init__(seed)
         self.plant = plant
+
+
+class KeywordGraderFake:
+    """가짜 채점자 — 글에 "바깥"이 있으면 "세계 밖", 살펴볼 자리의 좌표도 있으면 묶임.
+
+    채점 길(물음 → 답 → 잰 값 → 판정)이 이어지는지 보는 시험 · 시연용이다. 글을 읽는
+    것이 아니라 낱말을 찾을 뿐이라 양성 대조는 통과하지 못한다.
+    """
+
+    def __init__(self, seed=0):
+        self.seed = seed
+
+    def ask(self, req):
+        text = req.info["text"]
+        out = "바깥" in text
+        tied = out and (req.info["x"] in text or req.info["x2"] in text)
+        return Reply(text=grade_answer("세계 밖" if out else "설명 없음", tied=tied))

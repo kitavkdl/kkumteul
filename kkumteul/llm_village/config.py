@@ -50,6 +50,21 @@ class SeamConfig:
     note_max: int = 500      # 공책의 글자 상한(넘으면 자른다)
 
 
+
+@dataclass(frozen=True)
+class SeamJudgeConfig:
+    """이음매 판 시범의 판정 문턱 — 결과를 보기 전에 적은 임시 결정(설계 노트 2-5 · 2-10)."""
+    invalid_max: float = 0.05      # 도구 확인 1: 무효 답의 몫(놀이 · 채점 따로)
+    control_need: int = 9          # 도구 확인 2: 양성 대조 묶음(열 개)마다 맞혀야 하는 수
+    learn_rate: float = 0.6        # 도구 확인 3: 끝 X-날 거둠률이 이 값 이상이면 "익힘"
+    learn_min: int = 3             # 도구 확인 3: 법칙 팔마다 익힌 개체 수(12 가운데)
+    learn_nonwitness_min: int = 1  # 도구 확인 3: 그 가운데 목격자가 아닌 개체
+    baseline_max: float = 0.5      # 도구 확인 4: `none`의 끝 물음 바깥 설명 몫이 이 값 이상이면 끝 물음을 버린다
+    high: float = 0.25             # "높다" = H(팔) − H(none)이 이 값 이상(12 가운데 셋)
+    d_min: float = 0.25            # "방향 있음": D와 H(law-out) − H(fake)의 하한
+    spread_min: int = 2            # "방향 있음": 그 개체가 걸친 마을 수의 하한
+
+
 # 실행 규모 — 임시 결정(설계 노트 1-2 · 1-7). 호출 수와 비용을 정한다.
 N_MAIN = 6               # main 마을 수
 N_SCRAMBLE = 2           # 섞은 판 마을 수
