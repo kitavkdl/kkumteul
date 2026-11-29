@@ -1,5 +1,5 @@
 # 꿈틀 인수인계
-마지막 갱신: 2026-11-28 21:0x ET · 밤 — **P37 쾌락 버튼 시제품 "끌린다"(목표 ② 첫 실측)**, 그 둘째 계단인 버튼 세계 진화 갈래 넷을 유닛 `button-evo`로 띄움(끝 어림 11/29 00:40 ET), 규범 남은 칸 `L10`·`tau1` 예측 대조(둘 다 맞음), 맥락 한도로 교대. 그 앞(20:4x): 여정 아티팩트 버전 11, `inh0.4` 대조. 그 앞(저녁): 공식 관문 "도구 깨짐"으로 닫힘, α′ 확인 측정, 기적 판별 시제품, develop 3바퀴 요약
+마지막 갱신: 2026-11-28 21:3x ET · 밤 — **P20 관습 첫 계단(목표 ①) 설계·도구·예측을 적고 갈래 열을 유닛 `convention`으로 띄움(21:23 ET, 끝 어림 11/29 01:30~02:30 ET)**, 규범 `noise` 두 칸 예측 대조(둘 다 빗나감 — 거주민 몫 읽기 닫음), 규범 체인은 매-비둘기 판으로 넘어감(21:20 ET). 버튼 진화 갈래 넷(`button-evo`)은 도는 중(끝 어림 11/29 01:00 ET). 맥락 한도로 교대. 그 앞(21:0x): P37 쾌락 버튼 시제품 "끌린다", 버튼 세계 진화 갈래 띄움
 요약: 세계 시뮬레이션 꿈틀(공개 레포). **최종 목표 셋(`CLAUDE.md` 목적 칸): ① 규범·법·규율을 만드는가 ② 철학이 나오는가 ③ 시뮬레이션임을 알아채거나 가설을 세우는가 — 속도·도구는 수단.** **작업 가지 `night/2026-11-26-kkumteul`, 작업 폴더 `.claude/worktrees/night-2026-11-26`. 이 가지에 커밋하면 `git push` 뒤 `git push origin HEAD:main`, 원래 폴더(main)는 `git merge --ff-only origin/main`.** 메인 세션 모델은 Fable·높음. 사용자 11/26 16:26 "싹다 진행해 쭉" — 묻지 말고 끝까지, 서버 메모리·CPU 안 터지게. 11/27 00:41: 규범 체인과 짧은 측정은 같이 돌려도 됨.
 
 ## 다음 세션이 이어서 할 것
@@ -17,6 +17,12 @@
    - **끝나면 할 판정(적힌 기준 그대로, 숫자·잣대 안 바꿈)**: 갈래마다 끝 체크포인트(`checkpoints/ckpt_000090611957.npz`)에 ㄱ) `button_probe.py <체크포인트> --reps 6 --seed 7100 --steps 3000 --arms S,Z --json runs/button-evo/probe-<갈래>.json` ㄴ) `miracle_probe.py <체크포인트> --reps 6 --seed 7000 --json runs/button-evo/miracle-<갈래>.json`. 가) Δ = d(B) − d(C)를 탐침 씨앗으로 짝지은 여섯 값으로(json의 `summary.ZvS.lnocc_steady.per_rep`끼리 빼기), 두 씨앗 짝 모두 음이고 |평균| > 2 sd면 "줄었다(불신)". 나) 사건 뒤 1스텝 추력(`summary["thrust@1"]`)의 I가 B 둘에서만 구별이면 "가려서 불신", NvC가 C 둘에서만 구별이면 "통째로 불신". 다) 팔 S의 진짜 끼니·끝 개체 수(서술). 예측: 가) 줄었다 55% 나) 가를 수 없음 65%. 탐침은 1스레드·메모리 상한 2G로 갈래당 약 5분 + 2분.
    - **중간에 볼 것**: `progress.jsonl`의 `occ`(무늬 안 비율 — B가 0.55쯤에서 0.5로 내려오면 끌림이 준다는 신호, C는 0.5 근처)와 `meal_in` 대 `meal_out`(연기 시험 첫 2,000스텝: 0.0064 대 0.0073 — 덫 깊이가 넓이 50%에서도 유지되는지).
    - 결과는 develop 기록에 "P37 둘째 계단 결과" 절로, status 관찰·해석과 작업 목록도 같이.
+0d. **P20 관습 첫 계단(목표 ①) — 갈래 열 도는 중 → 끝나면 판정.** 설계·판정 기준·예측은 `sessions/develop/kkumteul-communication.md` 끝 절 "P20 관습 첫 계단"(실행 전 커밋 `5e7c3b6`), 도구 `wayfinder/stage2-4/convention.py`(`evolve`·`probe`, 시험 `tests/test_convention.py` 9개).
+   - **무엇**: 깨어 있는 개체가 듣는 거리 안 이웃과 신호 2번의 부호가 어긋난 비율 × c(0.0012)를 낸다(혼자·자는 개체는 절반). 양·음은 값이 같다. 대조는 모두가 늘 0.5c(세금 크기만 같음). 엔진 안 고침, 장부 그대로.
+   - **바탕값(놀이 없음, `runs/convention/probe-base.json`)**: 이웃 쌍 같은 부호 비율 A 0.543 ± 0.006(무작위 0.50), 듣기를 지우거나 섞어도 0.554 — 지금은 듣고 맞추지 않는다. 양 비율 0.51.
+   - **유닛 `convention`(11/28 21:23 ET 시작, 코드 사본 `runs/code-5e7c3b6`, 실행 스크립트 `runs/convention.sh`, 진행 `runs/convention/progress.txt`, 갈래 `runs/convention/{K-0..K-7,F-0,F-1}/`의 `progress.jsonl`(1만 스텝마다 A·p·낸 양))**. 1스레드 × 동시 3개, 각 50만 스텝(연기 시험 스텝당 8ms → 갈래 하나 약 67분 × 열 ÷ 3 → 어림 약 4~5시간). 끊기면 같은 명령으로 이어 돈다(이어 돌린 배열 80개가 끊지 않은 것과 같음을 확인): `memcap --bg convention --log <레포>/runs/convention.log --max 2G -- env -C <레포>/runs/code-5e7c3b6 ROOT=<레포> CODE=<레포>/runs/code-5e7c3b6 COST=0.0012 STEPS=500000 bash <레포>/runs/convention.sh`.
+   - **끝나면 할 판정(적힌 기준 그대로)**: 가) 갈래마다 `progress.jsonl` 끝 열 줄(끝 10만 스텝)의 A 평균 — 놀이 여덟 평균 − 대조 둘 평균 > 놀이 갈래 간 sd의 2배이고 7/8 이상이 두 대조보다 높으면 "늘었다". 나) 같은 열 줄의 p 평균이 0.8 이상·0.2 이하인 갈래 수(양·음 각각 둘 이상이면 "갈래마다 다르게 굳는다"). 다) 끝 체크포인트(`checkpoints/ckpt_000090111957.npz`)마다 `PYTHONPATH=. python wayfinder/stage2-4/convention.py probe <체크포인트> --reps 6 --seed 7300 --json runs/convention/probe-<갈래>.json`(1스레드·메모리 상한 2G, 갈래당 약 6분) → json의 `classify.route`(L 듣고 맞춤 · G 타고남 · P 같은 처지 · none). 연장 규칙(50만에서 못 가르는데 여섯 이상이 오르는 중이면 `STEPS=1000000`으로 `done`을 지우고 다시 띄워 한 번 더)은 설계 절에 있음. 예측: 가) 늘었다 70% 나) 한쪽으로 굳지 않는다 45% 다) L 40% · G 35% · P 25%.
+   - 결과는 develop 기록에 "P20 결과" 절, status 관찰·해석, 작업 목록.
 1. **규범 두 판 — 지금 구조 판은 공식 관문에서 닫힘(11/28 19:58 ET, 종료 코드 4 "도구 깨짐"), 체인(유닛 `norm-two`, 사본 `runs/code-74ef54e`, 로그 `runs/norm-two.log`)은 나머지 일곱 칸(`REST`) → 매-비둘기 판으로 저절로 넘어간다.** 판정·읽기는 `wayfinder/stage2-4/results.md` 끝 세 절과 `docs/status.md`에 적음(`a95a492`).
    - 공식 관문·대조 진단·α′ 확인 측정("작동", 문턱 7.0%에 7.1%)의 수와 읽기는 `wayfinder/stage2-4/results.md` 끝 세 절과 `docs/status.md`. **문턱·설정을 고쳐 다시 돌리지 않는다.** 옛 인수인계 본문은 보관 파일 "2026-11-28 21시" 절.
    - **α′가 "작동"이어도 β가 검출 한계 아래라 진화 갈래를 열 근거는 없다**(결과 문서에 적음). 띄우지 않는다.
@@ -24,9 +30,7 @@
    - **`memcap --bg`에는 변수를 `--` 뒤 `env -C <사본> ROOT=… CODE=… bash <스크립트>`로**(앞에 두면 유닛에 안 넘어가 즉시 실패). 새 코드 사본은 첫 프로세스가 numba 컴파일에 4~5분·메모리 1.3GB를 쓴다(그 뒤는 0.47GB).
    - 두 판 견주기 `wayfinder/stage2-4/norm_twin_compare.py`. 남은 걱정: 매-비둘기 판의 판정 0은 집행자 싸움 비용 포함이라 같은 잣대로 안 견줌, 손 집행자가 표시 없는 이웃도 침, 기울기 시작판 켜짐(문턱 위 0.0007).
    - **아티팩트 "꿈틀 여정"**: 버전 11(https://claude.ai/artifact/EZUf6Mkz429VDmrkWddk3H), 올린 원본 사본은 원래 폴더 `runs/journey-artifact-v11.html`(git에 없음). 남은 것(작음): `noise` 칸 대조 한 문장(9장 `<span id="rest-cells">`)과 P37 결과를 10장에 — 다른 세션에서 올리려면 Artifact read 뒤 사본 약 1,680줄을 끝까지 Read해야 해서(맥락 약 5만 5천) 0c 판정이 나온 뒤 한 번에.
-1a. **거주민 몫 읽기(목표 ①, 결정 대기 ㄱ) — 이미 있는 칸은 읽음(`3d1c92a`), 남은 다섯 칸 가운데 셋(`inh0.4`·`L10`·`tau1`)은 예측 대조 끝(모두 맞음), `noise` 둘만 남음.** 결과 문서 끝 절 "거주민 몫 읽기 — 벌은 누구를 지키는가", status 관찰·해석 한 줄씩.
-   - 읽은 칸의 칸 안 비율: 집행자 10·30·100% 모두 0.78~0.88(구성 효과), `inh0.4` 0.938 · `L10` 0.825 · `tau1` 0.919(벌 2,385번) — 셋 다 예측 맞음. 수는 결과 문서 끝 "거주민 몫 읽기"·"예측 대조". **남은 것은 `noise0.0005`·`noise0.002` 둘**(어림 21:20 ET에 나옴) — 아래 명령의 칸 이름을 `{noise0.0005,noise0.002}`로 줄여 읽는다.
-   - **남은 일(시뮬 없음, 5분)**: 체인 `REST`가 `L10`·`tau1`·`noise0.0005`·`noise0.002` 칸을 다 내면(20:33 ET `L10-std` 시작, 칸당 5~6분 × 8칸 → 어림 21:20 ET, `tail -3 runs/norm-two.log`) 원래 폴더에서 `<레포>/.venv/bin/python <작업 폴더>/wayfinder/stage2-4/norm_pair.py tags runs/norm-exp-t50-i0.035/h-hand-phi0.3-{L10,tau1,noise0.0005,noise0.002}-{std,mix}.json`로 읽어 **결과 문서 끝 예측 표와 대조해 "맞음/빗나감"을 적는다**(예측: `inh0.4` 0.88~0.95 · `L10` 0.80~0.90 · `tau1` 0.88~0.97에 벌 1,500~3,500번 · `noise` 0.82~0.90 · 0.84~0.93). status 관찰 줄의 "예측만 적음"도 잰 값으로 고친다.
+1a. **거주민 몫 읽기(목표 ①) — 끝(11/28 21:2x ET).** 다섯 칸 예측 대조: `inh0.4`·`L10`·`tau1` 맞음, `noise0.0005` 0.803 · `noise0.002` 0.809는 예측 구간(0.82~0.90 · 0.84~0.93) 아래로 빗나감 — 엉뚱한 표시는 벌을 얹을 뿐 집행자 본인 몫을 안 깎는다. 결과 문서 끝 "예측 대조", status 관찰·해석.
    - **이것이 다음 설계에 주는 것(추정)**: 규범이라 부를 몫이 잴 만해지려면 벌이 벌준 본인 말고 남에게 닿는 길이 있어야 한다 — 닿는 거리 밖의 3자, 본 것으로 삼가기(`norm_mem_obs` 0.2는 지금 효과가 안 보임). ㄷ(P20 관습)·규범 다음 판 설계 때 이 손셈부터.
    - 도구: `norm_pair.py tags`(칸 안 비율 + 벌 장부, 시험 `tests/test_norm_pair.py`).
 1b. **기적 판별 시제품(목표 ③ 첫 실측) — 끝.** 도구 `wayfinder/stage2-4/miracle_probe.py`, 원자료 `runs/miracle-probe/p40-s7000.json`. 주 지표 모두 "구별 안 함". 읽기와 빠진 것 셋은 develop 기록 "P40 결과".
@@ -37,7 +41,7 @@
 7. 11/06 판 "먼저 할 것"(다시 보기 새 파일 올리기, `runs/replay-two.html` 14MB) — 상태 미확인.
 
 ## 결정 대기 (사용자)
-- **다음에 무엇을 먼저 할지**: ㄱ) 거주민 몫 읽기는 `noise` 두 칸만 남음 ㄴ) P37은 시제품 끝 · 둘째 계단(진화 갈래) 도는 중(0c) ㄷ) P20 관습 첫 계단은 아직. 말씀이 없으면 0c 판정 → `noise` 대조 → 매-비둘기 판 읽기 → ㄷ 순.
+- **다음에 무엇을 먼저 할지**: ㄱ) 거주민 몫 읽기 끝 ㄴ) P37 둘째 계단(진화 갈래) 도는 중(0c) ㄷ) P20 관습 첫 계단 갈래 열 도는 중(0d). 말씀이 없으면 0c 판정(01:00 ET쯤) → 0d 판정 → 매-비둘기 판 읽기 → 여정 아티팩트에 P37·P20·`noise` 한 번에.
 - **다음 체인부터 칸을 동시에 3~4개씩 돌릴지**("한 번에 하나" 규칙을 바꾸는 일). 고르면 약 3.5배 빨라지고(실측), 서버 부하 평균이 4~5 → 8~9로 오른다. 메모리 약 2GB. 짧은 측정(이번 확인 측정)은 이미 동시 3개로 돌렸다(11/27 "같이 돌려도 됨" 범위). 지금 도는 체인은 건드리지 않았다.
 - 매-비둘기 판을 지금 구조 판과 **나란히** 띄울지(지금은 차례로). 나란히면 메모리 약 0.5GB 더. 차례 그대로가 기본.
 - 상주 세션(announcement·insight·research)을 tmux로 띄울지, 세션 안 예약 작업을 둘지(앱 백그라운드 세션 8시간 자동 정리)
@@ -59,12 +63,13 @@
 
 ## 시작 때 확인
 - `systemctl --user is-active button-evo; cat runs/button-evo/progress.txt; tail -1 runs/button-evo/*/progress.jsonl` — 버튼 진화 갈래(0c). 넷 다 `done`이면 판정
+- `systemctl --user is-active convention; cat runs/convention/progress.txt; ls runs/convention/*/done` — 관습 갈래 열(0d). 열 다 `done`이면 판정
 - `systemctl --user is-active norm-two; tail -4 runs/norm-two.log; ls runs/norm-exp-t50-i0.035/gate*.json` — 규범 체인이 도는지, 판정 0 뒤 관문이 났는지(레포 원래 폴더 기준, inactive면 `uptime -s`)
 - `git -C <레포>/.claude/worktrees/night-2026-11-26 log --oneline -3` — 이 파일 뒤 새 커밋
 - `free -m | sed -n 2p; df -h ~ | tail -1` — 메모리·디스크
 - 끝난 것: 2. **사회 학습 — 끝.** 판정 나 다섯 갈래 모두 지지 · 3. **가르침 — 끝(접음).** `0071eae`
 - 끝난 것: (11/28 21시) P37 시제품 `399a399` · 둘째 계단 설계 `5f681f2` · 스크립트 `16d1eae` · 시험 799
-- 끝난 것: (11/28 밤) 거주민 몫 읽기·남은 칸 예측 `3d1c92a` · `norm_pair.py tags`와 시험
+- 끝난 것: (11/28 밤) 거주민 몫 읽기·남은 칸 예측 `3d1c92a` · `norm_pair.py tags`와 시험 · 다섯 칸 대조 끝(21:2x ET)
 
 ## 교훈 (상황 → 찾을 곳) — 교훈 파일 `sessions/handoff/archive/kkumteul-history.md`
 - 공개 레포 문서에 경로·다른 프로젝트 이야기를 적을 때 → grep -n '공개 레포 문서' sessions/handoff/archive/kkumteul-history.md
