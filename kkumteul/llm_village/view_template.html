@@ -335,6 +335,7 @@ td.c, th.c { text-align: center; }
     if (!L) return;
     var sub = L.usd > 0 ? "$" + L.usd.toFixed(2) + " · 입력 " + L.in_tokens.toLocaleString() +
       " · 출력 " + L.out_tokens.toLocaleString() + " 토큰" : "값을 치르지 않은 호출";
+    if (L.retries > 0) sub += " · 다시 보낸 요청 " + L.retries.toLocaleString() + "번 포함";
     stat("호출 수", L.calls.toLocaleString(), sub);
   }
   (function () {
@@ -348,7 +349,7 @@ td.c, th.c { text-align: center; }
       stat("제 마을 통함 − 남의 마을 통함", X.gap == null ? "–" : (X.gap >= 0 ? "+" : "−") + f2(Math.abs(X.gap)),
         f2(X.own) + " − " + f2(X.other));
       stat("섞은 판 끝 성공률", X.scramble_finals.length ? X.scramble_finals.map(f2).join(" · ") : "–",
-        "우연이면 " + f2(lv.chance));
+        "우연이면 " + f2(lv.chance) + " · " + f2(lv.scramble_max) + "를 넘으면 도구 깨짐");
       var bad = 0, all = 0;
       Object.keys(X.invalid_by).forEach(function (k) { bad += X.invalid_by[k][0]; all += X.invalid_by[k][1]; });
       stat("무효 답 몫", pct(X.invalid_rate), bad.toLocaleString() + " / " + all.toLocaleString() + " 답");
@@ -359,8 +360,8 @@ td.c, th.c { text-align: center; }
         ? "첫 마을의 끝 성공률이 " + f2(lv.stand) + " 이상이라 본판으로 넘어갈 수 있다."
         : "첫 마을의 끝 성공률이 " + f2(lv.stand) + "에 못 미친다. 본판으로 넘어가지 않는다.";
       stat("첫 마을 끝 성공률", f2(Z.main0_final), "끝 " + WIN + "바퀴 · 우연이면 " + f2(lv.chance));
-      stat("굳은 때", Z.main0_converged_at == null ? "안 굳음" : (Z.main0_converged_at + 1) + "바퀴째",
-        WIN + "바퀴 이동 성공률이 " + f2(lv.solid) + " 이상으로 끝까지 간 첫 바퀴");
+      stat("굳은 때", Z.main0_converged_at == null ? "안 굳음" : (Z.main0_converged_at + WIN) + "바퀴째",
+        WIN + "바퀴 이동 성공률이 " + f2(lv.solid) + " 이상에 올라 끝까지 간 때(그 창의 끝 바퀴)");
       stat("혼자 하는 판의 으뜸 기호 몫", f2(Z.prior_top), "고르면 " + f2(1 / NS));
       ledgerStat();
     } else {

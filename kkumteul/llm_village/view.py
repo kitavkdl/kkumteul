@@ -63,7 +63,7 @@ def bundle(run_dir, jc=JudgeConfig()):
         "objects": list(OBJECT_GLYPHS[: cfg["n_objects"]]),
         "n_main": meta["n_main"], "n_scramble": meta["n_scramble"],
         "levels": {"chance": 1 / cfg["n_objects"], "stand": jc.stand_level,
-                   "solid": jc.solid_level},
+                   "solid": jc.solid_level, "scramble_max": jc.scramble_max},
         "verdict": summary["verdict"] if summary else None,
         "values": {k: summary["values"][k] for k in VALUE_KEYS} if summary else None,
         "stage0": _read(d / "summary-0.json"),
@@ -76,7 +76,8 @@ def bundle(run_dir, jc=JudgeConfig()):
 
 def _embed(obj):
     """<script> 안에 넣어도 안전한 JSON(닫는 꼬리표 · 줄 나눔 글자를 풀어 적는다)."""
-    return (json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
+    # allow_nan=False: nan · inf가 섞이면 페이지가 조용히 비는 대신 여기서 멈춘다
+    return (json.dumps(obj, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
             .replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
             .replace("\u2028", "\\u2028").replace("\u2029", "\\u2029"))
 

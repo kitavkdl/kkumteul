@@ -68,7 +68,8 @@ def test_bundle_success_lines_are_the_judge_numbers(full_dir):
         assert v["moving"][-1] == pytest.approx(b["values"]["finals"][i])
         assert v["final"] == pytest.approx(b["values"]["finals"][i])
     assert b["levels"] == {"chance": 0.25, "stand": JudgeConfig().stand_level,
-                           "solid": JudgeConfig().solid_level}
+                           "solid": JudgeConfig().solid_level,
+                           "scramble_max": JudgeConfig().scramble_max}
 
 
 def test_bundle_leaves_out_thinking_and_memories(full_dir):
@@ -104,7 +105,7 @@ def test_bundle_refuses_a_folder_that_is_not_a_run(tmp_path):
         bundle(tmp_path)
 
 
-def test_render_embeds_the_bundle_and_the_page_script_survives(full_dir):
+def test_render_embeds_the_bundle_whole(full_dir):
     b = bundle(full_dir)
     html = render(b)
     assert _data(html) == json.loads(json.dumps(b))
@@ -142,3 +143,10 @@ def test_cli_writes_the_page(stage0_dir, tmp_path, capsys):
     d = _data(out.read_text())
     assert d["name"] == "z" and len(d["villages"]) == 1
     assert "page.html" in capsys.readouterr().out
+
+
+def test_render_refuses_nan_instead_of_writing_a_page_that_cannot_parse(full_dir):
+    b = bundle(full_dir)
+    b["values"]["gap"] = float("nan")
+    with pytest.raises(ValueError):
+        render(b)
