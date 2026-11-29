@@ -133,3 +133,110 @@ def test_print_summary_survives_missing_leaves(capsys):
         reps.append(r)
     sc.print_summary(sc.build_summary(reps, ["keep", "perm"]))      # 값이 없는 잎(대조가 0이라 비가 없음)이 있어도 안 죽는다
     assert "[keep − perm]" in capsys.readouterr().out
+
+
+# ---------------------------------------------------------------- 0단계 덧셈: 매끄러운 문턱 · 손 팔 몫별 기대 · 첫걸음
+def test_fraction_thresholds_between_half_and_three_quarters():
+    n = np.array([2, 3, 5, 10])
+    assert sc.threshold(n, "f60").tolist() == [2, 2, 3, 6]
+    assert sc.threshold(n, "f66").tolist() == [2, 2, 4, 7]
+
+
+def test_weight_is_zero_one_for_threshold_rules_and_graded_for_smooth_ones():
+    n = np.array([2, 3, 4, 4, 5, 1, 0])
+    k = np.array([2, 2, 2, 3, 3, 1, 0])
+    assert sc.weight(k, n, "f75").tolist() == [1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0]
+    assert sc.weight(k, n, "s50") == pytest.approx([1.0, 1 / 3, 0.0, 0.5, 0.2, 0.0, 0.0])      # 울린 몫이 절반을 넘는 만큼
+    assert sc.weight(k, n, "lin") == pytest.approx([1.0, 0.5, 1 / 3, 2 / 3, 0.5, 0.0, 0.0])     # 같이 울린 남의 몫
+    assert sc.weight(np.array([1]), np.array([4]), "lin").tolist() == [0.0]                     # 혼자 울림은 0
+
+
+def test_bites_and_virtual_with_smooth_rule():
+    k, n = np.array([[2, 2, 3]]), np.array([[2, 4, 4]])
+    ev, bt = sc.bites(k, n, "s50")
+    assert ev == 2 and bt == pytest.approx(2 * 1.0 + 3 * 0.5)
+    assert sc.virtual(np.array([2]), "s50") == pytest.approx((0.5, 1.0))
+    assert sc.virtual(np.array([4]), "s50") == pytest.approx((0.625, 2.0))       # 3·½·4/16 + 4·1·1/16
+    r, s = sc.virtual(np.full(5, 40), "lin")                                     # 같이 울린 남의 몫: 박자의 값은 두 배 언저리
+    assert 1.9 < s / r < 2.2
+
+
+def test_flip_table_with_smooth_rule_weighs_by_value():
+    k, n = np.array([[1, 2, 0]]), np.full((1, 3), 4)
+    f = sc.flip_table(k, n, "s50")               # 스텝 0의 혼자 울림을 늦추면 넷 가운데 셋 — 값 ½. 스텝 1의 둘은 늦추면 혼자
+    assert f["got"] == 0.0 and f["alt"] == pytest.approx(0.5 / 3)
+    assert f["gain"] == pytest.approx(0.5 / 3) and f["loss"] == 0.0
+
+
+def test_ebin_is_expected_bites_of_a_binomial_crowd():
+    assert sc.ebin(2, 0.5, "m2") == pytest.approx(0.5)
+    assert sc.ebin(4, 1.0, "f75") == pytest.approx(4.0)
+    assert sc.ebin(4, 0.0, "m2") == 0.0
+    assert sc.ebin(4, 0.5, "f75") == pytest.approx(1.0)
+    assert sc.ebin(0, 0.5, "m2") == 0.0
+
+
+def _brute(n, phi, rho, rule, kind):
+    """손 팔 기대를 모든 경우를 세어 구한다: 곁 n명이 저마다 손(φ)이거나 아니고, 손은 박자(clock: 짝수 스텝에 모두 · rand: 스텝마다 ½), 나머지는 ρ."""
+    import itertools
+    hand = rest = 0.0
+    for parity in (0, 1):
+        for st in itertools.product((0, 1, 2, 3), repeat=n):       # 0 손·울림 1 손·안 울림 2 남·울림 3 남·안 울림
+            pr = 0.5
+            for x in st:
+                is_hand = x < 2
+                if kind == "clock":
+                    p_pulse = (1.0 if parity == 0 else 0.0) if is_hand else rho
+                else:
+                    p_pulse = 0.5 if is_hand else rho
+                pr *= (phi if is_hand else 1.0 - phi) * (p_pulse if x in (0, 2) else 1.0 - p_pulse)
+            if pr == 0.0:
+                continue
+            a, b = sum(x == 0 for x in st), sum(x == 2 for x in st)
+            w = float(sc.weight(np.array([a + b]), np.array([n]), rule)[0])
+            hand += pr * a * w
+            rest += pr * b * w
+    return hand, rest
+
+
+@pytest.mark.parametrize("rule", ["m2", "f75", "s50", "lin"])
+@pytest.mark.parametrize("kind", ["clock", "rand"])
+def test_arm_expect_matches_brute_force(rule, kind):
+    for n, phi, rho in ((2, 0.5, 0.0), (4, 0.25, 0.1), (5, 0.125, 0.04), (3, 1.0, 0.3)):
+        assert sc.arm_expect(n, phi, rho, rule, kind) == pytest.approx(_brute(n, phi, rho, rule, kind), abs=1e-12)
+
+
+def test_arm_expect_whole_flock_equals_virtual():
+    for n in (2, 4, 9):
+        rand, sync = sc.virtual(np.array([n]), "f75")
+        assert sc.arm_expect(n, 1.0, 0.04, "f75", "clock")[0] == pytest.approx(sync)
+        assert sc.arm_expect(n, 1.0, 0.04, "f75", "rand")[0] == pytest.approx(rand)
+
+
+def test_lone_is_what_one_focal_agent_gets_per_near_step():
+    assert sc.lone(2, 0.5, 0.2, "m2") == pytest.approx(0.5 * 0.2)              # 곁의 하나가 같이 울려야
+    assert sc.lone(3, 0.5, 0.2, "f75") == pytest.approx(0.5 * 0.2 * 0.2)       # 셋 가운데 셋
+    assert sc.lone(3, 0.5, 0.2, "lin") == pytest.approx(0.5 * 0.2)             # 같이 울린 남의 몫의 기대 = ρ
+    assert sc.lone(1, 0.5, 0.2, "m2") == 0.0
+
+
+def test_analyze_reports_histogram_and_arm_table():
+    rng = np.random.default_rng(0)
+    T, n = 1200, 6
+    P, ids, dist = _world(n, T, [0] * n)
+    a = sc.analyze(P, ids, dist, rng, ranges=(8.0,), draws=2)
+    assert a["n_hist"]["8"][6] == T and sum(a["n_hist"]["8"]) == T
+    x = a["ch"]["0"]["r"]["8"]
+    arm = x["arm"]["f75"]
+    assert arm["clock_1"] == pytest.approx(500.0, rel=0.01)        # 모두 시계에 맞추면 개체마다 두 스텝에 한 입
+    assert arm["clock_1"] > 3.0 * arm["rand_1"]
+    assert arm["clock_0.125"] < arm["clock_0.5"] < arm["clock_1"]
+    assert x["near_pulses_per_agent_k"] == pytest.approx(500.0, rel=0.01)
+    assert arm["lone_half"] > arm["lone_res"] * 0.0                # 열쇠가 있고 음이 아니다
+    reps = []
+    for seed in (1, 2):
+        r = dict(a, seed=seed, arm="keep", pop=n, meal_rate_k=1.0, prey_n_mean=1.0, prey_energy_mean=24.0)
+        reps.append(r)
+    sm = sc.build_summary(reps, ["keep"])
+    assert "n_hist" not in sm["keep"]                              # 분포는 판마다 따로 둔다(요약에는 안 넣는다)
+    assert sm["keep"]["ch"]["0"]["r"]["8"]["arm"]["f75"]["clock_1"]["mean"] == pytest.approx(arm["clock_1"])

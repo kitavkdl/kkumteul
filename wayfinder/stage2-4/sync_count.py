@@ -9,8 +9,10 @@
 낱말
     울림 P[i, t]   같은 개체가 t−1에 신호 ≤ 0, t에 신호 > 0 (채널마다). 막 태어난 스텝은 울림이 아니다.
     곁 n[j, t]     사냥감 j의 거리 r(8 · 16 · 24) 안에 산 개체 수. k[j, t] = 그 가운데 t에 울린 수.
-    문턱(rule)     m2 · m3: k ≥ 2 · 3.  f50 · f75: k ≥ max(2, ⌈0.5n⌉) · max(2, ⌈0.75n⌉) — 곁 인원에 견준 몫.
-    한 입          문턱을 넘은 (사냥감, 스텝)에서 울린 개체 수 k의 합. events = 문턱을 넘은 (사냥감, 스텝) 수. 둘 다 1,000스텝당.
+    문턱(rule)     m2 · m3: k ≥ 2 · 3.  f50 · f60 · f66 · f75: k ≥ max(2, ⌈몫 × n⌉) — 곁 인원에 견준 몫.
+                   매끄러운 꼴(울림 하나의 값이 0~1): s50 = 울린 몫이 절반을 넘는 만큼 (2k/n − 1, k ≥ 2) ·
+                   lin = 같이 울린 남의 몫 ((k − 1)/(n − 1)).
+    한 입          (사냥감, 스텝)마다 울린 개체 수 k × 값의 합(문턱 꼴은 값이 0 아니면 1). events = 값이 난 (사냥감, 스텝) 수. 둘 다 1,000스텝당.
 
 재는 것(채널 × 거리마다)
 가. 지금 무리가 얻었을 값: events_k · bites_k(전체 개체로) · bites_per_agent_k(개체-스텝 1,000당 — 끼니율과 견준다).
@@ -26,7 +28,12 @@
     lag 0이 대조보다 많으면 지금 결이 같은 스텝 겹침 쪽, lag 1이 많으면 한 스텝 어긋난 쪽이다.
     same_share = lag 0 짝 ÷ (lag 0 + lag 1 짝) — 곁 짝의 박자(짝·홀) 일치율. d_far · d_jit = 실제 − 대조.
     flip(문턱마다) = 곁에서 난 울림 가운데 겹침을 얻은 몫(got) · 한 스텝 늦게 울렸다면 얻었을 몫(alt) · gain · loss.
-마. 곁 인원 분포 · 울림 비율(전체 · 사냥감 곁) · 잠에서 깨며 난 울림의 몫 · 짝수 스텝 몫 · 끼니율 · 사냥감 몸 에너지.
+바. 손 팔의 기대(식으로 — 기록한 곁 인원 분포와 곁에서의 울림 비율 ρ 위에서, 개체들이 서로 독립이라고 치고): arm[문턱]
+    clock_φ   무리의 몫 φ가 세계 시계의 짝수 스텝에 울리고 나머지는 ρ로 울릴 때, 손 개체 하나가 얻는 한 입(개체 1,000스텝당)
+    rand_φ    같은 몫이 스텝마다 저마다 ½로 울릴 때(횟수만 올린 쪽)
+    lone_res · lone_half   남들이 모두 ρ로 울리는 곳에서 한 개체가 ρ로 · ½로 울릴 때 얻는 한 입(첫걸음 "더 자주 울리기"의 크기)
+    near_pulses_per_agent_k   곁에서 난 울림(개체 1,000스텝당) — flip의 gain과 곱하면 첫걸음 "한 스텝 옮기기"의 위 끝이다.
+마. 곁 인원 분포(n_hist — 판마다, 요약에는 안 넣는다) · 울림 비율(전체 · 사냥감 곁) · 잠에서 깨며 난 울림의 몫 · 짝수 스텝 몫 · 끼니율 · 사냥감 몸 에너지.
 
 한계: 서술용이다(판정 아님). 대조는 울림 "횟수"만 지킨다. 가상 무리는 지금 곁에 모이는 꼴이 규칙을 켠 뒤에도 같다고 친 것이다.
 씨앗만 바꿔 읽으면 먹이 자리가 옮겨진다(예열로 덜어 낸다). 한 개체가 사냥감 둘의 곁이면 둘에서 다 센다.
@@ -48,7 +55,8 @@ import convention as cv  # noqa: E402
 import phase_sync as ps  # noqa: E402
 
 RANGES = (8.0, 16.0, 24.0)
-RULES = ("m2", "m3", "f50", "f75")
+RULES = ("m2", "m3", "f50", "f60", "f66", "f75", "s50", "lin")
+PHIS = (0.125, 0.25, 0.5, 1.0)
 LAGS = (0, 1, 2)
 SPLIT = ("ex_far", "ex_jit", "d", "d_far", "d_jit")
 
@@ -72,41 +80,121 @@ def threshold(n: np.ndarray, rule: str) -> np.ndarray:
     raise ValueError(rule)
 
 
-def bites(k: np.ndarray, n: np.ndarray, rule: str) -> tuple[int, int]:
-    """울린 수 k · 곁 수 n([사냥감, 스텝]) → (문턱을 넘은 사냥감-스텝 수, 한 입 수)."""
-    hit = k >= threshold(n, rule)
-    return int(hit.sum()), int(k[hit].sum())
+def weight(k: np.ndarray, n: np.ndarray, rule: str) -> np.ndarray:
+    """울린 수 k · 곁 수 n → 그 스텝에 울린 개체 하나가 얻는 값(0~1). 문턱 꼴(m · f)은 넘으면 1, 매끄러운 꼴은 몫."""
+    k, n = np.asarray(k), np.asarray(n)
+    if rule == "s50":                                    # 울린 몫이 절반을 넘는 만큼(둘 이상 울려야)
+        w = np.clip(2.0 * k / np.maximum(n, 1) - 1.0, 0.0, 1.0)
+        return np.where((k >= 2) & (n >= 2), w, 0.0)
+    if rule == "lin":                                    # 같이 울린 남의 몫
+        w = np.clip((k - 1.0) / np.maximum(n - 1, 1), 0.0, 1.0)
+        return np.where((k >= 2) & (n >= 2), w, 0.0)
+    return (k >= threshold(n, rule)).astype(np.float64)
+
+
+def _graded(rule: str) -> bool:
+    return rule in ("s50", "lin")
+
+
+def bites(k: np.ndarray, n: np.ndarray, rule: str) -> tuple[int, float]:
+    """울린 수 k · 곁 수 n([사냥감, 스텝]) → (값이 난 사냥감-스텝 수, 한 입 수 = Σ k × 값)."""
+    w = weight(k, n, rule)
+    bt = float((k * w).sum())
+    return int((w > 0).sum()), (bt if _graded(rule) else int(round(bt)))
 
 
 def flip_table(k: np.ndarray, n: np.ndarray, rule: str) -> dict:
-    """곁에서 난 울림마다: 그 스텝에 겹침을 얻었나(got) · 한 스텝 늦게 울렸다면 얻었겠나(alt — 그 개체를 t+1의 울린 수에 더해 본다).
-    k · n은 [사냥감, 스텝]. 마지막 스텝의 울림은 뺀다. gain = 못 얻었는데 옮기면 얻음, loss = 얻었는데 옮기면 잃음(울림 가운데 몫)."""
-    got = k[:, :-1] >= threshold(n[:, :-1], rule)
-    alt = (k[:, 1:] + 1) >= threshold(n[:, 1:], rule)
+    """곁에서 난 울림마다: 그 스텝에 얻은 값(got) · 한 스텝 늦게 울렸다면 얻었을 값(alt — 그 개체를 t+1의 울린 수에 더해 본다).
+    k · n은 [사냥감, 스텝]. 마지막 스텝의 울림은 뺀다. gain = 옮겨서 느는 값, loss = 옮겨서 주는 값(울림 하나당 평균 —
+    문턱 꼴에서는 "못 얻었는데 옮기면 얻음" · "얻었는데 옮기면 잃음"의 몫과 같다)."""
+    got = weight(k[:, :-1], n[:, :-1], rule)
+    alt = weight(k[:, 1:] + 1, n[:, 1:], rule)
     w = k[:, :-1].astype(np.float64)
     tot = float(w.sum())
     if tot <= 0:
         return {"got": None, "alt": None, "gain": None, "loss": None}
     return {"got": float((w * got).sum() / tot), "alt": float((w * alt).sum() / tot),
-            "gain": float((w * (~got & alt)).sum() / tot), "loss": float((w * (got & ~alt)).sum() / tot)}
+            "gain": float((w * np.maximum(alt - got, 0.0)).sum() / tot),
+            "loss": float((w * np.maximum(got - alt, 0.0)).sum() / tot)}
+
+
+_PMF: dict = {}
+
+
+def _pmf(n: int, p: float) -> np.ndarray:
+    """Bin(n, p)의 확률 [0..n]."""
+    key = (n, round(p, 12))
+    if key not in _PMF:
+        kk = np.arange(n + 1)
+        if p <= 0.0:
+            v = (kk == 0).astype(np.float64)
+        elif p >= 1.0:
+            v = (kk == n).astype(np.float64)
+        else:
+            lg = np.array([math.lgamma(x + 1.0) for x in range(n + 1)])
+            v = np.exp(lg[n] - lg[kk] - lg[n - kk] + kk * math.log(p) + (n - kk) * math.log1p(-p))
+        _PMF[key] = v
+    return _PMF[key]
+
+
+def ebin(n: int, p: float, rule: str) -> float:
+    """곁 n명이 저마다 확률 p로 울릴 때 한 (사냥감, 스텝)의 한 입 기대 = E[K × 값(K, n)], K ~ Bin(n, p)."""
+    if n <= 0:
+        return 0.0
+    kk = np.arange(n + 1)
+    return float((_pmf(n, p) * kk * weight(kk, np.full(n + 1, n), rule)).sum())
+
+
+def arm_expect(n: int, phi: float, rho: float, rule: str, kind: str) -> tuple[float, float]:
+    """곁 n명이 저마다 확률 φ로 손 개체이고 나머지는 스텝마다 ρ로 울릴 때, 한 (사냥감, 스텝)에서 (손 쪽 · 나머지 쪽)이 얻는 한 입의 기대.
+    clock: 손은 짝수 스텝에 모두 울린다(스텝의 절반) · rand: 손은 스텝마다 저마다 ½. 값은 울린 수의 합에만 달려 있어
+    울린 수 K ~ Bin(n, 손 울림 확률 + 나머지 울림 확률), 그 가운데 손의 몫은 확률의 비다."""
+    pb = (1.0 - phi) * rho
+    if kind == "clock":
+        pa = phi
+        on = ebin(n, pa + pb, rule)
+        hand = 0.5 * on * (pa / (pa + pb) if pa + pb > 0 else 0.0)
+        rest = 0.5 * on * (pb / (pa + pb) if pa + pb > 0 else 0.0) + 0.5 * ebin(n, pb, rule)
+        return hand, rest
+    if kind == "rand":
+        pa = 0.5 * phi
+        e = ebin(n, pa + pb, rule)
+        tot = pa + pb
+        return (e * pa / tot if tot > 0 else 0.0), (e * pb / tot if tot > 0 else 0.0)
+    raise ValueError(kind)
+
+
+def lone(n: int, q: float, rho: float, rule: str) -> float:
+    """곁 n명 가운데 한 개체가 스텝마다 q로 울리고 남은 n − 1명은 ρ로 울릴 때, 그 개체가 곁에 있는 한 스텝에 얻는 값의 기대."""
+    if n < 2:
+        return 0.0
+    jj = np.arange(n)
+    return float(q * (_pmf(n - 1, rho) * weight(jj + 1, np.full(n, n), rule)).sum())
 
 
 def virtual(n: np.ndarray, rule: str) -> tuple[float, float]:
     """곁의 모두가 두 스텝에 한 번 울린다고 칠 때 한 입의 기대 합: (박자 무작위, 모두 같은 박자)."""
     n = np.asarray(n).ravel()
-    thr = threshold(n, rule)
     rand = sync = 0.0
-    for nv in np.unique(n):
-        nv = int(nv)
-        m = n == nv
-        th = int(thr[m][0])
-        if nv < th:
-            continue
-        cnt = int(m.sum())
-        e = sum(kk * math.comb(nv, kk) for kk in range(th, nv + 1)) / 2.0 ** nv
-        rand += cnt * e
-        sync += cnt * 0.5 * nv
+    for nv, cnt in zip(*np.unique(n, return_counts=True)):
+        nv, cnt = int(nv), int(cnt)
+        rand += cnt * ebin(nv, 0.5, rule)
+        sync += cnt * 0.5 * ebin(nv, 1.0, rule)
     return rand, sync
+
+
+def arm_table(hist: np.ndarray, rho: float, agent_steps: int, rule: str, phis=PHIS) -> dict:
+    """곁 인원 분포 hist[n] = (사냥감, 스텝) 수 → 손 팔의 기대 한 입(손 개체 1,000스텝당)과 한 개체의 첫걸음."""
+    out = {}
+    nz = [(int(nv), float(c)) for nv, c in enumerate(hist) if c > 0 and nv >= 2]
+    per = 1000.0 / max(1, agent_steps)
+    for phi in phis:
+        for kind in ("clock", "rand"):
+            tot = sum(c * arm_expect(nv, phi, rho, rule, kind)[0] for nv, c in nz)
+            out[f"{kind}_{phi:g}"] = tot * per / phi
+    out["lone_res"] = sum(c * nv * lone(nv, rho, rho, rule) for nv, c in nz) * per
+    out["lone_half"] = sum(c * nv * lone(nv, 0.5, rho, rule) for nv, c in nz) * per
+    return out
 
 
 def count_near(p: np.ndarray, near: np.ndarray) -> np.ndarray:
@@ -175,7 +263,7 @@ def analyze(P: np.ndarray, ids: np.ndarray, dist: np.ndarray, rng, ranges=RANGES
     for s, a, b in segs:
         elig[s, a:b + 1] = True
     out = {"agent_steps": agent_steps, "n_segments": len(segs),
-           "elig_frac": float(elig.sum() / max(1, alive.sum())), "near": {}, "ch": {}}
+           "elig_frac": float(elig.sum() / max(1, alive.sum())), "near": {}, "n_hist": {}, "ch": {}}
     prey_on = np.isfinite(dist).any(1)                       # [사냥감, 스텝] 그 스텝에 사냥감이 있었나
     nears, ns = {}, {}
     for r in ranges:
@@ -187,6 +275,7 @@ def analyze(P: np.ndarray, ids: np.ndarray, dist: np.ndarray, rng, ranges=RANGES
         out["near"][f"{r:g}"] = {"mean": float(v.mean()) if len(v) else None, "q10": q[0], "q50": q[1], "q90": q[2],
                                  "ge2": float((v >= 2).mean()) if len(v) else None,
                                  "ge3": float((v >= 3).mean()) if len(v) else None}
+        out["n_hist"][f"{r:g}"] = np.bincount(v).tolist() if len(v) else []
     out["prey_steps_k"] = float(prey_on.sum() * per_k)
     for c in range(n_ch):
         p = P[c]
@@ -198,8 +287,9 @@ def analyze(P: np.ndarray, ids: np.ndarray, dist: np.ndarray, rng, ranges=RANGES
             near, n = nears[r], ns[r]
             any_near = near.any(0)
             orr = {"pulse_rate_near": float((p & any_near).sum() / max(1, any_near[:, 1:].sum())), "rule": {}, "virt": {},
-                   "pairs": {}}
+                   "pairs": {}, "arm": {}}
             k_real, k_el = count_near(p, near), count_near(pe, near)
+            orr["near_pulses_per_agent_k"] = float(k_real.sum() * 1000.0 / max(1, agent_steps))
             k_ctl = {kind: [count_near(x, near) for x in xs] for kind, xs in ctl.items()}
             for rule in rules:
                 ev, bt = bites(k_real, n, rule)
@@ -214,6 +304,7 @@ def analyze(P: np.ndarray, ids: np.ndarray, dist: np.ndarray, rng, ranges=RANGES
                 orr["rule"][rule]["flip"] = flip_table(k_real, n, rule)
                 vr, vs = virtual(n[prey_on], rule)
                 orr["virt"][rule] = {"rand_k": vr * per_k, "sync_k": vs * per_k, "sync_over_rand": _ratio(vs, vr)}
+                orr["arm"][rule] = arm_table(out["n_hist"][f"{r:g}"], orr["pulse_rate_near"], agent_steps, rule)
             for lag in lags:
                 real = sum(lag_pairs(pe, near[j], ids, lag) for j in range(near.shape[0]))
                 far = float(np.mean([sum(lag_pairs(x, near[j], ids, lag) for j in range(near.shape[0])) for x in ctl["far"]]))
@@ -337,7 +428,7 @@ def tree_diff(a, b):
 
 
 def build_summary(reps: list, arms) -> dict:
-    drop = ("seed", "arm", "t_run_s", "t_total_s", "n_slots")
+    drop = ("seed", "arm", "t_run_s", "t_total_s", "n_slots", "n_hist")
     out = {}
     for arm in arms:
         rs = [{k: v for k, v in r.items() if k not in drop} for r in reps if r["arm"] == arm]
