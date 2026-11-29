@@ -32,3 +32,17 @@ class JudgeConfig:
     invalid_max: float = 0.05    # 도구 확인 ③ 무효 답의 몫
     prior_peak: float = 0.35     # 혼자 하는 판의 으뜸 기호 몫(대상 평균)이 이보다 크면 "뾰족"
     amplify_min: float = 0.30    # C − C_prior가 이 값 이상이면 "집단 증폭"
+
+
+# 실행 규모 — 임시 결정(설계 노트 1-2 · 1-7). 호출 수와 비용을 정한다.
+N_MAIN = 6               # main 마을 수
+N_SCRAMBLE = 2           # 섞은 판 마을 수
+SCRAMBLE_SEED0 = 100     # 섞은 판 마을 씨앗의 시작
+N_PRIOR_SPEAK = 25       # 혼자 하는 판: 대상마다 말하는 쪽 물음 수
+N_PRIOR_LISTEN = 12      # 혼자 하는 판: 기호마다 듣는 쪽 물음 수
+
+# 실제 모델 — 임시 결정. 값은 (입력, 출력) 백만 토큰당 달러, 프롬프트 10만 토큰 이하
+# 기준(2026-11 가격표 — 금액 상한 계산의 근거라 돌리기 전에 다시 확인한다).
+MODEL_PRICES = {"claude-haiku-5-5": (0.10, 0.50), "claude-sonnet-5-5": (2.0, 10.0),
+                "claude-opus-5-5": (4.0, 20.0)}
+MODEL_MAX_TOKENS = 4000  # 답 하나의 출력 상한(속생각 포함)

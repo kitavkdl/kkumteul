@@ -12,16 +12,14 @@ import threading
 from dataclasses import asdict, replace
 from pathlib import Path
 
-from .config import JudgeConfig, VillageConfig
+from .config import (N_MAIN, N_PRIOR_LISTEN, N_PRIOR_SPEAK, N_SCRAMBLE, SCRAMBLE_SEED0,
+                     JudgeConfig, VillageConfig)
 from .game import play_village
 from .judge import measure, verdict
 from .metrics import (convergence_round, final_success, prior_collision,
                       prior_top_share)
 from .probe import ask_resemble, prior_probe, probe_village
 from .symbols import make_pool
-
-N_PRIOR_SPEAK, N_PRIOR_LISTEN = 25, 12
-SCRAMBLE_SEED0 = 100
 
 
 class BudgetExceeded(RuntimeError):
@@ -85,7 +83,7 @@ def _jobs(stage, n_main, n_scramble):
     return {"0": zero, "main": rest, "all": zero + rest}[stage]
 
 
-def calls_needed(cfg, stage, n_main=6, n_scramble=2):
+def calls_needed(cfg, stage, n_main=N_MAIN, n_scramble=N_SCRAMBLE):
     return sum(_village_calls(cfg, arm) for _, arm, _ in _jobs(stage, n_main, n_scramble))
 
 
@@ -149,7 +147,7 @@ def _full_summary(d, cfg, jc, n_main, n_scramble, desc):
 
 
 def run_stage(out_dir, name, stage, backend, cfg=VillageConfig(), jc=JudgeConfig(),
-              n_main=6, n_scramble=2, pool_seed=0, max_calls=None, max_usd=None,
+              n_main=N_MAIN, n_scramble=N_SCRAMBLE, pool_seed=0, max_calls=None, max_usd=None,
               prices=(0.0, 0.0), workers=1, describe=None):
     d = Path(out_dir) / name
     d.mkdir(parents=True, exist_ok=True)

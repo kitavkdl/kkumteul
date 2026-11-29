@@ -68,7 +68,8 @@ def verdict(v, jc=JudgeConfig()):
     n_stood = sum(f >= jc.stand_level for f in v["finals"])
     if n_stood < need:
         return done("안 섬", f"끝 성공률 ≥ {jc.stand_level}인 마을 {n_stood}/{v['n_main']}"
-                             f"(필요 {need}) — 이 모델 · 이 기억 길이로는 약속이 안 선다")
+                             f"(필요 {need}) — 이 모델 · 이 기억 길이로는 안 섬(한 급 위 모델의 "
+                             f"0단계를 보기 전에는 '약속이 안 생긴다'로 읽지 않는다)")
     out["probe_mismatch"] = abs(v["own"] - v["final_mean_stood"]) > jc.probe_gap_max
     stood = f"선 마을 {n_stood}/{v['n_main']}"
     if v["gap"] is not None and v["gap"] >= jc.gap_min - 1e-9:

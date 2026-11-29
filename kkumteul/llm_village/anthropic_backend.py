@@ -10,22 +10,19 @@
 import json
 
 from .backend import Reply
-
-# (입력, 출력) 백만 토큰당 달러 — 프롬프트 10만 토큰 이하 기준
-PRICES = {"claude-haiku-5-5": (0.10, 0.50), "claude-sonnet-5-5": (2.0, 10.0),
-          "claude-opus-5-5": (4.0, 20.0)}
+from .config import MODEL_MAX_TOKENS, MODEL_PRICES
 
 
 class AnthropicBackend:
-    def __init__(self, model, effort, max_tokens=4000, client=None, prices=None):
-        if prices is None and model not in PRICES:
+    def __init__(self, model, effort, max_tokens=MODEL_MAX_TOKENS, client=None, prices=None):
+        if prices is None and model not in MODEL_PRICES:
             raise ValueError(f"'{model}'의 값을 모른다 — prices=(입력, 출력)을 적는다")
         if client is None:
             import anthropic
             client = anthropic.Anthropic(max_retries=5)
         self.model, self.effort, self.max_tokens, self.client = \
             model, effort, max_tokens, client
-        self.prices = prices or PRICES[model]
+        self.prices = prices or MODEL_PRICES[model]
 
     def describe(self):
         return {"backend": "anthropic", "model": self.model, "effort": self.effort,
