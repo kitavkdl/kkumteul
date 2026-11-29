@@ -97,7 +97,8 @@ class Hand:
     def cond(self, s, idx):
         cfg = self.world.cfg
         nsec = cfg.vision_sectors
-        c = np.abs(s.obs[idx, :nsec]).max(axis=1) == 0.0
+        # 자는 개체는 뺀다: 엔진이 자는 동안 시야 칸을 0으로 지우고 출력도 0으로 두므로, 안 빼면 자면서 걷게 된다
+        c = (np.abs(s.obs[idx, :nsec]).max(axis=1) == 0.0) & (s.asleep[idx] <= 0.0)
         if self.when == "nosense":
             c &= s.obs[idx, 2 * nsec + 6] == 0.0
         return c
@@ -201,6 +202,8 @@ def run_rep(path: Path, rep: int, seed: int, design: str = "info", when: str = "
     cfg = saved.with_overrides([f"seed={seed + rep}"]) if reseed else saved
     world, _ = ckpt.load(path, cfg)
     s = world.s
+    if world.cfg.norm_enabled or world.cfg.teach_enabled:
+        raise ValueError("규범·가르침이 켜진 세계는 태그가 장치에 닿는다(막기 태그·계수표 행) — 이 도구로 재지 않는다")
     world.run(burn + (0 if reseed else rep * gap))
     if int(np.abs(s.tag[s.alive]).max(initial=0)) != 0:
         raise ValueError("체크포인트에 이미 태그가 붙어 있다")
@@ -247,7 +250,8 @@ def contrasts(r: dict) -> dict:
 
 
 def summarize(reps: list[dict], gain: float = 0.02) -> dict:
-    """판 간 평균 ± sd(표본). split: |평균| > 2 sd. pass: 평균 ≥ gain이고 split(섭취 이득 관문)."""
+    """판 간 평균 ± sd(표본). split: |평균| > 2 sd(부호 무관). up: split이고 양(P09 관문은 intake_rate_g2_vs3의 up).
+    pass: 손 안 댄 쪽 대비 섭취(intake_rate_g*_vs0)에만 — 평균 ≥ gain이고 split(P38 관문)."""
     keys = [k for k in reps[0] if "_vs" in k]
     out = {}
     for key in keys:
@@ -256,8 +260,11 @@ def summarize(reps: list[dict], gain: float = 0.02) -> dict:
             out[key] = {"n": len(v)}
             continue
         mean, sd = float(v.mean()), float(v.std(ddof=1))
-        out[key] = {"mean": mean, "sd": sd, "n": len(v), "pos": int((v > 0).sum()),
-                    "split": bool(abs(mean) > 2.0 * sd), "pass": bool(mean >= gain and abs(mean) > 2.0 * sd)}
+        split = bool(abs(mean) > 2.0 * sd)
+        out[key] = {"mean": mean, "sd": sd, "n": len(v), "pos": int((v > 0).sum()), "split": split,
+                    "up": bool(split and mean > 0)}
+        if key.startswith("intake_rate") and key.endswith("_vs0"):      # P38 관문은 손 안 댄 쪽 대비 섭취에만
+            out[key]["pass"] = bool(split and mean >= gain)
     for name in ("armed_frac", "fired_frac", "thrust_when_armed", "meal_rate", "intake_rate"):
         if all(name in r for r in reps):
             out[name] = np.mean([r[name] for r in reps], axis=0).tolist()
@@ -293,7 +300,8 @@ def main(argv=None) -> int:
     for key, v in sm.items():
         if isinstance(v, dict) and "mean" in v:
             print(f"{key}: {v['mean']:+.4f} ± {v['sd']:.4f} ({v['pos']}/{v['n']} 양) "
-                  f"{'갈림' if v['split'] else '못 가름'}{' · 관문 통과' if v['pass'] else ''}")
+                  f"{('양으로 갈림' if v['up'] else '음으로 갈림') if v['split'] else '못 가름'}"
+                  f"{' · P38 관문 통과' if v.get('pass') else ''}")
     return 0
 
 

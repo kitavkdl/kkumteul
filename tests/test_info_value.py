@@ -71,9 +71,11 @@ def test_contrasts_and_gate():
     assert r["growth_g1_vs0"] > 0 and math.isclose(r["growth_g2_vs0"], 0.0)
     reps = [_rep([0.10, 0.11 + e, 0.10 + 5 * e, 0.10], [100, 10, 10, 10]) for e in (-0.002, 0.0, 0.002, 0.001, -0.001, 0.0)]
     sm = iv.summarize(reps)
-    assert sm["meal_rate_g1_vs0"]["pass"] and sm["meal_rate_g1_vs0"]["split"]       # +10% ± 1.4%
-    assert not sm["meal_rate_g2_vs0"]["split"] and not sm["meal_rate_g2_vs0"]["pass"]  # 0 ± 7%
-    assert not sm["meal_rate_g3_vs0"]["pass"]                                       # 정확히 0
+    assert sm["meal_rate_g1_vs0"]["up"] and sm["meal_rate_g1_vs0"]["split"]         # +10% ± 1.4%
+    assert not sm["meal_rate_g2_vs0"]["split"] and not sm["intake_rate_g2_vs0"]["pass"]  # 0 ± 7%
+    assert not sm["intake_rate_g3_vs0"]["pass"] and not sm["intake_rate_g3_vs0"]["up"]   # 정확히 0
+    assert sm["intake_rate_g1_vs0"]["pass"] and "pass" not in sm["meal_rate_g1_vs0"] and "pass" not in sm["intake_rate_g1_vs3"]
+    assert sm["intake_rate_g1_vs3"]["up"]
 
 
 def _fake_world():
@@ -85,7 +87,7 @@ def _fake_world():
                         act=np.zeros((n, 3), dtype=np.float32), x=np.array([10.0, 10.0, 10.0, 10.0], dtype=np.float32),
                         y=np.array([10.0, 10.0, 10.0, 10.0], dtype=np.float32), heading=np.zeros(n, dtype=np.float32),
                         fx=np.array([10.0], dtype=np.float32), fy=np.array([40.0], dtype=np.float32),
-                        f_alive=np.array([True]), f_holder=np.array([-1]))
+                        f_alive=np.array([True]), f_holder=np.array([-1]), asleep=np.zeros(n, dtype=np.float32))
     return SimpleNamespace(cfg=cfg, s=s, step_no=0)
 
 
@@ -122,3 +124,14 @@ def test_call_design_receiver_hears_only_within_range(monkeypatch):
     assert hand.calls == 1
     assert s.act[1, 1] == -1.0 and s.act[2, 1] == 0.0
     assert hand.fired.tolist() == [0, 1, 1, 1]      # 송신자도 먹이가 안 보이면 자리 중심 쪽으로 돈다(아는 쪽)
+
+
+def test_sleeping_rows_are_never_steered(monkeypatch):
+    world = _fake_world()
+    monkeypatch.setattr(iv, "patch_centers", lambda cfg, step: (np.array([60.0]), np.array([90.0])))
+    s = world.s
+    s.asleep[1] = 1.0                      # 1번(먹이 아는 쪽)이 잔다: 시야가 0이어도 규칙이 안 걸린다
+    hand = iv.Hand(world, "info", "noview", go=0.5)
+    hand.apply(s)
+    assert s.act[1].tolist() == [0.0, 0.0, 0.0] and s.act[3, 0] == 0.5
+    assert hand.fired.tolist() == [0, 0, 1, 1] and hand.armed.tolist() == [1, 0, 1, 1]
