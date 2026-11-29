@@ -205,6 +205,7 @@ class Config:
     prey_radius: float = 2.0      # 사냥감 반지름. 개체(1)보다 크다. 임시 결정, 개체 지름과 같은 크기
     prey_graze_r: float = 18.0    # 목적지에서 이 거리 안을 맴돈다. 임시 결정, 먹이 자리 퍼짐(patch_sigma)과 같은 크기
     prey_wander_turn: float = 0.3  # 맴돌 때 스텝마다 방향을 흔드는 폭(rad, ±이 값 안 균등).
+                                  # 임시 결정, 개체의 한 스텝 최대 회전(max_turn)과 같은 크기
     # 때 맞춤이 값을 하는 자리(설계 docs/superpowers/specs/2026-11-29-sync-prey-design.md). 숫자는 모두 임시 결정
     sync_prey_enabled: bool = False   # 사냥감 곁에서 울린 개체는 같은 스텝에 같이 울린 곁의 남이 많을수록 사냥감 몸에서 더 얻는다.
                                       # 사회 장치(신호)와 사냥감이 켜져 있어야 한다. 공격·물어뜯기와 따로 켜고 끈다
@@ -215,7 +216,6 @@ class Config:
     sync_floor: float = 0.0           # 바닥 값 σ: 값을 σ + (1 − σ) × 값으로 바꾼다(곁에서 혼자 울려도 σ 몫은 얻는다)
     sig_hand_enabled: bool = False    # 손 신호 칸(측정 도구용): 도구가 스텝 사이에 hand_sig에 적은 값이 깬 개체의 신호 출력을 덮어쓴다
                                       # (신호 기록 직전 — 이웃이 듣는 값·신호 비용·울림 판정이 모두 손 값을 본다). 빈 칸(NaN)은 뇌 출력 그대로
-                                  # 임시 결정, 개체의 한 스텝 최대 회전(max_turn)과 같은 크기
     huddle_enabled: bool = False  # 뭉쳐 자기: 겨울에만 닿은(중심 거리 2 * agent_radius + 0.5 안) 다른 개체 수 n으로
                                   # 기초 대사를 min(huddle_cap, 1 - (1 + n) ** -huddle_exp)만큼 줄인다.
                                   # 붙어 있으면 생기는 물리 효과다. 겨울(season_enabled)이 켜져 있어야 한다
