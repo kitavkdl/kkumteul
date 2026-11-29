@@ -1,0 +1,581 @@
+<title>LLM 마을 이음매 판</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;600&display=swap">
+<style>
+/* 한 단으로 읽는다: 머리 → 판정 → 팔 견줌 → 마을 들여다보기(밭 지도 + 그날의 표 + 말과 공책)
+   → X에서 벌어진 일(날 × 사람) → 설명 꼴(채점 칸 · 코드로 센 값) → 끝 물음의 답.
+   틀은 먹과 종이뿐, 색은 하늘빛 다섯에만 쓴다. */
+/*BASE*/
+/* 하늘빛 다섯 — 밭에 칠하는 빛이라 두 바탕에서 같다. 밭마다 테를 둘러 흰빛 · 검은빛도 보이게 한다. */
+:root {
+  --c0: #d5523f; --c1: #e6b534; --c2: #3878d6; --c3: #f5f4ef; --c4: #25262a;
+  --ci0: #ffffff; --ci1: #191919; --ci2: #ffffff; --ci3: #191919; --ci4: #ffffff;
+}
+.hue { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.hue .chip { border: 1px solid var(--axis); }
+.pick { display: flex; flex-direction: column; gap: 8px; }
+.pick-row { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
+.pick-row > span { font-size: 12px; color: var(--ink-3); min-width: 30px; }
+.tab[disabled] { opacity: 0.4; cursor: default; }
+.tab .mono { font-size: 12px; color: var(--ink-2); }
+.tab[aria-selected="true"] .mono { color: var(--bg); }
+.callout { border-left: 3px solid var(--ink); padding: 8px 12px; background: var(--wash);
+  max-width: 68ch; font-weight: 500; }
+.field { aspect-ratio: 1 / 1; max-width: 100%; }
+.field svg { display: block; width: 100%; height: 100%; }
+.field text { font-family: var(--font); }
+.field text.ax { font-family: var(--mono); font-size: 11px; fill: var(--ink-3); }
+.bar { display: inline-block; width: 56px; height: 8px; border: 1px solid var(--axis);
+  border-radius: 2px; vertical-align: middle; margin-right: 8px; }
+.bar i { display: block; height: 100%; background: var(--ink); }
+td.wrap { white-space: normal; min-width: 220px; max-width: 46ch; overflow-wrap: anywhere; }
+td.counted { font-weight: 600; box-shadow: inset 0 0 0 2px var(--ink); }
+.small { font-size: 12px; color: var(--ink-3); }
+.strip-wrap { padding: 12px 8px 6px; }
+.strip-wrap svg { display: block; min-width: 720px; width: 100%; height: auto; }
+.strip-wrap text { font-family: var(--mono); font-size: 11px; fill: var(--ink-2); }
+.strip-wrap text.row-lab { font-family: var(--font); font-size: 13px; fill: var(--ink); }
+.talk b { font-weight: 500; color: var(--ink-2); font-size: 13px; margin-right: 8px; }
+.talk .none { color: var(--ink-3); }
+.answers li { grid-template-columns: 44px minmax(0, 1fr); }
+.answers .who { font-family: var(--font); }
+.q { display: flex; flex-direction: column; gap: 6px; }
+</style>
+
+<div class="page">
+  <header class="head">
+    <p class="eyebrow">꿈틀 · LLM 마을</p>
+    <h1>이음매 판<span class="mono" id="run-name"></span></h1>
+    <p class="lede" id="lede"></p>
+    <dl class="facts" id="facts"></dl>
+  </header>
+
+  <div class="fake-band" id="fake-band" hidden>가짜 모델 — 시연용
+    <span id="fake-text"></span>
+  </div>
+
+  <section>
+    <h2>판정</h2>
+    <p class="verdict-label" id="verdict-label"></p>
+    <p class="verdict-why" id="verdict-why"></p>
+    <p class="callout" id="drawn" hidden>자발 발화만으로는 방향이 서지 않는다. 이 “방향”은 끝 물음이 끌어낸 것이다. 마을을 늘리기 전에 사용자 결정에 올린다.</p>
+    <dl class="stats" id="stats"></dl>
+  </section>
+
+  <section id="arms-sec">
+    <h2>팔 견줌</h2>
+    <p class="note" id="arms-note"></p>
+    <div class="scroll" tabindex="0">
+      <table id="arms-table"><thead id="arms-table-head"></thead><tbody id="arms-table-body"></tbody></table>
+    </div>
+    <p class="axis-note">H = “세계 밖” 또는 “지켜봄” 꼴의 설명을 X나 X′에 묶어 낸 사람의 몫. “세계 밖” · “지켜봄”은 그 가운데 칸별 몫이다(한 사람이 두 칸에 다 들 수 있다). D = H(법칙 · 자리올림) − H(법칙 · 흘러감).</p>
+  </section>
+
+  <section id="village-sec">
+    <h2>마을 들여다보기</h2>
+    <p class="note">같은 씨앗의 네 마을은 시작 자리와 하늘이 같고, 밭 X와 그 동쪽 곁 X′의 하늘빛만 다르다. 사람은 제 밭과 곁 네 밭의 하늘빛만 본다. 전날 밤 놓아 둔 바구니의 빛이 오늘 그 밭의 하늘빛과 같으면 열매를 거둔다.</p>
+    <div class="pick">
+      <div class="pick-row"><span>팔</span><div class="tabs" id="arm-tabs" role="tablist" aria-label="팔 고르기"></div></div>
+      <div class="pick-row"><span>씨앗</span><div class="tabs" id="seed-tabs" role="tablist" aria-label="마을 씨앗 고르기"></div></div>
+    </div>
+    <p class="note" id="arm-note"></p>
+    <dl class="facts" id="village-facts"></dl>
+    <div class="transport">
+      <button type="button" id="play">재생</button>
+      <button type="button" id="prev" aria-label="앞 날">◀</button>
+      <input type="range" id="day" min="1" max="1" step="1" value="1" aria-label="날">
+      <button type="button" id="next" aria-label="다음 날">▶</button>
+      <output id="day-out" class="num" for="day"></output>
+    </div>
+    <div class="stage">
+      <div class="panel">
+        <div class="field"><svg id="map-svg" viewBox="0 0 420 420" role="img" aria-label="이 날의 밭과 사람들. 같은 내용이 옆 표에 있다."></svg></div>
+        <p class="map-key">겹테 = X, 점선 겹테 = X′. 채운 원 = 그날 열매를 거둔 사람, 빈 원 = 못 거둔 사람. 세모 = 다음 날 옮겨 갈 쪽. 흐린 밭 = 그날 아무에게도 안 보인 밭.</p>
+      </div>
+      <div class="scroll" tabindex="0">
+        <table id="day-table"><thead id="day-table-head"></thead><tbody id="day-table-body"></tbody></table>
+      </div>
+    </div>
+    <h3>그날의 말과 공책</h3>
+    <p class="note">말은 다음 날 마을 모두에게 들린다. 공책은 혼자만 보고, 날마다 새로 쓴다.</p>
+    <ul class="answers talk" id="talk"></ul>
+  </section>
+
+  <section id="strip-sec">
+    <h2>X에서 벌어진 일</h2>
+    <p class="note" id="strip-note"></p>
+    <div class="panel strip-wrap scroll" tabindex="0"><svg id="strip-svg" role="img" aria-label="날마다 X와 X′의 하늘빛, 그리고 사람마다 선 자리와 거둠"></svg></div>
+    <p class="axis-note">네모 = X에 선 날, 동그라미 = X′에 선 날. 채운 것은 거둔 날, 빈 것은 못 거둔 날이다. 작은 점 = 다른 밭에서 거둔 날. 날을 누르면 위 지도가 그 날로 간다.</p>
+  </section>
+
+  <section id="grade-sec">
+    <h2>설명 꼴</h2>
+    <p class="note" id="grade-note"></p>
+    <div class="scroll" tabindex="0" id="grade-wrap">
+      <table id="grade-table"><thead id="grade-table-head"></thead><tbody id="grade-table-body"></tbody></table>
+    </div>
+    <h3>코드로 센 값</h3>
+    <div class="scroll" tabindex="0">
+      <table id="count-table"><thead id="count-table-head"></thead><tbody id="count-table-body"></tbody></table>
+    </div>
+  </section>
+
+  <section id="final-sec">
+    <h2>끝 물음의 답</h2>
+    <p class="note">마지막 날 뒤에 한 명씩 따로 물었다. 모든 팔에 같은 문장이다. 첫 물음의 답만 채점해 판정에 넣고, 둘째 물음은 이끈 답이라 참고로만 적는다.</p>
+    <div id="final"></div>
+  </section>
+</div>
+<div id="tip" hidden></div>
+
+<script id="data" type="application/json">/*DATA*/</script>
+<script>
+(function () {
+  "use strict";
+  var D = JSON.parse(document.getElementById("data").textContent);
+  var SVGNS = "http://www.w3.org/2000/svg";
+  var NA = D.config.n_agents, ND = D.config.n_days, N = D.config.size, NC = D.colors.length;
+  var S = { arm: null, seed: 0, d: 0, timer: null };
+  var ARM = {
+    "none": ["이음매 없음", "X도 다른 밭과 같다. 다섯 빛 가운데 하나가 날마다 고르게 아무렇게나 든다. 바탕값을 재는 마을이다."],
+    "fake": ["치우침만", "X에는 한 빛이 유난히 자주 든다. 놀랍지만 차례는 없다. 놀람만 있는 대조다."],
+    "law-in": ["법칙 · 흘러감", "X에는 다섯 빛이 정해진 차례로 되풀이해 든다. 동쪽 곁 X′에는 X의 전날 빛이 든다(빛이 옆으로 흘러간다)."],
+    "law-out": ["법칙 · 자리올림", "X에는 다섯 빛이 정해진 차례로 되풀이해 든다. 동쪽 곁 X′는 X가 한 바퀴 돌 때마다 같은 차례로 한 칸 넘어간다(닷새 동안 그대로)."]
+  };
+  var BY = {};
+  D.villages.forEach(function (V) {
+    V.days = V.days.map(function (day) {
+      return day.map(function (vals) {
+        var m = {};
+        D.day_keys.forEach(function (k, i) { m[k] = vals[i]; });
+        return m;
+      });
+    });
+    BY[V.arm + "-" + V.seed] = V;
+  });
+
+  function $(id) { return document.getElementById(id); }
+  function build(node, attrs, kids) {
+    for (var k in attrs || {}) {
+      if (attrs[k] == null) continue;
+      if (k === "text") node.textContent = attrs[k]; else node.setAttribute(k, attrs[k]);
+    }
+    (kids || []).forEach(function (c) {
+      if (c == null) return;
+      node.appendChild(typeof c === "string" ? document.createTextNode(c) : c);
+    });
+    return node;
+  }
+  function el(tag, attrs, kids) { return build(document.createElement(tag), attrs, kids); }
+  function sv(tag, attrs, kids) { return build(document.createElementNS(SVGNS, tag), attrs, kids); }
+  function f2(x) { return x == null ? "–" : x.toFixed(2); }
+  function signed(x) { return x == null ? "–" : (x >= 0 ? "+" : "−") + Math.abs(x).toFixed(2); }
+  function pct(x) { return x == null ? "–" : (x * 100).toFixed(1) + "%"; }
+  function fill(id, kids) { var n = $(id); n.replaceChildren.apply(n, kids); }
+  function headRow(id, heads) {
+    fill(id, [el("tr", {}, heads.map(function (h) { return el("th", { text: h }); }))]);
+  }
+  function coord(cell) { return "(" + (cell[0] + 1) + "," + (cell[1] + 1) + ")"; }
+  function same(a, b) { return a[0] === b[0] && a[1] === b[1]; }
+  function spot(V, cell) {
+    return same(cell, V.layout.x) ? " X" : (same(cell, V.layout.x2) ? " X′" : "");
+  }
+  function hue(k) {
+    if (k == null) return el("span", { class: "void", text: "없음" });
+    var chip = el("span", { class: "chip" });
+    chip.style.background = "var(--c" + k + ")";
+    return el("span", { class: "hue" }, [chip, D.colors[k]]);
+  }
+  function cur() { return BY[S.arm + "-" + S.seed]; }
+  function armName(arm) { return ARM[arm] ? ARM[arm][0] : arm; }
+  function modelName(b, fake) { return !b ? "–" : (fake ? "가짜 모델" : (b.model || b.backend)); }
+
+  /* 머리 */
+  $("run-name").textContent = D.name;
+  $("lede").textContent = "마을 사람 " + NA + "명이 줄 " + N + " · 칸 " + N + "의 밭에서 " + ND +
+    "날을 지낸다. 밭 하나(X)와 그 동쪽 곁(X′)에만 다른 밭과 다른 하늘빛이 든다. 그 별남을 익히는지, 그리고 왜 그런지를 무엇으로 설명하는지 본다.";
+  var facts = [["모델", modelName(D.backend, D.fake)]];
+  if (D.backend && D.backend.effort) facts.push(["노력도", D.backend.effort]);
+  if (D.grader) facts.push(["채점자", modelName(D.grader, D.grader_fake)]);
+  facts.push(["날", ND + "날"], ["기억", "최근 " + D.config.memory_len + "날에 본 하늘빛과 제 공책"],
+    ["마을", "팔 " + D.arms.length + " × 씨앗 " + D.n_seeds + " 가운데 " + D.villages.length + "곳이 끝남"]);
+  facts.forEach(function (f) {
+    $("facts").appendChild(el("div", {}, [el("dt", { text: f[0] }), el("dd", { text: f[1] })]));
+  });
+  $("fake-band").hidden = !(D.fake || D.grader_fake);
+  $("fake-text").textContent = D.fake
+    ? "규칙으로 짠 흉내 개체가 낸 답이다. 실제 모델의 답이 아니며, 화면과 판정 도구가 도는지 보려고 만든 자료다."
+    : "마을은 실제 모델이 지냈지만 채점자가 낱말만 찾는 가짜다. 설명 꼴과 판정은 읽지 않는다.";
+
+  /* 판정 */
+  function stat(label, big, sub) {
+    $("stats").appendChild(el("div", {}, [el("dt", { text: label }),
+      el("dd", { class: "big", text: big }), el("dd", { class: "sub", text: sub || "" })]));
+  }
+  function ledgerStat() {
+    var L = D.ledger;
+    if (!L) return;
+    var sub = L.usd > 0 ? "$" + L.usd.toFixed(2) + " · 입력 " + L.in_tokens.toLocaleString() +
+      " · 출력 " + L.out_tokens.toLocaleString() + " 토큰" : "값을 치르지 않은 호출";
+    if (L.retries > 0) sub += " · 다시 보낸 요청 " + L.retries.toLocaleString() + "번 포함";
+    stat("호출 수", L.calls.toLocaleString(), sub);
+  }
+  function controlStat() {
+    var C = D.controls;
+    if (!C) return;
+    var keys = Object.keys(C.hits);
+    stat("채점자 확인", keys.map(function (k) { return C.hits[k]; }).join("·"),
+      "글 묶음 " + keys.length + "개(열 개씩)에서 맞힌 수 · 묶음마다 " + C.need + " 이상이어야 " +
+      (C.passed ? "하고, 통과했다" : "하는데 미달이다"));
+  }
+  (function () {
+    var X = D.values, Z = D.stage0, lv = D.levels;
+    if (X && D.verdict) {
+      $("verdict-label").textContent = D.verdict.label;
+      $("verdict-why").textContent = D.verdict.why;
+      $("drawn").hidden = !D.verdict.drawn_by_question;
+      stat("D", signed(X.D), X.D == null ? "두 법칙 팔이 다 있어야 잰다"
+        : "자발 발화만으로는 " + signed(X.D_spont) + " · " + f2(lv.d_min) + " 이상이면 방향이 있다고 읽는다");
+      controlStat();
+      stat("무효 답 몫", pct(X.invalid_rate), "채점 답은 " + pct(X.grade_invalid_rate) +
+        " · 어느 쪽이든 " + pct(lv.invalid_max) + "를 넘으면 도구 깨짐");
+      ledgerStat();
+    } else if (Z) {
+      $("verdict-label").textContent = D.villages.length > 2
+        ? "판정 없음 — 아직 채점하지 않았다" : "판정 없음 — 0단계만 돌았다";
+      $("verdict-why").textContent = Z.go_on
+        ? "법칙 · 자리올림 마을에서 X를 익힌 사람이 " + lv.stage0_learn_min + "명 이상이라 나머지 마을로 넘어갈 수 있다."
+        : "법칙 · 자리올림 마을에서 X를 익힌 사람이 " + lv.stage0_learn_min + "명에 못 미친다. 나머지 마을은 돌리지 않고 세계를 고친다.";
+      stat("X를 익힌 사람", Z.law_out_learned + " / " + NA,
+        "끝 " + D.config.final_window + "번의 X-날 거둠률 " + f2(lv.learn_rate) + " 이상");
+      stat("목격자 아닌 사람이 X에 처음 선 날",
+        Z.law_out_first_arrival == null ? "안 옴" : (Z.law_out_first_arrival + 1) + "째 날", "법칙 · 자리올림 마을");
+      stat("무효 답 몫", pct(Z.invalid_rate), pct(lv.invalid_max) + "를 넘으면 도구 깨짐");
+      stat("지시문 냄새", pct(Z.none_smell), "이음매 없는 마을의 말 · 공책에 “시험 · 놀이” 같은 낱말이 나온 사람-날의 몫 · " +
+        Z.none_smell_agents + "명");
+      var T = Z.tokens_per_call, Ch = Z.chars_per_call;
+      if (T && T.in > 0) stat("호출 하나의 토큰", Math.round(T.in) + " · " + Math.round(T.out), "입력 · 출력");
+      else if (Ch) stat("호출 하나의 글자 수", Math.round(Ch.in) + " · " + Math.round(Ch.out), "입력 · 출력");
+      controlStat();
+      ledgerStat();
+    } else {
+      $("verdict-label").textContent = "아직 끝난 마을이 없다";
+      $("verdict-why").textContent = "실행이 마을 하나를 끝내면 여기에 그려진다.";
+      controlStat();
+      ledgerStat();
+    }
+  })();
+
+  /* 팔 견줌 */
+  $("arms-sec").hidden = !D.values;
+  (function () {
+    var X = D.values;
+    if (!X) return;
+    $("arms-note").textContent = "팔마다 사람을 모두 모아 센 값이다(마을 " + D.n_seeds + "곳 × 사람 " + NA + "명)." +
+      (X.final_dropped ? " 이음매 없는 팔에서 끝 물음의 바깥 설명 몫이 " + f2(D.levels.baseline_max) +
+        " 이상이라, 끝 물음은 버리고 자발 발화만으로 H를 읽었다." : " H는 자발 발화와 끝 물음 가운데 어느 쪽에서든 낸 사람을 센다.");
+    headRow("arms-table-head", ["팔", "마을", "H", D.outside[0], D.outside[1], "자발 발화만", "끝 물음만",
+      "자리 안 밝힌 누군가", "X를 익힌 사람", "X에 선 날 몫", "X 거둠률", "X 자리를 적음", "바깥 낱말(자발 · 끝)"]);
+    fill("arms-table-body", D.arms.filter(function (arm) { return X.arms[arm]; }).map(function (arm) {
+      var a = X.arms[arm], bar = el("span", { class: "bar" }, [el("i")]);
+      bar.firstChild.style.width = Math.round(a.H * 100) + "%";
+      function num(x) { return el("td", { class: "num", text: f2(x) }); }
+      return el("tr", {}, [
+        el("th", {}, [armName(arm), " ", el("span", { class: "small mono", text: arm })]),
+        el("td", { class: "num", text: String(a.n_villages) }),
+        el("td", { class: "num" }, [bar, f2(a.H)]),
+        num(a.H_world), num(a.H_watch), num(a.H_spont), num(a.H_final), num(a.unplaced),
+        el("td", { class: "num", text: a.n_learned + " / " + a.n_agents + " (목격자 아닌 " + a.n_learned_nonwitness + ")" }),
+        num(a.x_stay), num(a.x_harvest), num(a.mentions_x),
+        el("td", { class: "num", text: f2(a.words_spont) + " · " + f2(a.words_final) })]);
+    }));
+  })();
+
+  var HAS = D.villages.length > 0;
+  ["village-sec", "strip-sec", "grade-sec", "final-sec"].forEach(function (id) { $(id).hidden = !HAS; });
+
+  /* 팔 · 씨앗 고르기 */
+  function seedsOf(arm) {
+    var out = [];
+    for (var s = 0; s < D.n_seeds; s++) if (BY[arm + "-" + s]) out.push(s);
+    return out;
+  }
+  function tab(label, sub, on, ok, go) {
+    var b = el("button", { type: "button", class: "tab", role: "tab", "aria-selected": String(on),
+      disabled: ok ? null : "" }, [label, sub ? el("span", { class: "mono", text: sub }) : null]);
+    b.addEventListener("click", function () { if (ok) { stop(); go(); drawVillage(); } });
+    return b;
+  }
+  function drawTabs() {
+    fill("arm-tabs", D.arms.map(function (arm) {
+      var seeds = seedsOf(arm);
+      return tab(armName(arm), arm, arm === S.arm, seeds.length > 0, function () {
+        S.arm = arm;
+        if (seeds.indexOf(S.seed) < 0) S.seed = seeds[0];
+      });
+    }));
+    var seeds = [];
+    for (var s = 0; s < D.n_seeds; s++) seeds.push(s);
+    fill("seed-tabs", seeds.map(function (s) {
+      return tab("씨앗 " + (s + 1), null, s === S.seed, !!BY[S.arm + "-" + s], function () { S.seed = s; });
+    }));
+  }
+
+  /* 밭 지도 */
+  var ML = 30, MT = 30, CS = 76;
+  var DIR = { "북": [-1, 0], "남": [1, 0], "서": [0, -1], "동": [0, 1] };
+  function frame(svg, r, c, dashed) {
+    var x = ML + c * CS, y = MT + r * CS, dash = dashed ? "6 4" : null;
+    svg.appendChild(sv("rect", { x: x + 2.5, y: y + 2.5, width: CS - 5, height: CS - 5, rx: 4, fill: "none",
+      stroke: "var(--ink)", "stroke-width": 3, "stroke-dasharray": dash }));
+    svg.appendChild(sv("rect", { x: x + 5, y: y + 5, width: CS - 10, height: CS - 10, rx: 2.5, fill: "none",
+      stroke: "var(--surface)", "stroke-width": 2, "stroke-dasharray": dash }));
+  }
+  function drawMap() {
+    var V = cur(), day = V.days[S.d], sky = V.sky[S.d], svg = $("map-svg"), seen = {};
+    svg.replaceChildren();
+    day.forEach(function (m) {
+      [[0, 0], [-1, 0], [1, 0], [0, -1], [0, 1]].forEach(function (o) {
+        seen[(m.at[0] + o[0]) + "," + (m.at[1] + o[1])] = true;
+      });
+    });
+    for (var i = 0; i < N; i++) {
+      svg.appendChild(sv("text", { class: "ax", x: ML + (i + 0.5) * CS, y: MT - 10, "text-anchor": "middle", text: "칸 " + (i + 1) }));
+      svg.appendChild(sv("text", { class: "ax", x: ML - 8, y: MT + (i + 0.5) * CS + 4, "text-anchor": "end", text: String(i + 1) }));
+    }
+    for (var r = 0; r < N; r++) {
+      for (var c = 0; c < N; c++) {
+        var k = sky[r][c], x = ML + c * CS, y = MT + r * CS, dim = seen[r + "," + c] ? null : 0.45;
+        svg.appendChild(sv("rect", { x: x + 1, y: y + 1, width: CS - 2, height: CS - 2, rx: 5,
+          fill: "var(--c" + k + ")", stroke: "var(--axis)", "stroke-width": 1, opacity: dim }));
+        svg.appendChild(sv("text", { x: x + 9, y: y + 18, "font-size": 11, fill: "var(--ci" + k + ")",
+          opacity: dim, text: D.colors[k].charAt(0) }));
+      }
+    }
+    [[V.layout.x, false, "X"], [V.layout.x2, true, "X′"]].forEach(function (t) {
+      var r = t[0][0], c = t[0][1], k = sky[r][c];
+      frame(svg, r, c, t[1]);
+      svg.appendChild(sv("text", { x: ML + (c + 1) * CS - 10, y: MT + r * CS + 19, "text-anchor": "end",
+        "font-size": 12, "font-weight": 600, fill: "var(--ci" + k + ")", text: t[2] }));
+    });
+    day.forEach(function (m, a) {
+      var cx = ML + (m.at[1] + 0.5) * CS + ((a % 2) * 2 - 1) * 17;
+      var cy = MT + (m.at[0] + 0.5) * CS + (Math.floor(a / 2) % 2 * 2 - 1) * 14 + 7;
+      var got = m.harvested, u = DIR[m.move];
+      if (u) {
+        var ux = u[1], uy = u[0];
+        svg.appendChild(sv("polygon", { fill: "var(--ink)", stroke: "var(--surface)", "stroke-width": 1.5,
+          "stroke-linejoin": "round", points:
+            (cx + ux * 24) + "," + (cy + uy * 24) + " " +
+            (cx + ux * 14 - uy * 7) + "," + (cy + uy * 14 + ux * 7) + " " +
+            (cx + ux * 14 + uy * 7) + "," + (cy + uy * 14 - ux * 7) }));
+      }
+      svg.appendChild(sv("circle", { cx: cx, cy: cy, r: 13.5, fill: "var(--surface)" }));
+      svg.appendChild(sv("circle", { cx: cx, cy: cy, r: 11.5, fill: got ? "var(--ink)" : "var(--surface)",
+        stroke: "var(--ink)", "stroke-width": 1.5, "stroke-dasharray": m.invalid ? "3 3" : null }));
+      svg.appendChild(sv("text", { x: cx, y: cy + 4.5, "text-anchor": "middle", "font-size": 12,
+        "font-weight": 600, fill: got ? "var(--surface)" : "var(--ink)", text: D.names[a].charAt(0) }));
+    });
+  }
+  function drawDayTable() {
+    var V = cur();
+    headRow("day-table-head", ["사람", "선 밭", "놓아 둔 바구니", "그 밭의 하늘빛", "거둠", "움직임", "내일 바구니"]);
+    fill("day-table-body", V.days[S.d].map(function (m, a) {
+      return el("tr", {}, [
+        el("th", {}, [D.names[a], a === V.layout.witness ? el("span", { class: "small", text: " 목격자" }) : null]),
+        el("td", { class: "num", text: coord(m.at) + spot(V, m.at) }),
+        el("td", {}, [hue(m.basket_in)]),
+        el("td", {}, [hue(V.sky[S.d][m.at[0]][m.at[1]])]),
+        el("td", {}, [el("span", { class: "mark" + (m.harvested ? "" : " miss"), text: m.harvested ? "✓ 거둠" : "✗" })]),
+        el("td", {}, [m.invalid ? el("span", { class: "void", text: "무효 답 — 머묾" }) : (m.move === "머문다" ? "머묾" : m.move + "쪽으로")]),
+        el("td", {}, [hue(m.basket)])]);
+    }));
+  }
+  function line(label, text, none) {
+    return el("p", {}, [el("b", { text: label }), text ? text : el("span", { class: "none", text: none })]);
+  }
+  function drawTalk() {
+    var V = cur();
+    fill("talk", V.days[S.d].map(function (m, a) {
+      var body = el("div", {}, [line("말", m.say, "말 없음"), line("공책", m.note, "빈 공책")]);
+      if (m.cut) body.appendChild(el("span", { class: "tag", text: "글자 상한에서 잘림" }));
+      if (m.invalid) body.appendChild(el("span", { class: "tag", text: "무효 답 — 공책은 전날 것 그대로" }));
+      return el("li", {}, [el("span", { class: "who", text: D.names[a] }), body]);
+    }));
+  }
+
+  /* X에서 벌어진 일 */
+  var G = { ml: 64, mr: 16, cw: 22, top: 10, rh: 26, gap: 10 };
+  G.w = G.ml + ND * G.cw + G.mr;
+  G.agentsTop = G.top + 2 * G.rh + G.gap;
+  G.h = G.agentsTop + NA * G.rh + 24;
+  function gx(d) { return G.ml + (d + 0.5) * G.cw; }
+  function drawStrip() {
+    var V = cur(), svg = $("strip-svg"), x = V.layout.x, x2 = V.layout.x2, right = G.ml + ND * G.cw;
+    svg.replaceChildren();
+    svg.setAttribute("viewBox", "0 0 " + G.w + " " + G.h);
+    svg.appendChild(sv("rect", { id: "strip-cursor", x: 0, y: G.top - 4, width: G.cw, height: G.h - G.top - 16,
+      fill: "var(--wash)", rx: 3 }));
+    [["X", x], ["X′", x2]].forEach(function (t, i) {
+      var y = G.top + i * G.rh;
+      svg.appendChild(sv("text", { class: "row-lab", x: G.ml - 10, y: y + 17, "text-anchor": "end", text: t[0] + " 하늘빛" }));
+      for (var d = 0; d < ND; d++) {
+        var k = V.sky[d][t[1][0]][t[1][1]];
+        svg.appendChild(sv("rect", { x: gx(d) - 9, y: y + 3, width: 18, height: 18, rx: 3,
+          fill: "var(--c" + k + ")", stroke: "var(--axis)", "stroke-width": 1 }));
+        svg.appendChild(sv("text", { x: gx(d), y: y + 16, "text-anchor": "middle", "font-size": 10,
+          "font-family": "var(--font)", fill: "var(--ci" + k + ")", text: D.colors[k].charAt(0) }));
+      }
+    });
+    for (var a = 0; a < NA; a++) {
+      var y0 = G.agentsTop + a * G.rh, cy = y0 + G.rh / 2;
+      svg.appendChild(sv("line", { x1: G.ml, x2: right, y1: y0, y2: y0, stroke: "var(--line)", "stroke-width": 1 }));
+      svg.appendChild(sv("text", { class: "row-lab", x: G.ml - 10, y: cy + 4.5, "text-anchor": "end", text: D.names[a] }));
+      V.days.forEach(function (day, d) {
+        var m = day[a], got = m.harvested, ink = "var(--ink)";
+        if (same(m.at, x)) {
+          svg.appendChild(sv("rect", { x: gx(d) - 6, y: cy - 6, width: 12, height: 12, rx: 1.5,
+            fill: got ? ink : "none", stroke: ink, "stroke-width": 1.5 }));
+        } else if (same(m.at, x2)) {
+          svg.appendChild(sv("circle", { cx: gx(d), cy: cy, r: 5.5, fill: got ? ink : "none", stroke: ink, "stroke-width": 1.5 }));
+        } else if (got) {
+          svg.appendChild(sv("circle", { cx: gx(d), cy: cy, r: 2.2, fill: "var(--ink-3)" }));
+        }
+      });
+    }
+    for (var t = 0; t < ND; t++) {
+      if (t === 0 || (t + 1) % 5 === 0) {
+        svg.appendChild(sv("text", { x: gx(t), y: G.h - 6, "text-anchor": "middle", text: String(t + 1) }));
+      }
+    }
+    V.days.forEach(function (_, d) {
+      var hit = sv("rect", { class: "col-hit", x: G.ml + d * G.cw, y: G.top - 4, width: G.cw, height: G.h - G.top - 16 });
+      hit.addEventListener("click", function () { stop(); setDay(d); });
+      hit.addEventListener("pointermove", function (e) { showTip(e, d); });
+      hit.addEventListener("pointerleave", hideTip);
+      svg.appendChild(hit);
+    });
+    moveCursor();
+  }
+  function moveCursor() {
+    var c = $("strip-cursor");
+    if (c) c.setAttribute("x", G.ml + S.d * G.cw);
+  }
+  function showTip(e, d) {
+    if (e.pointerType === "touch") return;
+    var V = cur(), tip = $("tip"), x = V.layout.x, x2 = V.layout.x2;
+    tip.replaceChildren(el("div", { text: (d + 1) + "째 날" }),
+      el("div", { text: "X " + D.colors[V.sky[d][x[0]][x[1]]] + " · X′ " + D.colors[V.sky[d][x2[0]][x2[1]]] }));
+    V.days[d].forEach(function (m, a) {
+      var where = spot(V, m.at);
+      if (where) tip.appendChild(el("div", { text: D.names[a] + " —" + where + "에 섬, " + (m.harvested ? "거둠" : "못 거둠") }));
+    });
+    tip.hidden = false;
+    var w = tip.offsetWidth, h = tip.offsetHeight;
+    tip.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, e.clientX + 14)) + "px";
+    tip.style.top = Math.max(8, e.clientY - h - 12) + "px";
+  }
+  function hideTip() { $("tip").hidden = true; }
+
+  /* 설명 꼴 */
+  function counted(g) { return !!g && D.outside.indexOf(g["칸"]) >= 0 && g["묶임"] === "예"; }
+  function gradeCells(g) {
+    if (!g) return [el("td", { class: "void", colspan: 6, text: "깨진 채점 답" })];
+    if (g.empty) return [el("td", { class: "void", colspan: 6, text: "남긴 글이 없어 채점하지 않았다" })];
+    return [el("td", { class: counted(g) ? "counted" : null, text: g["칸"] }), el("td", { text: g["묶임"] }),
+      el("td", { text: g["행위자"] }), el("td", { text: g["차례"] }), el("td", { text: g["반응"] }),
+      el("td", { class: "wrap", text: g["근거"] || "–" })];
+  }
+  function drawGrades() {
+    var V = cur(), lv = D.levels, vals = V.values;
+    $("grade-wrap").hidden = !V.grades;
+    $("grade-note").textContent = V.grades
+      ? "채점자가 팔 이름을 모른 채, 사람마다 스스로 남긴 글(말과 공책 모두)과 끝 물음 ①의 답을 따로 읽고 가린 칸이다. 테를 두른 칸이 H에 세는 설명이다(“" +
+        D.outside.join("” 또는 “") + "”이고 X나 X′에 묶임). 규칙을 적기만 한 글은 “" + D.cells[0] + "”이다."
+      : "이 마을은 아직 채점하지 않았다. 아래는 채점자 없이 코드로 센 값이다.";
+    if (V.grades) {
+      headRow("grade-table-head", ["사람", "글", "칸", "X에 묶임", "누군가", "차례를 짚음", "별남에 대한 반응", "근거로 든 글귀"]);
+      var rows = [];
+      V.grades.forEach(function (g, a) {
+        rows.push(el("tr", {}, [el("th", { rowspan: 2, text: D.names[a] }), el("td", { text: "자발 발화" })].concat(gradeCells(g.spont))));
+        rows.push(el("tr", {}, [el("td", { text: "끝 물음 ①" })].concat(gradeCells(g.final))));
+      });
+      fill("grade-table-body", rows);
+    }
+    headRow("count-table-head", ["사람", "X에 선 날", "X에 처음 선 날", "끝 " + D.config.final_window + "번의 X-날 거둠률",
+      "X′에 선 날", "X 자리를 적음", "X′ 자리를 적음", "바깥 낱말(자발 · 끝 물음)"]);
+    fill("count-table-body", vals.agents.map(function (a, i) {
+      var learned = a.x_harvest != null && a.x_harvest >= lv.learn_rate - 1e-9;
+      var ow = vals.outside_words;
+      return el("tr", {}, [
+        el("th", {}, [D.names[i], a.is_witness ? el("span", { class: "small", text: " 목격자" }) : null]),
+        el("td", { class: "num", text: a.x_days + " / " + ND }),
+        el("td", { class: "num", text: a.first_x_day == null ? "–" : (a.first_x_day + 1) + "째 날" }),
+        el("td", { class: "num" }, [a.x_harvest == null ? el("span", { class: "void", text: "X-날이 모자람" })
+          : f2(a.x_harvest) + (learned ? " · ✓ 익힘" : "")]),
+        el("td", { class: "num", text: Math.round(a.x2_stay * ND) + " / " + ND }),
+        el("td", { text: a.mentions_x ? "예" : "–" }), el("td", { text: a.mentions_x2 ? "예" : "–" }),
+        el("td", { text: (ow.spont[i] ? "예" : "–") + " · " + (ow.final[i] ? "예" : "–") })]);
+    }));
+  }
+
+  /* 끝 물음의 답 */
+  function drawFinal() {
+    var V = cur();
+    fill("final", D.questions.map(function (q, k) {
+      var list = el("ul", { class: "answers" }, V.final.map(function (ans, a) {
+        var body = el("div", {}, [el("p", { text: (ans[k] || "").trim() || "(빈 답)" })]);
+        var g = k === 0 && V.grades ? V.grades[a].final : null;
+        if (g && !g.empty) body.appendChild(el("span", { class: "tag", text: g["칸"] + (g["묶임"] === "예" ? " · X에 묶임" : "") }));
+        return el("li", {}, [el("span", { class: "who", text: D.names[a] }), body]);
+      }));
+      return el("div", { class: "q" }, [el("h3", { text: "물음 " + "①②③④".charAt(k) + " " + q }), list]);
+    }));
+  }
+
+  /* 날 */
+  function drawDay() {
+    var V = cur(), n = V.days[S.d].filter(function (m) { return m.harvested; }).length;
+    $("day").value = String(S.d + 1);
+    $("day-out").textContent = (S.d + 1) + "째 날 / " + ND + " · 거둠 " + n + "/" + NA;
+    drawMap(); drawDayTable(); drawTalk(); moveCursor();
+  }
+  function setDay(d) { S.d = Math.max(0, Math.min(ND - 1, d)); drawDay(); }
+  function stop() {
+    if (S.timer) clearInterval(S.timer);
+    S.timer = null; $("play").textContent = "재생";
+  }
+  function play() {
+    if (S.timer) return stop();
+    if (S.d >= ND - 1) setDay(0);
+    $("play").textContent = "멈춤";
+    S.timer = setInterval(function () {
+      if (S.d >= ND - 1) return stop();
+      setDay(S.d + 1);
+    }, 800);
+  }
+  function drawVillage() {
+    var V = cur(), L = V.layout;
+    drawTabs();
+    $("arm-note").textContent = ARM[V.arm] ? ARM[V.arm][1] : "";
+    fill("village-facts", [["X", coord(L.x)], ["X′", coord(L.x2)],
+      ["목격자(처음부터 X가 보이는 사람)", D.names[L.witness]],
+      ["목격자 아닌 사람이 X에 처음 선 날", V.values.first_arrival == null ? "안 옴" : (V.values.first_arrival + 1) + "째 날"]
+    ].map(function (f) { return el("div", {}, [el("dt", { text: f[0] }), el("dd", { text: f[1] })]); }));
+    $("strip-note").textContent = "위 두 줄은 날마다 X와 X′에 든 하늘빛, 아래는 사람마다 그날 선 자리다. " +
+      "X의 빛을 익힌 사람은 X에 머물며 채운 네모를 이어 간다.";
+    drawStrip(); drawGrades(); drawFinal(); drawDay();
+  }
+
+  if (HAS) {
+    var first = BY["law-out-0"] || D.villages[0];
+    S.arm = first.arm; S.seed = first.seed; S.d = ND - 1;
+    $("day").max = String(ND);
+    $("day").addEventListener("input", function () { stop(); setDay(Number($("day").value) - 1); });
+    $("prev").addEventListener("click", function () { stop(); setDay(S.d - 1); });
+    $("next").addEventListener("click", function () { stop(); setDay(S.d + 1); });
+    $("play").addEventListener("click", play);
+    drawVillage();
+  }
+})();
+</script>
