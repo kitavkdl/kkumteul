@@ -347,3 +347,7 @@
 - 끝난 것: **기적 판별 시제품(목표 ③ 첫 실측) — 끝.** 도구 `wayfinder/stage2-4/miracle_probe.py`, 본문은 보관 파일 "2026-11-28 21:2x" 절
 - 끝난 것: (11/28 21시) P37 시제품 `399a399` · 둘째 계단 설계 `5f681f2` · 스크립트 `16d1eae` · 시험 799
 - 끝난 것: (11/28 밤) 거주민 몫 읽기·남은 칸 예측 `3d1c92a` · `norm_pair.py tags`와 시험 · 다섯 칸 대조 끝(21:2x ET)
+
+## 2026-11-29 00:4x — 인수인계에서 옮김(0c 버튼 진화 유닛 실행 세부, 글자 그대로)
+   - **둘째 계단(실행 전 설계·예측 `5f681f2`, 스크립트 `16d1eae`)**: world4 8,961만에서 버튼 갈래 `B-a`·`B-b`(씨앗 8100·8101, 체크무늬 50%에 끼니 신호만 심음)와 대조 `C-a`·`C-b`를 각 100만 스텝. **유닛 `button-evo`(21:00 ET 시작, 코드 사본 `runs/code-16d1eae`, 실행 스크립트 `runs/button-evo.sh`, 진행 `runs/button-evo/progress.txt`, 갈래 `runs/button-evo/{B,C}-{a,b}/`, 갈래별 1만 스텝마다 한 줄 `progress.jsonl`)**. 1스레드 × 동시 2개, a 짝 → b 짝. 어림: 100만 스텝에 약 1.8시간 × 두 차례 → **11/29 00:40 ET쯤 끝**(연기 시험 2,000스텝 14초에서 어림, 체인과 같이 돌아 더 걸릴 수 있음). 끊기면 같은 명령으로 다시 띄우면 이어 돈다(이어 돌린 상태 해시가 끊지 않은 것과 같음을 확인): `memcap --bg button-evo --log <레포>/runs/button-evo.log --max 2G -- env -C <레포>/runs/code-16d1eae ROOT=<레포> CODE=<레포>/runs/code-16d1eae bash <레포>/runs/button-evo.sh`.
+   - **지금 도는 실행의 `progress.txt` "종료 코드"는 믿지 않는다**(늘 0으로 찍히는 버그 — 21:03 ET에 스크립트는 고쳤으나 돌고 있는 것은 옛 판). 갈래가 끝났는지는 `runs/button-evo/<갈래>/done`과 `progress.jsonl` 끝 줄의 `rel`(100만)로 본다. 메모리는 프로세스당 0.36GB(유닛 합 0.6GB, 상한 2G).
