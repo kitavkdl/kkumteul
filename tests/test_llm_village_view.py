@@ -179,3 +179,10 @@ def test_the_summary_follows_the_run_folder_when_a_real_model_played(tmp_path):
     run_stage(tmp_path, "r", "main", LearnerFake(seed=0), CFG, describe=REAL)
     s = bundle(tmp_path / "r")["summary"]
     assert "마을마다 다른 약속" in s and "0단계 결과" not in s
+
+
+def test_the_summary_counts_the_villages_done_when_the_main_stage_stopped_midway(tmp_path):
+    run_stage(tmp_path, "m", "0", LearnerFake(seed=0), CFG, describe=REAL)
+    run_stage(tmp_path, "m", "main", LearnerFake(seed=0), CFG, describe=REAL, max_calls=780 + 1200)
+    s = bundle(tmp_path / "m")["summary"]
+    assert "마을 3곳(모두 8곳)이 끝났다" in s and "나머지 마을 5곳" in s

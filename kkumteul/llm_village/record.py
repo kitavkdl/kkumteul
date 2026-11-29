@@ -28,7 +28,8 @@ def _sample(req):
 
 
 def _sheet(seen, broken_answer, retries):
-    return {"id": fingerprint(seen), **seen,
+    # 깨진 답을 다루는 규칙은 놀이를 바꾸므로 지문에 든다. 다시 보내는 횟수는 지문 밖이다
+    return {"id": fingerprint({**seen, "broken_answer": broken_answer}), **seen,
             "resend": {"broken_answer": broken_answer, "lost_request": LOST_REQUEST,
                        "max_resends": retries}}
 
@@ -75,5 +76,6 @@ def rubric_sheet():
     sample = seam_grade.grade_request("(가릴 글)", lay, {})
     seen = {"kind": "seam-rubric", "system": seam_grade.SYSTEM,
             "fields": seam_grade.GRADE_FIELDS, "sample": {"user": sample.user},
-            "controls": [list(c) for c in seam_controls.CONTROLS]}
-    return {"id": fingerprint(seen), **seen}
+            "controls": [list(c) for c in seam_controls.CONTROLS],
+            "broken_answer": "꼴이 깨진 채점 답은 무효로 세고 다시 묻지 않는다(퍼짐 셈도 같다)."}
+    return {"id": fingerprint(seen), **seen, "resend": {"lost_request": LOST_REQUEST}}

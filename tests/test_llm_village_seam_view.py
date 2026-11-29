@@ -263,3 +263,10 @@ def test_the_seam_summary_follows_the_run_folder_when_a_real_model_played(tmp_pa
 def test_the_seam_summary_of_a_folder_with_nothing_played_does_not_break(tmp_path):
     run_grade(tmp_path, "e", PassingGraderFake(), CFG)
     assert "아직 지낸 마을이 없다" in bundle(tmp_path / "e")["summary"]
+
+
+def test_the_seam_summary_does_not_say_no_real_model_when_only_the_grader_is_real(tmp_path):
+    run_play(tmp_path, "g", "0", TheoristFake(), CFG)
+    run_grade(tmp_path, "g", PassingGraderFake(), CFG, describe=REAL_GRADER)
+    s = bundle(tmp_path / "g")["summary"]
+    assert "한 번도 부르지 않았다" not in s and "채점만 진짜 AI(claude-sonnet-5-5)" in s
