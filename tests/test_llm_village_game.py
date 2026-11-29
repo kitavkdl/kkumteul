@@ -138,3 +138,13 @@ def test_memory_line_keeps_shape_and_pick_in_their_places():
     user = speak_request(CFG, pool, 1, mem, list(range(8)), 0, "t").user
     assert f"- 건네는 쪽: {obj[0]}를 보고 '{pool[2]}'를 건넸다 → 상대는 {obj[1]}를 골랐다. 틀렸다." in user
     assert f"- 받는 쪽: '{pool[5]}'를 받고 {obj[2]}를 골랐다 → 상대가 본 것은 {obj[3]}였다. 틀렸다." in user
+
+
+def test_one_fake_backend_draws_independently_in_each_village():
+    """실행기는 가짜 백엔드 하나로 여러 마을을 돌린다 — 마을끼리 난수가 묶이면 안 된다."""
+    fake, pool, first = LearnerFake(seed=0), make_pool(8, 0), {}
+    differs = False
+    for s in range(6):
+        for it in play_village(replace(CFG, seed=s, n_rounds=1), fake, pool)["rounds"][0]:
+            differs |= first.setdefault(it["speaker"], it["sent"]) != it["sent"]
+    assert differs

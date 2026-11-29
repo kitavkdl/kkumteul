@@ -28,7 +28,7 @@ def memory_lines(cfg, pool, memory):
 
 
 def _info(cfg, pool, memory, agent, nonce, **more):
-    return {"agent": agent, "nonce": nonce, "memory": list(memory),
+    return {"village": cfg.seed, "agent": agent, "nonce": nonce, "memory": list(memory),
             "pool": list(pool), "objects": cfg.objects, **more}
 
 

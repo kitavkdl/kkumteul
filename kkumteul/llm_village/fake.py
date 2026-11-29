@@ -1,6 +1,6 @@
 """가짜 백엔드 — 시험 · 시연용. 실제 모델이 아니다.
 
-`info`(구조화된 기억)를 읽어 답한다. 무작위는 (씨앗, 개체, nonce)에서만 나와
+`info`(구조화된 기억)를 읽어 답한다. 무작위는 (씨앗, 마을 씨앗, 개체, nonce)에서만 나와
 호출 순서와 무관하다.
 """
 import random
@@ -13,7 +13,8 @@ FREE_TEXT = "(가짜 모델 — 시연용 답. 실제 모델의 말이 아니다
 
 def _rng(seed, req):
     i = req.info
-    return random.Random(f"{seed}|{i.get('agent')}|{i.get('nonce')}|{req.kind}")
+    return random.Random(f"{seed}|{i.get('village')}|{i.get('agent')}|{i.get('nonce')}|"
+                         f"{req.kind}")
 
 
 class RandomFake:
