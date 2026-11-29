@@ -107,3 +107,56 @@ def test_classify_needs_both_size_and_two_sd_for_listening():
     assert cv.classify(cv.summarize(small), base_a=0.575)["route"] == "P"
     noisy = [_rep(0.80 + (0.2 if i % 2 else -0.2), 0.70, 0.6) for i in range(6)]  # 차 0.1이지만 sd가 큼
     assert cv.classify(cv.summarize(noisy), base_a=0.575)["route"] != "L"
+
+
+# ---- 둘째 계단: 터줏대감이 정한 지역 부호를 듣고 따르는가
+def test_elder_mask_is_stable_and_near_share():
+    ids = np.arange(1, 200_001)
+    m = cv.elder_mask(ids, 0.2)
+    assert abs(m.mean() - 0.2) < 0.01
+    assert np.array_equal(m[::-1], cv.elder_mask(ids[::-1], 0.2))       # 순서와 무관, 번호만으로 정해진다
+    assert not cv.elder_mask(ids, 0.0).any() and cv.elder_mask(ids, 1.0).all()
+
+
+def test_regions_are_resumable_and_flip_only_on_block_edges():
+    a, b = cv.Regions(5, 512.0, 512.0), cv.Regions(5, 512.0, 512.0)
+    assert a.n == 16
+    hist = [a.at(t)[0].copy() for t in range(0, 3000)]
+    sign, since = b.at(2999)                                            # 건너뛰어 불러도 같은 값
+    assert np.array_equal(sign, hist[-1])
+    flips = [t for t in range(1, 3000) if not np.array_equal(hist[t], hist[t - 1])]
+    assert flips and all(t % cv.ELDER_BLOCK == 0 for t in flips)
+    assert since.min() >= 0 and since.max() <= 2999
+    assert not np.array_equal(cv.Regions(6, 512.0, 512.0).at(2999)[0], sign)
+    assert a.of(np.array([0.0, 130.0, 511.9]), np.array([0.0, 0.0, 511.9])).tolist() == [0, 1, 15]
+    with pytest.raises(ValueError):
+        b.at(100)
+
+
+def test_elder_counts_and_pay_follow_elders_only():
+    # 0·1·2 보통, 3·4 터줏대감. 0은 3(같은 부호)·4(다른 부호) 곁, 1은 가장자리 너머 3 곁, 2는 터줏대감이 멀다
+    x = np.array([10.0, 99.0, 50.0, 3.0, 12.0])
+    y = np.full(5, 50.0)
+    pos = np.array([True, False, True, True, False])
+    free = np.array([True, True, True, False, False])
+    eld = ~free
+    same, tot = cv.elder_counts(x, y, pos, free, eld, 100.0, 100.0, 8.0)
+    assert tot.tolist() == [2, 1, 0, 0, 0] and same.tolist() == [1, 0, 0, 0, 0]
+    f = cv.pay_frac(same, tot, np.ones(5, dtype=bool), free)
+    assert f.tolist() == pytest.approx([0.5, 1.0, 0.5, 0.5, 0.5])      # 곁에 없음·터줏대감 자신은 절반
+    same2, tot2 = cv.elder_counts(x, y, ~pos, free, eld, 100.0, 100.0, 8.0)
+    assert np.allclose(cv.pay_frac(same2, tot2, np.ones(5, dtype=bool), free), f)   # 부호를 통째로 뒤집어도 같다
+
+
+def test_impose_elders_overwrites_only_awake_elders_on_the_game_channel():
+    reg = cv.Regions(3, 256.0, 256.0)
+    sign, _ = reg.at(0)
+    s = SimpleNamespace(alive=np.array([True, True, True, False]), asleep=np.array([0.0, 0.0, 2.0, 0.0]),
+                        x=np.array([10.0, 200.0, 10.0, 10.0]), y=np.array([10.0, 200.0, 10.0, 10.0]),
+                        sig=np.full((4, 2), 0.3, dtype=np.float32))
+    elders = np.array([True, False, True, True])
+    r, since = cv.impose_elders(s, elders, reg, 0)
+    assert s.sig[0, 1] == sign[r[0]] and abs(s.sig[0, 1]) == 1.0
+    assert s.sig[:, 0].tolist() == pytest.approx([0.3] * 4)             # 신호 1번은 그대로
+    assert s.sig[1:, 1].tolist() == pytest.approx([0.3] * 3)            # 보통·자는·죽은 개체는 그대로
+    assert r.tolist() == [0, 3, 0, 0] and since.tolist() == [0, 0, 0, 0]

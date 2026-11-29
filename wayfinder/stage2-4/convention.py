@@ -34,6 +34,11 @@ L_MOVE_SLOT = 3           # kernels.L_MOVE(신호 비용이 가는 칸)
 LISTEN_MIN = 0.05         # "듣고 맞춤"의 크기 문턱(keep − perm). 임시 결정
 FIXED_MIN = 0.9           # "타고남"의 문턱(한 개체가 다수 부호를 내는 스텝 비율의 중앙값). 임시 결정
 RAISED_MIN = 0.1          # "맞춤이 높다"의 문턱(바탕 A보다). 임시 결정
+ELDER_Q = 0.2             # 둘째 계단: 터줏대감(지역 부호를 내는 손 개체) 몫. 임시 결정
+ELDER_REGION = 128.0      # 지역 한 변(세계 512면 4 × 4 = 16지역). 임시 결정
+ELDER_BLOCK = 100         # 지역 부호는 이 스텝 수마다만 뒤집힐 수 있다
+ELDER_FLIP = 0.2          # 구간 경계마다 지역이 뒤집힐 확률(평균 머무름 = ELDER_BLOCK ÷ ELDER_FLIP = 500스텝). 임시 결정
+ELDER_FRESH = 20          # 지역이 뒤집힌 뒤 이 스텝 안은 "갓 뒤집힘"으로 따로 센다
 
 
 @njit(cache=True)
@@ -90,6 +95,134 @@ def charge(s, frac, cost: float, ledger_slot: int = L_MOVE_SLOT) -> float:
 def game_mask(s):
     """놀이에 드는 개체: 살아 있고 깨어 있고 이번 스텝에 신호 2번을 낸(0이 아닌) 개체. 갓 난 개체는 아직 낸 적이 없다."""
     return s.alive & (s.asleep <= 0.0) & (s.sig[:, CH] != 0.0)
+
+
+def elder_mask(ids, q: float = ELDER_Q):
+    """터줏대감인가 — 개체 번호의 해시로 정한다(물려받지 않고, 다시 불러도 같다)."""
+    h = (np.asarray(ids).astype(np.uint64) * np.uint64(0x9E3779B97F4A7C15)) >> np.uint64(40)     # 위 24비트
+    return h.astype(np.float64) / float(1 << 24) < q
+
+
+class Regions:
+    """지역(한 변 size인 네모)마다의 부호 ±1. block 스텝마다 지역별로 flip 확률로 뒤집힌다.
+    부호는 (seed, 구간 번호)만으로 정해져 이어 돌려도 같다. at(rel) → (부호 배열, 마지막 뒤집힘 뒤 스텝 수 배열)."""
+
+    def __init__(self, seed: int, w: float, h: float, size: float = ELDER_REGION, block: int = ELDER_BLOCK,
+                 flip: float = ELDER_FLIP):
+        self.seed, self.size, self.block, self.flip = int(seed), float(size), int(block), float(flip)
+        self.nx, self.ny = max(1, int(round(w / size))), max(1, int(round(h / size)))
+        self.n = self.nx * self.ny
+        self.k = 0                                                     # 지금까지 반영한 구간 번호
+        self.sign = np.where(np.random.default_rng([self.seed, 771, 0]).random(self.n) < 0.5, -1.0, 1.0)
+        self.last = np.zeros(self.n, dtype=np.int64)                   # 마지막으로 뒤집힌 rel 스텝
+
+    def at(self, rel: int):
+        k = int(rel) // self.block
+        if k < self.k:
+            raise ValueError("Regions는 앞으로만 간다")
+        while self.k < k:
+            self.k += 1
+            f = np.random.default_rng([self.seed, 771, self.k]).random(self.n) < self.flip
+            self.sign[f] *= -1.0
+            self.last[f] = self.k * self.block
+        return self.sign, int(rel) - self.last
+
+    def of(self, x, y):
+        """자리 (x, y)의 지역 번호."""
+        ix = np.minimum((np.asarray(x) / self.size).astype(np.int64), self.nx - 1)
+        iy = np.minimum((np.asarray(y) / self.size).astype(np.int64), self.ny - 1)
+        return iy * self.nx + ix
+
+
+def impose_elders(s, elders, regions: Regions, rel: int):
+    """깨어 있는 터줏대감의 신호 2번을 자기 지역의 부호(크기 1)로 덮어쓴다. 다음 스텝에 이웃이 듣는 값이다.
+    자는 개체·보통 개체·신호 1번은 안 건드린다. (지역 번호, 뒤집힌 뒤 스텝 수)를 개체 자리별로 돌려준다."""
+    sign, since = regions.at(rel)
+    reg = regions.of(s.x, s.y)
+    m = elders & s.alive & (s.asleep <= 0.0)
+    s.sig[m, CH] = sign[reg[m]].astype(s.sig.dtype)
+    return reg, since[reg]
+
+
+@njit(cache=True)
+def _elder_counts(x, y, pos, free_idx, eld_idx, w, h, r2, same, tot):
+    for a in range(free_idx.shape[0]):
+        i = free_idx[a]
+        for b in range(eld_idx.shape[0]):
+            j = eld_idx[b]
+            dx = abs(x[i] - x[j])
+            if dx > w - dx:
+                dx = w - dx
+            if dx * dx > r2:
+                continue
+            dy = abs(y[i] - y[j])
+            if dy > h - dy:
+                dy = h - dy
+            if dx * dx + dy * dy > r2:
+                continue
+            tot[i] += 1
+            if pos[i] == pos[j]:
+                same[i] += 1
+
+
+def elder_counts(x, y, pos, free, eld, w: float, h: float, r: float):
+    """보통 개체(free)마다, 둥근 세계의 거리 r 안 터줏대감(eld) 수 tot와 그 가운데 나와 부호가 같은 수 same."""
+    n = len(x)
+    same, tot = np.zeros(n, dtype=np.int64), np.zeros(n, dtype=np.int64)
+    _elder_counts(np.asarray(x, dtype=np.float64), np.asarray(y, dtype=np.float64), np.asarray(pos, dtype=np.bool_),
+                  np.flatnonzero(free).astype(np.int64), np.flatnonzero(eld).astype(np.int64),
+                  float(w), float(h), float(r) * float(r), same, tot)
+    return same, tot
+
+
+class ElderTally:
+    """둘째 계단의 한 구간: 보통 개체가 곁의 터줏대감과 같은 부호를 낸 비율 M(전체 · 갓 뒤집힌 지역 · 그 밖)."""
+
+    def __init__(self):
+        self.same = self.tot = self.same_f = self.tot_f = 0
+        self.n_free = self.n_reach = self.n_eld = self.n_alive = 0
+
+    def add(self, same, tot, free, eld, alive, fresh) -> None:
+        self.same += int(same.sum())
+        self.tot += int(tot.sum())
+        self.same_f += int(same[fresh].sum())
+        self.tot_f += int(tot[fresh].sum())
+        self.n_free += int(free.sum())
+        self.n_reach += int((free & (tot > 0)).sum())
+        self.n_eld += int(eld.sum())
+        self.n_alive += int(alive.sum())
+
+    def row(self) -> dict:
+        d = lambda a, b: a / b if b else None           # noqa: E731
+        return {"M": d(self.same, self.tot), "M_fresh": d(self.same_f, self.tot_f),
+                "M_settled": d(self.same - self.same_f, self.tot - self.tot_f),
+                "reach": d(self.n_reach, self.n_free), "elders": d(self.n_eld, self.n_alive)}
+
+
+def play_elder(world, mode: str, cost: float, regions: Regions, rel: int, tally=None, etally=None):
+    """둘째 계단의 한 스텝: 터줏대감의 신호를 지역 부호로 덮어쓴 뒤, 깨어 있고 신호를 낸 보통 개체가 듣는 거리 안
+    터줏대감 가운데 부호가 다른 비율 × cost를 낸다. 곁에 터줏대감이 없는 개체·자는 개체·터줏대감은 절반.
+      elder 위 놀이 · elder-flat 모두가 늘 절반(대조) · elder-none 아무것도 안 냄(재기만)."""
+    s, cfg = world.s, world.cfg
+    elders = elder_mask(s.ids)
+    reg, since = impose_elders(s, elders, regions, rel)
+    mask = game_mask(s)
+    pos = s.sig[:, CH] > 0.0
+    free, eld = mask & ~elders, mask & elders
+    same, tot = elder_counts(s.x, s.y, pos, free, eld, cfg.world_w, cfg.world_h, cfg.hear_range)
+    paid = 0.0
+    if mode == "elder":
+        paid = charge(s, pay_frac(same, tot, s.alive, free), cost)
+    elif mode == "elder-flat":
+        paid = charge(s, np.where(s.alive, 0.5, 0.0), cost)
+    elif mode != "elder-none":
+        raise ValueError(mode)
+    if etally is not None:
+        etally.add(same, tot, free, eld, s.alive, since <= ELDER_FRESH)
+    if tally is not None:                                  # 보통 개체끼리의 맞춤 A·양 비율 p(터줏대감은 뺀다)
+        fs, ft = match_counts(s.x, s.y, pos, free, cfg.world_w, cfg.world_h, cfg.hear_range)
+        tally.add(fs, ft, pos, free, s.alive, paid)
+    return pos, mask
 
 
 def scramble_heard(sig_ch, mask, how: str, rng):
@@ -197,12 +330,18 @@ def cmd_evolve(a) -> int:
     t0 = int(meta["parent_step"])
     end = t0 + a.steps                                    # steps는 처음부터 센 길이 — 늘려서 다시 부르면 이어 돈다
     tally, gens, births = Tally(), [], 0
+    elder = a.mode.startswith("elder")
+    regions = Regions(a.seed, world.cfg.world_w, world.cfg.world_h) if elder else None
+    etally = ElderTally() if elder else None
     spend0 = float(s.ledger[1] + s.ledger[2] + s.ledger[3])
     with open(a.out / "progress.jsonl", "a") as prog:
         while world.step_no < end:
             world.step()
-            play(world, a.mode, a.cost, tally)
             rel = world.step_no - t0
+            if elder:
+                play_elder(world, a.mode, a.cost, regions, rel, tally, etally)
+            else:
+                play(world, a.mode, a.cost, tally)
             if rel % 1000 == 0:
                 b, d = world.drain_events()
                 births += len(b)
@@ -214,12 +353,14 @@ def cmd_evolve(a) -> int:
                 den = bal["spawn"] + bal["inject"]
                 spend1 = float(s.ledger[1] + s.ledger[2] + s.ledger[3])
                 row = {"step": int(world.step_no), "rel": rel, "pop": int(s.alive.sum()), **tally.row(),
+                       **(etally.row() if elder else {}),
                        "spend": (spend1 - spend0 - tally.paid) / tally.n_alive if tally.n_alive else None,
                        "gen": float(np.mean(gens)) if gens else None, "births": births,
                        "ledger_rel": abs(bal["residual"]) / den if den > 0 else 0.0}
                 prog.write(json.dumps(row) + "\n")
                 prog.flush()
                 tally, gens, births, spend0 = Tally(), [], 0, spend1
+                etally = ElderTally() if elder else None
             if rel % a.save == 0 or world.step_no == end:
                 ckpt.save(world, cdir, {"convention": meta})
     (a.out / "done").write_text(f"{world.step_no}\n")
@@ -308,7 +449,7 @@ def main(argv=None) -> int:
     e.add_argument("ckpt", type=Path)
     e.add_argument("--out", type=Path, required=True)
     e.add_argument("--seed", type=int, required=True)
-    e.add_argument("--mode", choices=("game", "flat", "none"), required=True)
+    e.add_argument("--mode", choices=("game", "flat", "none", "elder", "elder-flat", "elder-none"), required=True)
     e.add_argument("--cost", type=float, required=True, help="스텝당 가장 많이 내는 양(모두 어긋날 때). 혼자·자는 개체는 그 절반")
     e.add_argument("--steps", type=int, default=500_000)
     e.add_argument("--save", type=int, default=100_000)
