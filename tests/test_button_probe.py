@@ -75,3 +75,27 @@ def test_learning_share_is_difference_of_paired_contrasts():
     out = bp.summarize(reps)
     assert out["learn_share"]["lnocc_steady"]["mean"] == pytest.approx(0.2 + 0.015)
     assert out["SevS"]["lnocc_steady"]["mean"] == pytest.approx(math.log(0.06 / 0.07))
+
+
+# ---- button_evolve: 체크무늬 버튼 자리 ----
+import button_evolve as be  # noqa: E402
+
+
+def test_checker_zone_covers_half_and_has_no_seam_on_the_torus():
+    g = np.random.default_rng(0)
+    x, y = g.uniform(0, 512, 200_000), g.uniform(0, 512, 200_000)
+    ox, oy = be.pattern_offset(8100, 3, 64.0)
+    z = be.checker_zone(x, y, ox, oy, 64.0)
+    assert abs(z.mean() - 0.5) < 0.01
+    # 세계 크기(512)가 2 × cell의 배수라 한 바퀴 돌아도 같은 칸
+    assert np.array_equal(z, be.checker_zone(x + 512.0, y - 512.0, ox, oy, 64.0))
+    # 한 칸(64) 옆은 반대 칸
+    assert np.array_equal(z, ~be.checker_zone(x + 64.0, y, ox, oy, 64.0))
+
+
+def test_pattern_offset_depends_on_seed_and_epoch_only():
+    assert be.pattern_offset(8100, 3, 64.0) == be.pattern_offset(8100, 3, 64.0)
+    assert be.pattern_offset(8100, 3, 64.0) != be.pattern_offset(8100, 4, 64.0)
+    assert be.pattern_offset(8100, 3, 64.0) != be.pattern_offset(8101, 3, 64.0)
+    ox, oy = be.pattern_offset(8100, 3, 64.0)
+    assert 0.0 <= ox < 128.0 and 0.0 <= oy < 128.0
