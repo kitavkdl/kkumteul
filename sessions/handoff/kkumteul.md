@@ -9,9 +9,7 @@
 - (11/28 18:58) "[끼어든 말] 꼭 기록해줘 저 3개" → 처리됨(위와 같음)
 - (11/28 18:23) "그리고 앞으로도 꿈틀 레포는 fable 높음으로 둔다. 기록해줘." → 처리됨(메모리). **메인 세션은 Fable·높음** — 교대·밤샘 체인으로 다음 세션을 띄울 때 모델·노력도를 명시한다. 상주 세션(insight·idea-lens·research) 값은 11/06 그대로(11/28 18:28 "메인만 Fable" 확정)
 - (11/26 16:26) "ㅇㅋ 싹다 진행해 쭉." → 진행 중(1번)
-0b. **develop 3바퀴(창의성) — 끝(11/28 20:1x ET).** 기록 `sessions/develop/kkumteul-communication.md` "3바퀴"(끝에 한 장 요약·다음 바퀴 후보). 한 것: 발산 45 + 수렴 7 → 블라인드 심사 → 안전 갈래 S2 실측(`inert_sym`) → α′ 확인 측정 → 과감 갈래 P40 기적 판별 실측("구별 안 함"). 과감 갈래 둘째 시제품 P37도 끝(0c). **안 한 것**: P37 결과를 여정 아티팩트 10장에 넣기(둘째 계단 결과가 나오면 `noise` 칸 한 문장과 같이 — 고칠 거리가 쌓였다).
 0c. **P37 쾌락 버튼(목표 ②) — 시제품 끝, 둘째 계단(진화 갈래) 도는 중 → 다음 세션이 맨 먼저 읽는다.** 기록은 `sessions/develop/kkumteul-communication.md` 끝 세 절("P37 설계" · "P37 결과" · "P37 둘째 계단"), status 관찰·해석 한 줄씩.
-   - **시제품 결과(`399a399`)**: 에너지 없이 끼니 신호만 주는 원에 **끌린다**(원 안 비율 +18%, ln 비 +0.169 ± 0.023, 6/6). 까닭은 먹는 동안 느려지는 반사(원 안 추력 −31%). 덫은 얕다(원 안 진짜 끼니 −9%, 죽음·개체 수 차 없음). world4·main은 학습률이 사실상 0(6e-14 · 4e-21)이라 "배움 켠 갈래"가 없다 — 학습률을 0.001로 억지로 켜면 무리가 30% 줄고 그 위에서 끌림은 3.7배.
    - **둘째 계단(실행 전 설계·예측 `5f681f2`, 스크립트 `16d1eae`)**: world4 8,961만에서 버튼 갈래 `B-a`·`B-b`(씨앗 8100·8101, 체크무늬 50%에 끼니 신호만 심음)와 대조 `C-a`·`C-b`를 각 100만 스텝. **유닛 `button-evo`(21:00 ET 시작, 코드 사본 `runs/code-16d1eae`, 실행 스크립트 `runs/button-evo.sh`, 진행 `runs/button-evo/progress.txt`, 갈래 `runs/button-evo/{B,C}-{a,b}/`, 갈래별 1만 스텝마다 한 줄 `progress.jsonl`)**. 1스레드 × 동시 2개, a 짝 → b 짝. 어림: 100만 스텝에 약 1.8시간 × 두 차례 → **11/29 00:40 ET쯤 끝**(연기 시험 2,000스텝 14초에서 어림, 체인과 같이 돌아 더 걸릴 수 있음). 끊기면 같은 명령으로 다시 띄우면 이어 돈다(이어 돌린 상태 해시가 끊지 않은 것과 같음을 확인): `memcap --bg button-evo --log <레포>/runs/button-evo.log --max 2G -- env -C <레포>/runs/code-16d1eae ROOT=<레포> CODE=<레포>/runs/code-16d1eae bash <레포>/runs/button-evo.sh`.
    - **지금 도는 실행의 `progress.txt` "종료 코드"는 믿지 않는다**(늘 0으로 찍히는 버그 — 21:03 ET에 스크립트는 고쳤으나 돌고 있는 것은 옛 판). 갈래가 끝났는지는 `runs/button-evo/<갈래>/done`과 `progress.jsonl` 끝 줄의 `rel`(100만)로 본다. 메모리는 프로세스당 0.36GB(유닛 합 0.6GB, 상한 2G).
    - **끝나면 할 판정(적힌 기준 그대로, 숫자·잣대 안 바꿈)**: 갈래마다 끝 체크포인트(`checkpoints/ckpt_000090611957.npz`)에 ㄱ) `button_probe.py <체크포인트> --reps 6 --seed 7100 --steps 3000 --arms S,Z --json runs/button-evo/probe-<갈래>.json` ㄴ) `miracle_probe.py <체크포인트> --reps 6 --seed 7000 --json runs/button-evo/miracle-<갈래>.json`. 가) Δ = d(B) − d(C)를 탐침 씨앗으로 짝지은 여섯 값으로(json의 `summary.ZvS.lnocc_steady.per_rep`끼리 빼기), 두 씨앗 짝 모두 음이고 |평균| > 2 sd면 "줄었다(불신)". 나) 사건 뒤 1스텝 추력(`summary["thrust@1"]`)의 I가 B 둘에서만 구별이면 "가려서 불신", NvC가 C 둘에서만 구별이면 "통째로 불신". 다) 팔 S의 진짜 끼니·끝 개체 수(서술). 예측: 가) 줄었다 55% 나) 가를 수 없음 65%. 탐침은 1스레드·메모리 상한 2G로 갈래당 약 5분 + 2분.
@@ -31,9 +29,7 @@
    - 두 판 견주기 `wayfinder/stage2-4/norm_twin_compare.py`. 남은 걱정: 매-비둘기 판의 판정 0은 집행자 싸움 비용 포함이라 같은 잣대로 안 견줌, 손 집행자가 표시 없는 이웃도 침, 기울기 시작판 켜짐(문턱 위 0.0007).
    - **아티팩트 "꿈틀 여정"**: 버전 11(https://claude.ai/artifact/EZUf6Mkz429VDmrkWddk3H), 올린 원본 사본은 원래 폴더 `runs/journey-artifact-v11.html`(git에 없음). 남은 것(작음): `noise` 칸 대조 한 문장(9장 `<span id="rest-cells">`)과 P37 결과를 10장에 — 다른 세션에서 올리려면 Artifact read 뒤 사본 약 1,680줄을 끝까지 Read해야 해서(맥락 약 5만 5천) 0c 판정이 나온 뒤 한 번에.
 1a. **거주민 몫 읽기(목표 ①) — 끝(11/28 21:2x ET).** 다섯 칸 예측 대조: `inh0.4`·`L10`·`tau1` 맞음, `noise0.0005` 0.803 · `noise0.002` 0.809는 예측 구간(0.82~0.90 · 0.84~0.93) 아래로 빗나감 — 엉뚱한 표시는 벌을 얹을 뿐 집행자 본인 몫을 안 깎는다. 결과 문서 끝 "예측 대조", status 관찰·해석.
-   - **이것이 다음 설계에 주는 것(추정)**: 규범이라 부를 몫이 잴 만해지려면 벌이 벌준 본인 말고 남에게 닿는 길이 있어야 한다 — 닿는 거리 밖의 3자, 본 것으로 삼가기(`norm_mem_obs` 0.2는 지금 효과가 안 보임). ㄷ(P20 관습)·규범 다음 판 설계 때 이 손셈부터.
    - 도구: `norm_pair.py tags`(칸 안 비율 + 벌 장부, 시험 `tests/test_norm_pair.py`).
-1b. **기적 판별 시제품(목표 ③ 첫 실측) — 끝.** 도구 `wayfinder/stage2-4/miracle_probe.py`, 원자료 `runs/miracle-probe/p40-s7000.json`. 주 지표 모두 "구별 안 함". 읽기와 빠진 것 셋은 develop 기록 "P40 결과".
 4. **develop 실측** — 4 쌍둥이·눈금자 **측정 끝**(`sessions/develop/kkumteul-communication.md` "실측 4 결과"): 쌍둥이 중립 sd 0.071 > 옛 0.041 → 기본값 안 바꿈. 눈금자 섭취 1%당 r ≈ 0.033. 다음은 5단계(설정만 격자) — 규범 체인 뒤.
 4b. **시험 돌리는 법**: `NUMBA_NUM_THREADS=2 <메모리 상한 도구> --max 2G -E NUMBA_NUM_THREADS -- env -C <작업 폴더> nice <레포>/.venv/bin/python -m pytest -q -p no:cacheprovider tests/`(약 4분, 785개).
 5b. 주의: 코드 사본 `runs/code-faf9852`의 `soc_chain.sh`는 옛 판(같은 기록 폴더로 DRY하면 로그를 자름).
@@ -67,6 +63,7 @@
 - `systemctl --user is-active norm-two; tail -4 runs/norm-two.log; ls runs/norm-exp-t50-i0.035/gate*.json` — 규범 체인이 도는지, 판정 0 뒤 관문이 났는지(레포 원래 폴더 기준, inactive면 `uptime -s`)
 - `git -C <레포>/.claude/worktrees/night-2026-11-26 log --oneline -3` — 이 파일 뒤 새 커밋
 - `free -m | sed -n 2p; df -h ~ | tail -1` — 메모리·디스크
+- 끝난 것: 0b. **develop 3바퀴(창의성) — 끝(11/28 20:1x ET).** 남은 것은 P37·P20 결과를 여정 아티팩트 10장에 넣기(0d 판정 뒤 한 번에) · 1b. **기적 판별 시제품(목표 ③ 첫 실측) — 끝.** 본문은 보관 파일 "2026-11-28 21:2x" 절
 - 끝난 것: 2. **사회 학습 — 끝.** 판정 나 다섯 갈래 모두 지지 · 3. **가르침 — 끝(접음).** `0071eae`
 - 끝난 것: (11/28 21시) P37 시제품 `399a399` · 둘째 계단 설계 `5f681f2` · 스크립트 `16d1eae` · 시험 799
 - 끝난 것: (11/28 밤) 거주민 몫 읽기·남은 칸 예측 `3d1c92a` · `norm_pair.py tags`와 시험 · 다섯 칸 대조 끝(21:2x ET)
