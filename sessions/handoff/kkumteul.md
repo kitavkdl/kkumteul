@@ -23,9 +23,7 @@
 0g. **신호 묶임 읽기(목표 ①, 서술용) — 바탕·첫 계단 끝 무리 읽음(11/29 03:3x ET, `9eb43f8`·`c47ee8e`).** 도구 `wayfinder/stage2-4/signal_bind.py`(시험 일곱, 전체 857 통과), 원자료 `runs/signal-bind/`, 기록은 develop 기록 끝 세 절("신호 묶임 읽기" 설계·예측 → 결과 → 덧붙임), status 관찰·해석 한 줄씩. 잰 값: 진화 전 무리는 들은 신호 2번의 **반대쪽으로** 낸다(순 따름 −0.046 ± 0.002, 개체의 93~99%가 음의 기울기) · 첫 계단 끝 무리는 그 연결이 남고 편향(여유)만 두 배. 왜 거꾸로인지는 미확인.
    - **다음(기다리는 동안 — 계획만 적어 둠, 안 만듦)**: "묶임 세기 사다리" — 둘째 계단 세계에서 5% 개체의 듣기 2번 입력 가중치에 g(1 · 0 · −1 · −3 · −10)를 곱해 그 개체들의 M·낸 몫·섭취를 g = 1 팔과 견준다(가장 단순한 듣기 반사가 얻는 M은 얼마인가 · 거꾸로 → 따름의 길에 섭취를 깎는 골이 있는가). 둘째 계단을 다시 판정하는 것이 아니다. 설계 메모는 develop 기록 끝 절 "다음에 잴 것" — **만들기 전에 기준·예측을 그 절에 먼저 적는다.**
 1. **규범 두 판 — 지금 구조 판은 공식 관문에서 닫힘(11/28 19:58 ET, 종료 코드 4 "도구 깨짐"), 매-비둘기 판도 공식 관문 "도구 깨짐"·α′ "작동 아님"으로 닫힘(11/29 03:1x ET). 체인(유닛 `norm-two`, 로그 `runs/norm-two.log`)은 남은 서술용 칸을 04:15 ET쯤까지 돈다.** 판정·읽기는 `wayfinder/stage2-4/results.md` 끝 세 절과 `docs/status.md`에 적음(`a95a492`).
-   - 옮긴 줄 셋(매-비둘기 짝 읽기 값 · (다)·공식 관문 읽기 · develop 4바퀴 결정 질문 넷의 본문 — 질문 넷은 아래 "결정 대기" 첫 줄에 그대로 있음): 보관 파일 "2026-11-29 03:2x" 절.
-   - 옮긴 줄 셋(관문 수치 찾을 곳 · 두 판 견주기 도구와 남은 걱정 · 연기 시험 값 찾을 곳): 보관 파일 "2026-11-29 00:5x" 절.
-   - 옮긴 줄 다섯(memcap 변수 넘기는 법 · 버튼 100만 값 · 관습 장치·바탕값 찾을 곳 · 분석 명령의 BLAS 1스레드 · 관습 판정 도구 명령): 보관 파일 "2026-11-29 01:2x" 절.
+   - 옮긴 줄 열하나(매-비둘기 읽기 값 · 관문 수치 찾을 곳 · memcap 변수 넘기는 법 등)의 찾을 곳: 보관 파일 "2026-11-29 03:2x" · "00:5x" · "01:2x" 절.
    - **아티팩트 "꿈틀 여정"**: 버전 11(https://claude.ai/artifact/EZUf6Mkz429VDmrkWddk3H), 올린 원본 사본은 원래 폴더 `runs/journey-artifact-v11.html`(git에 없음). 남은 것(작음): `noise` 칸 대조 한 문장(9장 `<span id="rest-cells">`)과 P37 결과를 10장에 — 다른 세션에서 올리려면 Artifact read 뒤 사본 약 1,680줄을 끝까지 Read해야 해서(맥락 약 5만 5천) 0c 판정이 나온 뒤 한 번에.
 4. **develop 실측** — 4 쌍둥이·눈금자 **측정 끝**(`sessions/develop/kkumteul-communication.md` "실측 4 결과"): 쌍둥이 중립 sd 0.071 > 옛 0.041 → 기본값 안 바꿈. 눈금자 섭취 1%당 r ≈ 0.033. 다음은 5단계(설정만 격자) — 규범 체인 뒤.
 4b. **시험 돌리는 법**: `NUMBA_NUM_THREADS=2 <메모리 상한 도구> --max 2G -E NUMBA_NUM_THREADS -- env -C <작업 폴더> nice <레포>/.venv/bin/python -m pytest -q -p no:cacheprovider tests/`(서버가 바쁠 때 약 8분, 857개).
@@ -80,5 +78,4 @@
 - 마당 판정에서 "대조 칸도 같은 양"이면 → grep -n '대조 칸도 같은 양' sessions/handoff/archive/kkumteul-history.md
 - 유전체 함수인 값을 유전체 거리로 통제하면 거꾸로 치우친다 → `dialect_map.py` 주석
 - 체크포인트를 씨앗만 바꿔 읽는 탐침을 새로 쓸 때(먹이 자리가 옮겨진다) → grep -n '씨앗 바꿔 읽기 진단' sessions/develop/kkumteul-communication.md
-- 뇌만 떼어 다시 계산하는 도구를 쓸 때(가중치를 표본마다 한 번만 뜬다 — 호출마다 뜨면 7배 느림) → `signal_bind.py`의 `Brain`
 - 메모리·CLAUDE.md로 올린 것: 최종 목표 셋(CLAUDE.md·메모리 `kkumteul-three-final-goals`), numba prange·rng 용도 번호·에너지 장부·커밋하면 push(CLAUDE.md), `kkumteul-session-model-and-tools`·`phone-notify-script`·`background-sessions-work-on-a-branch`(메모리)
