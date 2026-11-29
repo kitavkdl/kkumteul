@@ -76,6 +76,14 @@ CELLS = {
     "grp-2": _cell("all2", 1.0, ON),
     "grp-3": _cell("all3", 1.0, ON),
 }
+# 구성 맞춘 대조 칸(관문 밖, 결과 문서 "예측 바꿈 — 판정 0의 대조를 구성 맞춘 짝으로"): 같은 φ·같은 마당에서 norm_mode만
+# inert_sym(벌·위축 없음, 집행자에 표시 안 붙음)으로 바꾼다. full 칸과 같은 씨앗으로 짝지어 견준다. CORE·DELTA·REST에 넣지 않는다
+SYM = {
+    "hand-phi0.1-inertsym": _cell("gap", 0.1, ON + ["norm_mode=inert_sym"]),
+    "hand-phi0.3-inertsym": _cell("gap", 0.3, ON + ["norm_mode=inert_sym"]),
+    "hand-phi1.0-inertsym": _cell("all1", 1.0, ON + ["norm_mode=inert_sym"]),
+}
+CELLS.update(SYM)
 CORE, DELTA, REST = ng.CORE, ng.DELTA, ng.REST     # 묶음은 norm_gate에 한 번만 적는다(gate-hand가 CORE·DELTA를 요구)
 
 

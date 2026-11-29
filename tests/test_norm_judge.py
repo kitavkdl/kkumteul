@@ -75,7 +75,12 @@ def test_cells_table_complete():
             "hand-phi0.3-L10", "hand-phi0.3-tau1", "hand-phi0.3-sig-ret0", "hand-phi0.3-sig-ret0.1",
             "hand-phi0.3-none-q-ret0", "hand-phi0.3-none-q-ret0.1", "hand-phi0.3-noise0.0005",
             "hand-phi0.3-noise0.002", "off", "noimp", "base", "grp-1", "grp-2", "grp-3"}
-    assert set(nj.CELLS) == want
+    assert set(nj.CELLS) == want | set(nj.SYM)
+    assert set(nj.SYM) == {"hand-phi0.1-inertsym", "hand-phi0.3-inertsym", "hand-phi1.0-inertsym"} and not (set(nj.SYM) & want)
+    for name in nj.SYM:        # 구성 맞춘 대조: 짝이 되는 full 칸과 마당·φ가 같고 norm_mode만 다르다
+        full = nj.CELLS[name[:-len("-inertsym")]]
+        assert (nj.SYM[name]["arena"], nj.SYM[name]["phi"]) == (full["arena"], full["phi"])
+        assert nj.SYM[name]["sets"] == full["sets"] + ["norm_mode=inert_sym"]
     assert len(nj.CORE) == 14 and len(nj.DELTA) == 4 and len(nj.REST) == 7
     assert set(nj.CORE) | set(nj.DELTA) | set(nj.REST) == want
     assert not (set(nj.CORE) & set(nj.DELTA)) and not (set(nj.CORE) & set(nj.REST))
