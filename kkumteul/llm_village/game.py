@@ -80,7 +80,8 @@ def play_village(cfg, backend, pool, workers=1):
                                        (it["listener"], "listen", it["received"])):
                     rec = {"role": role, "object": it["object"], "symbol": sym,
                            "picked": it["picked"], "ok": it["ok"]}
-                    memories[who] = (memories[who] + [rec])[-cfg.memory_len:]
+                    keep = cfg.memory_len
+                    memories[who] = (memories[who] + [rec])[-keep:] if keep else []
             rounds.append([it for it, _ in done])
     return {"config": asdict(cfg), "pool": list(pool), "objects": cfg.objects,
             "rounds": rounds, "memories": memories, "n_invalid": n_invalid,

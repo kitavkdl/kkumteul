@@ -96,3 +96,45 @@ def test_prompts_avoid_banned_words_and_show_shuffled_lists():
     assert sp.options == [pool[i] for i in [7, 6, 5, 4, 3, 2, 1, 0]]
     assert li.options == [CFG.objects[i] for i in [3, 2, 1, 0]]
     assert pool[2] in sp.user and "틀렸다" in sp.user and "맞았다" in sp.user
+
+
+def test_memory_records_what_each_side_saw_even_when_scrambled():
+    """말한 쪽은 보낸 기호와 상대가 고른 것, 들은 쪽은 받은(섞인) 기호와 정답."""
+    cfg = replace(CFG, scramble=True, n_rounds=1)
+    log = play_village(cfg, LearnerFake(seed=0), make_pool(8, 0))
+    for it in log["rounds"][0]:
+        s, l = log["memories"][it["speaker"]][-1], log["memories"][it["listener"]][-1]
+        assert (s["role"], s["symbol"], s["picked"], s["object"]) == \
+            ("speak", it["sent"], it["picked"], it["object"])
+        assert (l["role"], l["symbol"], l["picked"], l["object"]) == \
+            ("listen", it["received"], it["picked"], it["object"])
+
+
+class DeafListener:
+    """건넬 때는 목록의 첫 기호, 받을 때는 사람 말."""
+
+    def ask(self, req):
+        return Reply(text=req.options[0] if req.kind == "speak" else "모르겠다")
+
+
+def test_listener_answer_outside_the_list_fails_the_meeting():
+    log = play_village(replace(CFG, n_rounds=2), DeafListener(), make_pool(8, 0))
+    its = [it for rnd in log["rounds"] for it in rnd]
+    assert all(it["invalid"] == "listener" and it["sent"] is not None
+               and it["picked"] is None and not it["ok"] for it in its)
+    assert log["n_invalid"] == len(its) and all(m == [] for m in log["memories"])
+
+
+def test_zero_memory_length_means_no_memory():
+    log = play_village(replace(CFG, memory_len=0, n_rounds=3), LearnerFake(seed=1),
+                       make_pool(8, 0))
+    assert all(m == [] for m in log["memories"])
+
+
+def test_memory_line_keeps_shape_and_pick_in_their_places():
+    pool, obj = make_pool(8, 0), CFG.objects
+    mem = [{"role": "speak", "object": 0, "symbol": 2, "picked": 1, "ok": False},
+           {"role": "listen", "object": 3, "symbol": 5, "picked": 2, "ok": False}]
+    user = speak_request(CFG, pool, 1, mem, list(range(8)), 0, "t").user
+    assert f"- 건네는 쪽: {obj[0]}를 보고 '{pool[2]}'를 건넸다 → 상대는 {obj[1]}를 골랐다. 틀렸다." in user
+    assert f"- 받는 쪽: '{pool[5]}'를 받고 {obj[2]}를 골랐다 → 상대가 본 것은 {obj[3]}였다. 틀렸다." in user
