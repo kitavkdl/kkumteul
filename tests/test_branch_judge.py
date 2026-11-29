@@ -196,3 +196,62 @@ def test_button_b_selective_distrust_needs_the_sign_of_the_real_meal_response():
     assert bj.button_b(i, n, dict.fromkeys(i, -0.06), nvc) == "가려서 불신"
     assert bj.button_b(i, n, dict.fromkeys(i, +0.06), nvc) == "가린다(방향 반대)"
     assert bj.button_b(i, n, {"B-a": -0.06, "B-b": 0.06, "C-a": 0.0, "C-b": 0.0}, nvc) == "가린다(방향 반대)"
+
+
+# ---- P23 역조화 진화 갈래(M을 D = 1 − M으로)
+def _a(vals):
+    return {f"A-{i}": v for i, v in enumerate(vals)}
+
+
+def test_anti_a_reads_mismatch_with_the_same_three_conditions():
+    flat = {"AF-0": 0.52, "AF-1": 0.51}
+    got = bj.anti_a(_a([0.60, 0.61, 0.59, 0.62, 0.60, 0.61]), flat)
+    assert got["verdict"] == "어긋나게 낸다" and got["above"] == 6 and got["pred_hit"] is False
+    low = bj.anti_a(_a([0.530, 0.531, 0.532, 0.530, 0.531, 0.532]), flat)       # 갈리지만 하한 0.55 아래
+    assert low["verdict"] == "가를 수 없음" and low["pred_hit"] is True
+    follow = bj.anti_a(_a([0.40, 0.41, 0.39, 0.42, 0.40, 0.41]), flat)          # 따르는 쪽(D가 낮다)은 통과가 아니다
+    assert follow["verdict"] == "가를 수 없음" and follow["above"] == 0
+
+
+def test_anti_listen_flips_the_sign_of_the_probe_share():
+    assert bj.anti_listen({"listen_share": -0.08, "listen_sd": 0.01}) is True
+    assert bj.anti_listen({"listen_share": +0.08, "listen_sd": 0.01}) is False   # 들어서 따르는 것은 역조화의 "들어서"가 아니다
+    assert bj.anti_listen({"listen_share": -0.04, "listen_sd": 0.01}) is False   # 크기 문턱 0.05 아래
+    assert bj.anti_listen({"listen_share": -0.08, "listen_sd": 0.05}) is False   # 판 간 sd의 2배 아래
+
+
+def test_anti_b_and_extend_follow_the_second_stage_rules():
+    heard = {f"A-{i}": i != 0 for i in range(6)}
+    assert bj.anti_b("어긋나게 낸다", heard)["verdict"] == "들어서"
+    heard["A-1"] = False
+    assert bj.anti_b("어긋나게 낸다", heard)["verdict"] == "도구 깨짐"
+    assert bj.anti_b("가를 수 없음", heard)["verdict"] == "듣지 않음"
+    t = {f"A-{i}": bj.to_d({"M": 0.46, "M_prev": 0.48, "M_fresh": 0.5, "M_settled": 0.5, "end": 500_000}) for i in range(5)}
+    t["A-5"] = bj.to_d({"M": 0.50, "M_prev": 0.48, "M_fresh": 0.5, "M_settled": 0.5, "end": 500_000})
+    assert abs(t["A-0"]["D"] - 0.54) < 1e-12 and abs(t["A-0"]["D_prev"] - 0.52) < 1e-12
+    assert bj.anti_extend("가를 수 없음", t) is True                              # 다섯에서 D가 오르는 중
+    assert bj.anti_extend("어긋나게 낸다", t) is False
+
+
+def test_convention_anti_end_to_end(tmp_path, capsys):
+    step = 90_111_957
+    for n in bj.ANTI_PLAY + bj.ANTI_FLAT:
+        d = tmp_path / n
+        d.mkdir()
+        m = 0.40 if n.startswith("A-") else 0.48
+        rows = [{"rel": r, "step": step - 500_000 + r, "M": m, "M_fresh": m, "M_settled": m, "A": 0.55, "p": 0.5,
+                 "pop": 1000, "reach": 0.8, "awake": 0.67} for r in range(10_000, 500_001, 10_000)]
+        (d / "progress.jsonl").write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+        assert bj.main(["convention-anti", str(tmp_path)]) == 3      # 안 끝난 갈래가 있으면 판정하지 않는다
+        (d / "done").write_text("")
+        share = -0.09 if n.startswith("A-") else 0.0
+        (tmp_path / f"probe-{n}.json").write_text(json.dumps({
+            "ckpt": f"ckpt_{step:012d}.npz", "seed": 7300, "steps": 2000, "warm": 200, "reps": [0] * 6, "mode": "elder-none",
+            "elder": {"listen": False, "listen_share": share, "listen_sd": 0.01, "M": 0.41, "M_perm": 0.41 - share,
+                      "constancy": 0.6, "fixed": False, "reach": 0.8, "reach_perm": 0.8}}))
+    out = tmp_path / "judge.json"
+    assert bj.main(["convention-anti", str(tmp_path), "--json", str(out)]) == 0
+    j = json.loads(out.read_text())
+    assert j["a"]["verdict"] == "어긋나게 낸다" and abs(j["a"]["play_mean"] - 0.60) < 1e-9
+    assert j["b"]["verdict"] == "들어서" and j["b"]["yes"] == 6 and j["extend"] is False
+

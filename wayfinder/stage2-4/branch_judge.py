@@ -3,6 +3,7 @@
     python wayfinder/stage2-4/branch_judge.py button runs/button-evo
     python wayfinder/stage2-4/branch_judge.py convention runs/convention
     python wayfinder/stage2-4/branch_judge.py convention2 runs/convention2
+    python wayfinder/stage2-4/branch_judge.py convention-anti runs/convention-anti
 
 button     P37 둘째 계단. 갈래 B-a·C-a·B-b·C-b의 `probe-<갈래>.json`(button_probe)과
            `miracle-<갈래>.json`(miracle_probe)을 읽어 가) 끌림이 줄었나 나) 가려서 불신하나 다) 값(서술).
@@ -10,8 +11,9 @@ convention P20 관습 첫 계단. 갈래 K-0..K-7·F-0·F-1의 `progress.jsonl`�
            연장 규칙, 그리고 있으면 `probe-<갈래>.json`의 길(L·G·P·none).
 convention2 P20 관습 둘째 계단. 갈래 E-0..E-5·EF-0·EF-1의 `progress.jsonl`에서 가) 따르게 되나(M),
            `probe-<갈래>.json`(convention.py probe --elder)에서 나) 들어서인가, 다) 갓 뒤집힌 지역(서술), 연장 규칙.
+convention-anti P23 역조화 진화 갈래. 갈래 A-0..A-5·AF-0·AF-1 — 둘째 계단 판정에서 M을 어긋남 D = 1 − M으로 바꾼 것.
 
-기준은 `sessions/develop/kkumteul-communication.md`의 세 설계 절에 적힌 것이고 여기서 숫자를 바꾸지 않는다.
+기준은 `sessions/develop/kkumteul-communication.md`의 설계 절들에 적힌 것이고 여기서 숫자를 바꾸지 않는다.
 설계 글이 한 군데 두 갈래로 읽힌다: button 가)의 "둘 다 양이면 늘었다" — 여기서는 "줄었다"와 같은 잣대
 (두 짝 모두 양이고 크기 > 판 간 sd의 2배)로 읽는다.
 """
@@ -35,6 +37,10 @@ FOLLOW_CLEAR = 0.75        # 둘째 계단 가) 서술: "뚜렷이 따른다"
 PRED_M = (0.60, 0.85)      # 둘째 계단: 실행 전에 적은 예측 구간(놀이 여섯의 평균 M)
 CONV2_PLAY = [f"E-{i}" for i in range(6)]
 CONV2_FLAT = ["EF-0", "EF-1"]
+ANTI_PLAY = [f"A-{i}" for i in range(6)]
+ANTI_FLAT = ["AF-0", "AF-1"]
+PRED_D = (0.51, 0.55)      # 역조화: 띄우기 전에 적은 예측 구간(놀이 여섯의 평균 D)
+LISTEN_MIN = 0.05          # 탐침 keep − perm의 크기 문턱(convention.py의 값과 같다)
 PROBE2 = {"seed": 7300, "steps": 2000, "warm": 200, "reps": 6}   # 둘째 계단 나): 설계 글에 적힌 탐침
 
 
@@ -282,9 +288,10 @@ def probe_ok(probe: dict, step) -> bool:
             and len(probe.get("reps", [])) == PROBE2["reps"] and probe.get("mode") == "elder-none" and "elder" in probe)
 
 
-def convention2_missing(dir: Path) -> list:
+def convention2_missing(dir: Path, names=None) -> list:
     """판정하려면 갈래 여덟이 모두 끝나 있어야 한다(도는 중의 꼬리·대조 하나로 판정하지 않는다). 모자란 갈래 이름."""
-    return [n for n in CONV2_PLAY + CONV2_FLAT if not ((dir / n / "done").exists() and (dir / n / "progress.jsonl").exists())]
+    names = CONV2_PLAY + CONV2_FLAT if names is None else names
+    return [n for n in names if not ((dir / n / "done").exists() and (dir / n / "progress.jsonl").exists())]
 
 
 def cmd_convention2(a) -> int:
@@ -341,15 +348,99 @@ def cmd_convention2(a) -> int:
     return 0
 
 
+# ---------- P23 역조화 진화 갈래(둘째 계단 판정에서 M을 D = 1 − M으로) ----------
+def to_d(t: dict) -> dict:
+    """tail_means2의 M 칸들에 어긋남 D = 1 − M 칸을 더한다."""
+    return {**t, **{"D" + k[1:]: 1.0 - t[k] for k in ("M", "M_fresh", "M_settled", "M_prev")}}
+
+
+def anti_a(play: dict, flat: dict) -> dict:
+    """play·flat: 갈래 이름 → 끝 10만 스텝 D 평균. 둘째 계단 가)와 같은 셈(2 sd · 여섯 가운데 다섯 · 평균 하한 0.55)."""
+    g = convention2_a(play, flat)
+    g["pred_hit"] = bool(PRED_D[0] <= g["play_mean"] <= PRED_D[1])
+    g["verdict"] = "어긋나게 낸다" if g["verdict"] == "따른다" else "가를 수 없음"
+    return g
+
+
+def anti_listen(e: dict) -> bool:
+    """탐침(elder_listen)의 keep − perm은 M으로 적혀 있다. D의 keep − perm = −(M의 keep − perm)이 문턱을 넘는가."""
+    return bool(-e["listen_share"] >= LISTEN_MIN and -e["listen_share"] > 2.0 * e["listen_sd"])
+
+
+def anti_b(a_verdict: str, heard: dict, n_play: int = 6, fixed: dict | None = None) -> dict:
+    """둘째 계단 나)와 같은 셈. 가)가 "어긋나게 낸다"인데 통과하지 못하면 "도구 깨짐"."""
+    g = convention2_b("따른다" if a_verdict == "어긋나게 낸다" else a_verdict, heard, n_play, fixed)
+    g.pop("open_third")
+    return g
+
+
+def anti_extend(a_verdict: str, tails: dict) -> bool:
+    """연장 규칙: 50만의 첫 판정에서 가)가 아닌데 놀이 갈래 다섯 이상에서 끝 10만 평균 D > 그 앞 10만 평균."""
+    return convention2_extend("따른다" if a_verdict == "어긋나게 낸다" else a_verdict,
+                              {n: {"M": t["D"], "M_prev": t["D_prev"], "end": t["end"]} for n, t in tails.items()})
+
+
+def cmd_convention_anti(a) -> int:
+    miss = convention2_missing(a.dir, ANTI_PLAY + ANTI_FLAT)
+    if miss:
+        print(f"아직 판정하지 않는다 — 안 끝난 갈래: {', '.join(miss)}", file=sys.stderr)
+        return 3
+    tails = {n: to_d(tail_means2(read_rows(a.dir / n / "progress.jsonl"))) for n in ANTI_PLAY + ANTI_FLAT}
+    play = {n: tails[n] for n in ANTI_PLAY}
+    flat = {n: tails[n] for n in ANTI_FLAT}
+    if len({t["end"] for t in tails.values()}) != 1:
+        print(f"갈래마다 끝 스텝이 다르다: { {n: t['end'] for n, t in tails.items()} }", file=sys.stderr)
+        return 3
+    for n, t in tails.items():
+        print(f"   {n}: rel {t['end']:>7} D {t['D']:.3f} (앞 10만 {t['D_prev']:.3f}) 갓 뒤집힘 {t['D_fresh']:.3f} · "
+              f"그 밖 {t['D_settled']:.3f} · A {t['A']:.3f} p {t['p']:.3f} 개체 {t['pop']:.0f} · reach {t['reach']:.3f} · "
+              f"깬 보통 개체 몫 {t['awake']:.3f}")
+    ga = anti_a({n: t["D"] for n, t in play.items()}, {n: t["D"] for n, t in flat.items()})
+    print(f"가) 놀이 D {ga['play_mean']:.3f} − 대조 {ga['flat_mean']:.3f} = {ga['diff']:+.3f}, 놀이 갈래 간 sd {ga['sd']:.3f} "
+          f"({ratio(ga['diff'], ga['sd']):.1f}배), 두 대조보다 높은 갈래 {ga['above']}/{len(play)}(필요 {ga['need']}), "
+          f"평균 하한 {FOLLOW_MIN}, 예측 구간 {PRED_D[0]}~{PRED_D[1]} {'맞음' if ga['pred_hit'] else '빗나감'} → {ga['verdict']}")
+    probes = {}
+    for n in tails:
+        pj = a.dir / f"probe-{n}.json"
+        if not pj.exists():
+            continue
+        pr = json.loads(pj.read_text())
+        if not probe_ok(pr, tails[n]["step"]):
+            print(f"나) {n}: 탐침 json이 설계와 다르게 잰 것이라 안 쓴다(체크포인트 {pr.get('ckpt')} · 씨앗 {pr.get('seed')} · "
+                  f"{pr.get('steps')}스텝 · {len(pr.get('reps', []))}판 · {pr.get('mode')})", file=sys.stderr)
+            continue
+        probes[n] = e = {**pr["elder"], "listen_anti": anti_listen(pr["elder"])}
+        print(f"나) {n}: D keep {1 - e['M']:.3f} · perm {1 - e['M_perm']:.3f} · keep − perm {-e['listen_share']:+.3f} ± "
+              f"{e['listen_sd']:.3f} → {'들어서' if e['listen_anti'] else '듣지 않음'} · 한결같음 {e['constancy']:.3f}"
+              f"{' (굳은 부호)' if e['fixed'] else ''} · reach keep {e['reach']:.3f} perm {e['reach_perm']:.3f}")
+    gb = anti_b(ga["verdict"], {n: e["listen_anti"] for n, e in probes.items() if n in play}, len(play),
+                {n: e["fixed"] for n, e in probes.items() if n in play})
+    print(f"나) 놀이 갈래 {gb['yes']}/{gb['n']} 들어서(필요 {gb['need']}) · 굳은 부호 {gb['fixed']} → {gb['verdict']}")
+    fresh = float(np.mean([t["D_fresh"] for t in play.values()]))
+    settled = float(np.mean([t["D_settled"] for t in play.values()]))
+    print(f"다) 놀이 갈래 평균 D: 갓 뒤집힘 {fresh:.3f} · 그 밖 {settled:.3f} (차 {fresh - settled:+.3f})")
+    rk = lambda g, k: float(np.mean([t[k] for t in g.values()]))  # noqa: E731
+    print(f"보조(서술): reach 놀이 {rk(play, 'reach'):.3f} · 대조 {rk(flat, 'reach'):.3f} / 깬 보통 개체 몫 놀이 "
+          f"{rk(play, 'awake'):.3f} · 대조 {rk(flat, 'awake'):.3f} — 놀이 쪽이 뚜렷이 낮으면 터줏대감을 피하거나 자는 길")
+    ext = anti_extend(ga["verdict"], play)
+    print(f"연장 규칙: {'연장한다' if ext else '해당 없음'}")
+    if a.json:
+        a.json.write_text(json.dumps({"tails": tails, "a": ga, "b": gb, "probes": probes,
+                                      "c": {"D_fresh": fresh, "D_settled": settled}, "extend": ext},
+                                     ensure_ascii=False, indent=1))
+    return 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for name in ("button", "convention", "convention2"):
+    for name in ("button", "convention", "convention2", "convention-anti"):
         p = sub.add_parser(name)
         p.add_argument("dir", type=Path)
         p.add_argument("--json", type=Path)
     a = ap.parse_args(argv)
-    return {"button": cmd_button, "convention": cmd_convention, "convention2": cmd_convention2}[a.cmd](a)
+    return {"button": cmd_button, "convention": cmd_convention, "convention2": cmd_convention2,
+            "convention-anti": cmd_convention_anti}[a.cmd](a)
 
 
 if __name__ == "__main__":
