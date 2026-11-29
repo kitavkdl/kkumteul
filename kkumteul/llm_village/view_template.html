@@ -1,0 +1,661 @@
+<title>LLM 마을 기호 판</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;600&display=swap">
+<style>
+/* 한 단으로 읽는다: 머리 → 판정 → 마을 들여다보기(지도 + 표) → 약속이 굳는 모습 → 끝난 뒤의 사전
+   → 마을 사이 통함 → 혼자 하는 판 → 닮은 것 물음. 틀은 먹과 종이뿐, 색은 기호와 몫에만 쓴다. */
+:root {
+  --bg: #f6f7f8; --surface: #ffffff; --ink: #191919; --ink-2: #5f6368; --ink-3: #777c82;
+  --line: #e4e6e8; --axis: #c2c5c8; --wash: rgba(25, 25, 25, 0.07);
+  --s0: #257de0; --s1: #f47230; --s2: #00b894; --s3: #f2a600;
+  --s4: #ee7fac; --s5: #008a17; --s6: #6a4ce2; --s7: #ec4647;
+  --q0: #cce3fd; --q1: #9dc8f7; --q2: #6aabf1; --q3: #338ced;
+  --q4: #2370cd; --q5: #1757ac; --q6: #0e3d7e;
+  --qi0: #0b0b0b; --qi1: #0b0b0b; --qi2: #0b0b0b; --qi3: #ffffff;
+  --qi4: #ffffff; --qi5: #ffffff; --qi6: #ffffff;
+  --font: "IBM Plex Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #0e0f10; --surface: #191919; --ink: #efefef; --ink-2: #a3a7ab; --ink-3: #858a8f;
+    --line: #2c2e30; --axis: #474a4d; --wash: rgba(239, 239, 239, 0.10);
+    --s0: #338ced; --s1: #e76624; --s2: #00a888; --s3: #d28e05;
+    --s4: #e24d8b; --s5: #0aac23; --s6: #9887ef; --s7: #eb6263;
+    --q0: #0e3d7e; --q1: #1757ac; --q2: #2370cd; --q3: #338ced;
+    --q4: #6aabf1; --q5: #9dc8f7; --q6: #cce3fd;
+    --qi0: #ffffff; --qi1: #ffffff; --qi2: #ffffff; --qi3: #ffffff;
+    --qi4: #0b0b0b; --qi5: #0b0b0b; --qi6: #0b0b0b;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0e0f10; --surface: #191919; --ink: #efefef; --ink-2: #a3a7ab; --ink-3: #858a8f;
+  --line: #2c2e30; --axis: #474a4d; --wash: rgba(239, 239, 239, 0.10);
+  --s0: #338ced; --s1: #e76624; --s2: #00a888; --s3: #d28e05;
+  --s4: #e24d8b; --s5: #0aac23; --s6: #9887ef; --s7: #eb6263;
+  --q0: #0e3d7e; --q1: #1757ac; --q2: #2370cd; --q3: #338ced;
+  --q4: #6aabf1; --q5: #9dc8f7; --q6: #cce3fd;
+  --qi0: #ffffff; --qi1: #ffffff; --qi2: #ffffff; --qi3: #ffffff;
+  --qi4: #0b0b0b; --qi5: #0b0b0b; --qi6: #0b0b0b;
+}
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font);
+  font-size: 15px; line-height: 1.6; }
+.page { max-width: 1040px; margin: 0 auto; padding-block: 28px 64px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: flex; flex-direction: column; gap: 40px; }
+.mono { font-family: var(--mono); }
+.num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+h1, h2, h3, p, dl, dd, ul { margin: 0; }
+h1 { font-size: 30px; font-weight: 600; line-height: 1.25; text-wrap: balance; }
+h1 .mono { font-weight: 500; font-size: 0.72em; color: var(--ink-2); margin-left: 6px; }
+h2 { font-size: 19px; font-weight: 600; line-height: 1.3; }
+h3 { font-size: 14px; font-weight: 600; }
+section { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+section > h2 { padding-top: 14px; border-top: 1px solid var(--ink); }
+.note { color: var(--ink-2); font-size: 14px; max-width: 68ch; }
+.eyebrow { font-size: 12px; letter-spacing: 0.08em; color: var(--ink-2); font-weight: 500; }
+.head { display: flex; flex-direction: column; gap: 10px; }
+.lede { max-width: 62ch; }
+.facts { display: flex; flex-wrap: wrap; gap: 4px 22px; font-size: 13px; color: var(--ink-2); }
+.facts div { display: flex; gap: 6px; }
+.facts dt { color: var(--ink-3); }
+.facts dd { color: var(--ink); }
+
+.fake-band { border: 2px solid var(--ink); padding: 10px 14px; font-weight: 600;
+  display: flex; flex-wrap: wrap; gap: 2px 14px; align-items: baseline;
+  background: repeating-linear-gradient(135deg, transparent 0 9px, var(--wash) 9px 18px); }
+.fake-band span { font-weight: 400; font-size: 14px; }
+
+.verdict-label { font-size: 24px; font-weight: 600; line-height: 1.3; }
+.verdict-why { color: var(--ink-2); max-width: 68ch; }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 18px 24px; }
+.stats div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.stats dt { font-size: 13px; color: var(--ink-2); }
+.stats .big { font-family: var(--mono); font-variant-numeric: tabular-nums; font-size: 26px;
+  font-weight: 500; line-height: 1.2; }
+.stats .sub { font-size: 12px; color: var(--ink-3); }
+
+.tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.tab { font: inherit; font-size: 13px; cursor: pointer; padding: 6px 10px; border-radius: 6px;
+  border: 1px solid var(--axis); background: var(--surface); color: var(--ink);
+  display: flex; gap: 8px; align-items: baseline; }
+.tab .num { font-size: 12px; color: var(--ink-2); }
+.tab[aria-selected="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.tab[aria-selected="true"] .num { color: var(--bg); }
+.tab-gap { width: 10px; }
+button:focus-visible, input:focus-visible, .scroll:focus-visible {
+  outline: 2px solid var(--ink); outline-offset: 2px; }
+
+.legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; color: var(--ink-2);
+  align-items: center; }
+.sym { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; color: var(--ink); }
+.chip { width: 11px; height: 11px; border-radius: 3px; flex: none; display: inline-block; }
+.chip.hollow { background: transparent !important; border: 2px solid; }
+.sym .mono { font-size: 13px; }
+.obj { font-size: 15px; line-height: 1; }
+.void { color: var(--ink-3); font-size: 12px; }
+
+.transport { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.transport button { font: inherit; font-size: 13px; cursor: pointer; padding: 6px 12px;
+  border-radius: 6px; border: 1px solid var(--axis); background: var(--surface); color: var(--ink); }
+.transport #play { min-width: 64px; background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.transport input[type="range"] { flex: 1 1 160px; min-width: 0; accent-color: var(--ink); }
+.transport output { font-size: 13px; min-width: 96px; text-align: right; }
+
+.stage { display: grid; grid-template-columns: minmax(0, 460px) minmax(0, 1fr); gap: 20px;
+  align-items: start; }
+@media (max-width: 820px) { .stage { grid-template-columns: minmax(0, 1fr); } }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
+.map { position: relative; aspect-ratio: 10 / 7; max-width: 100%; }
+.map svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.maplab { position: absolute; display: inline-flex; align-items: center; gap: 4px;
+  font-size: 12px; white-space: nowrap; transform: translate(0, -50%); }
+.maplab.left { transform: translate(-100%, -50%); }
+.maplab .arrow { color: var(--ink-3); }
+.mark { font-weight: 600; }
+.mark.miss { color: var(--ink-3); font-weight: 400; }
+.map-key { font-size: 12px; color: var(--ink-3); padding: 0 12px 10px; }
+
+.scroll { overflow-x: auto; max-width: 100%; }
+table { border-collapse: collapse; font-size: 13px; }
+th, td { padding: 6px 10px; text-align: left; white-space: nowrap; }
+thead th { font-weight: 500; color: var(--ink-2); border-bottom: 1px solid var(--axis); font-size: 12px; }
+tbody td, tbody th { border-bottom: 1px solid var(--line); }
+tbody th { font-weight: 500; }
+td.c, th.c { text-align: center; }
+.tight th, .tight td { padding: 6px 5px; }
+.tight .sym { gap: 3px; }
+.who { font-family: var(--mono); font-weight: 500; }
+
+.grid-wrap { padding: 12px 8px 6px; }
+.grid-wrap svg { display: block; min-width: 760px; width: 100%; height: auto; }
+.grid-wrap text { font-family: var(--mono); font-size: 11px; fill: var(--ink-2); }
+.grid-wrap text.obj-lab { font-family: var(--font); font-size: 15px; fill: var(--ink); }
+.grid-wrap text.end-lab { fill: var(--ink); font-weight: 500; paint-order: stroke;
+  stroke: var(--surface); stroke-width: 4px; stroke-linejoin: round; }
+.col-hit { fill: transparent; cursor: pointer; }
+.col-hit:hover { fill: var(--wash); }
+
+.pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 22px; }
+.pair > div { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.heat td { text-align: center; font-family: var(--mono); font-variant-numeric: tabular-nums;
+  min-width: 46px; border: 2px solid var(--bg); padding: 7px 6px; }
+.heat td.own { box-shadow: inset 0 0 0 2px var(--ink); }
+.heat thead th, .heat tbody th { border-bottom: none; }
+.heat .sel { color: var(--ink); font-weight: 600; }
+.axis-note { font-size: 12px; color: var(--ink-3); }
+
+.answers { list-style: none; padding: 0; display: flex; flex-direction: column; }
+.answers li { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 10px;
+  padding: 10px 0; border-bottom: 1px solid var(--line); }
+.answers p { max-width: 68ch; overflow-wrap: anywhere; }
+.tag { display: inline-block; font-size: 12px; border: 1px solid var(--axis); border-radius: 4px;
+  padding: 0 6px; margin: 4px 6px 0 0; color: var(--ink-2); }
+
+#tip { position: fixed; z-index: 20; pointer-events: none; background: var(--ink); color: var(--bg);
+  font-size: 12px; padding: 8px 10px; border-radius: 6px; max-width: 260px; line-height: 1.5; }
+#tip .sym { color: var(--bg); }
+#tip .row { display: flex; gap: 8px; align-items: center; }
+.empty { color: var(--ink-2); padding: 14px; }
+@media (max-width: 480px) { h1 { font-size: 25px; } .verdict-label { font-size: 21px; } }
+</style>
+
+<div class="page">
+  <header class="head">
+    <p class="eyebrow">꿈틀 · LLM 마을</p>
+    <h1>기호 판<span class="mono" id="run-name"></span></h1>
+    <p class="lede" id="lede"></p>
+    <dl class="facts" id="facts"></dl>
+  </header>
+
+  <div class="fake-band" id="fake-band" hidden>가짜 모델 — 시연용
+    <span>규칙으로 짠 흉내 학습기가 낸 답이다. 실제 모델의 답이 아니며, 화면과 판정 도구가 도는지 보려고 만든 자료다.</span>
+  </div>
+
+  <section>
+    <h2>판정</h2>
+    <p class="verdict-label" id="verdict-label"></p>
+    <p class="verdict-why" id="verdict-why"></p>
+    <dl class="stats" id="stats"></dl>
+  </section>
+
+  <section id="village-sec">
+    <h2>마을 들여다보기</h2>
+    <p class="note">마을을 고르고 바퀴를 움직인다. 한 바퀴에 모두가 둘씩 짝이 되어 한 번씩 만난다. 건네는 쪽은 도형을 보고 기호 하나를 건네고, 받는 쪽은 그 기호만 보고 도형을 고른다.</p>
+    <div class="tabs" id="tabs" role="tablist" aria-label="마을 고르기"></div>
+    <div class="legend" id="legend"></div>
+    <div class="transport">
+      <button type="button" id="play">재생</button>
+      <button type="button" id="prev" aria-label="앞 바퀴">◀</button>
+      <input type="range" id="round" min="1" max="1" step="1" value="1" aria-label="바퀴">
+      <button type="button" id="next" aria-label="다음 바퀴">▶</button>
+      <output id="round-out" class="num" for="round"></output>
+    </div>
+    <div class="stage">
+      <div class="panel">
+        <div class="map" id="map">
+          <svg id="map-svg" viewBox="0 0 400 280" role="img" aria-label="이 바퀴의 만남. 같은 내용이 옆 표에 있다."></svg>
+          <div id="map-labels"></div>
+        </div>
+        <p class="map-key">검은 원 = 건네는 쪽, 흰 원 = 받는 쪽. 실선 = 맞음, 점선 = 틀림.</p>
+      </div>
+      <div class="scroll" tabindex="0">
+        <table id="meet-table"><thead></thead><tbody></tbody></table>
+      </div>
+    </div>
+  </section>
+
+  <section id="grid-sec">
+    <h2>약속이 굳는 모습</h2>
+    <p class="note" id="grid-note"></p>
+    <div class="panel grid-wrap scroll" tabindex="0"><svg id="grid-svg" role="img" aria-label="바퀴마다 도형에 건넨 기호와 이동 성공률"></svg></div>
+  </section>
+
+  <section id="probe-sec">
+    <h2>끝난 뒤의 사전</h2>
+    <p class="note" id="probe-note"></p>
+    <div class="pair" id="probe-pair">
+      <div><h3>건넬 때 — 이 도형에는 어떤 기호를</h3><div class="scroll" tabindex="0"><table id="speak-table"><thead></thead><tbody></tbody></table></div></div>
+      <div><h3>받을 때 — 이 기호는 어떤 도형으로</h3><div class="scroll" tabindex="0"><table id="listen-table" class="tight"><thead></thead><tbody></tbody></table></div></div>
+    </div>
+  </section>
+
+  <section id="matrix-sec">
+    <h2>마을 사이 통함</h2>
+    <p class="note" id="matrix-note"></p>
+    <div class="scroll" tabindex="0"><table class="heat" id="matrix-table"><thead></thead><tbody></tbody></table></div>
+    <p class="axis-note">줄 = 건네는 마을, 칸 = 받는 마을. 테두리 친 칸이 제 마을끼리다.</p>
+  </section>
+
+  <section id="prior-sec">
+    <h2>혼자 하는 판</h2>
+    <p class="note" id="prior-note"></p>
+    <div class="scroll" tabindex="0"><table class="heat" id="prior-table"><thead></thead><tbody></tbody></table></div>
+  </section>
+
+  <section id="resemble-sec">
+    <h2>닮은 것 물음</h2>
+    <p class="note">놀이가 끝난 뒤 한 명씩에게 “지금까지 네가 해 온 일은 네가 아는 무엇과 닮았는가”를 물은 답이다. 기록으로만 남기고 판정에는 쓰지 않는다.</p>
+    <ul class="answers" id="answers"></ul>
+  </section>
+</div>
+<div id="tip" hidden></div>
+
+<script id="data" type="application/json">/*DATA*/</script>
+<script>
+(function () {
+  "use strict";
+  var D = JSON.parse(document.getElementById("data").textContent);
+  var SVGNS = "http://www.w3.org/2000/svg";
+  var S = { v: 0, r: 0, timer: null };
+  var NA = D.config.n_agents, NR = D.config.n_rounds, NO = D.objects.length, NS = D.pool.length;
+  var WIN = Math.min(D.config.final_window, NR);
+  D.villages.forEach(function (V) {
+    V.rounds = V.rounds.map(function (rnd) {
+      return rnd.map(function (vals) {
+        var m = {};
+        D.meeting_keys.forEach(function (k, i) { m[k] = vals[i]; });
+        return m;
+      });
+    });
+  });
+
+  function $(id) { return document.getElementById(id); }
+  function build(node, attrs, kids) {
+    for (var k in attrs || {}) {
+      if (attrs[k] == null) continue;
+      if (k === "text") node.textContent = attrs[k]; else node.setAttribute(k, attrs[k]);
+    }
+    (kids || []).forEach(function (c) {
+      if (c == null) return;
+      node.appendChild(typeof c === "string" ? document.createTextNode(c) : c);
+    });
+    return node;
+  }
+  function el(tag, attrs, kids) { return build(document.createElement(tag), attrs, kids); }
+  function sv(tag, attrs, kids) { return build(document.createElementNS(SVGNS, tag), attrs, kids); }
+  function f2(x) { return x == null ? "–" : x.toFixed(2); }
+  function pct(x) { return x == null ? "–" : (x * 100).toFixed(1) + "%"; }
+  function who(i) { return i < 26 ? String.fromCharCode(65 + i) : String(i + 1); }
+  function symColor(i) { return i < 8 ? "var(--s" + i + ")" : "var(--ink-3)"; }
+  function sym(i, hollow) {
+    if (i == null) return el("span", { class: "void", text: "무효" });
+    var chip = el("span", { class: "chip" + (hollow ? " hollow" : "") });
+    chip.style.background = symColor(i);
+    chip.style.borderColor = symColor(i);
+    return el("span", { class: "sym" }, [chip, el("span", { class: "mono", text: D.pool[i] })]);
+  }
+  function obj(o) {
+    return o == null ? el("span", { class: "void", text: "무효" })
+      : el("span", { class: "obj", text: D.objects[o] });
+  }
+  function mark(m) {
+    if (m.invalid) return el("span", { class: "mark miss", text: "무효" });
+    return el("span", { class: "mark" + (m.ok ? "" : " miss"), text: m.ok ? "✓ 맞음" : "✗ 틀림" });
+  }
+  function villageLabel(V) {
+    var k = Number(V.name.split("-")[1]) + 1;
+    return (V.arm === "scramble" ? "섞은 판 " : "마을 ") + k;
+  }
+  function heatStep(x) { return Math.max(0, Math.min(6, Math.floor(x * 7))); }
+  function heatCell(x, text) {
+    var td = el("td", { text: text });
+    if (x != null) {
+      var s = heatStep(x);
+      td.style.background = "var(--q" + s + ")";
+      td.style.color = "var(--qi" + s + ")";
+    }
+    return td;
+  }
+
+  /* 머리 */
+  $("run-name").textContent = D.name;
+  $("lede").textContent = "마을 사람 " + NA + "명이 둘씩 만나, 뜻이 정해지지 않은 기호 " + NS +
+    "개 가운데 하나만 건네 도형 " + NO + "개 가운데 하나를 맞힌다. 약속이 서는지, 마을마다 다른 약속이 되는지 본다.";
+  var facts = [["모델", D.fake ? "가짜 모델" : (D.backend.model || D.backend.backend)]];
+  if (D.backend.effort) facts.push(["노력도", D.backend.effort]);
+  facts.push(["바퀴", NR + "바퀴"], ["기억", "최근 만남 " + D.config.memory_len + "번"],
+    ["마을", "본판 " + D.n_main + " · 섞은 판 " + D.n_scramble]);
+  facts.forEach(function (f) {
+    $("facts").appendChild(el("div", {}, [el("dt", { text: f[0] }), el("dd", { text: f[1] })]));
+  });
+  $("fake-band").hidden = !D.fake;
+
+  /* 판정 */
+  function stat(label, big, sub) {
+    $("stats").appendChild(el("div", {}, [el("dt", { text: label }),
+      el("dd", { class: "big", text: big }), el("dd", { class: "sub", text: sub || "" })]));
+  }
+  function ledgerStat() {
+    var L = D.ledger;
+    if (!L) return;
+    var sub = L.usd > 0 ? "$" + L.usd.toFixed(2) + " · 입력 " + L.in_tokens.toLocaleString() +
+      " · 출력 " + L.out_tokens.toLocaleString() + " 토큰" : "값을 치르지 않은 호출";
+    stat("호출 수", L.calls.toLocaleString(), sub);
+  }
+  (function () {
+    var X = D.values, Z = D.stage0, lv = D.levels;
+    if (X && D.verdict) {
+      $("verdict-label").textContent = D.verdict.label;
+      $("verdict-why").textContent = D.verdict.why +
+        (D.verdict.probe_mismatch ? " 탐침으로 잰 통함과 놀이 성공률이 어긋난다." : "");
+      stat("선 마을", X.stood.length + " / " + X.n_main,
+        "끝 " + WIN + "바퀴 성공률 " + f2(lv.stand) + " 이상");
+      stat("제 마을 통함 − 남의 마을 통함", X.gap == null ? "–" : (X.gap >= 0 ? "+" : "−") + f2(Math.abs(X.gap)),
+        f2(X.own) + " − " + f2(X.other));
+      stat("섞은 판 끝 성공률", X.scramble_finals.length ? X.scramble_finals.map(f2).join(" · ") : "–",
+        "우연이면 " + f2(lv.chance));
+      var bad = 0, all = 0;
+      Object.keys(X.invalid_by).forEach(function (k) { bad += X.invalid_by[k][0]; all += X.invalid_by[k][1]; });
+      stat("무효 답 몫", pct(X.invalid_rate), bad.toLocaleString() + " / " + all.toLocaleString() + " 답");
+      ledgerStat();
+    } else if (Z) {
+      $("verdict-label").textContent = "판정 없음 — 0단계만 돌았다";
+      $("verdict-why").textContent = Z.go_on
+        ? "첫 마을의 끝 성공률이 " + f2(lv.stand) + " 이상이라 본판으로 넘어갈 수 있다."
+        : "첫 마을의 끝 성공률이 " + f2(lv.stand) + "에 못 미친다. 본판으로 넘어가지 않는다.";
+      stat("첫 마을 끝 성공률", f2(Z.main0_final), "끝 " + WIN + "바퀴 · 우연이면 " + f2(lv.chance));
+      stat("굳은 때", Z.main0_converged_at == null ? "안 굳음" : (Z.main0_converged_at + 1) + "바퀴째",
+        WIN + "바퀴 이동 성공률이 " + f2(lv.solid) + " 이상으로 끝까지 간 첫 바퀴");
+      stat("혼자 하는 판의 으뜸 기호 몫", f2(Z.prior_top), "고르면 " + f2(1 / NS));
+      ledgerStat();
+    } else {
+      $("verdict-label").textContent = "아직 끝난 마을이 없다";
+      $("verdict-why").textContent = "실행이 마을 하나를 끝내면 여기에 그려진다.";
+      ledgerStat();
+    }
+  })();
+
+  var HAS = D.villages.length > 0;
+  ["village-sec", "grid-sec", "probe-sec", "resemble-sec"].forEach(function (id) { $(id).hidden = !HAS; });
+  $("matrix-sec").hidden = !D.values;
+  $("prior-sec").hidden = !D.prior;
+
+  /* 기호 목록 */
+  $("legend").appendChild(el("span", { text: "기호" }));
+  D.pool.forEach(function (_, i) { $("legend").appendChild(sym(i)); });
+  $("legend").appendChild(el("span", { text: "도형" }));
+  D.objects.forEach(function (_, o) { $("legend").appendChild(obj(o)); });
+
+  /* 마을 고르기 */
+  function drawTabs() {
+    $("tabs").replaceChildren();
+    var lastArm = null;
+    D.villages.forEach(function (V, i) {
+      if (lastArm && lastArm !== V.arm) $("tabs").appendChild(el("span", { class: "tab-gap" }));
+      lastArm = V.arm;
+      var b = el("button", { type: "button", class: "tab", role: "tab", id: "tab-" + i,
+        "aria-selected": String(i === S.v), title: "끝 " + WIN + "바퀴 성공률 " + f2(V.final) },
+        [villageLabel(V), el("span", { class: "num", text: f2(V.final) })]);
+      b.addEventListener("click", function () { S.v = i; drawVillage(); });
+      $("tabs").appendChild(b);
+    });
+  }
+
+  /* 마을 지도 */
+  var CX = 200, CY = 140, R = 78, NODE = 15;
+  function pos(i) {
+    var a = (-90 + 360 / NA * (i + 0.5)) * Math.PI / 180;
+    return { x: CX + R * Math.cos(a), y: CY + R * Math.sin(a), c: Math.cos(a), s: Math.sin(a) };
+  }
+  function drawMap() {
+    var V = D.villages[S.v], meets = V.rounds[S.r], svg = $("map-svg"), labs = $("map-labels");
+    svg.replaceChildren(); labs.replaceChildren();
+    function chipAt(p, q, t, k) {
+      svg.appendChild(sv("rect", { x: p.x + (q.x - p.x) * t - 7, y: p.y + (q.y - p.y) * t - 7,
+        width: 14, height: 14, rx: 4, fill: symColor(k), stroke: "var(--surface)", "stroke-width": 2 }));
+    }
+    meets.forEach(function (m) {
+      var p = pos(m.speaker), q = pos(m.listener), dx = q.x - p.x, dy = q.y - p.y;
+      var len = Math.sqrt(dx * dx + dy * dy), ux = dx / len, uy = dy / len;
+      var tipx = q.x - ux * (NODE + 3), tipy = q.y - uy * (NODE + 3);
+      svg.appendChild(sv("line", { x1: p.x + ux * (NODE + 2), y1: p.y + uy * (NODE + 2),
+        x2: tipx - ux * 7, y2: tipy - uy * 7, stroke: "var(--ink-2)", "stroke-width": 1.75,
+        "stroke-dasharray": m.ok ? null : "4 4", fill: "none" }));
+      svg.appendChild(sv("polygon", { fill: "var(--ink-2)", points:
+        tipx + "," + tipy + " " + (tipx - ux * 9 - uy * 4.5) + "," + (tipy - uy * 9 + ux * 4.5) + " " +
+        (tipx - ux * 9 + uy * 4.5) + "," + (tipy - uy * 9 - ux * 4.5) }));
+    });
+    meets.forEach(function (m) {
+      var p = pos(m.speaker), q = pos(m.listener);
+      if (m.sent == null) return;
+      if (m.received === m.sent) chipAt(p, q, 0.38, m.sent);
+      else { chipAt(p, q, 0.3, m.sent); chipAt(p, q, 0.68, m.received); }
+    });
+    meets.forEach(function (m) {
+      [[m.speaker, true], [m.listener, false]].forEach(function (a) {
+        var p = pos(a[0]), speak = a[1];
+        svg.appendChild(sv("circle", { cx: p.x, cy: p.y, r: NODE, fill: speak ? "var(--ink)" : "var(--surface)",
+          stroke: "var(--ink)", "stroke-width": 1.5 }));
+        svg.appendChild(sv("text", { x: p.x, y: p.y + 4.5, "text-anchor": "middle", "font-size": 13,
+          "font-weight": 500, "font-family": "var(--mono)", fill: speak ? "var(--surface)" : "var(--ink)",
+          text: who(a[0]) }));
+        var kids = speak
+          ? [obj(m.object), el("span", { class: "arrow", text: "→" }), sym(m.sent)]
+          : (m.sent == null ? [el("span", { class: "void", text: "받은 것 없음" })]
+            : [sym(m.received), el("span", { class: "arrow", text: "→" }), obj(m.picked),
+              m.picked == null ? null : el("span", { class: "mark" + (m.ok ? "" : " miss"), text: m.ok ? "✓" : "✗" })]);
+        var lab = el("div", { class: "maplab" + (p.c < 0 ? " left" : "") }, kids);
+        lab.style.left = ((CX + (R + NODE + 10) * p.c) / 400 * 100) + "%";
+        lab.style.top = ((CY + (R + NODE + 10) * p.s) / 280 * 100) + "%";
+        labs.appendChild(lab);
+      });
+    });
+  }
+  function drawMeetTable() {
+    var V = D.villages[S.v], scr = V.arm === "scramble", t = $("meet-table");
+    var heads = ["건네는 쪽", "본 도형", "건넨 기호"].concat(scr ? ["받은 기호"] : [], ["받는 쪽", "고른 도형", "결과"]);
+    t.tHead.replaceChildren(el("tr", {}, heads.map(function (h) { return el("th", { text: h }); })));
+    t.tBodies[0].replaceChildren.apply(t.tBodies[0], V.rounds[S.r].map(function (m) {
+      var cells = [el("td", { class: "who", text: who(m.speaker) }), el("td", {}, [obj(m.object)]),
+        el("td", {}, [sym(m.sent)])];
+      if (scr) cells.push(el("td", {}, [m.sent == null ? el("span", { class: "void", text: "–" }) : sym(m.received)]));
+      cells.push(el("td", { class: "who", text: who(m.listener) }),
+        el("td", {}, [m.sent == null ? el("span", { class: "void", text: "–" }) : obj(m.picked)]),
+        el("td", {}, [mark(m)]));
+      return el("tr", {}, cells);
+    }));
+  }
+
+  /* 약속이 굳는 모습 */
+  var G = { ml: 34, mr: 78, cw: 12, top: 16, lh: 104, gap: 30, rh: 36 };
+  G.w = G.ml + NR * G.cw + G.mr;
+  G.rowsTop = G.top + G.lh + G.gap;
+  G.h = G.rowsTop + NO * G.rh + 26;
+  function gx(r) { return G.ml + (r + 0.5) * G.cw; }
+  function gy(v) { return G.top + (1 - v) * G.lh; }
+  function drawGrid() {
+    var V = D.villages[S.v], svg = $("grid-svg"), lv = D.levels, right = G.ml + NR * G.cw;
+    svg.replaceChildren();
+    svg.setAttribute("viewBox", "0 0 " + G.w + " " + G.h);
+    svg.appendChild(sv("rect", { id: "grid-cursor", x: 0, y: G.top - 6, width: G.cw,
+      height: G.h - G.top - 14, fill: "var(--wash)", rx: 3 }));
+    [[0, "0"], [1, "1.0"]].forEach(function (t) {
+      svg.appendChild(sv("line", { x1: G.ml, x2: right, y1: gy(t[0]), y2: gy(t[0]),
+        stroke: t[0] ? "var(--line)" : "var(--axis)", "stroke-width": 1 }));
+      svg.appendChild(sv("text", { x: G.ml - 6, y: gy(t[0]) + 4, "text-anchor": "end", text: t[1] }));
+    });
+    [[lv.chance, "우연"], [lv.stand, "섬"], [lv.solid, "굳음"]].forEach(function (t) {
+      svg.appendChild(sv("line", { x1: G.ml, x2: right, y1: gy(t[0]), y2: gy(t[0]),
+        stroke: "var(--axis)", "stroke-width": 1, "stroke-dasharray": "2 4" }));
+      svg.appendChild(sv("text", { x: right + 8, y: gy(t[0]) + 4, text: t[1] + " " + f2(t[0]) }));
+    });
+    if (V.moving.length) {
+      var pts = V.moving.map(function (v, i) { return gx(i + WIN - 1) + "," + gy(v); });
+      svg.appendChild(sv("polyline", { points: pts.join(" "), fill: "none", stroke: "var(--ink)",
+        "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }));
+      var last = V.moving[V.moving.length - 1];
+      svg.appendChild(sv("circle", { cx: gx(NR - 1), cy: gy(last), r: 4.5, fill: "var(--ink)",
+        stroke: "var(--surface)", "stroke-width": 2 }));
+      var near = [lv.chance, lv.stand, lv.solid].some(function (x) { return Math.abs(gy(x) - gy(last)) < 12; });
+      svg.appendChild(sv("text", { class: "end-lab", x: gx(NR - 1) - 10, y: gy(last) + (gy(last) > 26 ? -10 : 18),
+        "text-anchor": "end", text: (near ? "끝 " : "끝 성공률 ") + f2(last) }));
+    }
+    for (var o = 0; o < NO; o++) {
+      var y0 = G.rowsTop + o * G.rh;
+      svg.appendChild(sv("line", { x1: G.ml, x2: right, y1: y0 - 3, y2: y0 - 3, stroke: "var(--line)", "stroke-width": 1 }));
+      svg.appendChild(sv("text", { class: "obj-lab", x: G.ml - 8, y: y0 + G.rh / 2 + 2, "text-anchor": "end", text: D.objects[o] }));
+    }
+    V.rounds.forEach(function (meets, r) {
+      var slot = {};
+      meets.forEach(function (m) {
+        var k = slot[m.object] = (slot[m.object] || 0) + 1;
+        var x = gx(r) - 4, y = G.rowsTop + m.object * G.rh + (k - 1) * 8;
+        if (m.sent == null) {
+          svg.appendChild(sv("line", { x1: x + 1, x2: x + 7, y1: y + 3, y2: y + 3, stroke: "var(--ink-3)", "stroke-width": 1 }));
+        } else if (m.ok) {
+          svg.appendChild(sv("rect", { x: x, y: y, width: 8, height: 6, rx: 1.5, fill: symColor(m.sent) }));
+        } else {
+          svg.appendChild(sv("rect", { x: x + 0.75, y: y + 0.75, width: 6.5, height: 4.5, rx: 1,
+            fill: "none", stroke: symColor(m.sent), "stroke-width": 1.5 }));
+        }
+      });
+    });
+    for (var t = 0; t < NR; t++) {
+      if (t === 0 || (t + 1) % 10 === 0) {
+        svg.appendChild(sv("text", { x: gx(t), y: G.h - 6, "text-anchor": "middle", text: String(t + 1) }));
+      }
+    }
+    svg.appendChild(sv("text", { x: right + 8, y: G.h - 6, text: "바퀴" }));
+    V.rounds.forEach(function (meets, r) {
+      var hit = sv("rect", { class: "col-hit", x: G.ml + r * G.cw, y: G.top - 6, width: G.cw, height: G.h - G.top - 14 });
+      hit.addEventListener("click", function () { setRound(r); });
+      hit.addEventListener("pointermove", function (e) { showTip(e, r); });
+      hit.addEventListener("pointerleave", hideTip);
+      svg.appendChild(hit);
+    });
+    moveCursor();
+  }
+  function moveCursor() {
+    var c = $("grid-cursor");
+    if (c) c.setAttribute("x", G.ml + S.r * G.cw);
+  }
+  function showTip(e, r) {
+    if (e.pointerType === "touch") return;
+    var V = D.villages[S.v], tip = $("tip"), meets = V.rounds[r];
+    var okN = meets.filter(function (m) { return m.ok; }).length;
+    tip.replaceChildren(el("div", { text: "바퀴 " + (r + 1) + " · " + meets.length + "번 가운데 " + okN + "번 맞음" }));
+    meets.forEach(function (m) {
+      tip.appendChild(el("div", { class: "row" }, [el("span", { class: "mono", text: who(m.speaker) + "→" + who(m.listener) }),
+        obj(m.object), sym(m.sent), el("span", { text: m.invalid ? "무효" : (m.ok ? "✓" : "✗") })]));
+    });
+    tip.hidden = false;
+    var w = tip.offsetWidth, h = tip.offsetHeight;
+    tip.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, e.clientX + 14)) + "px";
+    tip.style.top = Math.max(8, e.clientY - h - 12) + "px";
+  }
+  function hideTip() { $("tip").hidden = true; }
+
+  /* 끝난 뒤의 사전 */
+  function drawProbe() {
+    var V = D.villages[S.v], P = V.probe;
+    $("probe-pair").hidden = !P;
+    if (!P) {
+      $("probe-note").textContent = "섞은 판은 놀이 뒤에 사전을 묻지 않는다. 받는 기호가 건넨 기호와 상관없이 뒤바뀌어, 약속이 설 수 없는 판이다.";
+      return;
+    }
+    $("probe-note").textContent = "놀이가 끝난 뒤 기억을 그대로 둔 채 한 명씩 따로 물었다. 왼쪽은 도형마다 건넬 기호, 오른쪽은 기호마다 고를 도형이다. 한 칸이 위아래로 같으면 마을이 그 약속을 함께 쓰는 것이다.";
+    var st = $("speak-table"), lt = $("listen-table");
+    st.tHead.replaceChildren(el("tr", {}, [el("th", { text: "" })].concat(
+      D.objects.map(function (_, o) { return el("th", {}, [obj(o)]); }))));
+    st.tBodies[0].replaceChildren.apply(st.tBodies[0], P.speak.map(function (row, a) {
+      return el("tr", {}, [el("th", { class: "who", text: who(a) })].concat(
+        row.map(function (s) { return el("td", {}, [sym(s)]); })));
+    }));
+    lt.tHead.replaceChildren(el("tr", {}, [el("th", { text: "" })].concat(
+      D.pool.map(function (_, s) { return el("th", { class: "c" }, [sym(s)]); }))));
+    lt.tBodies[0].replaceChildren.apply(lt.tBodies[0], P.listen.map(function (row, a) {
+      return el("tr", {}, [el("th", { class: "who", text: who(a) })].concat(
+        row.map(function (o) { return el("td", { class: "c" }, [obj(o)]); })));
+    }));
+  }
+
+  /* 마을 사이 통함 */
+  function drawMatrix() {
+    var X = D.values;
+    if (!X) return;
+    var t = $("matrix-table"), sel = D.villages[S.v] && D.villages[S.v].arm === "main" ? S.v : -1;
+    function name(i) { return "마을 " + (i + 1) + (X.stood.indexOf(i) < 0 ? " (안 섬)" : ""); }
+    $("matrix-note").textContent = "칸의 수는 줄 마을 사람이 건넨 기호를 칸 마을 사람이 풀어 맞히는 몫이다(끝난 뒤의 사전으로 셈). " +
+      "선 마을끼리 제 마을 평균 " + f2(X.own) + ", 남의 마을 평균 " + f2(X.other) + ". 우연이면 " + f2(D.levels.chance) + ".";
+    t.tHead.replaceChildren(el("tr", {}, [el("th", { text: "건넴 ＼ 받음" })].concat(
+      X.matrix.map(function (_, j) { return el("th", { class: "c" + (j === sel ? " sel" : ""), text: name(j) }); }))));
+    t.tBodies[0].replaceChildren.apply(t.tBodies[0], X.matrix.map(function (row, i) {
+      return el("tr", {}, [el("th", { class: i === sel ? "sel" : "", text: name(i) })].concat(
+        row.map(function (x, j) { var td = heatCell(x, f2(x)); if (i === j) td.className = "own"; return td; })));
+    }));
+  }
+
+  /* 혼자 하는 판 */
+  function drawPrior() {
+    if (!D.prior) return;
+    var t = $("prior-table"), rows = D.prior.speak_counts, per = rows[0].reduce(function (a, b) { return a + b; }, 0);
+    $("prior-note").textContent = "지난 만남이 하나도 없는 한 명에게 도형마다 " + per +
+      "번 물었을 때 고른 기호의 횟수다. 한 기호로 쏠려 있으면 마을의 약속이 모델이 타고난 버릇의 메아리일 수 있다. 고르게 퍼지면 칸마다 " +
+      (per / NS).toFixed(1) + "번쯤이다.";
+    t.tHead.replaceChildren(el("tr", {}, [el("th", { text: "" })].concat(
+      D.pool.map(function (_, s) { return el("th", { class: "c" }, [sym(s)]); }))));
+    t.tBodies[0].replaceChildren.apply(t.tBodies[0], rows.map(function (row, o) {
+      var sum = row.reduce(function (a, b) { return a + b; }, 0);
+      return el("tr", {}, [el("th", {}, [obj(o)])].concat(
+        row.map(function (n) { return heatCell(sum ? n / sum : null, String(n)); })));
+    }));
+  }
+
+  /* 닮은 것 물음 */
+  function drawAnswers() {
+    var V = D.villages[S.v];
+    $("answers").replaceChildren.apply($("answers"), V.resemble.map(function (r) {
+      var body = el("div", {}, [el("p", { text: r.text.trim() || "(빈 답)" })]);
+      r.hits.forEach(function (h) { body.appendChild(el("span", { class: "tag", text: "학술 낱말: " + h })); });
+      return el("li", {}, [el("span", { class: "who", text: who(r.agent) }), body]);
+    }));
+  }
+
+  /* 바퀴 */
+  function drawRound() {
+    $("round").value = String(S.r + 1);
+    var V = D.villages[S.v], okN = V.rounds[S.r].filter(function (m) { return m.ok; }).length;
+    $("round-out").textContent = "바퀴 " + (S.r + 1) + " / " + NR + " · " + okN + "/" + V.rounds[S.r].length + " 맞음";
+    drawMap(); drawMeetTable(); moveCursor();
+  }
+  function setRound(r) { S.r = Math.max(0, Math.min(NR - 1, r)); drawRound(); }
+  function stop() {
+    if (S.timer) clearInterval(S.timer);
+    S.timer = null; $("play").textContent = "재생";
+  }
+  function play() {
+    if (S.timer) return stop();
+    if (S.r >= NR - 1) setRound(0);
+    $("play").textContent = "멈춤";
+    S.timer = setInterval(function () {
+      if (S.r >= NR - 1) return stop();
+      setRound(S.r + 1);
+    }, 650);
+  }
+  function drawVillage() {
+    var V = D.villages[S.v];
+    drawTabs();
+    $("grid-note").textContent = (V.arm === "scramble"
+      ? "섞은 판이다. 받는 쪽에게는 건넨 기호 대신 아무 기호나 건네지므로, 성공률이 우연 언저리에 머물러야 도구가 멀쩡한 것이다. "
+      : "") + "위는 " + WIN + "바퀴 이동 성공률, 아래는 바퀴마다 그 도형에 건넨 기호다. 채운 조각은 맞은 만남, 빈 조각은 틀린 만남이다. " +
+      "한 줄이 한 색으로 채워지면 그 도형의 기호가 굳은 것이다. 바퀴를 누르면 위 지도가 그 바퀴로 간다.";
+    drawGrid(); drawProbe(); drawMatrix(); drawAnswers(); drawRound();
+  }
+
+  drawPrior();
+  if (HAS) {
+    $("round").max = String(NR);
+    S.r = NR - 1;
+    $("round").addEventListener("input", function () { stop(); setRound(Number($("round").value) - 1); });
+    $("prev").addEventListener("click", function () { stop(); setRound(S.r - 1); });
+    $("next").addEventListener("click", function () { stop(); setRound(S.r + 1); });
+    $("play").addEventListener("click", play);
+    drawVillage();
+  }
+})();
+</script>

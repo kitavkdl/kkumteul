@@ -1,0 +1,144 @@
+"""LLM 마을 기호 판 — 보기 페이지 시험(가짜 백엔드, 임시 폴더). 실제 모델 호출 없음."""
+import json
+import re
+
+import pytest
+
+from kkumteul.llm_village.config import JudgeConfig, VillageConfig
+from kkumteul.llm_village.fake import LearnerFake
+from kkumteul.llm_village.run import run_stage
+from kkumteul.llm_village.view import bundle, main, render
+
+CFG = VillageConfig()
+
+
+@pytest.fixture(scope="module")
+def full_dir(tmp_path_factory):
+    out = tmp_path_factory.mktemp("view-full")
+    run_stage(out, "t", "all", LearnerFake(seed=0), CFG)
+    return out / "t"
+
+
+@pytest.fixture(scope="module")
+def stage0_dir(tmp_path_factory):
+    out = tmp_path_factory.mktemp("view-zero")
+    run_stage(out, "z", "0", LearnerFake(seed=0), CFG)
+    return out / "z"
+
+
+def _data(html):
+    m = re.search(r'<script id="data" type="application/json">(.*?)</script>', html, re.S)
+    assert m, "자료 묶음 자리가 없다"
+    return json.loads(m.group(1))
+
+
+def test_bundle_of_a_full_run_has_every_village_and_the_fake_flag(full_dir):
+    b = bundle(full_dir)
+    assert b["name"] == "t" and b["fake"] is True
+    assert b["pool"] and len(b["pool"]) == 8 and len(b["objects"]) == 4
+    assert [v["name"] for v in b["villages"]] == \
+        [f"main-{i}" for i in range(6)] + ["scramble-0", "scramble-1"]
+    assert all(len(v["rounds"]) == 60 and len(v["rounds"][0]) == 4 for v in b["villages"])
+    assert b["verdict"]["label"] == "마을마다 다른 약속"
+    assert len(b["values"]["matrix"]) == 6 and b["values"]["gap"] > 0.3
+    assert len(b["prior"]["speak_counts"]) == 4
+    assert b["ledger"]["calls"] == 4676
+
+
+def test_bundle_meetings_match_the_log_field_by_field(full_dir):
+    b = bundle(full_dir)
+    raw = json.loads((full_dir / "scramble-1.json").read_text())
+    it, got = raw["log"]["rounds"][7][2], b["villages"][7]["rounds"][7][2]
+    assert b["meeting_keys"] == ["speaker", "listener", "object", "sent", "received",
+                                 "picked", "ok", "invalid"]
+    assert dict(zip(b["meeting_keys"], got)) == {k: it[k] for k in b["meeting_keys"]}
+    main3 = b["villages"][3]
+    raw3 = json.loads((full_dir / "main-3.json").read_text())
+    assert main3["probe"] == {"speak": raw3["probe"]["speak"],
+                              "listen": raw3["probe"]["listen"]}
+    assert b["villages"][7]["probe"] is None          # 섞은 판은 탐침이 없다
+    assert [r["agent"] for r in main3["resemble"]] == list(range(8))
+
+
+def test_bundle_success_lines_are_the_judge_numbers(full_dir):
+    b = bundle(full_dir)
+    for i, v in enumerate(b["villages"][:6]):
+        assert len(v["success"]) == 60
+        assert len(v["moving"]) == 60 - CFG.final_window + 1
+        assert v["moving"][-1] == pytest.approx(b["values"]["finals"][i])
+        assert v["final"] == pytest.approx(b["values"]["finals"][i])
+    assert b["levels"] == {"chance": 0.25, "stand": JudgeConfig().stand_level,
+                           "solid": JudgeConfig().solid_level}
+
+
+def test_bundle_leaves_out_thinking_and_memories(full_dir):
+    text = json.dumps(bundle(full_dir), ensure_ascii=False)
+    assert "think" not in text and "memories" not in text
+
+
+def test_bundle_of_stage0_only_has_one_village_and_no_verdict(stage0_dir):
+    b = bundle(stage0_dir)
+    assert [v["name"] for v in b["villages"]] == ["main-0"]
+    assert b["verdict"] is None and b["values"] is None
+    assert b["stage0"]["go_on"] is True and b["stage0"]["main0_final"] == b["villages"][0]["final"]
+    assert b["prior"] is not None
+
+
+def test_bundle_of_a_run_with_nothing_done_yet(tmp_path):
+    d = tmp_path / "empty"
+    d.mkdir()
+    (d / "run.json").write_text(json.dumps(
+        {"name": "empty", "config": {"n_agents": 8, "n_objects": 4, "n_symbols": 8,
+                                     "n_rounds": 60, "memory_len": 12, "scramble": False,
+                                     "seed": 0, "final_window": 10},
+         "pool": list("abcdefgh"), "backend": {"backend": "X", "fake": False},
+         "n_main": 6, "n_scramble": 2}))
+    b = bundle(d)
+    assert b["villages"] == [] and b["prior"] is None and b["stage0"] is None
+    assert b["fake"] is False and b["ledger"] is None
+    assert _data(render(b))["villages"] == []
+
+
+def test_bundle_refuses_a_folder_that_is_not_a_run(tmp_path):
+    with pytest.raises(FileNotFoundError):
+        bundle(tmp_path)
+
+
+def test_render_embeds_the_bundle_and_the_page_script_survives(full_dir):
+    b = bundle(full_dir)
+    html = render(b)
+    assert _data(html) == json.loads(json.dumps(b))
+    assert html.lstrip().lower().startswith("<!doctype html>")
+    assert "가짜 모델 — 시연용" in html
+
+
+def test_render_escapes_closing_tags_inside_the_data(full_dir):
+    b = bundle(full_dir)
+    evil = "</script><script>window.pwned=1</script><!--   & 끝"
+    b["villages"][0]["resemble"][0]["text"] = evil
+    html = render(b)
+    assert html.count("</script>") == render(bundle(full_dir)).count("</script>")
+    assert "<script>window.pwned" not in html
+    assert _data(html)["villages"][0]["resemble"][0]["text"] == evil
+
+
+def test_render_fragment_has_no_document_tags_for_the_page_host(full_dir):
+    html = render(bundle(full_dir), fragment=True)
+    low = html.lower()
+    assert "<!doctype" not in low and "<html" not in low and "<body" not in low \
+        and "<head>" not in low
+    assert low.lstrip().startswith("<title>")
+    assert _data(html)["name"] == "t"
+
+
+def test_render_never_carries_local_paths(full_dir):
+    html = render(bundle(full_dir))
+    assert str(full_dir) not in html and str(full_dir.parent) not in html
+
+
+def test_cli_writes_the_page(stage0_dir, tmp_path, capsys):
+    out = tmp_path / "page.html"
+    main(["--run", str(stage0_dir), "--out", str(out)])
+    d = _data(out.read_text())
+    assert d["name"] == "z" and len(d["villages"]) == 1
+    assert "page.html" in capsys.readouterr().out
