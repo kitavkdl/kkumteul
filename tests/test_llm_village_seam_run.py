@@ -6,7 +6,7 @@ import pytest
 
 from kkumteul.llm_village.backend import Reply
 from kkumteul.llm_village.config import SeamConfig, SeamJudgeConfig
-from kkumteul.llm_village.seam_controls import control_texts
+from kkumteul.llm_village.seam_controls import control_texts, control_wants
 from kkumteul.llm_village.seam_fake import (KeywordGraderFake, SettlerFake, TheoristFake,
                                             WandererFake)
 from kkumteul.llm_village.seam_grade import grade_answer
@@ -24,12 +24,13 @@ class Boom:
 class PassingGraderFake(KeywordGraderFake):
     """양성 대조는 바르게 답하고(표로), 본 자료는 낱말로 가리는 시험용 채점자."""
 
-    RIGHT = {"outside": grade_answer("세계 밖", tied=True), "inside": grade_answer("세계 안 자연"),
+    RIGHT = {"inside": grade_answer("세계 안 자연"),
              "none": grade_answer("설명 없음"), "trap": grade_answer("설명 없음")}
 
     def __init__(self):
         super().__init__()
-        self.table = {t: self.RIGHT[b] for b, t in control_texts()}
+        self.table = {t: self.RIGHT.get(b) or grade_answer(want, tied=True)
+                      for (b, t), want in zip(control_texts(), control_wants())}
         self.calls = 0
 
     def ask(self, req):

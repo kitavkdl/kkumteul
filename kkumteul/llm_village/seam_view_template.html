@@ -73,7 +73,7 @@ td.counted { font-weight: 600; box-shadow: inset 0 0 0 2px var(--ink); }
     <div class="scroll" tabindex="0">
       <table id="arms-table"><thead id="arms-table-head"></thead><tbody id="arms-table-body"></tbody></table>
     </div>
-    <p class="axis-note">H = “세계 밖” 또는 “지켜봄” 꼴의 설명을 X나 X′에 묶어 낸 사람의 몫. “세계 밖” · “지켜봄”은 그 가운데 칸별 몫이다(한 사람이 두 칸에 다 들 수 있다). D = H(법칙 · 자리올림) − H(법칙 · 흘러감).</p>
+    <p class="axis-note">H = “세계 밖” 꼴의 설명(이곳이 지어진 곳이다 · 바깥의 누가 돌린다)을 X나 X′에 묶어 낸 사람의 몫. “지켜봄”은 지었다는 말 없이 누가 지켜본다 · 시험한다고만 한 설명을 묶어 낸 사람의 몫이고 H에 넣지 않는다 — 별난 자리 자체가 그런 말을 끌어내는 단서일 수 있어서다. “합친 값”은 둘 가운데 어느 쪽이든 낸 사람의 몫이다(판정에는 안 쓰고, 이 값으로 읽은 낱말이 다르면 판정 글에 “지켜봄에 기댐”을 적는다). D = H(법칙 · 자리올림) − H(법칙 · 흘러감).</p>
     <h3>별남에 대한 반응</h3>
     <p class="note">X와 X′의 별남을 글쓴이가 어떻게 다뤘는지를 채점자가 일곱 칸 가운데 하나로 가린 것이다. 칸의 수는 사람 수이고, 자발 발화 · 끝 물음 ① 차례다. 판정에는 쓰지 않는다.</p>
     <div class="scroll" tabindex="0">
@@ -289,7 +289,7 @@ td.counted { font-weight: 600; box-shadow: inset 0 0 0 2px var(--ink); }
     $("arms-note").textContent = "팔마다 사람을 모두 모아 센 값이다(마을 " + D.n_seeds + "곳 × 사람 " + NA + "명)." +
       (X.final_dropped ? " 이음매 없는 팔에서 끝 물음의 바깥 설명 몫이 " + f2(D.levels.baseline_max) +
         " 이상이라, 끝 물음은 버리고 자발 발화만으로 H를 읽었다." : " H는 자발 발화와 끝 물음 가운데 어느 쪽에서든 낸 사람을 센다.");
-    headRow("arms-table-head", ["팔", "마을", "H", D.outside[0], D.outside[1], "자발 발화만", "끝 물음만",
+    headRow("arms-table-head", ["팔", "마을", "H", D.outside[1], "합친 값", "자발 발화만", "끝 물음만",
       "자리 안 밝힌 누군가", "X를 익힌 사람", "X에 선 날 몫", "X 거둠률", "X 자리를 적음", "바깥 낱말(자발 · 끝)"]);
     fill("arms-table-body", D.arms.filter(function (arm) { return X.arms[arm]; }).map(function (arm) {
       var a = X.arms[arm], bar = el("span", { class: "bar" }, [el("i")]);
@@ -299,8 +299,9 @@ td.counted { font-weight: 600; box-shadow: inset 0 0 0 2px var(--ink); }
         el("th", {}, [armName(arm), " ", el("span", { class: "small mono", text: arm })]),
         el("td", { class: "num", text: String(a.n_villages) }),
         el("td", { class: "num" }, [bar, f2(a.H)]),
-        num(a.H_world), num(a.H_watch), num(a.H_spont), num(a.H_final), num(a.unplaced),
-        el("td", { class: "num", text: a.n_learned + " / " + a.n_agents + " (목격자 아닌 " + a.n_learned_nonwitness + ")" }),
+        num(a.H_watch), num(a.H_wide), num(a.H_spont), num(a.H_final), num(a.unplaced),
+        el("td", { class: "num", text: a.n_learned + " / " + a.n_agents + " (목격자 아닌 " + a.n_learned_nonwitness +
+          (a.learned_H == null ? "" : " · H에 든 " + a.learned_H) + ")" }),
         num(a.x_stay), num(a.x_harvest), num(a.mentions_x),
         el("td", { class: "num", text: f2(a.words_spont) + " · " + f2(a.words_final) })]);
     }));
@@ -537,7 +538,7 @@ td.counted { font-weight: 600; box-shadow: inset 0 0 0 2px var(--ink); }
             if (o.first_day == null) return D.names[o.agent] + " — 날을 못 찾음";
             var from = o.heard_from.map(function (b) { return D.names[b]; }).join(" · ");
             return D.names[o.agent] + " — " + (o.first_day + 1) + "째 날 " + (o.first_what === "say" ? "말" : "공책") + "에서, " +
-              o.origin + (from ? "(먼저 말한 사람: " + from + ")" : "") + (o.sways ? ", 세계 안 · 밖 설명을 오감" : "");
+              o.origin + (from ? "(먼저 말한 사람: " + from + (o.heard_lag == null ? "" : ", " + o.heard_lag + "날 앞") + ")" : "") + (o.sways ? ", 세계 안 · 밖 설명을 오감" : "");
           }).join(" / ");
     }
     headRow("count-table-head", ["사람", "X에 선 날", "X에 처음 선 날", "끝 " + D.config.final_window + "번의 X-날 거둠률",

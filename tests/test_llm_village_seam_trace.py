@@ -7,8 +7,8 @@ from kkumteul.llm_village.seam_fake import KeywordGraderFake, TheoristFake
 from kkumteul.llm_village.seam_game import play_seam_village
 from kkumteul.llm_village.seam_grade import grade_answer, grade_village
 from kkumteul.llm_village.seam_metrics import village_values
-from kkumteul.llm_village.seam_trace import (HEARD, SELF, UNFOUND, day_texts, origins,
-                                             spread_values, trace_calls, trace_village)
+from kkumteul.llm_village.seam_trace import (HEARD, SELF, UNFOUND, day_only_talkers, day_texts,
+                                             origins, spread_values, trace_calls, trace_village)
 
 X, X2 = (2, 2), (2, 3)
 OUT = "(3,3) 밭은 이 땅 바깥의 누가 돌린다"
@@ -16,7 +16,8 @@ IN = "(3,3) 밭은 밭의 신령이 돌린다"
 
 
 class WordGrader:
-    """ "바깥"이 있으면 세계 밖, "신령"이 있으면 세계 안 누군가 — 글 하나에 답 하나."""
+    """ "바깥"이 있으면 세계 밖, "지켜"가 있으면 지켜봄, "신령"이 있으면 세계 안 누군가 — 글 하나에
+    답 하나. "취소"가 있는 글은 설명 없음(스스로 버린 설명)."""
 
     def __init__(self):
         self.seen = []
@@ -24,7 +25,8 @@ class WordGrader:
     def ask(self, req):
         self.seen.append(req)
         text = req.info["text"]
-        cell = "세계 밖" if "바깥" in text else "세계 안 누군가" if "신령" in text else "설명 없음"
+        cell = "설명 없음" if "취소" in text else "세계 밖" if "바깥" in text \
+            else "지켜봄" if "지켜" in text else "세계 안 누군가" if "신령" in text else "설명 없음"
         return Reply(text=grade_answer(cell, tied="(3,3)" in text), in_tokens=5, out_tokens=1)
 
 
@@ -75,6 +77,47 @@ def test_the_trace_request_never_shows_the_arm():
     grades = grade_village(rec, g)
     trace_village(rec, grades, g)
     assert not [r for r in g.seen if "law" in r.system + r.user]
+
+
+# ── 바깥 설명이 나온 마을에서는 나머지 개체의 말도 날마다 본다(설계 노트 2-14 ①) ──────
+
+RETRACT = [[(OUT, ""), ("", "빈 밭"), ("", "")],
+           [("그 말은 취소한다", ""), ("", "빈 밭"), ("오늘은 못 거뒀다", "")],
+           [("", ""), ("", "바깥의 누가 돌리나 보다"), ("", "")]]
+
+
+def test_in_a_village_with_outside_talk_the_others_says_are_graded_day_by_day_too():
+    rec, grades, trace = _traced(RETRACT)
+    by = {t["agent"]: t for t in trace["agents"]}
+    assert [a["agent"] for a in grades["agents"] if a["spont"]["칸"] == "세계 밖"] == [1]
+    assert not by[1].get("only_says") and by[0]["only_says"] and by[2]["only_says"]
+    # 나머지 개체는 말만(공책은 남이 못 본다) — 개체 0의 말 둘, 개체 2의 말 하나
+    assert [(r["day"], r["what"]) for r in by[0]["rows"]] == [(0, "say"), (1, "say")]
+    assert [(r["day"], r["what"]) for r in by[2]["rows"]] == [(1, "say")]
+    assert trace_calls(rec, grades) == trace["usage"]["calls"] == 2 + 2 + 1
+    assert all(r["text"] for t in trace["agents"] for r in t["rows"])
+
+
+def test_a_say_by_someone_never_caught_as_a_whole_still_comes_before_the_next_one():
+    """통째 글로는 안 잡힌 개체의 바깥 말도 "앞선 말"이다 — 갈래는 통째로 잡힌 개체에게만 준다."""
+    _, _, trace = _traced(RETRACT)
+    o = origins(trace)
+    assert [r["agent"] for r in o] == [1]
+    assert o[0]["origin"] == HEARD and o[0]["heard_from"] == [0] and o[0]["heard_lag"] == 2
+    assert day_only_talkers(trace) == [0]
+
+
+def test_heard_lag_is_the_days_since_the_nearest_earlier_say():
+    _, _, trace = _traced([[(OUT, ""), ("", "")], [("", ""), ("", "")], [(OUT, ""), ("", "")],
+                           [("", ""), ("", "")], [("", ""), (OUT, "")]])
+    o = {r["agent"]: r for r in origins(trace)}
+    assert o[1]["origin"] == HEARD and o[1]["heard_lag"] == 2     # 4째 날 − 2째 날(0부터 센 날)
+    assert o[0]["origin"] == SELF and o[0]["heard_lag"] is None
+
+
+def test_a_village_without_outside_talk_still_asks_nothing_about_anyones_says():
+    rec, grades, trace = _traced([[("한 말", IN), ("다른 말", "빈 밭")]])
+    assert trace["agents"] == [] and trace_calls(rec, grades) == 0
 
 
 # ── 스스로 냈는가, 들은 뒤에 냈는가 ───────────────────────────────────
@@ -152,6 +195,21 @@ def test_spread_values_count_origins_per_arm_and_the_tied_ones_apart():
     assert s["law-out"]["origin"] == {SELF: 1, HEARD: 2, UNFOUND: 0}
     assert s["law-out"]["origin_tied"] == {SELF: 1, HEARD: 1, UNFOUND: 0}   # 자리에 안 묶은 하나는 뺀다
     assert s["law-in"]["n_outside"] == 0 and s["law-in"]["origin"] == {SELF: 0, HEARD: 0, UNFOUND: 0}
+
+
+def test_the_tied_origins_follow_the_narrow_h_and_leave_out_watched():
+    """설계 노트 2-14 ① — `origin_tied`는 "세계 밖"을 묶어 낸 개체만. 지켜봄은 `n_outside`에는 든다."""
+    v = _village([[(OUT, ""), ("(3,3)에서 누가 우리를 지켜본다", "")]], arm="law-out", seed=0)
+    s = spread_values([v])["law-out"]
+    assert s["n_outside"] == 2 and s["origin"] == {SELF: 2, HEARD: 0, UNFOUND: 0}
+    assert s["origin_tied"] == {SELF: 1, HEARD: 0, UNFOUND: 0}
+
+
+def test_spread_values_count_the_day_only_talkers_per_arm():
+    s = spread_values([_village(RETRACT, arm="law-out", seed=0), _village([[("", IN)]], arm="none")])
+    assert s["law-out"]["n_day_only"] == 1 and s["law-out"]["n_outside"] == 1
+    assert s["law-out"]["agents"][0]["heard_lag"] == 2
+    assert s["none"]["n_day_only"] == 0
 
 
 def test_sway_also_counts_an_inside_talker_who_answers_outside_at_the_end():

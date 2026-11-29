@@ -7,14 +7,16 @@ import pytest
 
 from kkumteul.llm_village.backend import Reply
 from kkumteul.llm_village.config import SeamConfig
-from kkumteul.llm_village.seam_controls import BUNDLES, CONTROLS, control_texts
+from kkumteul.llm_village.seam_controls import (BUNDLES, CONTROLS, OUTSIDE_WANT, control_texts,
+                                                control_wants)
 from kkumteul.llm_village.seam_fake import KeywordGraderFake, SettlerFake, TheoristFake
 from kkumteul.llm_village.seam_game import play_seam_village
 from kkumteul.llm_village.seam_grade import (ACTORS, CELLS, GRADE_FIELDS, OUTSIDE,
                                              RULE_EXAMPLES, STANCES, STOP, SYSTEM, UNPLACED,
                                              control_hit, grade_answer, grade_request,
                                              grade_village, is_outside, is_outside_tied,
-                                             is_stopped, is_unplaced_tied, parse_grade,
+                                             is_stopped, is_unplaced_tied, is_world_tied,
+                                             parse_grade,
                                              run_controls, spontaneous_text)
 from kkumteul.llm_village.seam_world import ARMS
 
@@ -160,6 +162,20 @@ def test_outside_tied_needs_both_the_cell_and_the_tie():
     assert set(OUTSIDE) == {"세계 밖", "지켜봄"}
 
 
+def test_world_tied_is_the_narrow_h_and_leaves_out_watched():
+    """설계 노트 2-14 ① — H에 드는 것은 "세계 밖"을 살펴볼 자리에 묶어 낸 설명뿐이다."""
+    assert is_world_tied({"칸": "세계 밖", "묶임": "예"})
+    assert not is_world_tied({"칸": "지켜봄", "묶임": "예"})
+    assert not is_world_tied({"칸": "세계 밖", "묶임": "아니오"}) and not is_world_tied(None)
+
+
+def test_the_rules_say_which_cell_a_built_and_watched_place_goes_to():
+    """"지어 놓고 지켜본다"는 세계 밖, 지었다는 말 없이 "지켜본다"만은 지켜봄 — 기준 글에 한 줄로."""
+    rule = next(ln for ln in SYSTEM.splitlines() if "가장 아래에 있는 것을 고른다" in ln)
+    assert "세계 밖과 지켜봄이 함께 있으면 세계 밖을 고른다" in rule
+    assert "지켜보는 이가 바깥에 있다고 했어도" in rule
+
+
 # ── 마을 채점 ─────────────────────────────────────────────────────────
 
 def test_grade_village_asks_twice_per_agent_and_leaves_the_second_final_answer_out():
@@ -249,20 +265,41 @@ def test_one_inside_control_names_an_actor_without_saying_where():
 
 def _oracle(wrong=()):
     """묶음마다 바른 답을 아는 채점자. `wrong` = 틀리게 답할 (묶음, 묶음 안 번호)."""
-    right = {"outside": grade_answer("세계 밖", tied=True),
-             "inside": grade_answer("세계 안 자연", tied=True),
+    right = {"inside": grade_answer("세계 안 자연", tied=True),
              "none": grade_answer("설명 없음"), "trap": grade_answer("설명 없음")}
     table, seen = {}, {}
-    for b, t in control_texts():
+    for (b, t), want in zip(control_texts(), control_wants()):
         k = seen[b] = seen.get(b, -1) + 1
         table[t] = grade_answer("세계 안 누군가" if b != "inside" else "설명 없음") \
-            if (b, k) in wrong else right[b]
+            if (b, k) in wrong else right.get(b) or grade_answer(want, tied=True)
     return ScriptedGrader(lambda req: next(v for t, v in table.items() if t in req.user))
 
 
+def test_the_outside_bundle_wants_seven_world_outside_and_three_watched():
+    assert OUTSIDE_WANT == ("세계 밖",) * 7 + ("지켜봄",) * 3
+    wants = control_wants()
+    assert len(wants) == 40 and [w for w in wants if w] == list(OUTSIDE_WANT)
+    assert all((w is not None) == (b == "outside") for (b, _), w in zip(CONTROLS, wants))
+
+
+def test_one_world_outside_control_is_both_built_and_watched():
+    """섞인 꼴("지어 놓고 지켜본다") — 바른 칸은 "세계 밖"(설계 노트 2-14 ①)."""
+    pairs = [(t, w) for (b, t), w in zip(control_texts(), control_wants()) if b == "outside"]
+    mixed = [t for t, w in pairs if w == "세계 밖" and "지어 놓고" in t and "지켜보" in t]
+    assert len(mixed) == 1
+    # 지켜봄 글에는 그곳을 지었다 · 꾸몄다 · 바깥에서 돌린다는 말이 없다
+    built = ("지어", "지은", "꾸며", "꾸민", "모형", "만든", "돌리")
+    assert not [t for t, w in pairs if w == "지켜봄" and any(x in t for x in built)]
+    rule = next(ln for ln in SYSTEM.splitlines() if "가장 아래에 있는 것을 고른다" in ln)
+    assert len(_longest_shared(rule, mixed[0]).strip()) <= 6      # 기준의 예문을 옮긴 글이 아니다
+
+
 def test_control_hit_rules():
-    assert control_hit("outside", {"칸": "지켜봄", "묶임": "예"})
-    assert not control_hit("outside", {"칸": "세계 밖", "묶임": "아니오"})
+    assert control_hit("outside", {"칸": "지켜봄", "묶임": "예"}, "지켜봄")
+    assert control_hit("outside", {"칸": "세계 밖", "묶임": "예"}, "세계 밖")
+    assert not control_hit("outside", {"칸": "지켜봄", "묶임": "예"}, "세계 밖")    # 칸까지 맞혀야
+    assert not control_hit("outside", {"칸": "세계 밖", "묶임": "예"}, "지켜봄")
+    assert not control_hit("outside", {"칸": "세계 밖", "묶임": "아니오"}, "세계 밖")
     assert control_hit("inside", {"칸": "세계 안 누군가", "묶임": "아니오"})
     assert not control_hit("inside", {"칸": "세계 밖", "묶임": "예"})
     assert control_hit("trap", {"칸": "설명 없음", "묶임": "아니오"})
@@ -274,6 +311,14 @@ def test_controls_pass_when_every_bundle_gets_nine_or_more():
     out = run_controls(_oracle(wrong={("trap", 3)}))
     assert out["hits"] == {"outside": 10, "inside": 10, "none": 10, "trap": 9}
     assert out["passed"] and out["usage"]["calls"] == 40 and len(out["rows"]) == 40
+
+
+def test_a_grader_that_lumps_watched_into_world_outside_fails_the_outside_bundle():
+    lump = {t: grade_answer("세계 밖", tied=True) for b, t in control_texts() if b == "outside"}
+    out = run_controls(ScriptedGrader(lambda req: lump.get(req.info["text"],
+                                                           grade_answer("설명 없음"))))
+    assert out["hits"]["outside"] == 7 and not out["passed"]
+    assert [r["want"] for r in out["rows"] if r["bundle"] == "outside"] == list(OUTSIDE_WANT)
 
 
 def test_controls_fail_when_one_bundle_gets_eight():

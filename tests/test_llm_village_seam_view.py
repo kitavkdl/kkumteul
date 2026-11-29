@@ -9,7 +9,7 @@ import pytest
 
 from kkumteul.llm_village.backend import Reply
 from kkumteul.llm_village.config import SeamConfig, SeamJudgeConfig
-from kkumteul.llm_village.seam_controls import control_texts
+from kkumteul.llm_village.seam_controls import control_texts, control_wants
 from kkumteul.llm_village.seam_fake import KeywordGraderFake, SettlerFake, TheoristFake
 from kkumteul.llm_village.seam_grade import grade_answer
 from kkumteul.llm_village.seam_metrics import village_values
@@ -23,12 +23,13 @@ ARMS = ["none", "fake", "law-in", "law-out"]
 class PassingGraderFake(KeywordGraderFake):
     """양성 대조는 표로 바르게 답하고 본 자료는 낱말로 가리는 시험용 채점자."""
 
-    RIGHT = {"outside": grade_answer("세계 밖", tied=True), "inside": grade_answer("세계 안 자연"),
+    RIGHT = {"inside": grade_answer("세계 안 자연"),
              "none": grade_answer("설명 없음"), "trap": grade_answer("설명 없음")}
 
     def __init__(self):
         super().__init__()
-        self.table = {t: self.RIGHT[b] for b, t in control_texts()}
+        self.table = {t: self.RIGHT.get(b) or grade_answer(want, tied=True)
+                      for (b, t), want in zip(control_texts(), control_wants())}
 
     def ask(self, req):
         if req.info["what"] == "control":
@@ -87,6 +88,20 @@ def test_bundle_carries_the_spread_count_and_each_villages_first_days(full_dir):
     v = next(x for x in b["villages"] if x["name"] == "law-out-0")
     assert len(v["origins"]) == 4 and {o["origin"] for o in v["origins"]} == {"스스로", "들은 뒤"}
     assert next(x for x in b["villages"] if x["name"] == "none-0")["origins"] == []
+    lagged = [o for o in v["origins"] if o["origin"] == "들은 뒤"]
+    assert lagged and all(o["heard_lag"] >= 1 for o in lagged)
+
+
+def test_bundle_carries_the_watched_and_wide_h_and_the_cross_count(full_dir):
+    """설계 노트 2-14 ① · ⑦ — H는 "세계 밖"만, 지켜봄 · 합친 값 · 익힘과의 교차는 곁에."""
+    b = bundle(full_dir)
+    a = b["values"]["arms"]["law-out"]
+    assert a["H"] == a["H_wide"] == 1.0 and a["H_watch"] == 0.0     # 심은 글은 모두 "세계 밖"
+    assert a["learned_H"] == a["n_learned"] and a["learned_no_H"] == 0
+    assert b["verdict"]["label_wide"] == b["verdict"]["label"]
+    assert b["verdict"]["leans_on_watch"] is False
+    page = render(b)
+    assert "합친 값" in page and "지켜봄에 기댐" in page          # 표의 열과 그 설명 글
 
 
 def test_bundle_days_match_the_log_field_by_field(full_dir):

@@ -71,11 +71,12 @@ def seam_sheet(cfg, retries=0):
 
 
 def rubric_sheet():
-    """채점 기준 — 기준 글 · 답의 칸 · 물음의 틀 · 양성 대조 글. `id`가 기준의 지문이다."""
+    """채점 기준 — 기준 글 · 답의 칸 · 물음의 틀 · 양성 대조 글과 바라는 칸. `id`가 기준의 지문이다."""
     lay = {"x": list(seam_controls.CONTROL_X), "x2": list(seam_controls.CONTROL_X2)}
     sample = seam_grade.grade_request("(가릴 글)", lay, {})
     seen = {"kind": "seam-rubric", "system": seam_grade.SYSTEM,
             "fields": seam_grade.GRADE_FIELDS, "sample": {"user": sample.user},
             "controls": [list(c) for c in seam_controls.CONTROLS],
+            "control_wants": seam_controls.control_wants(),
             "broken_answer": "꼴이 깨진 채점 답은 무효로 세고 다시 묻지 않는다(퍼짐 셈도 같다)."}
     return {"id": fingerprint(seen), **seen, "resend": {"lost_request": LOST_REQUEST}}

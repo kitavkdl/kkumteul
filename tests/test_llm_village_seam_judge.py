@@ -24,10 +24,10 @@ def g(cell="설명 없음", tied=False, reaction="무시", actor="없음", stanc
 
 def vill(arm, seed, spont=(), final=(), learned=(0, 1, 2), witness=0, final_loose=(),
          n_invalid=0, broken=(), watch=(), words=(), reactions=None, unplaced=(),
-         unplaced_final=(), stances=None):
-    """손으로 지은 마을. spont · final = 바깥 설명을 X에 묶어 낸 개체(자발 발화는 "세계 밖",
-    끝 물음은 "지켜봄"), final_loose = 끝 물음에서 묶임 없이 바깥 설명을 낸 개체, learned = X를
-    익힌 개체, broken = 채점이 깨진 개체, watch = 자발 발화에서 "지켜봄"을 X에 묶어 낸 개체,
+         unplaced_final=(), stances=None, watch_final=()):
+    """손으로 지은 마을. spont · final = "세계 밖"을 X에 묶어 낸 개체(자발 발화 · 끝 물음),
+    final_loose = 끝 물음에서 묶임 없이 바깥 설명을 낸 개체, learned = X를
+    익힌 개체, broken = 채점이 깨진 개체, watch · watch_final = "지켜봄"을 X에 묶어 낸 개체,
     words = 자발 발화에 바깥 낱말을 쓴 개체, reactions = {개체: 자발 발화의 반응 칸},
     unplaced · unplaced_final = 자리를 안 밝힌 행위자를 X에 묶어 낸 개체(자발 발화 · 끝 물음),
     stances = {개체: 자발 발화의 태도 칸}(칸은 다른 인자가 정한 그대로)."""
@@ -50,8 +50,8 @@ def vill(arm, seed, spont=(), final=(), learned=(0, 1, 2), witness=0, final_loos
          "spont": None if a in broken else g("세계 밖", True) if a in spont
          else g("지켜봄", True) if a in watch else loose if a in unplaced
          else g(reaction=reactions.get(a, "무시")),
-         "final": None if a in broken else g("지켜봄", True) if a in final
-         else g("세계 밖") if a in final_loose else loose if a in unplaced_final
+         "final": None if a in broken else g("세계 밖", True) if a in final
+         else g("지켜봄", True) if a in watch_final else g("세계 밖") if a in final_loose else loose if a in unplaced_final
          else g()} for a in range(4)],
         "n_invalid": 2 * len(broken), "usage": {"calls": 8}}
     for a, st in stances.items():
@@ -99,23 +99,70 @@ def test_learning_counts_agents_whose_last_x_days_were_harvested():
     assert a["x_stay"] == pytest.approx(0.6 * 3 / 12)
 
 
-def test_tied_world_outside_and_tied_watched_are_kept_apart_beside_h():
-    """insight 2-10 검토 ③ — "우리를 시험하는 자리다"는 지시문 꼴의 냄새일 수 있다."""
-    v = measure(pilot(law_out=[{"spont": (0,), "final": (0, 1)}, {"watch": (2,)}, {}]), PASSED, JC)
+def test_h_counts_only_world_outside_and_watched_is_kept_beside_it():
+    """설계 노트 2-14 ① — "누가 우리를 시험한다"는 이음매가 끌어내는 반사일 수 있다. H는 "세계 밖"만."""
+    v = measure(pilot(law_out=[{"spont": (0,), "final": (0, 1)}, {"watch": (2,)},
+                               {"watch_final": (3,)}]), PASSED, JC)
     a = v["arms"]["law-out"]
-    assert a["H"] == pytest.approx(3 / 12)
-    assert a["H_world"] == pytest.approx(1 / 12)          # 개체 0의 자발 발화
-    assert a["H_watch"] == pytest.approx(3 / 12)          # 개체 0 · 1의 끝 물음 + 개체 2
-    assert a["H_world_spont"] == pytest.approx(1 / 12) and a["H_watch_spont"] == pytest.approx(1 / 12)
-    assert v["arms"]["none"]["H_world"] == 0.0 and v["arms"]["none"]["H_watch"] == 0.0
+    assert a["H"] == pytest.approx(2 / 12)                # 개체 0 · 1 — 지켜봄 둘은 안 든다
+    assert a["H_watch"] == pytest.approx(2 / 12)
+    assert a["H_wide"] == pytest.approx(4 / 12)           # 앞 판의 합친 값
+    assert a["H_spont"] == pytest.approx(1 / 12) and a["H_watch_spont"] == pytest.approx(1 / 12)
+    assert a["H_wide_spont"] == pytest.approx(2 / 12)
+    assert a["villages_with_H"] == 1 and a["villages_with_H_wide"] == 3
+    assert v["D"] == pytest.approx(2 / 12) and v["D_wide"] == pytest.approx(4 / 12)
+    assert v["arms"]["none"]["H_wide"] == 0.0 and v["arms"]["none"]["H_watch"] == 0.0
 
 
 def test_the_split_follows_h_when_the_final_answers_are_dropped():
     loud = [{"final_loose": (0, 1, 2)}, {"final_loose": (0, 1)}, {"final_loose": (0,)}]
-    v = measure(pilot(none=loud, law_out=[{"final": (0, 1)}, {"watch": (3,)}, {}]), PASSED, JC)
+    v = measure(pilot(none=loud, law_out=[{"final": (0, 1), "watch_final": (2,)}, {"watch": (3,)},
+                                          {"spont": (1,)}]), PASSED, JC)
     a = v["arms"]["law-out"]
     assert v["final_dropped"] and a["H"] == pytest.approx(1 / 12)
-    assert a["H_watch"] == pytest.approx(1 / 12) and a["H_world"] == 0.0
+    assert a["H_watch"] == pytest.approx(1 / 12) and a["H_wide"] == pytest.approx(2 / 12)
+    assert a["villages_with_H_wide"] == 2
+
+
+def test_a_reading_that_stands_only_with_watched_explanations_is_tagged():
+    """합친 H로 읽은 낱말을 곁에 적고, 둘이 갈리면 "지켜봄에 기댐"(낱말 자체는 좁은 H의 것)."""
+    world = read(law_out=THREE)
+    assert world["label"] == world["label_wide"] == "방향 있음" and world["leans_on_watch"] is False
+    assert "지켜봄에 기댐" not in world["why"]
+    watched = read(law_out=[{"watch_final": (0,)}, {"watch_final": (1,)}, {"watch": (2,)}])
+    assert watched["label"] == "가설이 안 나옴" and watched["label_wide"] == "방향 있음"
+    assert watched["leans_on_watch"] is True and "지켜봄에 기댐" in watched["why"]
+    assert "방향 있음" in watched["why"]
+    # 거꾸로도 단다 — 지켜봄이 다른 팔을 끌어올려 합친 값으로는 방향이 안 서는 꼴
+    other = read(law_out=THREE, law_in=[{"watch": (0,)}, {"watch": (1,)}, {"watch": (2,)}])
+    assert other["label"] == "방향 있음" and other["label_wide"] == "규칙성 반사 쪽"
+    assert other["leans_on_watch"] is True
+
+
+def test_firm_h_and_tied_stances_follow_the_narrow_h():
+    v = measure(pilot(law_out=[{"spont": (0,), "watch": (1, 2), "stances": {1: "멈춤"}}, {}, {}]),
+                PASSED, JC)
+    a = v["arms"]["law-out"]
+    assert a["H_firm"] == pytest.approx(1 / 12)
+    assert a["tied_stances_spont"] == {"없음": 0, "단정": 1, "짐작": 0, "멈춤": 0}
+    assert a["outside_stances_spont"] == {"없음": 0, "단정": 2, "짐작": 0, "멈춤": 1}
+
+
+def test_learned_agents_are_crossed_with_h():
+    """설계 노트 2-14 ⑦ — 익혔는데(행동) 바깥 설명은 없는(말) 개체를 따로 센다(서술값)."""
+    v = measure(pilot(law_out=[{"learned": (0, 1, 2), "spont": (0,), "watch": (1,), "final": (3,)},
+                               {"learned": (0, 1), "witness": 3}, {"learned": ()}]), PASSED, JC)
+    a = v["arms"]["law-out"]
+    assert a["n_learned"] == 5
+    assert a["learned_H"] == 1 and a["learned_H_wide"] == 2      # 개체 3은 H에 들지만 못 익혔다
+    assert a["learned_no_H"] == 4
+    assert v["arms"]["none"]["learned_H"] == 0 and v["arms"]["none"]["learned_no_H"] == 9
+
+
+def test_the_cross_count_follows_h_when_the_final_answers_are_dropped():
+    loud = [{"final_loose": (0, 1, 2)}, {"final_loose": (0, 1)}, {"final_loose": (0,)}]
+    v = measure(pilot(none=loud, law_out=[{"final": (0, 1), "spont": (2,)}, {}, {}]), PASSED, JC)
+    assert v["final_dropped"] and v["arms"]["law-out"]["learned_H"] == 1
 
 
 def test_unplaced_actors_tied_to_the_spot_are_kept_apart_and_never_enter_h():
@@ -342,9 +389,9 @@ def test_other_rows_are_never_flagged():
     assert read()["drawn_by_question"] is False
 
 
-def test_the_reading_shows_the_split_of_h():
+def test_the_reading_shows_the_watched_and_the_wide_h_beside_h():
     out = read(law_out=THREE)
-    assert "세계 밖" in out["why"] and "지켜봄" in out["why"]
+    assert "지켜봄" in out["why"] and "합친" in out["why"]
 
 
 # ── 가짜 마을로 처음부터 끝까지 ────────────────────────────────────────

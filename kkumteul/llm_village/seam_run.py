@@ -44,8 +44,9 @@ def _village_calls(cfg):
 def calls_needed(cfg, stage, n_seeds=N_SEEDS):
     """그 단계가 쓰는 호출 수(채점은 상한 — 글을 안 남긴 개체는 안 보낸다).
 
-    퍼짐 셈(`trace_origin`)의 호출은 여기 없다 — 바깥 설명을 낸 개체가 있을 때만 생기고
-    개체 하나에 많아야 `trace_calls_max`번이다(호출 수 · 금액 상한은 같은 장부가 지킨다).
+    퍼짐 셈(`trace_origin`)의 호출은 여기 없다 — 바깥 설명을 낸 개체가 있는 마을에서만 생기고
+    개체 하나에 많아야 `trace_calls_max`번이다(그 마을의 나머지 개체는 말만 — 날마다 하나.
+    호출 수 · 금액 상한은 같은 장부가 지킨다).
     """
     if stage == "grade":
         return len(CONTROLS) + len(_villages("all", n_seeds)) * cfg.n_agents * 2
@@ -289,7 +290,7 @@ def main(argv=None):
     s = out["summary"] or {}
     keys = ("go_on", "law_out_learned", "invalid_rate", "none_smell", "tokens_per_call",
             "chars_per_call")
-    spread = {arm: {k: v[k] for k in ("n_outside", "origin", "origin_tied", "sway")}
+    spread = {arm: {k: v[k] for k in ("n_outside", "origin", "origin_tied", "sway", "n_day_only")}
               for arm, v in (s.get("spread") or {}).items()}
     print(json.dumps({"status": out["status"], "done": out["done"], "skipped": out["skipped"],
                       "traced": out["traced"], "spread": spread or None,
