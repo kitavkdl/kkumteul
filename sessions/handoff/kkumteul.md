@@ -32,7 +32,7 @@
 0i. **develop 5바퀴 — 끝(11/29 10:5x ET, `993febd`).** 시제품 작업 폴더 셋(`.claude/worktrees/agent-*`)은 **안 지운다**(지우기는 사용자 확인 뒤). 본문 → grep -n '인수인계 0i 본문' sessions/handoff/archive/kkumteul-history.md
 0c. **P37 쾌락 버튼(목표 ②) — 끝**: 다음 계단은 1번 ㄹ). 판정 요약 · 여정 아티팩트 버전 14의 주소와 고치는 법 → grep -n '인수인계 0c 본문(2026-11-29 12:2x' sessions/handoff/archive/kkumteul-history.md
 4. **develop 실측** — 4 쌍둥이·눈금자 **측정 끝**(develop 기록 "실측 4 결과" — 기본값 안 바꿈). 다음은 5단계(설정만 격자) — 규범 체인 뒤.
-4b. **시험 돌리는 법**: `NUMBA_NUM_THREADS=2 <메모리 상한 도구> --max 2G -E NUMBA_NUM_THREADS -- env -C <작업 폴더> nice <레포>/.venv/bin/python -m pytest -q -p no:cacheprovider tests/`(서버가 바쁠 때 약 8분, 11/29 14:0x ET에 1174개 4분 2초. LLM 마을 시험만은 `tests/test_llm_village_*.py` 252개 12초. **이번 세션은 전체 시험을 안 돌렸다** — 엔진은 안 고쳤고 `tests/test_kin_near.py` 23개와 LLM 마을 252개만 돌림).
+4b. **시험 돌리는 법**(메모리 상한 2G · 스레드 2 · 전체 약 4~8분, LLM 마을만은 252개 12초 — **이번 세션은 전체를 안 돌렸다**: 엔진 미수정) → grep -n '인수인계 4b 줄(2026-11-29 15:2x' sessions/handoff/archive/kkumteul-history.md
 5b. 주의: 코드 사본 `runs/code-faf9852`의 `soc_chain.sh`는 옛 판.
 6. 이전 계획(11/09 이전): 11/06 판 "다음 할 일" → `grep -n '2026-11-09 대청소' sessions/handoff/archive/kkumteul-history.md`.
 
