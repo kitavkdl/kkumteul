@@ -6,14 +6,16 @@
 문턱 아래면 본판(`--stage main`)은 돌지 않는다. 호출 수 · 금액 상한을 넘기 전에 멈춘다.
 """
 import argparse
+import fcntl
 import json
 import os
 import threading
+import time
 from dataclasses import asdict, replace
 from pathlib import Path
 
-from .config import (N_MAIN, N_PRIOR_LISTEN, N_PRIOR_SPEAK, N_SCRAMBLE, SCRAMBLE_SEED0,
-                     JudgeConfig, VillageConfig)
+from .config import (MODEL_RETRIES, N_MAIN, N_PRIOR_LISTEN, N_PRIOR_SPEAK, N_SCRAMBLE,
+                     SCRAMBLE_SEED0, JudgeConfig, VillageConfig)
 from .game import play_village
 from .judge import measure, verdict
 from .metrics import (convergence_round, final_success, prior_collision,
@@ -26,45 +28,121 @@ class BudgetExceeded(RuntimeError):
     pass
 
 
-class Budgeted:
-    """백엔드를 감싸 호출 수 · 금액을 세고, 상한을 넘으면 다음 호출을 거절한다.
+_KEYS = ("calls", "retries", "in_tokens", "out_tokens", "usd", "usd_unconfirmed",
+         "in_chars", "out_chars")
 
-    prices = (입력, 출력) 백만 토큰당 달러.
+
+class Budgeted:
+    """백엔드를 감싸 호출 수 · 금액을 세고, 상한을 넘기 전에 다음 호출을 거절한다.
+
+    prices = (입력, 출력) 백만 토큰당 달러. 상한은 `ledger`(실행 폴더의 누적 장부)에
+    적힌 것까지 더한 총량에 건다 — 같은 이름으로 다시 돌려도 계량기가 0으로 돌아가지
+    않는다. `meter`는 이번 실행분, `total`은 장부의 누적.
+
+    세는 법:
+    - 보낸 요청 하나가 호출 하나다. 다시 보낸 것도 센다(다시 보내기는 여기서만 한다 —
+      SDK의 자동 재시도는 끈다).
+    - 보내기 전에 그 호출의 최악 값(`backend.ceiling_usd`)을 잡아 두고(`pending_usd`),
+      답이 오면 실제 값으로 바꾼다. 동시에 떠 있는 호출까지 더해 상한 안이어야 보낸다.
+    - 답을 못 받았는데 값이 나갔을 수 있는 호출(시간 초과 · 연결 끊김)은 최악 값을
+      쓴 것으로 적는다(`usd_unconfirmed`). 죽은 실행이 남긴 `pending_usd`도 그렇게 친다.
+    - 백엔드의 `classify(exc)` = (다시 보낼까, 값이 나갔을 수 있나, 기다릴 초 | None).
     """
 
-    def __init__(self, backend, max_calls=None, max_usd=None, prices=(0.0, 0.0)):
+    def __init__(self, backend, max_calls=None, max_usd=None, prices=(0.0, 0.0),
+                 ledger=None, retries=0, sleep=time.sleep):
         self.backend, self.max_calls, self.max_usd, self.prices = \
             backend, max_calls, max_usd, prices
-        self.meter = {"calls": 0, "in_tokens": 0, "out_tokens": 0, "usd": 0.0,
-                      "in_chars": 0, "out_chars": 0}
+        self.retries, self._sleep = retries, sleep
+        self._ceiling = getattr(backend, "ceiling_usd", None) or (lambda req: 0.0)
+        self._classify = getattr(backend, "classify", None) or (lambda exc: (False, False, None))
+        self.meter = dict.fromkeys(_KEYS, 0)
+        self.meter["usd"] = self.meter["usd_unconfirmed"] = 0.0
+        self.total = dict(self.meter)
+        self._pending = 0.0
         self._lock = threading.Lock()
+        self._path = Path(ledger) if ledger else None
+        self._lockfile = None
+        if self._path:
+            self._lockfile = os.open(self._path.parent, os.O_RDONLY)   # 폴더에 잠금
+            try:
+                fcntl.flock(self._lockfile, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                os.close(self._lockfile)
+                raise RuntimeError(f"다른 실행이 이 장부를 쓰고 있다: {self._path}") from None
+            if self._path.exists():
+                old = _read(self._path)
+                self.total.update({k: old[k] for k in _KEYS if k in old})
+                left = old.get("pending_usd", 0.0)       # 죽은 실행이 띄워 둔 호출
+                self.total["usd"] += left
+                self.total["usd_unconfirmed"] += left
+            self._save()
+
+    def close(self):
+        if self._lockfile is not None:
+            os.close(self._lockfile)
+            self._lockfile = None
+
+    def _save(self):
+        if self._path:
+            _write(self._path, {**self.total, "pending_usd": self._pending})
+
+    def _add(self, **delta):
+        for k, v in delta.items():
+            self.meter[k] += v
+            self.total[k] += v
+
+    def _admit(self, req):
+        cap = self._ceiling(req)
+        with self._lock:
+            t = self.total
+            if self.max_calls is not None and t["calls"] >= self.max_calls:
+                raise BudgetExceeded(f"호출 수 상한 {self.max_calls}")
+            if self.max_usd is not None and (
+                    t["usd"] >= self.max_usd
+                    or t["usd"] + self._pending + cap > self.max_usd):
+                raise BudgetExceeded(f"금액 상한 ${self.max_usd}")
+            self._add(calls=1)
+            self._pending += cap
+            self._save()
+        return cap
+
+    def _settle(self, cap, **delta):
+        with self._lock:
+            self._pending = max(0.0, self._pending - cap)
+            self._add(**delta)
+            self._save()
 
     def ask(self, req):
-        m = self.meter
-        with self._lock:
-            if self.max_calls is not None and m["calls"] >= self.max_calls:
-                raise BudgetExceeded(f"호출 수 상한 {self.max_calls}")
-            if self.max_usd is not None and m["usd"] >= self.max_usd:
-                raise BudgetExceeded(f"금액 상한 ${self.max_usd}")
-            m["calls"] += 1
-        rep = self.backend.ask(req)
-        with self._lock:
-            m["in_tokens"] += rep.in_tokens
-            m["out_tokens"] += rep.out_tokens
-            m["usd"] += (rep.in_tokens * self.prices[0]
-                         + rep.out_tokens * self.prices[1]) / 1e6
-            m["in_chars"] += len(req.system) + len(req.user)
-            m["out_chars"] += len(rep.text) + len(rep.thinking)
-        return rep
+        for attempt in range(self.retries + 1):
+            cap = self._admit(req)
+            try:
+                rep = self.backend.ask(req)
+            except BaseException as exc:
+                again, charged, wait = self._classify(exc) if isinstance(exc, Exception) \
+                    else (False, True, None)
+                lost = cap if charged else 0.0
+                again = again and attempt < self.retries
+                self._settle(cap, usd=lost, usd_unconfirmed=lost, retries=int(again))
+                if not again:
+                    raise
+                self._sleep(min(wait, 120) if wait is not None else min(2 ** attempt, 30))
+                continue
+            self._settle(cap, in_tokens=rep.in_tokens, out_tokens=rep.out_tokens,
+                         usd=(rep.in_tokens * self.prices[0]
+                              + rep.out_tokens * self.prices[1]) / 1e6,
+                         in_chars=len(req.system) + len(req.user),
+                         out_chars=len(rep.text) + len(rep.thinking))
+            return rep
 
     def room_for(self, n_calls):
         """다음 묶음(n_calls번)을 끝까지 돌릴 여유가 있는가 — 지금까지의 호출당 값으로 어림."""
-        m = self.meter
-        if self.max_calls is not None and m["calls"] + n_calls > self.max_calls:
+        t = self.total
+        if self.max_calls is not None and t["calls"] + n_calls > self.max_calls:
             return False
         if self.max_usd is not None:
-            per = m["usd"] / m["calls"] if m["calls"] else 0.0
-            if m["usd"] + per * n_calls > self.max_usd or m["usd"] >= self.max_usd:
+            per = t["usd"] / t["calls"] if t["calls"] else 0.0
+            if t["usd"] + per * n_calls > self.max_usd or t["usd"] >= self.max_usd:
                 return False
         return True
 
@@ -141,14 +219,15 @@ def _full_summary(d, cfg, jc, n_main, n_scramble, desc):
     main = [_read(d / f"main-{i}.json") for i in range(n_main)]
     scr = [_read(d / f"scramble-{i}.json") for i in range(n_scramble)]
     prior = _read(d / "prior.json")
-    values = measure(main, [s["log"] for s in scr], prior["prior"], cfg, jc)
+    values = measure(main, [s["log"] for s in scr], prior["prior"], cfg, jc,
+                     resemble=[x["resemble"] for x in main + scr])
     return {"values": values, "verdict": verdict(values, jc), "backend": desc,
             "usage": _usage(prior["usage"], *[x["usage"] for x in main + scr])}
 
 
 def run_stage(out_dir, name, stage, backend, cfg=VillageConfig(), jc=JudgeConfig(),
               n_main=N_MAIN, n_scramble=N_SCRAMBLE, pool_seed=0, max_calls=None, max_usd=None,
-              prices=(0.0, 0.0), workers=1, describe=None):
+              prices=(0.0, 0.0), workers=1, describe=None, retries=0):
     d = Path(out_dir) / name
     d.mkdir(parents=True, exist_ok=True)
     desc = describe or _describe(backend)
@@ -162,8 +241,17 @@ def run_stage(out_dir, name, stage, backend, cfg=VillageConfig(), jc=JudgeConfig
                              f"{ {k: old[k] for k in old if old[k] != meta.get(k)} }")
     else:
         _write(d / "run.json", meta)
-    bud = Budgeted(backend, max_calls, max_usd, prices)
-    out = {"status": "done", "done": [], "skipped": [], "meter": bud.meter, "summary": None}
+    bud = Budgeted(backend, max_calls, max_usd, prices, ledger=d / "ledger.json",
+                   retries=retries)
+    try:
+        return _run_jobs(d, stage, bud, cfg, jc, n_main, n_scramble, pool, workers, desc)
+    finally:
+        bud.close()
+
+
+def _run_jobs(d, stage, bud, cfg, jc, n_main, n_scramble, pool, workers, desc):
+    out = {"status": "done", "done": [], "skipped": [], "meter": bud.meter,
+           "ledger": bud.total, "summary": None}
     if stage == "main":
         if not ((d / "prior.json").exists() and (d / "main-0.json").exists()):
             out["status"] = "stage0-missing"
@@ -216,18 +304,18 @@ def main(argv=None):
     ap.add_argument("--max-usd", type=float, default=None)
     ap.add_argument("--workers", type=int, default=4)
     a = ap.parse_args(argv)
-    prices = (0.0, 0.0)
+    prices, retries = (0.0, 0.0), 0
     if a.backend == "anthropic":
         from .anthropic_backend import AnthropicBackend
         if a.max_calls is None or a.max_usd is None or not a.model or not a.effort:
             ap.error("실제 모델은 --model · --effort · --max-calls · --max-usd를 모두 적어야 한다")
         backend = AnthropicBackend(a.model, a.effort)
-        prices = backend.prices
+        prices, retries = backend.prices, MODEL_RETRIES
     else:
         from . import fake
         backend = getattr(fake, FAKES[a.backend])(seed=0)
     out = run_stage(a.out, a.name, a.stage, backend, max_calls=a.max_calls,
-                    max_usd=a.max_usd, prices=prices, workers=a.workers)
+                    max_usd=a.max_usd, prices=prices, workers=a.workers, retries=retries)
     s = out["summary"] or {}
     print(json.dumps({"status": out["status"], "done": out["done"],
                       "skipped": out["skipped"], "meter": out["meter"],

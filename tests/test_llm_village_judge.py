@@ -156,3 +156,26 @@ def test_random_fake_villages_do_not_stand():
 def test_same_convention_from_a_flat_prior_reads_as_group_amplification():
     v = _run(PriorFake, scramble_cls=LearnerFake, prior_cls=RandomFake)
     assert verdict(v, JC)["label"] == "집단 증폭", v
+
+
+def test_invalid_share_counts_every_answer_of_every_arm():
+    """도구 확인 ③ — 섞은 판 · 혼자 하는 판 · 닮은 것 물음의 무효도 세고, 분모는 답의 수."""
+    main = []
+    for s in range(2):
+        cfg = replace(CFG, seed=s)
+        log = play_village(cfg, LearnerFake(seed=s), POOL)
+        main.append({"log": log,
+                     "probe": probe_village(cfg, LearnerFake(seed=s), POOL, log["memories"])})
+    scr = [play_village(replace(CFG, seed=100, scramble=True), LearnerFake(seed=100), POOL)]
+    prior = prior_probe(CFG, LearnerFake(seed=0), POOL)
+    resemble = [[{"text": "암호 맞추기"}] * 8, [{"text": "  "}] * 8, [{"text": ""}] * 8]
+    clean = measure(main, scr, prior, CFG, resemble=resemble[:1])
+    assert clean["invalid_rate"] == 0.0
+    scr[0]["n_invalid"], prior["n_invalid"] = 30, 20
+    v = measure(main, scr, prior, CFG, resemble=resemble)
+    answers = {"play": 2 * 480, "probe": 2 * 96, "scramble": 480, "prior": 196,
+               "resemble": 24}
+    assert {k: n for k, (_, n) in v["invalid_by"].items()} == answers
+    assert {k: bad for k, (bad, _) in v["invalid_by"].items()} == \
+        {"play": 0, "probe": 0, "scramble": 30, "prior": 20, "resemble": 16}
+    assert v["invalid_rate"] == pytest.approx(66 / sum(answers.values()))

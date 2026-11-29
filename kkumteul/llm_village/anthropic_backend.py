@@ -10,7 +10,8 @@
 import json
 
 from .backend import Reply
-from .config import MODEL_MAX_TOKENS, MODEL_PRICES
+from .config import (MODEL_MAX_TOKENS, MODEL_PRICES, MODEL_TIMEOUT_S, RESERVE_IN_OVERHEAD,
+                     RESERVE_TOKENS_PER_CHAR)
 
 
 class AnthropicBackend:
@@ -19,7 +20,8 @@ class AnthropicBackend:
             raise ValueError(f"'{model}'의 값을 모른다 — prices=(입력, 출력)을 적는다")
         if client is None:
             import anthropic
-            client = anthropic.Anthropic(max_retries=5)
+            # 다시 보내기는 실행기의 계량기가 한다(다시 보낸 것도 세려고) — SDK 것은 끈다
+            client = anthropic.Anthropic(max_retries=0, timeout=MODEL_TIMEOUT_S)
         self.model, self.effort, self.max_tokens, self.client = \
             model, effort, max_tokens, client
         self.prices = prices or MODEL_PRICES[model]
@@ -28,6 +30,32 @@ class AnthropicBackend:
         return {"backend": "anthropic", "model": self.model, "effort": self.effort,
                 "thinking": "adaptive/summarized", "max_tokens": self.max_tokens,
                 "fake": False}
+
+    def ceiling_usd(self, req):
+        """이 호출이 쓸 수 있는 가장 큰 값 — 입력은 글자 수로 넉넉히, 출력은 상한까지."""
+        n_in = (len(req.system) + len(req.user)) * RESERVE_TOKENS_PER_CHAR + RESERVE_IN_OVERHEAD
+        return (n_in * self.prices[0] + self.max_tokens * self.prices[1]) / 1e6
+
+    def classify(self, exc):
+        """(다시 보낼까, 값이 나갔을 수 있나, 기다릴 초 | None).
+
+        오류 응답(4xx · 5xx)은 값을 치르지 않은 것으로 본다(임시 판단 — 청구서로 확인).
+        답을 못 받은 채 끊긴 요청(시간 초과 · 연결 오류)은 서버가 끝까지 만들었을 수
+        있으니 값이 나간 것으로 친다. 모르는 오류도 그렇게 친다.
+        """
+        import anthropic
+        if isinstance(exc, anthropic.APIStatusError):
+            h = exc.response.headers
+            again = (exc.status_code in (408, 409, 429) or exc.status_code >= 500) \
+                and h.get("x-should-retry") != "false"
+            try:
+                wait = float(h["retry-after"]) if again else None
+            except (KeyError, ValueError):
+                wait = None
+            return again, False, wait
+        if isinstance(exc, anthropic.APIConnectionError):
+            return True, True, None
+        return False, True, None
 
     def ask(self, req):
         output_config = {"effort": self.effort}

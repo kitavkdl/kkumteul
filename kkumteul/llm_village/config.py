@@ -46,3 +46,8 @@ N_PRIOR_LISTEN = 12      # 혼자 하는 판: 기호마다 듣는 쪽 물음 수
 MODEL_PRICES = {"claude-haiku-5-5": (0.10, 0.50), "claude-sonnet-5-5": (2.0, 10.0),
                 "claude-opus-5-5": (4.0, 20.0)}
 MODEL_MAX_TOKENS = 4000  # 답 하나의 출력 상한(속생각 포함)
+MODEL_TIMEOUT_S = 120.0  # 요청 하나를 기다리는 초
+MODEL_RETRIES = 5        # 요청 하나를 다시 보내는 횟수(다시 보낸 것도 호출로 센다)
+# 호출 하나의 최악 값 어림(금액 상한이 동시에 떠 있는 호출까지 품게 하려는 것):
+RESERVE_TOKENS_PER_CHAR = 4   # 입력 한 글자의 토큰 수 상한(UTF-8 한 글자는 많아야 4바이트)
+RESERVE_IN_OVERHEAD = 1000    # 답 꼴 지시 등 API가 덧붙이는 입력 토큰의 넉넉한 어림

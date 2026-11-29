@@ -20,16 +20,28 @@ def _own_other(matrix, keep):
     return own, other
 
 
-def measure(main, scramble_logs, prior, cfg, jc=JudgeConfig()):
-    """main = [{"log", "probe"}], scramble_logs = [log], prior = `prior_probe`의 결과."""
+def _invalid_by(logs, probes, scramble_logs, prior, resemble):
+    """팔마다 (무효 답 수, 답 수). 답 하나 = 호출 하나. 닮은 것 물음은 빈 답이 무효다."""
+    def tally(parts):
+        return (sum(p["n_invalid"] for p in parts), sum(p["usage"]["calls"] for p in parts))
+    free = [r for rs in resemble for r in rs]
+    return {"play": tally(logs), "probe": tally(probes), "scramble": tally(scramble_logs),
+            "prior": tally([prior]),
+            "resemble": (sum(not r["text"].strip() for r in free), len(free))}
+
+
+def measure(main, scramble_logs, prior, cfg, jc=JudgeConfig(), resemble=()):
+    """main = [{"log", "probe"}], scramble_logs = [log], prior = `prior_probe`의 결과,
+    resemble = 마을마다의 닮은 것 물음 답 목록(main · 섞은 판 모두)."""
     logs, probes = [m["log"] for m in main], [m["probe"] for m in main]
     finals = [final_success(g, cfg.final_window) for g in logs]
     stood = [i for i, f in enumerate(finals) if f >= jc.stand_level]
     matrix, matrix_used = intel_matrix(probes), intel_matrix(probes, used_only=True)
     own, other = _own_other(matrix, stood)
     own_used, other_used = _own_other(matrix_used, stood)
-    calls = sum(g["usage"]["calls"] for g in logs) + sum(p["usage"]["calls"] for p in probes)
-    invalid = sum(g["n_invalid"] for g in logs) + sum(p["n_invalid"] for p in probes)
+    invalid_by = _invalid_by(logs, probes, scramble_logs, prior, resemble)
+    invalid = sum(bad for bad, _ in invalid_by.values())
+    calls = sum(n for _, n in invalid_by.values())
     return {
         "n_main": len(main), "finals": finals, "stood": stood,
         "n_solid": sum(f >= jc.solid_level for f in finals),
@@ -46,7 +58,7 @@ def measure(main, scramble_logs, prior, cfg, jc=JudgeConfig()):
         "prior_top_by_object": [max(r) / sum(r) if sum(r) else None
                                 for r in prior["speak_counts"]],
         "scramble_finals": [final_success(g, cfg.final_window) for g in scramble_logs],
-        "invalid_rate": invalid / calls if calls else 0.0,
+        "invalid_rate": invalid / calls if calls else 0.0, "invalid_by": invalid_by,
     }
 
 

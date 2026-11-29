@@ -73,3 +73,43 @@ def test_describe_records_model_and_effort_and_prices_are_known_or_required():
         AnthropicBackend("claude-unknown-9", effort="low", client=FakeClient(""))
     assert AnthropicBackend("claude-unknown-9", effort="low", client=FakeClient(""),
                             prices=(1.0, 2.0)).prices == (1.0, 2.0)
+
+
+def _status_error(cls, code, headers=None):
+    import httpx2
+    resp = httpx2.Response(code, headers=headers or {},
+                           request=httpx2.Request("POST", "https://example.invalid"))
+    return cls("m", response=resp, body=None)
+
+
+def test_errors_are_sorted_into_send_again_and_maybe_charged():
+    import anthropic
+    import httpx2
+    b = AnthropicBackend("claude-haiku-5-5", effort="low", client=FakeClient(""))
+    req = httpx2.Request("POST", "https://example.invalid")
+    # (다시 보낼까, 값이 나갔을 수 있나, 기다릴 초)
+    assert b.classify(_status_error(anthropic.RateLimitError, 429, {"retry-after": "7"})) \
+        == (True, False, 7.0)
+    assert b.classify(_status_error(anthropic.InternalServerError, 529)) == (True, False, None)
+    assert b.classify(_status_error(anthropic.BadRequestError, 400)) == (False, False, None)
+    assert b.classify(_status_error(anthropic.InternalServerError, 500,
+                                    {"x-should-retry": "false"})) == (False, False, None)
+    assert b.classify(anthropic.APITimeoutError(request=req)) == (True, True, None)
+    assert b.classify(anthropic.APIConnectionError(request=req)) == (True, True, None)
+    assert b.classify(ValueError("모르는 오류")) == (False, True, None)
+
+
+def test_the_worst_cost_of_one_call_covers_a_full_length_answer():
+    from kkumteul.llm_village.config import RESERVE_IN_OVERHEAD, RESERVE_TOKENS_PER_CHAR
+    b = AnthropicBackend("claude-sonnet-5-5", effort="low", client=FakeClient(""),
+                         max_tokens=4000)
+    n_in = len("지시문" + "물음") * RESERVE_TOKENS_PER_CHAR + RESERVE_IN_OVERHEAD
+    assert b.ceiling_usd(PICK) == pytest.approx((n_in * 2.0 + 4000 * 10.0) / 1e6)
+    assert RESERVE_TOKENS_PER_CHAR >= 4          # UTF-8 한 글자는 많아야 4바이트
+
+
+def test_the_sdk_does_not_send_again_on_its_own(monkeypatch):
+    from kkumteul.llm_village.config import MODEL_TIMEOUT_S
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "not-a-real-key")
+    c = AnthropicBackend("claude-haiku-5-5", effort="low").client
+    assert c.max_retries == 0 and c.timeout == MODEL_TIMEOUT_S
