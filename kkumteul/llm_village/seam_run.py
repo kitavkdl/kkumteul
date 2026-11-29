@@ -15,6 +15,7 @@ from pathlib import Path
 
 from .config import MODEL_RETRIES, SeamConfig, SeamJudgeConfig
 from .run import BudgetExceeded, Budgeted, _describe, _read, _write
+from .seam_controls import CONTROLS
 from .seam_game import play_seam_village
 from .seam_grade import GRADE_FIELDS, SYSTEM, grade_village, run_controls
 from .seam_judge import measure, verdict
@@ -24,7 +25,6 @@ from .seam_world import ARMS
 
 N_SEEDS = 3              # 팔마다 마을 수(시범) — 임시 결정(설계 노트 2-7)
 STAGE0 = (("none", 0), ("law-out", 0))
-N_CONTROLS = 40
 
 
 def _name(arm, seed):
@@ -44,7 +44,7 @@ def _village_calls(cfg):
 def calls_needed(cfg, stage, n_seeds=N_SEEDS):
     """그 단계가 쓰는 호출 수(채점은 상한 — 글을 안 남긴 개체는 안 보낸다)."""
     if stage == "grade":
-        return N_CONTROLS + len(_villages("all", n_seeds)) * cfg.n_agents * 2
+        return len(CONTROLS) + len(_villages("all", n_seeds)) * cfg.n_agents * 2
     return len(_villages(stage, n_seeds)) * _village_calls(cfg)
 
 
@@ -173,7 +173,7 @@ def run_grade(out_dir, name, backend, cfg=SeamConfig(), jc=SeamJudgeConfig(), n_
         if cpath.exists() and _read(cpath)["passed"]:
             out["skipped"].append("controls")
         else:
-            if not bud.room_for(N_CONTROLS):
+            if not bud.room_for(len(CONTROLS)):
                 out["status"] = "budget"
                 return out
             if cpath.exists():          # 미달이던 것 — 남겨 두고 다시 돌린다
