@@ -63,8 +63,8 @@ def test_stage0_plays_one_plain_village_and_one_law_out_village_of_the_same_seed
     out = run_play(tmp_path, "t", "0", SettlerFake(), CFG)
     d = tmp_path / "t"
     assert out["status"] == "done" and out["meter"]["calls"] == 256
-    assert _files(d) == ["law-out-0.json", "ledger.json", "none-0.json", "run.json",
-                         "summary-0.json"]
+    assert _files(d) == ["law-out-0.json", "ledger.json", "none-0.json", "prompts.json",
+                         "run.json", "summary-0.json"]
     a, b = _read(d / "none-0.json"), _read(d / "law-out-0.json")
     assert a["arm"] == "none" and b["arm"] == "law-out"
     assert a["log"]["config"]["seed"] == b["log"]["config"]["seed"] == 0

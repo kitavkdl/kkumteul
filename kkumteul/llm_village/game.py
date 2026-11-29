@@ -19,10 +19,12 @@ def _pick(reply, options):
 def _meet(cfg, backend, pool, plan, mem_s, mem_l):
     it = {"round": plan["round"], "speaker": plan["speaker"], "listener": plan["listener"],
           "object": plan["object"], "sent": None, "received": None, "picked": None,
-          "ok": False, "invalid": None, "think_s": "", "think_l": ""}
+          "ok": False, "invalid": None, "think_s": "", "think_l": "",
+          "ask_s": None, "ask_l": None}     # 받은 물음 글 그대로(설계 노트 2-14 ⑤)
     nonce, replies = f"r{plan['round']}", []
     req = speak_request(cfg, pool, plan["object"], mem_s, plan["s_order"],
                         plan["speaker"], nonce)
+    it["ask_s"] = req.user
     rep = backend.ask(req)
     replies.append(rep)
     it["think_s"] = rep.thinking
@@ -34,6 +36,7 @@ def _meet(cfg, backend, pool, plan, mem_s, mem_l):
     it["received"] = plan["noise"] if cfg.scramble else it["sent"]
     req = listen_request(cfg, pool, it["received"], mem_l, plan["o_order"],
                          plan["listener"], nonce)
+    it["ask_l"] = req.user
     rep = backend.ask(req)
     replies.append(rep)
     it["think_l"] = rep.thinking

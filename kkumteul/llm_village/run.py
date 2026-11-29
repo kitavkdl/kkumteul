@@ -23,6 +23,7 @@ from .judge import measure, verdict
 from .metrics import (convergence_round, final_success, prior_collision,
                       prior_top_share)
 from .probe import ask_resemble, prior_probe, probe_village
+from .record import symbol_sheet
 from .spend import SpendCapExceeded, SpendLedger, default_path
 from .symbols import make_pool
 
@@ -200,6 +201,16 @@ def _read(path):
     return json.loads(path.read_text())
 
 
+def keep_sheet(path, sheet):
+    """지시문 전문을 실행 폴더에 쓴다. 같은 이름을 다른 지시문으로 다시 쓰지 못한다."""
+    if path.exists():
+        old = _read(path)["id"]
+        if old != sheet["id"]:
+            raise ValueError(f"'{path.parent.name}'은 다른 지시문으로 이미 쓰인 이름이다: "
+                             f"{old} → {sheet['id']}")
+    _write(path, sheet)
+
+
 def _describe(backend):
     if hasattr(backend, "describe"):
         return backend.describe()
@@ -266,6 +277,7 @@ def run_stage(out_dir, name, stage, backend, cfg=VillageConfig(), jc=JudgeConfig
                              f"{ {k: old[k] for k in old if old[k] != meta.get(k)} }")
     else:
         _write(d / "run.json", meta)
+    keep_sheet(d / "prompts.json", symbol_sheet(cfg, pool, retries))
     bud = Budgeted(backend, max_calls, max_usd, prices, ledger=d / "ledger.json",
                    retries=retries, spend=spend)
     try:

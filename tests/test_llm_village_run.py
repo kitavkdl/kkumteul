@@ -34,8 +34,8 @@ def test_stage0_writes_prior_and_one_village_each_in_its_own_file(tmp_path):
     out = run_stage(tmp_path, "t", "0", LearnerFake(seed=0), CFG)
     d = tmp_path / "t"
     assert out["status"] == "done" and out["meter"]["calls"] == STAGE0_CALLS
-    assert _files(d) == ["ledger.json", "main-0.json", "prior.json", "run.json",
-                         "summary-0.json"]
+    assert _files(d) == ["ledger.json", "main-0.json", "prior.json", "prompts.json",
+                         "run.json", "summary-0.json"]
     v = json.loads((d / "main-0.json").read_text())
     assert v["arm"] == "main" and v["config"]["seed"] == 0
     assert len(v["log"]["rounds"]) == CFG.n_rounds
@@ -60,7 +60,7 @@ def test_main_stage_runs_the_rest_and_writes_the_verdict(tmp_path):
     d = tmp_path / "t"
     assert out["status"] == "done"
     assert out["meter"]["calls"] == calls_needed(CFG, "all") - STAGE0_CALLS
-    want = [f"main-{i}.json" for i in range(6)] + ["ledger.json", "prior.json", "run.json",
+    want = [f"main-{i}.json" for i in range(6)] + ["ledger.json", "prior.json", "prompts.json", "run.json",
             "scramble-0.json", "scramble-1.json", "summary-0.json", "summary.json"]
     assert _files(d) == sorted(want)
     scr = json.loads((d / "scramble-0.json").read_text())
@@ -88,7 +88,7 @@ def test_main_stage_needs_stage0_first(tmp_path):
 def test_call_cap_stops_before_a_village_it_cannot_finish(tmp_path):
     out = run_stage(tmp_path, "t", "0", LearnerFake(seed=0), CFG, max_calls=500)
     assert out["status"] == "budget" and out["meter"]["calls"] == 196
-    assert _files(tmp_path / "t") == ["ledger.json", "prior.json", "run.json"]
+    assert _files(tmp_path / "t") == ["ledger.json", "prior.json", "prompts.json", "run.json"]
 
 
 def test_caps_count_every_run_made_under_the_same_name(tmp_path):

@@ -61,7 +61,8 @@ def trace_village(rec, grades, backend, workers=1):
     got = [parse_grade(r.text) for r in reps]
     agents = {}
     for (a, row), g in zip(slots, got):
-        agents.setdefault(a, []).append({"day": row["day"], "what": row["what"], "grade": g})
+        agents.setdefault(a, []).append({"day": row["day"], "what": row["what"], "grade": g,
+                                         "text": row["text"]})
     return {"agents": [{"agent": a, "rows": rows} for a, rows in agents.items()],
             "n_invalid": sum(g is None for g in got),
             "usage": {"calls": len(reps), "in_tokens": sum(r.in_tokens for r in reps),

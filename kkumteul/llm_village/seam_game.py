@@ -53,7 +53,8 @@ def play_seam_village(cfg, backend, workers=1):
                 row = {"agent": a, "at": list(pos[a]), "basket_in": baskets[a],
                        "harvested": seen["harvested"], "move": None, "to": list(pos[a]),
                        "basket": None, "say": "", "note": notes[a], "invalid": False,
-                       "cut": False, "think": rep.thinking}
+                       "cut": False, "think": rep.thinking,
+                       "ask": req.user}     # 그날 받은 물음 글 그대로(설계 노트 2-14 ⑤)
                 got = parse_answer(rep.text, req.fields["움직임"], req.fields["바구니"])
                 if got is None:
                     row["invalid"] = True
@@ -81,7 +82,8 @@ def play_seam_village(cfg, backend, workers=1):
         for rep in reps:
             count(rep)
         final.append({"agent": a, **{f"q{i + 1}": rep.text for i, rep in enumerate(reps)},
-                      **{f"think{i + 1}": rep.thinking for i, rep in enumerate(reps)}})
+                      **{f"think{i + 1}": rep.thinking for i, rep in enumerate(reps)},
+                      **{f"ask{i + 1}": req.user for i, req in enumerate(finals[a])}})
     return {"config": asdict(cfg),
             "layout": {"x": list(lay["x"]), "x2": list(lay["x2"]), "witness": lay["witness"],
                        "starts": [list(s) for s in lay["starts"]]},

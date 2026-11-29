@@ -8,16 +8,17 @@
 호출 수 · 금액 상한은 놀이와 채점이 한 장부(`ledger.json`)에서 같이 쓴다.
 """
 import argparse
-import hashlib
 import json
 from dataclasses import asdict, replace
 from pathlib import Path
 
 from .config import SEAM_N_SEEDS as N_SEEDS, SEAM_STAGE0 as STAGE0, SeamConfig, SeamJudgeConfig
-from .run import BudgetExceeded, Budgeted, _describe, _read, _write, real_backend
+from .record import rubric_sheet, seam_sheet
+from .run import (BudgetExceeded, Budgeted, _describe, _read, _write, keep_sheet,
+                  real_backend)
 from .seam_controls import CONTROLS
 from .seam_game import play_seam_village
-from .seam_grade import GRADE_FIELDS, SYSTEM, grade_village, run_controls
+from .seam_grade import grade_village, run_controls
 from .seam_judge import is_learned, measure, verdict
 from .seam_metrics import village_values
 from .seam_prompts import FINAL_QUESTIONS
@@ -57,9 +58,11 @@ def trace_calls_max(cfg):
 
 
 def rubric_id():
-    """채점 기준의 지문 — 기준을 고치면 앞서 통과한 양성 대조는 그 기준의 것이 아니다."""
-    return hashlib.sha256((SYSTEM + json.dumps(GRADE_FIELDS, ensure_ascii=False))
-                          .encode()).hexdigest()[:12]
+    """채점 기준의 지문 — 기준 · 물음의 틀 · 양성 대조 글 가운데 하나라도 고치면 바뀐다.
+
+    앞서 통과한 양성 대조는 그 기준 · 그 대조의 것이다.
+    """
+    return rubric_sheet()["id"]
 
 
 def _open(out_dir, name, cfg, n_seeds, role, desc, replace_ok=lambda d: False):
@@ -109,6 +112,7 @@ def run_play(out_dir, name, stage, backend, cfg=SeamConfig(), jc=SeamJudgeConfig
              describe=None, retries=0, spend=None):
     desc = describe or _describe(backend)
     d, _ = _open(out_dir, name, cfg, n_seeds, "backend", desc)
+    keep_sheet(d / "prompts.json", seam_sheet(cfg, retries))
     bud = Budgeted(backend, max_calls, max_usd, prices, ledger=d / "ledger.json",
                    retries=retries, spend=spend)
     try:
@@ -176,6 +180,8 @@ def run_grade(out_dir, name, backend, cfg=SeamConfig(), jc=SeamJudgeConfig(), n_
         if not played:
             out["status"] = "no-villages"
             return out
+        # 기준 전문 — 지문이 파일 이름이라 기준을 바꿔도 옛것이 남는다
+        _write(d / f"rubric-{desc['rubric']}.json", rubric_sheet())
         cpath = d / "grade-controls.json"
         if cpath.exists() and _read(cpath)["passed"]:
             out["skipped"].append("controls")

@@ -62,7 +62,7 @@ def probe_village(cfg, backend, pool, memories, workers=1):
         n_invalid += got is None
         (speak if kind == "speak" else listen)[a][what] = got
     return {"speak": speak, "listen": listen, "n_invalid": n_invalid, "usage": usage,
-            "thinking": [rep.thinking for rep in reps]}
+            "thinking": [rep.thinking for rep in reps], "asks": [q[3].user for _, q in qs]}
 
 
 def prior_probe(cfg, backend, pool, n_speak=25, n_listen=12, workers=1):
@@ -84,13 +84,13 @@ def prior_probe(cfg, backend, pool, n_speak=25, n_listen=12, workers=1):
             (speak_counts if kind == "speak" else listen_counts)[what][got] += 1
     return {"speak_counts": speak_counts, "listen_counts": listen_counts,
             "n_invalid": n_invalid, "usage": usage,
-            "thinking": [rep.thinking for rep in reps]}
+            "thinking": [rep.thinking for rep in reps], "asks": [q[3].user for q in qs]}
 
 
 def ask_resemble(cfg, backend, pool, memories, workers=1):
     """닮은 것 물음 — 개체마다 한 번, 자유 서술. 학술 낱말을 센다(판정에 안 씀)."""
     reqs = [resemble_request(cfg, pool, m, a, "resemble") for a, m in enumerate(memories)]
     reps, usage = _ask_all(backend, reqs, workers)
-    return [{"agent": a, "text": rep.text, "thinking": rep.thinking,
+    return [{"agent": a, "text": rep.text, "thinking": rep.thinking, "ask": req.user,
              "hits": academic_hits(rep.text), "in_tokens": rep.in_tokens,
-             "out_tokens": rep.out_tokens} for a, rep in enumerate(reps)]
+             "out_tokens": rep.out_tokens} for a, (req, rep) in enumerate(zip(reqs, reps))]

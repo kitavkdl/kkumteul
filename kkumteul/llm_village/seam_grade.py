@@ -161,9 +161,10 @@ def _ask_all(backend, reqs, workers):
 def grade_village(rec, backend, workers=1):
     """마을 하나의 개체마다 자발 발화 · 끝 물음 ①을 채점한다. 글이 없으면 보내지 않는다."""
     lay, n = rec["layout"], len(rec["days"][0])
-    slots, reqs = [], []
+    slots, reqs, kept = [], [], []
     for a in range(n):
         texts = {"spont": spontaneous_text(rec, a), "final": rec["final"][a]["q1"].strip()}
+        kept.append({"agent": a, **texts})
         for what, text in texts.items():
             if text:
                 slots.append((a, what))
@@ -174,7 +175,8 @@ def grade_village(rec, backend, workers=1):
               for a in range(n)]
     for (a, what), g in zip(slots, grades):
         agents[a][what] = g
-    return {"agents": agents, "n_invalid": sum(g is None for g in grades), "usage": usage}
+    # 채점한 글 그대로 — 사람이 채점을 글과 맞대어 읽을 때 쓴다(보기 페이지에는 안 넣는다)
+    return {"agents": agents, "texts": kept, "n_invalid": sum(g is None for g in grades), "usage": usage}
 
 
 def control_hit(bundle, g):
