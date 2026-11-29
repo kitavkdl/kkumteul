@@ -119,3 +119,17 @@ def test_flip_table_counts_what_a_late_pulse_would_get():
 def test_tree_diff_only_numeric_leaves():
     d = sc.tree_diff({"a": {"x": 2.0, "y": None, "s": "k"}, "b": 1}, {"a": {"x": 0.5, "y": 1.0, "s": "k"}, "b": 3})
     assert d == {"a": {"x": {"d": 1.5}}, "b": {"d": -2}}
+
+
+def test_print_summary_survives_missing_leaves(capsys):
+    rng = np.random.default_rng(0)
+    P, ids, dist = _world(3, 700, [0, 0, 1])
+    reps = []
+    for seed, arm in ((1, "keep"), (1, "perm")):
+        r = sc.analyze(P, ids, dist, rng, draws=2)
+        r.update({"seed": seed, "arm": arm, "pop": 3, "meal_rate_k": 1.0, "prey_n_mean": 1.0, "prey_energy_mean": 24.0})
+        for c in r["ch"].values():
+            c.update({"wake_share": 0.0, "parity_bias_near": 0.1})
+        reps.append(r)
+    sc.print_summary(sc.build_summary(reps, ["keep", "perm"]))      # 값이 없는 잎(대조가 0이라 비가 없음)이 있어도 안 죽는다
+    assert "[keep − perm]" in capsys.readouterr().out

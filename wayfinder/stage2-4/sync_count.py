@@ -366,38 +366,50 @@ def _fmt(v: dict | None, pct: bool = False) -> str:
     return s
 
 
-def print_summary(sm: dict, out=sys.stdout) -> None:
+def _g(d, *keys):
+    """중첩 dict에서 열쇠를 따라 내려간다 — 중간에 없으면 None(요약은 값이 없는 잎을 뺀다)."""
+    for k in keys:
+        if not isinstance(d, dict) or k not in d:
+            return None
+        d = d[k]
+    return d
+
+
+def print_summary(sm: dict, out=None) -> None:
+    out = out or sys.stdout
     for arm in ("keep", "perm"):
         a = sm.get(arm)
         if not a:
             continue
-        print(f"[{arm}] 개체 {_fmt(a['pop'])} · 끼니(개체 1,000스텝당) {_fmt(a['meal_rate_k'])} · 사냥감 {_fmt(a['prey_n_mean'])}마리 "
-              f"몸 {_fmt(a['prey_energy_mean'])}", file=out)
-        for r, v in a["near"].items():
-            print(f"  곁 {r}: 평균 {_fmt(v['mean'])}명 · 중앙 {_fmt(v['q50'])} · 둘 이상 {_fmt(v['ge2'])} · 셋 이상 {_fmt(v['ge3'])}", file=out)
-        for c, oc in a["ch"].items():
-            print(f"  채널 {c}: 울림(개체-스텝당) {_fmt(oc['pulse_rate'])} · 잠 깸 몫 {_fmt(oc['wake_share'])} · "
-                  f"짝수 스텝 쏠림 {_fmt(oc['parity_bias_near'])}", file=out)
-            for r, orr in oc["r"].items():
-                print(f"    곁 {r}: 곁에서의 울림 {_fmt(orr['pulse_rate_near'])}", file=out)
-                for rule, x in orr["rule"].items():
-                    vt = orr["virt"][rule]
-                    print(f"      {rule}: 겹친 스텝 {_fmt(x['events_k'])} · 한 입 {_fmt(x['bites_k'])}(1,000스텝당) · 개체당 "
-                          f"{_fmt(x['bites_per_agent_k'])} · far 대비 {_fmt(x['ex_far'], True)} · jit 대비 {_fmt(x['ex_jit'], True)} "
-                          f"· 가상 같은 박자 ÷ 무작위 {_fmt(vt['sync_over_rand'])}", file=out)
-                print("      짝(뒤처짐 0·1·2) far 대비: " + " · ".join(_fmt(orr["pairs"][str(g)]["ex_far"], True) for g in LAGS)
-                      + " / jit 대비: " + " · ".join(_fmt(orr["pairs"][str(g)]["ex_jit"], True) for g in LAGS), file=out)
-                ss, fl = orr.get("same_share", {}), orr["rule"]["m2"]["flip"]
-                print(f"      박자 일치율 {_fmt(ss.get('real'))} (far 대비 {_fmt(ss.get('d_far'), True)} · jit 대비 {_fmt(ss.get('d_jit'), True)})"
-                      f" · m2 울림 가운데 얻음 {_fmt(fl['got'])} · 한 스텝 늦췄다면 {_fmt(fl['alt'])}", file=out)
-    km = sm.get("keep_minus_perm")
-    if km:
-        for c, oc in km["ch"].items():
-            for r, orr in oc["r"].items():
-                print(f"[keep − perm] 채널 {c} 곁 {r}: 짝 far 대비(뒤처짐 0·1·2) "
-                      + " · ".join(_fmt(orr["pairs"][str(g)]["ex_far"]["d"], True) for g in LAGS)
-                      + " · m2 한 입 far 대비 " + _fmt(orr["rule"]["m2"]["ex_far"]["d"], True)
-                      + " · 박자 일치율 " + _fmt((orr.get("same_share") or {}).get("real", {}).get("d"), True), file=out)
+        print(f"[{arm}] 개체 {_fmt(_g(a, 'pop'))} · 끼니(개체 1,000스텝당) {_fmt(_g(a, 'meal_rate_k'))} · 사냥감 "
+              f"{_fmt(_g(a, 'prey_n_mean'))}마리 몸 {_fmt(_g(a, 'prey_energy_mean'))}", file=out)
+        for r, v in a.get("near", {}).items():
+            print(f"  곁 {r}: 평균 {_fmt(_g(v, 'mean'))}명 · 중앙 {_fmt(_g(v, 'q50'))} · 둘 이상 {_fmt(_g(v, 'ge2'))} · 셋 이상 "
+                  f"{_fmt(_g(v, 'ge3'))}", file=out)
+        for c, oc in a.get("ch", {}).items():
+            print(f"  채널 {c}: 울림(개체-스텝당) {_fmt(_g(oc, 'pulse_rate'))} · 잠 깸 몫 {_fmt(_g(oc, 'wake_share'))} · "
+                  f"짝수 스텝 쏠림 {_fmt(_g(oc, 'parity_bias_near'))}", file=out)
+            for r, orr in oc.get("r", {}).items():
+                print(f"    곁 {r}: 곁에서의 울림 {_fmt(_g(orr, 'pulse_rate_near'))}", file=out)
+                for rule in RULES:
+                    x = _g(orr, "rule", rule) or {}
+                    print(f"      {rule}: 겹친 스텝 {_fmt(_g(x, 'events_k'))} · 한 입 {_fmt(_g(x, 'bites_k'))}(1,000스텝당) · 개체당 "
+                          f"{_fmt(_g(x, 'bites_per_agent_k'))} · far 대비 {_fmt(_g(x, 'ex_far'), True)} · jit 대비 "
+                          f"{_fmt(_g(x, 'ex_jit'), True)} · 가상 같은 박자 ÷ 무작위 {_fmt(_g(orr, 'virt', rule, 'sync_over_rand'))}",
+                          file=out)
+                print("      짝(뒤처짐 0·1·2) far 대비: " + " · ".join(_fmt(_g(orr, "pairs", str(g), "ex_far"), True) for g in LAGS)
+                      + " / jit 대비: " + " · ".join(_fmt(_g(orr, "pairs", str(g), "ex_jit"), True) for g in LAGS), file=out)
+                print(f"      박자 일치율 {_fmt(_g(orr, 'same_share', 'real'))} (far 대비 {_fmt(_g(orr, 'same_share', 'd_far'), True)} · "
+                      f"jit 대비 {_fmt(_g(orr, 'same_share', 'd_jit'), True)}) · m2 울림 가운데 얻음 "
+                      f"{_fmt(_g(orr, 'rule', 'm2', 'flip', 'got'))} · 한 스텝 늦췄다면 {_fmt(_g(orr, 'rule', 'm2', 'flip', 'alt'))}",
+                      file=out)
+    km = sm.get("keep_minus_perm") or {}
+    for c, oc in km.get("ch", {}).items():
+        for r, orr in oc.get("r", {}).items():
+            print(f"[keep − perm] 채널 {c} 곁 {r}: 짝 jit 대비(뒤처짐 0·1·2) "
+                  + " · ".join(_fmt(_g(orr, "pairs", str(g), "ex_jit", "d"), True) for g in LAGS)
+                  + " · far 대비 " + " · ".join(_fmt(_g(orr, "pairs", str(g), "ex_far", "d"), True) for g in LAGS)
+                  + " · 박자 일치율 " + _fmt(_g(orr, "same_share", "real", "d"), True), file=out)
 
 
 def main(argv=None) -> int:
