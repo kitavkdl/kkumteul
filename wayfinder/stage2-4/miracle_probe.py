@@ -138,6 +138,9 @@ def main(argv=None) -> int:
     reps = []
     for r in range(a.reps):
         rep = run_rep(a.ckpt, a.seed + r, rounds=a.rounds, e_add=a.e)
+        if rep["events_per_arm"] == 0:      # 깬 개체가 너무 적어 한 번도 못 심은 판(팔 평균이 없다)
+            print(f"판 {r}: 심을 개체가 모자라 건너뜀", file=sys.stderr, flush=True)
+            continue
         reps.append(rep)
         print(f"판 {r}: 팔당 사건 {rep['events_per_arm']}, 사건 때 평균 에너지 {rep['energy_mean_at_event']:.3f}, "
               f"장부 상대 잔차 {rep['ledger_rel']:.2e}", file=sys.stderr, flush=True)

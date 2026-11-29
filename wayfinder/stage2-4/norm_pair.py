@@ -37,9 +37,11 @@ def pair(a: dict, b: dict) -> dict:
         if not ra or any(v is None for v in ra + rb) or len(ra) != len(rb):
             continue
         w = ng.welch(ra, rb)
+        mb = float(np.mean(rb))
+        if not w["ok"] or mb <= 0.0:       # 반복이 2판 미만이거나 대조 값이 0이면 상대 차를 낼 수 없다
+            continue
         diffs = np.array(ra) - np.array(rb)
         iv = ng.level_intervals(list(diffs))
-        mb = float(np.mean(rb))
         out["rows"]["all" if tag is None else tag] = {
             "a": float(np.mean(ra)), "b": mb, "rel": w["diff"] / mb, "welch_edge_rel": w["edge"] / mb, "sign": w["sign"],
             "paired_lo_rel": iv["lo"] / mb, "paired_hi_rel": iv["hi"] / mb, "a_lower": int((diffs < 0).sum()), "n": len(diffs)}
