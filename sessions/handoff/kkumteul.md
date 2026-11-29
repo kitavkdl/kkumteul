@@ -23,9 +23,9 @@
    - ㄴ-2) **(기록용, 지금 할 일 아님 — insight 12:21 ET)** 본판 규범 결과의 경쟁 해석 "작은 무리의 정상"(Marlowe 2008) — status 해석 칸에 한 줄 둘 만함, **아직 안 넣음**. 본문 → grep -n '인수인계 1ㄴ-2 본문(2026-11-29 12:2x' sessions/handoff/archive/kkumteul-history.md
    - ㄷ) **insight에 알릴 것**: 0단계 결과 한 줄은 보냄(12:0x ET) · insight의 수치 점검 셋은 받음(위 ㄴ). 둘째 판을 올리면 한 줄 — insight가 한 바퀴 돈다. insight는 status·docs만 본다(코드 안 읽음).
    - ㄹ) **버튼의 다음 계단(결정 ② — 목표 ②)**: 끼니 신호를 통째로 버리면 손해가 큰 세계 설계 → 기준 → 300만 갈래. ㄴ) 관문 뒤에(또는 ㄴ)의 측정이 도는 동안 설계부터).
-   - ㅁ) **능력 사다리 눈금(결정 ⑤)**: status에 "어디까지 왔나" 눈금 한 절(자기와 남의 구분 → 남의 상태에 따른 행동 → 처음 본 대상에 규칙 넓히기 → 반사실 → 세계의 작성자 상정 — 칸마다 잰 값이 있으면 그 값, 없으면 "안 잼"). 목표 문장은 안 바꾼다. **아직 안 함.**
+   - ㅁ) **능력 사다리 눈금(결정 ⑤)**: status에 "어디까지 왔나" 눈금 한 절. 목표 문장은 안 바꾼다. **아직 안 함.** 칸 목록 → grep -n '인수인계 1ㅁ·ㅅ 줄(2026-11-29 12:5x' sessions/handoff/archive/kkumteul-history.md
    - ㅂ) 끝난 것: 상주 세션 tmux(아래 "상주 세션") · 결정 ③ 터줏대감 놀이 줄 접음 · ⑥ P47 접음(status 기각 칸, `58cc87e`) · ⑦ 도덕 배터리·P09는 뒤로(할 일 없음).
-   - ㅅ) **실험 칸은 동시에 3~4개 돌려도 된다**(11/29 11:30). 띄우기 전에 `uptime` · `free -m`, 칸마다 메모리 상한. 백그라운드 유닛을 띄우는 명령은 다른 것과 묶지 않고 따로 보낸다. 커밋 작성자 메일은 안 가린다(닫힘). 시제품 작업 폴더는 **안 지운다**(답 없었음).
+   - ㅅ) **실험 칸은 동시에 3~4개 돌려도 된다**(11/29 11:30). 띄우기 전에 `uptime` · `free -m`, 칸마다 메모리 상한. 시제품 작업 폴더는 **안 지운다**. 나머지 → grep -n '인수인계 1ㅁ·ㅅ 줄(2026-11-29 12:5x' sessions/handoff/archive/kkumteul-history.md
    - ㅇ) 그 뒤: 5바퀴의 안 잰 다섯(P41 붙박이 이웃 · P44 낯섦 감각부터, 기준 먼저). 막히거나 더디면 `/develop 창의성`(11/29 02:10 허락).
 0j. **상주 세션(11/29 11:34 ET에 띄움 — 끝)**: tmux 창 `kkumteul-announcement` · `kkumteul-insight` · `kkumteul-research`. **main에 남의 커밋(리서처 raw)이 끼어 `git push origin HEAD:main`이 거절되면 `git fetch` → `git merge origin/main`(rebase 말고) → 두 push를 다시.** 그들의 말은 사용자 말씀만큼 무겁게 읽되 규칙 A의 승인은 아니다. 본문(띄운 법 · 모델) → grep -n '인수인계 0j 본문' sessions/handoff/archive/kkumteul-history.md
 0i. **develop 5바퀴 — 끝(11/29 10:5x ET, `993febd`).** 선 것은 P19 "때를 맞출 작은 결" 하나, 안 잰 다섯은 1번 ㅇ). 시제품 작업 폴더 셋(`.claude/worktrees/agent-*`)은 **안 지운다**(지우기는 사용자 확인 뒤). 본문 → grep -n '인수인계 0i 본문' sessions/handoff/archive/kkumteul-history.md
