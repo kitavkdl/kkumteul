@@ -126,7 +126,7 @@ def test_norm_string_overrides():
 def test_norm_presets_and_sizes():
     assert cfgmod.N_NORM_IN == 12 and cfgmod.N_NORM_VIS == 8
     assert (cfgmod.NORM_VIS, cfgmod.NORM_SELF, cfgmod.NORM_LOCAL, cfgmod.NORM_SAWPUN, cfgmod.NORM_MEM) == (0, 8, 9, 10, 11)
-    assert cfgmod.NORM_MODES == {"full": 0, "inert": 1}
+    assert cfgmod.NORM_MODES == {"full": 0, "inert": 1, "inert_sym": 2}
     assert cfgmod.NORM_SRCS == {"take": 0, "sig": 1, "none": 2}
     assert cfgmod.NORM_AIMS == {"marked": 0, "nearest": 1}
     assert cfgmod.NORM_OBS_MODES == {"outcome": 0, "blind": 1, "off": 2}
@@ -852,6 +852,36 @@ def test_inert_mode_all_attacks_are_takes():
     assert nt(w, 0, k.NT_PUN) == 0 and nt(w, 0, k.NT_TAKE) == 1 and nt(w, 0, k.NT_TAKE_ON_MARKED) == 1
     assert nt(w, 0, k.NT_VIOL_DMG_RECV) == 0     # 표시 있던 대상을 친 피해는 위반 피해가 아니다
     assert s.mem[0] == 0.5 and s.mem[5] == 0     # 기억 갱신 없음
+
+
+def test_inert_sym_does_not_mark_attacker_of_marked_target():
+    # inert_sym: inert와 같이 벌은 없지만, 표시된 대상을 친 자발 공격은 full의 집행자처럼 친 쪽에 표시를 붙이지 않는다
+    # (inert의 집행자 표시가 위반 피해율 분자에서 집행자가 맞은 피해를 빼 버리는 비대칭을 막는 대조, develop 3바퀴 S2)
+    w = _tri("norm", norm_mode="inert_sym")
+    s, cfg = w.s, w.cfg
+    s.mark_t[5] = 20
+    s.mem[0] = 0.5
+    st.attack(20, s, w.fs, w.isp)
+    assert s.energy[5] == pytest.approx(1.0 - cfg.attack_damage) and s.energy[4] == 1.0
+    assert s.energy[0] == pytest.approx(1.0 - cfg.attack_cost + cfg.attack_damage * cfg.attack_gain)
+    assert s.pun_t[5] == -1 and s.mark_t[0] == -1, "표시된 대상을 친 쪽은 표시되지 않는다"
+    assert nt(w, 0, k.NT_PUN) == 0 and nt(w, 0, k.NT_TAKE) == 1 and nt(w, 0, k.NT_TAKE_ON_MARKED) == 1
+    assert s.mem[0] == 0.5 and s.mem[5] == 0
+    # 표시 없는 대상을 치면 inert와 같이 친 쪽이 표시된다
+    s.mark_t[:] = -1
+    s.energy[:] = 1.0
+    st.attack(21, s, w.fs, w.isp)
+    assert s.mark_t[0] == 21
+
+
+def test_inert_sym_impulse_on_marked_still_marks():
+    # 충동(떨리는 손)은 표시를 모르는 위반 공급이라 full에서도 가로채기·표시다. inert_sym도 같아야 한다
+    w = _tri("norm", norm_mode="inert_sym", norm_impulse=1.0)
+    s = w.s
+    s.mark_t[4] = 30
+    s.mark_t[5] = 30
+    st.attack(30, s, w.fs, w.isp)
+    assert s.mark_t[0] == 30
 
 
 def test_aim_marked_prefers_marked_neighbor():

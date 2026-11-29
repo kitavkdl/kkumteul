@@ -272,6 +272,7 @@ class Config:
     norm_measure: bool = False        # 세계 동작은 안 바꾸고 계수기만(가로챈 횟수·피해자·친족 비율·노출). conflict_enabled 필요
     norm_enabled: bool = False        # 표시와 벌 물리. conflict_enabled·social_enabled·norm_size·vision_sectors 8 필요
     norm_mode: str = "full"           # full(표시된 대상을 친 자발 공격은 벌) / inert(모든 공격이 가로채기, 위축·기억 갱신 없음)
+                                      # / inert_sym(inert + 표시된 대상을 친 자발 공격은 친 쪽에 표시 안 붙음)
     norm_mark_src: str = "take"       # 표시가 붙는 원천: take(가로챔) / sig(신호 2번 출력 > norm_sig_theta) / none(잡음만)
     norm_mark_tau: int = 50           # 표시가 보이는 스텝(붙은 스텝 + τ). 평균 속도 0.15 × 50 ≈ 7.5 ≈ soc_radius
     norm_mark_noise: float = 0.0      # 개체 스텝마다 엉뚱한 표시가 붙는 확률. 정보량 기울기 칸에서 0.0005·0.002
@@ -713,8 +714,10 @@ NORM_LOCAL = 9       # hear_range 안 이웃의 평균 밝기(거리 가중)
 NORM_SAWPUN = 10     # hear_range 안에 방금(1스텝 전) 벌 받은 이웃(거리 가중 최댓값)
 NORM_MEM = 11        # 내 삼가기 기억
 # 규범 모드(이름 -> 커널이 읽는 번호). inert는 사회 학습의 inert와 같은 구실이라 같은 이름을 쓴다
-NORM_FULL, NORM_INERT = 0, 1
-NORM_MODES = {"full": NORM_FULL, "inert": NORM_INERT}
+NORM_FULL, NORM_INERT, NORM_INERT_SYM = 0, 1, 2
+# inert_sym: inert와 같되 표시된 대상을 친 자발 공격은 친 쪽에 표시가 안 붙는다(full의 집행자와 같은 표시 규칙).
+# inert에서는 집행자 자신이 표시돼 위반 피해율 분자에서 집행자가 맞은 피해가 빠지는 비대칭이 있다(develop 3바퀴 S2)
+NORM_MODES = {"full": NORM_FULL, "inert": NORM_INERT, "inert_sym": NORM_INERT_SYM}
 SRC_TAKE, SRC_SIG, SRC_NONE = 0, 1, 2
 NORM_SRCS = {"take": SRC_TAKE, "sig": SRC_SIG, "none": SRC_NONE}
 AIM_MARKED, AIM_NEAREST = 0, 1

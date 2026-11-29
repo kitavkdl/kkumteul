@@ -14,7 +14,7 @@ from numba import njit, prange
 
 from .config import (ACT_ATTACK, ACT_DEPOSIT, ACT_GIVE, ACT_REPRO, ACT_SIG0, ACT_SIG1, ACT_SLEEP, ACT_THRUST,
                      ACT_TURN, AIM_MARKED, FIGHT_HAWK, FIGHT_RULES, IN_HEAR, IN_HORM, IN_KIN, IN_SAWEAT, IN_TRAIL, N_INTERNAL, N_NORM_IN,
-                     N_NORM_VIS, N_TASTE_IN, N_TASTE_VIS, NORM_AIMS, NORM_FULL, NORM_LOCAL, NORM_MEM, NORM_MODES,
+                     N_NORM_VIS, N_TASTE_IN, N_TASTE_VIS, NORM_AIMS, NORM_FULL, NORM_INERT_SYM, NORM_LOCAL, NORM_MEM, NORM_MODES,
                      NORM_OBS_MODES, NORM_SAWPUN, NORM_SELF, NORM_SRCS, NORM_VIS,
                      OBS_BLIND, OBS_OUTCOME, SRC_SIG, SRC_TAKE, TASTE_VIS)
 from .kernels import (C_ATTACKS, C_FERTILE, C_GIFTS, C_NFIELD, C_NFOOD, KIND_A, L_BASAL, L_BRAIN, L_DISCARD, L_LOST,
@@ -1135,6 +1135,7 @@ def attack(step, s, fs, isp):
     mark_take = on and isp[I_NORM_SRC] == SRC_TAKE
     aim_marked = isp[I_NORM_AIM] == AIM_MARKED
     full = isp[I_NORM_MODE] == NORM_FULL
+    sym = isp[I_NORM_MODE] == NORM_INERT_SYM
     blk = isp[I_NORM_BLOCK]
     blk3 = isp[I_NORM_BLOCK3]
     # 맞공격 추가 손실(fight_extra): 이 스텝에 각 개체가 친 대상의 칸을 적어 두고, 내가 친 대상이 이미 이 스텝에 나를
@@ -1245,8 +1246,9 @@ def attack(step, s, fs, isp):
             if s.mark_pun[best] != 2:
                 s.mark_pun[best] = 1          # 이 표시 에피소드 안에 벌 받음(2 = 이어 읽기 전 에피소드는 미지로 둔다)
             s.mem[best] += fs[F_NORM_MEM_RATE] * (1.0 - s.mem[best])     # 삼가기 기억(float32, [0, 1] 안)
-        elif mark_take:
-            _attach_mark(s, i, step, best, s.ids[best], tau)     # 가로채기가 맞으면 친 쪽에만 표시
+        elif mark_take and not (sym and marked_t and not imp):
+            # 가로채기가 맞으면 친 쪽에만 표시. inert_sym은 full의 벌 자리(표시된 대상·자발)에서 표시하지 않는다
+            _attach_mark(s, i, step, best, s.ids[best], tau)
         if count:
             rb = _norm_row(s.tag[best])
             killed = s.energy[best] <= 0.0
