@@ -75,11 +75,13 @@ def match_counts(x, y, pos, mask, w: float, h: float, r: float):
     return same, tot
 
 
-def pay_frac(same, tot, alive, mask):
-    """낼 몫(0~1). 놀이에 든 개체(mask)가 이웃이 있으면 부호가 다른 이웃의 비율, 그 밖의 산 개체(혼자·자는 개체)는 0.5."""
+def pay_frac(same, tot, alive, mask, anti: bool = False):
+    """낼 몫(0~1). 놀이에 든 개체(mask)가 이웃이 있으면 부호가 다른 이웃의 비율, 그 밖의 산 개체(혼자·자는 개체)는 0.5.
+    anti면 놀이를 뒤집는다 — 부호가 **같은** 이웃의 비율을 낸다(역조화)."""
     f = np.where(alive, 0.5, 0.0)
     has = np.asarray(mask) & np.asarray(alive) & (tot > 0)
-    f[has] = 1.0 - same[has] / tot[has]
+    share = same[has] / tot[has]
+    f[has] = share if anti else 1.0 - share
     return f
 
 
@@ -203,7 +205,7 @@ class ElderTally:
 def play_elder(world, mode: str, cost: float, regions: Regions, rel: int, tally=None, etally=None):
     """둘째 계단의 한 스텝: 터줏대감의 신호를 지역 부호로 덮어쓴 뒤, 깨어 있고 신호를 낸 보통 개체가 듣는 거리 안
     터줏대감 가운데 부호가 다른 비율 × cost를 낸다. 곁에 터줏대감이 없는 개체·자는 개체·터줏대감은 절반.
-      elder 위 놀이 · elder-flat 모두가 늘 절반(대조) · elder-none 아무것도 안 냄(재기만)."""
+      elder 위 놀이 · elder-anti 뒤집은 놀이(부호가 같은 비율 × cost) · elder-flat 모두가 늘 절반(대조) · elder-none 아무것도 안 냄(재기만)."""
     s, cfg = world.s, world.cfg
     elders = elder_mask(s.ids)
     reg, since = impose_elders(s, elders, regions, rel)
@@ -212,8 +214,8 @@ def play_elder(world, mode: str, cost: float, regions: Regions, rel: int, tally=
     free, eld = mask & ~elders, mask & elders
     same, tot = elder_counts(s.x, s.y, pos, free, eld, cfg.world_w, cfg.world_h, cfg.hear_range)
     paid = 0.0
-    if mode == "elder":
-        paid = charge(s, pay_frac(same, tot, s.alive, free), cost)
+    if mode in ("elder", "elder-anti"):
+        paid = charge(s, pay_frac(same, tot, s.alive, free, mode == "elder-anti"), cost)
     elif mode == "elder-flat":
         paid = charge(s, np.where(s.alive, 0.5, 0.0), cost)
     elif mode != "elder-none":
@@ -590,7 +592,7 @@ def main(argv=None) -> int:
     e.add_argument("ckpt", type=Path)
     e.add_argument("--out", type=Path, required=True)
     e.add_argument("--seed", type=int, required=True)
-    e.add_argument("--mode", choices=("game", "flat", "none", "elder", "elder-flat", "elder-none"), required=True)
+    e.add_argument("--mode", choices=("game", "flat", "none", "elder", "elder-anti", "elder-flat", "elder-none"), required=True)
     e.add_argument("--cost", type=float, required=True, help="스텝당 가장 많이 내는 양(모두 어긋날 때). 혼자·자는 개체는 그 절반")
     e.add_argument("--steps", type=int, default=500_000)
     e.add_argument("--save", type=int, default=100_000)

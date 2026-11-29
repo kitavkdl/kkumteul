@@ -14,6 +14,13 @@
 대비는 팔 g − 팔 1(같은 씨앗 짝), 판 간 평균 ± sd, |평균| > 2 sd면 "가름".
 
 설계·읽는 기준·예측: `sessions/develop/kkumteul-communication.md` "묶임 세기 사다리".
+
+덧붙인 팔 둘(develop 5바퀴 C4 — 기준·예측은 같은 파일 "C4. 두 갈래와 판정 기준"):
+    --game elder-anti   뒤집은 놀이(곁 터줏대감과 부호가 같은 비율 × cost를 낸다). 키우는 팔과 같이 쓴다(--gs 1,2,3,5).
+                        어긋남 D = 1 − M.
+    --split             갈라 둔 뇌: 듣기 2번 가중치를 실제 뇌에는 안 곱하고, 표시 받은 처음 개체의 **낸 신호 2번만**
+                        "그 가중치를 g배 한 그림자 뇌"의 출력으로 덮어쓴다(움직임은 실제 뇌 그대로). g = 1 팔은 덮어쓰지
+                        않고 그림자 출력이 실제와 맞는 몫(shadow_match)만 센다. 새끼는 손 안 댄 뇌를 물려받는다.
 """
 from __future__ import annotations
 
@@ -27,6 +34,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import convention as cv  # noqa: E402
+import signal_bind as sb  # noqa: E402
 from signal_bind import hear2_cols  # noqa: E402
 from kkumteul.config import ACT_THRUST  # noqa: E402
 
@@ -53,11 +61,50 @@ def scale_hear2(s, rows, cols, g: float) -> None:
         win[rows, c, :] = (win[rows, c, :] * g).astype(win.dtype)
 
 
+class Shadow:
+    """갈라 둔 뇌: rows(표시 받은 처음 개체)의 낸 신호 2번만 그림자 뇌의 출력으로 덮어쓴다.
+    그림자 뇌 = 그 스텝의 실제 가중치에서 듣기 2번 입력 가중치(cols)만 g배, 은닉은 따로 굴린다. 움직임·에너지는 안 건드린다.
+    자거나 신호를 안 낸 스텝·죽은 뒤에는 덮어쓰지 않고 그림자 은닉을 실제 은닉으로 되돌린다."""
+
+    def __init__(self, s, rows, cols, g: float, mind: bool = False):
+        self.s, self.rows, self.cols, self.g, self.mind = s, np.asarray(rows, dtype=np.int64), list(cols), float(g), bool(mind)
+        self.ids = s.ids[self.rows].copy()
+        self.h = s.h[self.rows].astype(np.float64)
+        self.pre = (None, None)
+        self.n = self.same = 0
+
+    def before(self) -> None:
+        """world.step() 앞에서 부른다 — 평생 학습으로 움직이는 가중치는 스텝 앞의 값을 쓴다."""
+        if self.mind:
+            self.pre = (self.s.Hin.copy(), self.s.Hrec.copy())
+
+    def after(self) -> None:
+        """world.step() 뒤, 놀이 앞에서 부른다."""
+        s, rows = self.s, self.rows
+        if len(rows) == 0:
+            return
+        brain = sb.Brain(s, rows, self.mind, *self.pre)
+        brain.win[:, self.cols, :] *= self.g
+        h = brain.step(s.obs[rows].astype(np.float64), self.h)
+        out = np.tanh(brain.z(h))
+        real = s.sig[rows, cv.CH].astype(np.float64)
+        on = s.alive[rows] & (s.ids[rows] == self.ids) & (s.asleep[rows] <= 0.0) & (real != 0.0)
+        self.h = np.where(on[:, None], h, s.h[rows].astype(np.float64))
+        self.n += int(on.sum())
+        self.same += int((np.abs(out[on] - real[on]) < sb.MATCH_TOL).sum())
+        if self.g != 1.0:
+            sig = s.sig                                         # 상태 묶음의 칸은 바꿔 끼울 수 없다 — 배열 안에서 고친다
+            sig[rows[on], cv.CH] = out[on].astype(sig.dtype)
+
+    def match(self):
+        return self.same / self.n if self.n else None
+
+
 class Ladder:
     """`convention.play_elder`의 etally 자리에 끼워 무리별로 센다(add의 꼴이 ElderTally와 같다)."""
 
-    def __init__(self, s, cost: float, elders=cv.elder_mask):
-        self.s, self.cost, self.elders = s, float(cost), elders
+    def __init__(self, s, cost: float, elders=cv.elder_mask, anti: bool = False):
+        self.s, self.cost, self.elders, self.anti = s, float(cost), elders, bool(anti)
         self.f_alive, self.f_ids = s.alive.copy(), s.ids.copy()
         self.p_eaten = s.eaten.astype(np.float64).copy()
         self.n0 = {k: int(m.sum()) for k, m in self._masks().items()}
@@ -73,7 +120,7 @@ class Ladder:
 
     def add(self, same, tot, free, eld, alive, fresh) -> None:
         s = self.s
-        pay = self.cost * cv.pay_frac(same, tot, alive, free)
+        pay = self.cost * cv.pay_frac(same, tot, alive, free, self.anti)
         founder = alive & self.f_alive & (s.ids == self.f_ids)
         d = np.where(founder, s.eaten - self.p_eaten, 0.0)   # 처음 개체가 이번 스텝에 먹은 양(자리가 바뀐 칸은 0)
         pos = s.sig[:, cv.CH] > 0.0
@@ -110,7 +157,7 @@ class Ladder:
 
 
 def run_rep(path: Path, seed: int, g: float, steps: int = 3000, burn: int = 200, frac: float = 0.05,
-            cost: float = 0.0012) -> dict:
+            cost: float = 0.0012, game: str = "elder", split: bool = False) -> dict:
     from kkumteul import checkpoint as ckpt
 
     saved = ckpt.read_config(path)
@@ -123,17 +170,27 @@ def run_rep(path: Path, seed: int, g: float, steps: int = 3000, burn: int = 200,
     regions = cv.Regions(seed, cfg.world_w, cfg.world_h)
     for t in range(1, burn + 1):
         world.step()
-        cv.play_elder(world, "elder", cost, regions, t)
+        cv.play_elder(world, game, cost, regions, t)
     rows = pick(np.random.default_rng([seed, 4242]), s, frac)
     s.tag[rows] = TAG
-    scale_hear2(s, rows, hear2_cols(cfg), g)
-    lad = Ladder(s, cost)
+    shadow = None
+    if split:
+        shadow = Shadow(s, rows, hear2_cols(cfg), g, bool(cfg.mind_enabled))
+    else:
+        scale_hear2(s, rows, hear2_cols(cfg), g)
+    lad = Ladder(s, cost, anti=(game == "elder-anti"))
     for t in range(burn + 1, burn + steps + 1):
+        if shadow is not None:
+            shadow.before()
         world.step()
-        cv.play_elder(world, "elder", cost, regions, t, None, lad)
+        if shadow is not None:
+            shadow.after()
+        cv.play_elder(world, game, cost, regions, t, None, lad)
     bal = world.energy_balance()
     den = bal["spawn"] + bal["inject"]
-    return {"seed": seed, "g": g, "pop": int(s.alive.sum()), "picked": int(len(rows)),
+    return {"seed": seed, "g": g, "game": game, "split": bool(split),
+            "shadow_match": shadow.match() if shadow is not None else None,
+            "pop": int(s.alive.sum()), "picked": int(len(rows)),
             "picked_ids_sum": int(lad.f_ids[rows].sum()), "ledger_rel": abs(bal["residual"]) / den if den > 0 else 0.0,
             **lad.rows()}
 
@@ -173,6 +230,7 @@ def contrast(reps: list[dict]) -> dict:
     res = {}
     for i, g in enumerate(gs):
         r = {k: _msd([val(sd_, g, k) for sd_ in seeds]) for k in ("M", "paid", "intake", "net", "thrust", "left")}
+        r["D"] = _msd([None if val(sd_, g, "M") is None else 1.0 - val(sd_, g, "M") for sd_ in seeds])
         r["M_lineage"] = _msd([val(sd_, g, "M", "lineage") for sd_ in seeds])
         r["M_plain"] = _msd([val(sd_, g, "M", "plain") for sd_ in seeds])
         r["intake_plain"] = _msd([val(sd_, g, "intake", "plain") for sd_ in seeds])
@@ -207,6 +265,35 @@ def read(c: dict, gs) -> dict:
             "cannot_tell_net": cannot}
 
 
+def read_anti(c: dict, gs, up_to: float = 3.0) -> dict:
+    """뒤집은 놀이의 키우는 팔을 적어 둔 기준대로 읽은 낱말(D = 1 − M, 판정 아님)."""
+    rungs = [g for g in sorted(gs) if g != 1.0]
+    d = lambda g: c[_key(g)]["D"].get("mean")                # noqa: E731
+    over = [g for g in rungs if d(g) is not None and d(g) >= M_FLOOR]
+    valleys = [g for g in rungs if c[_key(g)]["d_net"].get("split") and c[_key(g)]["d_net"]["mean"] < 0]
+    return {"double_reaches_floor": None if 2.0 not in rungs else bool(d(2.0) >= M_FLOOR),
+            "first_over_floor": _key(over[0]) if over else None, "valleys": [_key(g) for g in valleys],
+            "open_branch": bool(any(g <= up_to and g not in valleys for g in over))}
+
+
+def read_split(c: dict, gs, opens: float = 0.65, wall: float = 0.60) -> dict:
+    """갈라 둔 뇌 팔을 적어 둔 기준대로 읽은 낱말(판정 아님)."""
+    out = {"opens_at": [], "wall": None}
+    for g in (-3.0, -10.0):
+        k = _key(g)
+        if k not in c:
+            continue
+        r = c[k]
+        ok = (r["M"]["mean"] >= opens and r["dM"]["split"] and r["dM"]["mean"] > 0
+              and not r["d_thrust"]["split"] and not r["d_intake"]["split"])
+        if ok:
+            out["opens_at"].append(k)
+    if "-10" in c:
+        out["wall"] = bool(c["-10"]["M"]["mean"] < wall)
+    out["word"] = "길이 열린다" if out["opens_at"] else ("벽은 출력 쪽" if out["wall"] else "방향만")
+    return out
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("ckpt", type=Path)
@@ -217,23 +304,28 @@ def main(argv=None) -> int:
     ap.add_argument("--frac", type=float, default=0.05)
     ap.add_argument("--cost", type=float, default=0.0012)
     ap.add_argument("--gs", default=",".join(_key(g) for g in GS))
+    ap.add_argument("--game", choices=("elder", "elder-anti"), default="elder")
+    ap.add_argument("--split", action="store_true")
     ap.add_argument("--json", type=Path)
     a = ap.parse_args(argv)
     gs = [float(x) for x in a.gs.split(",") if x]
     reps, out = [], {}
     for r in range(a.reps):
         for g in gs:
-            rep = run_rep(a.ckpt, a.seed + r, g, a.steps, a.burn, a.frac, a.cost)
+            rep = run_rep(a.ckpt, a.seed + r, g, a.steps, a.burn, a.frac, a.cost, a.game, a.split)
             reps.append(rep)
             t = rep["tagged"]
             print(f"판 {r} g {g:g}: 처음 개체 {t['n0']} M {t['M']:.4f} 낸 몫 {t['paid']:.6f} 섭취 {t['intake']:.6f} "
-                  f"추력 {t['thrust']:.3f} 남은 몫 {t['left']:.3f}", file=sys.stderr, flush=True)
+                  f"추력 {t['thrust']:.3f} 남은 몫 {t['left']:.3f}"
+                  + (f" 그림자 맞음 {rep['shadow_match']:.4f}" if rep["shadow_match"] is not None else ""),
+                  file=sys.stderr, flush=True)
             out = {"ckpt": a.ckpt.name, "args": {k: (str(v) if isinstance(v, Path) else v) for k, v in vars(a).items()},
                    "reps": reps}
             if len(reps) >= 2 * len(gs):
                 out["summary"] = contrast(reps)
                 if r == a.reps - 1 and g == gs[-1] and all(k in out["summary"] for k in map(_key, gs)) and 1.0 in gs:
-                    out["read"] = read(out["summary"], gs)
+                    out["read"] = (read_anti(out["summary"], gs) if a.game == "elder-anti" else
+                                   read_split(out["summary"], gs) if a.split else read(out["summary"], gs))
             if a.json:
                 a.json.parent.mkdir(parents=True, exist_ok=True)
                 a.json.write_text(json.dumps(out, indent=1, ensure_ascii=False))

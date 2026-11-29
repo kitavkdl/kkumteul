@@ -183,3 +183,111 @@ def test_read_names_the_first_rung_over_the_floor_and_any_valley():
     assert r2["flip_reaches_floor"] is True and r2["first_over_floor"] == "-1" and r2["paid_one_way"] is False
     c["-3"]["step_paid"] = {"mean": 2e-5, "split": False}            # 더 냈어도 못 가르면 한 방향으로 둔다
     assert bl.read(c, [1.0, 0.0, -1.0, -3.0, -10.0])["paid_one_way"] is True
+
+
+# ---- develop 5바퀴 C4: 뒤집은 놀이(P23)와 갈라 둔 뇌(P15) ----
+def test_anti_game_charges_the_share_of_same_sign_elders():
+    alive = np.ones(3, dtype=bool)
+    mask = np.array([True, True, True])
+    same, tot = np.array([2, 0, 0]), np.array([2, 1, 0])
+    assert cv.pay_frac(same, tot, alive, mask).tolist() == [0.0, 1.0, 0.5]
+    assert cv.pay_frac(same, tot, alive, mask, anti=True).tolist() == [1.0, 0.0, 0.5]
+
+
+def test_ladder_in_the_anti_game_pays_for_matching():
+    s, lad, eld = _ladder()
+    anti = bl.Ladder(s, 0.01, anti=True)
+    alive = s.alive.copy()
+    free = np.array([True, True, True, False, False, False])
+    same, tot = np.array([2, 0, 0, 0, 0, 0]), np.array([2, 1, 0, 0, 0, 0])
+    s.sig[:, cv.CH] = [0.4, -0.2, 0.1, 1.0, 0.0, 0.0]
+    for x in (lad, anti):
+        x.add(same, tot, free, eld & alive, alive, np.zeros(6, dtype=bool))
+    assert lad.rows()["tagged"]["paid"] == pytest.approx(0.01 * (0.0 + 1.0) / 2)
+    assert anti.rows()["tagged"]["paid"] == pytest.approx(0.01 * (1.0 + 0.0) / 2)
+    assert anti.rows()["tagged"]["M"] == lad.rows()["tagged"]["M"]
+
+
+def _shadow_state(n=6, seed=5):
+    s = _state(n, seed)
+    g = np.random.default_rng(seed + 1)
+    s.h = g.uniform(-0.5, 0.5, (n, H)).astype(np.float32)
+    s.obs = g.standard_normal((n, N_IN)).astype(np.float32)
+    s.asleep = np.zeros(n)
+    return s
+
+
+def _real_step(s, rows):
+    """실제 뇌가 한 스텝 낸 신호 2번과 새 은닉(같은 식)."""
+    b = sb.Brain(s, rows, False)
+    h = b.step(s.obs[rows].astype(np.float64), s.h[rows].astype(np.float64))
+    return np.tanh(b.z(h)), h
+
+
+def test_shadow_with_g_one_matches_the_real_brain_and_writes_nothing():
+    s = _shadow_state()
+    rows = np.array([0, 2, 3])
+    sh = bl.Shadow(s, rows, COLS, 1.0)
+    out, h = _real_step(s, rows)
+    s.sig[rows, cv.CH] = out.astype(np.float32)
+    s.h[rows] = h.astype(np.float32)                    # 세계가 한 스텝 갔다
+    before = s.sig.copy()
+    sh.before(); sh.after()
+    assert sh.match() == 1.0 and sh.n == 3
+    assert np.array_equal(s.sig, before)
+
+
+def test_shadow_with_minus_one_emits_what_the_brain_would_on_hearing_the_opposite_and_leaves_movement_alone():
+    s = _shadow_state()
+    rows = np.array([1, 4])
+    sh = bl.Shadow(s, rows, COLS, -1.0)
+    flipped = s.obs.copy(); flipped[:, COLS] = -flipped[:, COLS]
+    t = SimpleNamespace(**{**vars(s), "obs": flipped})
+    want, _ = _real_step(t, rows)
+    out, h = _real_step(s, rows)
+    s.sig[:, cv.CH] = 0.3
+    s.sig[rows, cv.CH] = out.astype(np.float32)
+    act, win, energy_like = s.act.copy(), s.Win.copy(), s.eaten.copy()
+    others = s.sig.copy()
+    sh.before(); sh.after()
+    assert np.allclose(s.sig[rows, cv.CH], want, atol=1e-6)
+    mask = np.ones(len(s.alive), dtype=bool); mask[rows] = False
+    assert np.array_equal(s.sig[mask], others[mask]) and np.array_equal(s.sig[:, 0], others[:, 0])
+    assert np.array_equal(s.act, act) and np.array_equal(s.Win, win) and np.array_equal(s.eaten, energy_like)
+
+
+def test_shadow_skips_sleepers_silent_and_replaced_slots_and_resyncs_their_hidden():
+    s = _shadow_state()
+    rows = np.array([0, 1, 2, 3])
+    sh = bl.Shadow(s, rows, COLS, -3.0)
+    s.sig[:, cv.CH] = 0.25
+    s.asleep[0] = 1.0                                   # 잔다
+    s.sig[1, cv.CH] = 0.0                               # 안 냈다
+    s.ids[2] = 999                                      # 자리가 바뀌었다
+    s.h[rows] = 0.125
+    before = s.sig.copy()
+    sh.before(); sh.after()
+    assert np.array_equal(s.sig[[0, 1, 2]], before[[0, 1, 2]]) and s.sig[3, cv.CH] != before[3, cv.CH]
+    assert sh.n == 1
+    assert np.allclose(sh.h[:3], 0.125) and not np.allclose(sh.h[3], 0.125)
+
+
+def _c(m, dm_split=True, dm=0.1, thrust=False, intake=False, net=None):
+    return {"M": {"mean": m}, "D": {"mean": 1.0 - m}, "dM": {"split": dm_split, "mean": dm},
+            "d_thrust": {"split": thrust, "mean": 0.1}, "d_intake": {"split": intake, "mean": -0.1},
+            "d_net": {"split": net is not None, "mean": net or 0.0}}
+
+
+def test_read_split_names_open_wall_and_direction_only():
+    assert bl.read_split({"-3": _c(0.66), "-10": _c(0.70)}, [1, -3, -10])["word"] == "길이 열린다"
+    assert bl.read_split({"-3": _c(0.66, thrust=True), "-10": _c(0.58)}, [1, -3, -10])["word"] == "벽은 출력 쪽"
+    assert bl.read_split({"-3": _c(0.62), "-10": _c(0.64)}, [1, -3, -10])["word"] == "방향만"
+    assert bl.read_split({"-3": _c(0.70, intake=True), "-10": _c(0.70, dm_split=False)}, [1, -3, -10])["word"] == "방향만"
+
+
+def test_read_anti_opens_the_branch_only_for_a_rung_up_to_three_over_the_floor_without_a_valley():
+    c = {"2": _c(0.47), "3": _c(0.44), "5": _c(0.40, net=-1.0)}
+    r = bl.read_anti(c, [1.0, 2.0, 3.0, 5.0])
+    assert r == {"double_reaches_floor": False, "first_over_floor": "3", "valleys": ["5"], "open_branch": True}
+    c = {"2": _c(0.48), "3": _c(0.44, net=-1.0), "5": _c(0.40)}
+    assert bl.read_anti(c, [1.0, 2.0, 3.0, 5.0])["open_branch"] is False
