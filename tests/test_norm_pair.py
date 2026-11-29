@@ -60,3 +60,11 @@ def test_single_tag_cell_and_zero_base_rate_give_no_ratio_without_error():
 def test_empty_runs_do_not_crash():
     out = npair.tag_ratios({"cell": "x", "arena": "std", "seed": 1, "runs": []})
     assert out["ratio"] == {} and out["rate"] == {}
+
+
+def test_tag_missing_in_one_run_is_skipped_not_keyerror():
+    d = _cell([{"0": 10e-4, "1": 8e-4, "2": 9e-4}, {"0": 5e-4, "1": 4e-4}])
+    out = npair.tag_ratios(d)
+    assert sorted(out["rate"]) == ["0", "1"]
+    assert out["ratio"]["1"]["mean"] == pytest.approx(0.8)
+    assert sorted(out["ledger"]["punished_by_tag"]) == ["0", "1"]

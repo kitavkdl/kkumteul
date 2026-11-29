@@ -65,7 +65,8 @@ def tag_ratios(d: dict) -> dict:
     장부: pun 벌 횟수, second_party 벌준 쪽이 피해자 본인인 몫, episodes 닫힌 표시 에피소드(미지 빼고),
     punished 그 가운데 벌 받은 몫(전체·위반자 태그별)."""
     runs = d.get("runs") or []
-    tags = sorted(runs[0]["damage_rate_by_tag"]) if runs else []
+    # 모든 판에 있는 태그만 읽는다(한 판에만 있는 태그로 KeyError가 나지 않게)
+    tags = sorted(set.intersection(*[set(r["damage_rate_by_tag"]) & set(r["norm_by_tag"]) for r in runs])) if runs else []
     out = {"cell": f"{d.get('cell')}-{d.get('arena')}", "seed": d.get("seed"), "base_tag": tags[0] if tags else None,
            "rate": {t: float(np.mean([r["damage_rate_by_tag"][t] for r in runs])) for t in tags}, "ratio": {}, "ledger": {}}
     if not runs:
