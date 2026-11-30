@@ -627,15 +627,16 @@ def _predict(v, jc):
     y = v["arms"]["yoked"]
     base, n_base = y.get("fresh_hit"), y.get("n_fresh") or 0
     why += f" · yoked 제 처음 칸 {n_base}번" + (f" 적중 {base:.2f}" if n_base else "")
-    if own < jc.own_diff:
+    eps = 1e-9                              # 몫의 차는 0.7 − 0.5처럼 문턱에 꼭 닿고도 모자라게 셈된다
+    if own < jc.own_diff - eps:
         return PREDICT[3], why
-    if n < jc.fresh_min_n:
+    if not n or n < jc.fresh_min_n:
         return PREDICT[2], why
-    if not (fh >= jc.fresh_hit and fh - mate >= jc.fresh_gap):
+    if not (fh >= jc.fresh_hit and fh - mate >= jc.fresh_gap - eps):
         return PREDICT[1], why
-    if n_base < jc.fresh_min_n:
+    if not n_base or n_base < jc.fresh_min_n:
         return PREDICT[0] + PREDICT_NO_WORD_BASE, why
-    return PREDICT[0 if fh - base >= jc.fresh_gap else 1], why
+    return PREDICT[0 if fh - base >= jc.fresh_gap - eps else 1], why
 
 
 def _body(v, jc, talk, learned, n):

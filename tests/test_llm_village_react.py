@@ -577,6 +577,12 @@ def test_line_one_says_how_far_prediction_goes():
     assert got["predict"] == "고리까지 그림 — 말뜻 바탕 셈 모자람" and "yoked 제 처음 칸" in got["why"]
     v["arms"]["yoked"].update(fresh_hit=None, n_fresh=0)
     assert react_reading(v, JC)["predict"] == "고리까지 그림 — 말뜻 바탕 셈 모자람"
+    edge = _arms(*_ONE, **_own(hdl=0.7 - 0.5, fh=0.7, mate=0.5))    # 차 문턱 셋에 꼭 닿음(몫의 뺄셈)
+    edge["arms"]["yoked"].update(fresh_hit=0.5)
+    assert 0.7 - 0.5 < 0.2 and react_reading(edge, JC)["predict"] == "고리까지 그림"
+    none = replace(JC, fresh_min_n=0)                               # 문턱을 꺼도 셀 것이 없으면 판정하지 않는다
+    assert react_reading(_arms(*_ONE, **_own(nf=0, fh=None, mate=None)), none)["predict"] == \
+        "제 돌로 짚음 — 처음 칸 셈 모자람"
     low = _arms(*_ONE, **_own(fh=0.4))
     low["arms"]["yoked"].update(n_fresh=3)
     assert react_reading(low, JC)["predict"] == "제 돌로 짚음"     # 윗칸이 아니면 덧붙이지 않는다
@@ -783,3 +789,30 @@ def test_fresh_hit_tells_the_ring_drawer_from_the_table_learner():
     assert 0 <= memo["arms"]["yoked"]["fresh_hit"] <= 1 and memo["arms"]["react"]["n_fresh"] > 0
     blind = arm_values([_trio(9, "constant")], [replace(CFG, seed=9)])
     assert blind["fresh_hit_learned"] is None and blind["n_fresh_learned"] == 0
+
+
+def test_fresh_parts_split_by_cells_seen_before_and_the_mate_is_read_on_the_same_days():
+    """두 토막(그 칸에 가기 전까지 가 본 칸 수) · 같은 날 짝의 적중 — 손으로 다시 센 값과 같다."""
+    cfg = replace(CFG, seed=5)
+    trio = _trio(5, "ideal")
+    few, many, days, seen = [0, 0], [0, 0], [], set()
+    for r in trio["react"]["days"]:
+        cell = (r["sky"], r["stone"])
+        if r["day"] >= cfg.fresh_from and cell not in seen:
+            part = few if len(seen) < cfg.fresh_split else many
+            part[0] += r["guess"] == r["next"]
+            part[1] += 1
+            days.append(r["day"])
+        seen.add(cell)
+    v = agent_values(trio["react"], cfg)
+    assert v["fresh_few"] == {"hit": few[0], "n": few[1]}
+    assert v["fresh_many"] == {"hit": many[0], "n": many[1]}
+    assert v["fresh_days"] == days and few[1] + many[1] == v["fresh"]["n"] > 0
+    assert agent_values(trio["react"], replace(cfg, fresh_split=0))["fresh_few"]["n"] == 0
+    assert agent_values(trio["react"], replace(cfg, fresh_split=99))["fresh_many"]["n"] == 0
+    a = arm_values([trio], [cfg])
+    mate = sum(trio["yoked"]["days"][d]["guess"] == trio["yoked"]["days"][d]["next"] for d in days)
+    assert a["pairs"][0]["fresh_mate"] == mate
+    if a["pairs"][0]["learned"]:
+        assert a["fresh_mate_learned"] == pytest.approx(mate / len(days))
+        assert a["fresh_few_learned"]["n"] == few[1] and a["fresh_many_learned"]["n"] == many[1]
