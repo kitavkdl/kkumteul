@@ -12,7 +12,7 @@ from kkumteul.llm_village.config import REACT_N, ReactConfig, ReactJudgeConfig
 from kkumteul.llm_village.react import BLANK, REACT_ARMS, STONES, advance, react_layout
 from kkumteul.llm_village.react_run import (ReactFakes, agent_calls, react_notes, react_read,
                                             run_react_check, run_react_play)
-from kkumteul.llm_village.view import REACT_DAY_KEYS, bundle, main, render
+from kkumteul.llm_village.view import REACT_DAY_KEYS, _react_summary, bundle, main, render
 
 CFG = ReactConfig()
 ALL = (*REACT_ARMS, BLANK)
@@ -260,6 +260,30 @@ def test_the_react_summary_follows_the_run_folder_when_a_real_model_played(tmp_p
     _mark_all(d, "r")
     s = bundle(d)["summary"]
     assert "아직 읽지 않아" not in s and "문서로 적는" in s
+
+
+def test_the_react_summary_next_step_follows_the_line(full_dir):
+    """읽지 않는 줄(0 · 0′)을 "읽혔다"고 쓰지 않고, 5번 줄은 한 번 더 돌린다(설계 노트 15-5의 "다음")."""
+    b = {**bundle(full_dir), "fake": False, "backend": REAL}
+    for line, label in (("0", "도구 깨짐 — 읽지 않는다"), ("0′", "샌다 — 도구 깨짐")):
+        s = _react_summary({**b, "reading": {**b["reading"], "line": line, "label": label}})
+        assert "읽혔다" not in s and "결과로 읽지 않는다" in s and "문서로 적는" not in s
+    s = _react_summary({**b, "reading": {**b["reading"], "line": "5", "label": "못 가름"}})
+    assert "\"못 가름\"로 읽혔다" in s and "한 번만 더" in s and "문서로 적는" not in s
+    assert "내일 하늘빛을 짚게" in s and "새 세계" in s
+
+
+def test_a_new_ring_world_carries_its_ring_and_the_page_draws_it(tmp_path):
+    cfg = replace(CFG, t_ring="new")
+    run_react_play(tmp_path, "n", ReactFakes("random"), cfg, n=2)
+    b = bundle(tmp_path / "n")
+    a = _agent(b, "react", 0)
+    assert a["t_ring"] != a["ring"] and sorted(a["t_ring"]) == sorted(a["ring"])
+    if NODE:
+        out = tmp_path / "n.html"
+        main(["--run", str(tmp_path / "n"), "--out", str(out)])
+        got = _smoke(out)
+        assert got["errors"] == [] and got["kids"]["hidden-world"] == 5
 
 
 def test_the_react_summary_of_a_midway_run_does_not_name_a_line(tmp_path):

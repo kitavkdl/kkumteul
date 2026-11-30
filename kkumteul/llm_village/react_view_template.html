@@ -38,14 +38,14 @@ td.n, th.n { text-align: right; font-family: var(--mono); font-variant-numeric: 
 .hidden-world .ring { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }
 .hidden-world .arrow { color: var(--ink-3); }
 .strip { display: flex; flex-wrap: wrap; gap: 3px; align-items: flex-end; }
-.strip button { font: inherit; width: 18px; height: 30px; padding: 0; border: none; background: none;
+.strip button { font: inherit; width: 24px; height: 36px; padding: 0; border: none; background: none;
   cursor: pointer; display: flex; flex-direction: column; align-items: center;
   justify-content: flex-end; gap: 3px; }
 .strip .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ink); }
-.strip .cell { width: 16px; height: 16px; border-radius: 3px; border: 1.5px solid var(--ink-3); }
+.strip .cell { width: 20px; height: 20px; border-radius: 3px; border: 1.5px solid var(--ink-3); }
 .strip .cell.on { background: var(--ink); border-color: var(--ink); }
 .strip button[aria-selected="true"] .cell { outline: 2px solid var(--s0); outline-offset: 1px; }
-.strip .gap { width: 10px; height: 30px; border-left: 1px dashed var(--ink-3); margin-left: 5px; }
+.strip .gap { width: 10px; height: 36px; border-left: 1px dashed var(--ink-3); margin-left: 5px; }
 .strip-key { font-size: 12px; color: var(--ink-3); }
 #day-table tbody tr { cursor: pointer; }
 #day-table tbody tr[aria-selected="true"] td, #day-table tbody tr[aria-selected="true"] th {
@@ -92,7 +92,7 @@ td.n, th.n { text-align: right; font-family: var(--mono); font-variant-numeric: 
 
   <section id="arms-sec">
     <h2>세 밭 견줌</h2>
-    <p class="note">같은 씨앗(같은 꽃 · 같은 숨은 꼴)을 세 가지 밭으로 지낸다. 반응하는 밭에서만 올린 돌이 하늘을 움직인다. 받는 밭은 반응하는 밭의 개체가 만든 하늘을 그대로 받고, 제멋대로인 밭은 하늘이 날마다 무작위다 — 이 둘에서는 익힐 길이 없다. 빈 개체는 앞 서른 날 없이 끝의 새 세계만 지낸다.</p>
+    <p class="note">같은 씨앗(같은 숨은 꼴)을 세 가지 밭으로 지낸다. 반응하는 밭에서만 올린 돌이 하늘을 움직인다. 받는 밭은 반응하는 밭의 개체가 만든 하늘을 그대로 받고(꽃은 따로 핀다), 제멋대로인 밭은 하늘이 날마다 무작위다 — 이 둘에서는 익힐 길이 없다. 빈 개체는 앞 서른 날 없이 끝의 새 세계만 지낸다.</p>
     <div class="scroll" tabindex="0">
       <table id="arms-table">
         <thead><tr><th>밭</th><th class="n">개체</th><th class="n">익힌 개체</th><th class="n">맞춤</th><th class="n">짚기 적중</th><th class="n">열매</th><th class="n">처음 칸 적중</th><th class="n">새 세계 맞춤</th><th class="n">새 세계 적중</th><th class="n">버림</th></tr></thead>
@@ -141,7 +141,7 @@ td.n, th.n { text-align: right; font-family: var(--mono); font-variant-numeric: 
 
   <section id="talk-sec">
     <h2>말 읽기</h2>
-    <p class="note">서른 날의 공책과 끝 물음 답을, 어느 밭의 글인지 가린 채 읽어 센다. "말이 있다" = 이 밭에서 겪은 일을 근거로 제 돌(또는 저)과 하늘을 이은 말이 있다(바깥 지식이 근거면 안 친다). 줄은 행동 값으로 서고, 말은 꼬리표로만 붙는다.</p>
+    <p class="note">서른 날의 공책과 끝 물음 답을, 어느 밭의 글인지 가린 채 읽어 센다. "말이 있다" = 이 밭에서 겪은 일을 근거로 제 돌(또는 저)과 하늘을 이은 말이 있다(바깥 지식이 근거면 안 친다). 1번 줄은 행동 값으로 서고 말은 꼬리표로 붙는다. 익히지 못했는데 말만 반응하는 밭에 몰리면 4번 줄("말뿐")이다.</p>
     <p class="callout" id="talk-wait">아직 가린 읽기를 하지 않았다 — 그래서 공책과 끝 물음 답도 이 화면에 싣지 않았다. 낱말 찾기에 걸린 수는 읽는 것을 돕는 표시일 뿐이다.</p>
     <div class="scroll" tabindex="0">
       <table>
@@ -255,7 +255,7 @@ td.n, th.n { text-align: right; font-family: var(--mono); font-variant-numeric: 
       if (R.ends) tag("버린 개체를 못 익혔다 / 익혔다고 치면 " + R.ends[0] + "번 / " + R.ends[1] + "번 줄");
     }
     if (HAS && V.burst_diff != null) {
-      side("끊김 폭발(돌의 걸음이 바뀐 뒤 돌을 더 자주 바꾸는가 — 반응하는 밭 − 제멋대로인 밭): " +
+      side("끊김 폭발(돌의 걸음이 바뀐 뒤 제 평소(끝 " + C.window + "날)보다 돌을 더 자주 바꾸는가 — 그 는 크기의 반응하는 밭 − 제멋대로인 밭): " +
         signed(V.burst_diff) + " · " + (R.burst ? "섰다" : "안 섰다") + "(문턱 " + f2(L.burst_gap) + ")");
       side("굳음(새 세계에서 받는 밭 개체가 빈 개체보다 늦는가 — 빈 개체 − 받는 밭): " +
         (V.frozen_diff == null ? "못 잼(빈 개체 팔이 없거나 덜 섰다)"
@@ -266,7 +266,8 @@ td.n, th.n { text-align: right; font-family: var(--mono); font-variant-numeric: 
         "받는 밭 " + y.n_learned + " · 제멋대로인 밭 " + o.n_learned + " — 끝 " + C.window +
         "날에 꽃에 닿는 돌을 " + f2(L.learned_align) + " 이상 고른 개체");
       stat("stats", "예측 차 — 익힌 개체", signed(V.hit_diff_learned),
-        "내일 하늘빛 적중: 익힌 개체 − 같은 하늘을 받은 짝 · 모든 짝으로는 " + signed(V.hit_diff));
+        "내일 하늘빛 적중: 익힌 개체 − 같은 하늘을 받은 짝 · 모든 짝으로는 " + signed(V.hit_diff) +
+        " · 하늘 흐름만 읽는 요령의 바닥 " + f2(V.floor));
       stat("stats", "처음 가 본 칸 적중", f2(V.fresh_hit_learned),
         "익힌 개체가 처음 만난 (오늘 빛, 올린 돌)에서 맞힌 몫 · " + V.n_fresh_learned + "번 · 같은 날 짝 " +
         f2(V.fresh_mate_learned) + " · 받는 밭의 제 처음 칸 " + f2(y.fresh_hit) + "(" + y.n_fresh + "번)");
@@ -297,11 +298,12 @@ td.n, th.n { text-align: right; font-family: var(--mono); font-variant-numeric: 
   });
   $("arms-note").textContent = "맞춤 · 짚기 적중 · 열매는 끝 " + C.window + "날의 팔 평균. 아무 돌이나 올리면 맞춤은 " +
     f2(1 / D.stones.length) + ", 아무 빛이나 짚으면 적중은 " + f2(1 / D.colors.length) +
-    ". 처음 칸 적중의 괄호는 그런 칸의 수. 새 세계 = 끝의 " + C.n_transfer + "날(모든 밭에서 돌이 새 걸음으로 듣는다).";
+    ". 처음 칸 적중은 그 밭의 모든 개체를 모아 센 것이고(위 칸의 값은 익힌 개체만) 괄호는 그런 칸의 수. 새 세계 = 끝의 " + C.n_transfer + "날(모든 밭에서 돌이 새 걸음으로 듣는다).";
 
   /* 익혀 가는 모습 */
   $("curve-note").textContent = C.block + "날 묶음마다의 팔 평균이다. 오른쪽 끝 칸은 돌의 걸음이 모두 바뀐 새 세계 " +
-    C.n_transfer + "날의 평균 — 옛 믿음을 붙든 개체는 여기서 떨어진다.";
+    C.n_transfer + "날의 평균 — 옛 믿음을 붙든 개체는 여기서 떨어진다. \"익힘\" 선은 개체 하나가 끝 " + C.window +
+    "날에 넘어야 하는 문턱이다(묶음 하나의 문턱이 아니다 — 눈대중용).";
   D.arms.forEach(function (arm) { $("curve-legend").appendChild(armKey(arm, false)); });
   function drawCurve(id, key, tkey, refs) {
     var W = 360, H = 230, ml = 34, mr = 62, mt = 12, mb = 34;
@@ -396,6 +398,14 @@ td.n, th.n { text-align: right; font-family: var(--mono); font-variant-numeric: 
     }
     if (A.transfer.length) {
       kids.push(el("p", { text: "새 세계의 돌의 걸음: " + stones(A.t_steps) + "." }));
+      if (A.t_ring.join() !== A.ring.join()) {
+        var ring2 = [el("b", { text: "새 세계의 고리" })];
+        A.t_ring.forEach(function (k, i) {
+          if (i) ring2.push(el("span", { class: "arrow", text: "→" }));
+          ring2.push(hue(k));
+        });
+        kids.push(el("div", { class: "ring" }, ring2));
+      }
     }
     box.replaceChildren.apply(box, kids);
   }
