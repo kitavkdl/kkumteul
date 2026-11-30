@@ -70,7 +70,23 @@ FAKE_NOW = ("지금 화면의 숫자와 글은 진짜 AI가 아니라 규칙으�
             "부르지 않았다. ")
 
 
-def _symbol_summary(b):
+def _also_sentence(kind, o):
+    """같은 단계를 다른 모델로도 돌린 실행 폴더 하나 → 요약에 보탤 문장 하나."""
+    s0 = o["stage0"]
+    if o["kind"] != kind or o["fake"] or not s0:
+        raise ValueError("곁들일 수 없는 실행이다(판이 다르거나 · 흉내 자료이거나 · 0단계가 "
+                         f"없다): {o['name']}")
+    usd = (o["ledger"] or {}).get("usd")
+    cost = f"(약 ${usd:.2f})" if usd is not None else ""
+    head = f" 같은 시험판을 다른 AI({_model(o['backend'])})로도 돌렸다{cost} — "
+    if kind == "symbols":
+        return head + f"그 마을은 {s0['main0_final']:.0%} 맞혔다."
+    n = s0["law_out_learned"]
+    return head + (f"거기서는 {n}명이 그 자리를 익혔다." if n else
+                   "거기서는 아무도 그 자리를 익히지 못했다.")
+
+
+def _symbol_summary(b, also=""):
     """맨 앞 요약 한 문단 — 배경을 모르는 사람에게: 무엇을 보려는가 · 만든 것 · 지금 · 다음."""
     cfg, s0, n_all = b["config"], b["stage0"], b["n_main"] + b["n_scramble"]
     out = ("이 화면은 세계 시뮬레이션 프로젝트 '꿈틀'에 곁들인 실험 'LLM 마을' 가운데 기호 판이다. "
@@ -97,7 +113,7 @@ def _symbol_summary(b):
             f"맞혔다(아무렇게나 찍으면 {1 / cfg['n_objects']:.0%}).")
     if done > 1:
         out += f" 그 뒤 본 실험(본판)을 돌리는 중이고 지금까지 마을 {done}곳(모두 {n_all}곳)이 끝났다."
-    out += spent + " "
+    out += spent + also + " "
     if s0["go_on"]:
         return out + (f"다음 단계는 나머지 마을 {n_all - done}곳을 돌려 판정하는 본 실험(본판)이다 — "
                       "비용을 먼저 보고한 뒤에 돌린다.")
@@ -105,7 +121,7 @@ def _symbol_summary(b):
                   "고치는 것이다.")
 
 
-def _seam_summary(b):
+def _seam_summary(b, also=""):
     """맨 앞 요약 한 문단 — 배경을 모르는 사람에게: 무엇을 보려는가 · 만든 것 · 지금 · 다음."""
     cfg, s0 = b["config"], b["stage0"]
     n, total = len(b["villages"]), len(b["arms"]) * b["n_seeds"]
@@ -137,7 +153,7 @@ def _seam_summary(b):
         out += f" 그들의 글은 다른 AI({_model(b['grader'])})가 채점했다."
     else:
         out += " 글의 채점은 아직 안 했다."
-    out += spent + " "
+    out += spent + also + " "
     if n == total:
         if graded and not b["grader_fake"]:
             return out + (f"판정은 \"{b['verdict']['label']}\"이다. 다음 단계는 이 결과를 "
@@ -170,7 +186,7 @@ def _seam_village(raw, grades, trace=None):
     }
 
 
-def _seam_bundle(d, meta, jc=SeamJudgeConfig()):
+def _seam_bundle(d, meta, jc=SeamJudgeConfig(), also=""):
     """이음매 판 실행 폴더 → 자료 묶음. 마을은 팔 차례, 그 안에서 씨앗 차례다."""
     cfg = meta["config"]
     names = [f"{arm}-{s}" for arm in ARMS for s in range(meta["n_seeds"])]
@@ -195,18 +211,24 @@ def _seam_bundle(d, meta, jc=SeamJudgeConfig()):
         "villages": [_seam_village(r, _read(d / f"grade-{r['name']}.json"),
                                    _read(d / f"trace-{r['name']}.json")) for r in raws],
     }
-    out["summary"] = _seam_summary(out)
+    out["summary"] = _seam_summary(out, also)
     return out
 
 
-def bundle(run_dir, jc=None):
-    """실행 폴더 → 페이지가 그리는 자료 묶음. 끝난 마을만 담는다."""
+def bundle(run_dir, jc=None, also=()):
+    """실행 폴더 → 페이지가 그리는 자료 묶음. 끝난 마을만 담는다.
+
+    also: 같은 단계를 다른 모델로도 돌린 실행 폴더들 — 맨 앞 요약에 폴더마다 문장 하나만
+    보탠다(화면의 나머지 자료는 `run_dir` 것 그대로다).
+    """
     d = Path(run_dir)
     meta = _read(d / "run.json")
     if meta is None:
         raise FileNotFoundError(f"실행 폴더가 아니다(run.json 없음): {d.name}")
-    if meta.get("kind") == "seam":
-        return _seam_bundle(d, meta, jc or SeamJudgeConfig())
+    kind = "seam" if meta.get("kind") == "seam" else "symbols"
+    also = "".join(_also_sentence(kind, bundle(p, jc)) for p in also)
+    if kind == "seam":
+        return _seam_bundle(d, meta, jc or SeamJudgeConfig(), also)
     jc, cfg = jc or JudgeConfig(), meta["config"]
     names = [f"main-{i}" for i in range(meta["n_main"])] + \
             [f"scramble-{i}" for i in range(meta["n_scramble"])]
@@ -228,7 +250,7 @@ def bundle(run_dir, jc=None):
         "ledger": _read(d / "ledger.json"),
         "villages": [_village(r, cfg["final_window"]) for r in raws],
     }
-    out["summary"] = _symbol_summary(out)
+    out["summary"] = _symbol_summary(out, also)
     return out
 
 
@@ -257,10 +279,13 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--run", required=True, help="실행 폴더(run.json이 있는 곳)")
     ap.add_argument("--out", required=True, help="쓸 HTML 파일")
+    ap.add_argument("--also", action="append", default=[],
+                    help="같은 단계를 다른 모델로도 돌린 실행 폴더(요약에 문장 하나를 보탠다 · "
+                         "여러 번 줄 수 있다)")
     ap.add_argument("--fragment", action="store_true",
                     help="문서 껍데기(doctype · html · body) 없이 본문만 쓴다")
     a = ap.parse_args(argv)
-    data = bundle(a.run)
+    data = bundle(a.run, also=a.also)
     out = Path(a.out)
     out.write_text(render(data, fragment=a.fragment))
     print(f"{out.name}: 마을 {len(data['villages'])}개 · "

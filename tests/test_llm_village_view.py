@@ -186,3 +186,42 @@ def test_the_summary_counts_the_villages_done_when_the_main_stage_stopped_midway
     run_stage(tmp_path, "m", "main", LearnerFake(seed=0), CFG, describe=REAL, max_calls=780 + 1200)
     s = bundle(tmp_path / "m")["summary"]
     assert "마을 3곳(모두 8곳)이 끝났다" in s and "나머지 마을 5곳" in s
+
+
+# ── 같은 단계를 다른 모델로도 돌렸을 때(주소 하나에 실행 폴더 둘) ─────────────
+
+REAL_B = {"backend": "anthropic", "model": "claude-sonnet-5-5", "effort": "low", "fake": False}
+
+
+def test_the_summary_adds_one_sentence_for_the_same_stage_run_with_another_model(tmp_path):
+    run_stage(tmp_path, "a", "0", LearnerFake(seed=0), CFG, describe=REAL)
+    run_stage(tmp_path, "b", "0", LearnerFake(seed=0), CFG, describe=REAL_B)
+    plain = bundle(tmp_path / "a")
+    both = bundle(tmp_path / "a", also=[tmp_path / "b"])
+    s = both["summary"]
+    assert "claude-sonnet-5-5" not in plain["summary"]
+    assert "다른 AI(claude-sonnet-5-5)로도" in s and "맞혔다" in s
+    assert s.index("claude-sonnet-5-5") < s.index("다음 단계")      # 다음 단계 문장 앞에 선다
+    # 곁들인 실행은 문장 하나만 보탠다 — 화면의 나머지 자료는 그대로다
+    assert {k: v for k, v in both.items() if k != "summary"} == \
+           {k: v for k, v in plain.items() if k != "summary"}
+    assert bundle(tmp_path / "a", also=[])["summary"] == plain["summary"]
+
+
+def test_also_refuses_a_fake_run_and_a_run_with_no_stage0(tmp_path, stage0_dir):
+    run_stage(tmp_path, "a", "0", LearnerFake(seed=0), CFG, describe=REAL)
+    with pytest.raises(ValueError):                                 # 흉내 자료를 진짜 곁에 안 적는다
+        bundle(tmp_path / "a", also=[stage0_dir])
+    (tmp_path / "e").mkdir()
+    (tmp_path / "e" / "run.json").write_text(
+        (tmp_path / "a" / "run.json").read_text())
+    with pytest.raises(ValueError):
+        bundle(tmp_path / "a", also=[tmp_path / "e"])
+
+
+def test_cli_takes_also(tmp_path, capsys):
+    run_stage(tmp_path, "a", "0", LearnerFake(seed=0), CFG, describe=REAL)
+    run_stage(tmp_path, "b", "0", LearnerFake(seed=0), CFG, describe=REAL_B)
+    out = tmp_path / "p.html"
+    main(["--run", str(tmp_path / "a"), "--also", str(tmp_path / "b"), "--out", str(out)])
+    assert "claude-sonnet-5-5" in _data(out.read_text())["summary"]

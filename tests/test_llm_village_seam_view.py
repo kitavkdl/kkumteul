@@ -10,7 +10,8 @@ import pytest
 from kkumteul.llm_village.backend import Reply
 from kkumteul.llm_village.config import SeamConfig, SeamJudgeConfig
 from kkumteul.llm_village.seam_controls import control_texts, control_wants
-from kkumteul.llm_village.seam_fake import KeywordGraderFake, SettlerFake, TheoristFake
+from kkumteul.llm_village.seam_fake import (KeywordGraderFake, SettlerFake, TheoristFake,
+                                            WandererFake)
 from kkumteul.llm_village.seam_grade import grade_answer
 from kkumteul.llm_village.seam_metrics import village_values
 from kkumteul.llm_village.seam_run import run_grade, run_play
@@ -285,3 +286,30 @@ def test_the_seam_summary_does_not_say_no_real_model_when_only_the_grader_is_rea
     run_grade(tmp_path, "g", PassingGraderFake(), CFG, describe=REAL_GRADER)
     s = bundle(tmp_path / "g")["summary"]
     assert "한 번도 부르지 않았다" not in s and "채점만 진짜 AI(claude-sonnet-5-5)" in s
+
+
+# ── 같은 단계를 다른 모델로도 돌렸을 때(주소 하나에 실행 폴더 둘) ─────────────
+
+REAL_B = {"backend": "anthropic", "model": "claude-sonnet-5-5", "effort": "low", "fake": False}
+
+
+def test_the_seam_summary_adds_one_sentence_for_another_models_stage0(tmp_path):
+    run_play(tmp_path, "a", "0", WandererFake(), CFG, describe=REAL)     # 아무도 못 익히는 개체
+    run_play(tmp_path, "b", "0", TheoristFake(), CFG, describe=REAL_B)   # 익히는 개체
+    plain = bundle(tmp_path / "a")["summary"]
+    s = bundle(tmp_path / "a", also=[tmp_path / "b"])["summary"]
+    assert "claude-sonnet-5-5" not in plain
+    assert "다른 AI(claude-sonnet-5-5)로도" in s and "그 자리를 익혔다" in s
+    assert s.index("claude-sonnet-5-5") < s.index("다음 단계")
+    s = bundle(tmp_path / "b", also=[tmp_path / "a"])["summary"]
+    assert "다른 AI(claude-haiku-5-5)로도" in s and "아무도 그 자리를 익히지 못했다" in s
+
+
+def test_also_refuses_a_run_of_the_other_kind(tmp_path):
+    from kkumteul.llm_village.config import VillageConfig
+    from kkumteul.llm_village.fake import LearnerFake
+    from kkumteul.llm_village.run import run_stage
+    run_play(tmp_path, "a", "0", TheoristFake(), CFG, describe=REAL)
+    run_stage(tmp_path, "s", "0", LearnerFake(seed=0), VillageConfig(), describe=REAL)
+    with pytest.raises(ValueError):
+        bundle(tmp_path / "a", also=[tmp_path / "s"])
