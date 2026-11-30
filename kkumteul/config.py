@@ -316,6 +316,11 @@ class Config:
                                       # 통째로 넘어간다(벌·가로채기·충동 모두, 손실 없이 — 에너지는 개체 사이를 옮겨 갈 뿐이다).
                                       # 창은 빈손에서 처음 얻은 스텝부터 센다. 0이면 꺼짐(옛 세계와 같은 해시). norm_enabled 필요
                                       # (노획물을 든 개체는 표시로 보인다 — 표시 원천 take). 임시 결정: 켤 때 norm_mark_tau와 같은 50
+    norm_coal_steps: int = 0          # 연합 할인: 맞은 공격의 대상을 다른 개체가 이 스텝 안(같은 스텝 포함)에 마지막으로 쳤으면 "함께 침".
+                                      # 함께 친 쪽은 공격 비용의 norm_coal_keep배만 내고, 이 공격으로 붙는 표시의 남은 수명도 그만큼만이다
+                                      # (충동 공격도 포함). 0이면 꺼짐(옛 세계와 같은 해시). norm_enabled 필요. 난수 없음. 임시 결정
+    norm_coal_keep: float = 0.5       # 함께 친 쪽이 내는 몫(비용·표시 남은 수명). [0, 1]. 1이면 계수(coal)만 세고 동작은 같다. 임시 결정
+    norm_coal_on: str = "any"         # 함께 침으로 치는 대상: any(어떤 대상이든) / marked(맞은 순간 표시돼 있던 대상만)
 
     # --- 4단계: 판이 바뀌는 세계 (기본은 꺼짐) ---
     niche_enabled: bool = False   # 다닌 자리가 길이 되고, 쌓은 거름이 먹이를 끌어온다
@@ -608,7 +613,8 @@ class Config:
         if self.norm_mix_period < 0:
             raise ValueError("norm_mix_period는 0 이상이어야 한다")
         for name, table in (("norm_mode", NORM_MODES), ("norm_mark_src", NORM_SRCS), ("norm_aim", NORM_AIMS),
-                            ("norm_mem_obs_mode", NORM_OBS_MODES), ("fight_rule", FIGHT_RULES)):
+                            ("norm_mem_obs_mode", NORM_OBS_MODES), ("fight_rule", FIGHT_RULES),
+                            ("norm_coal_on", NORM_COAL_ONS)):
             if getattr(self, name) not in table:
                 raise ValueError(f"{name}은 {sorted(table)} 중 하나여야 한다: {getattr(self, name)!r}")
         if self.norm_mem_inherit > 0.0:
@@ -643,8 +649,14 @@ class Config:
                 raise ValueError("norm_block_tag·norm_block3_tag는 norm_enabled가 켜져 있어야 쓸 수 있다")
             if self.norm_loot_steps > 0:
                 raise ValueError("norm_loot_steps는 norm_enabled가 켜져 있어야 쓸 수 있다")
+            if self.norm_coal_steps > 0:
+                raise ValueError("norm_coal_steps는 norm_enabled가 켜져 있어야 쓸 수 있다")
         if self.norm_loot_steps < 0:
             raise ValueError("norm_loot_steps는 0 이상이어야 한다")
+        if self.norm_coal_steps < 0:
+            raise ValueError("norm_coal_steps는 0 이상이어야 한다")
+        if not (0.0 <= self.norm_coal_keep <= 1.0):
+            raise ValueError("norm_coal_keep은 0과 1 사이여야 한다(1을 넘으면 환급이 음수가 된다)")
         if self.norm_mix_period > 0:
             if self.carry_enabled:
                 raise ValueError("norm_mix_period는 들기(carry_enabled)와 같이 못 켠다(든 먹이 위치가 낡는다)")
@@ -765,6 +777,8 @@ SRC_TAKE, SRC_SIG, SRC_NONE = 0, 1, 2
 NORM_SRCS = {"take": SRC_TAKE, "sig": SRC_SIG, "none": SRC_NONE}
 AIM_MARKED, AIM_NEAREST = 0, 1
 NORM_AIMS = {"marked": AIM_MARKED, "nearest": AIM_NEAREST}
+COAL_ANY, COAL_MARKED = 0, 1         # 연합 할인이 걸리는 대상(Config.norm_coal_on)
+NORM_COAL_ONS = {"any": COAL_ANY, "marked": COAL_MARKED}
 OBS_OUTCOME, OBS_BLIND, OBS_OFF = 0, 1, 2
 NORM_OBS_MODES = {"outcome": OBS_OUTCOME, "blind": OBS_BLIND, "off": OBS_OFF}
 FIGHT_MUTUAL, FIGHT_HAWK = 0, 1      # fight_extra가 걸리는 때(Config.fight_rule)

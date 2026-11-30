@@ -594,6 +594,8 @@ class World:
                 out["norm_rob"] = float(tot[k.NT_ROB])
                 out["norm_rob_pun"] = float(tot[k.NT_ROB_PUN])
                 out["norm_rob_amt"] = float(tot[k.NT_ROB_AMT])
+            if self.cfg.norm_coal_steps > 0:
+                out["norm_coal"] = float(tot[k.NT_COAL])        # 연합 할인(누적): 함께 친 공격 수
             if self.cfg.norm_enabled:
                 # p2 = 2자 벌 ÷ 내가 피해자인 표시된 이웃이 닿은 기회, p3 = 3자 벌 ÷ 산 남이 피해자인 기회(분모가 없으면 안 낸다)
                 if tot[k.NT_OPP_SELF] > 0:

@@ -12,7 +12,7 @@ import math
 import numpy as np
 from numba import njit, prange
 
-from .config import (ACT_ATTACK, ACT_DEPOSIT, ACT_GIVE, ACT_REPRO, ACT_SIG0, ACT_SIG1, ACT_SLEEP, ACT_THRUST,
+from .config import (COAL_MARKED, NORM_COAL_ONS, ACT_ATTACK, ACT_DEPOSIT, ACT_GIVE, ACT_REPRO, ACT_SIG0, ACT_SIG1, ACT_SLEEP, ACT_THRUST,
                      ACT_TURN, AIM_MARKED, FIGHT_HAWK, FIGHT_RULES, IN_HEAR, IN_HORM, IN_KIN, IN_SAWEAT, IN_TRAIL, N_INTERNAL, N_NORM_IN,
                      N_NORM_VIS, N_TASTE_IN, N_TASTE_VIS, NORM_AIMS, NORM_FULL, NORM_INERT_SYM, NORM_LOCAL, NORM_MEM, NORM_MODES,
                      NORM_OBS_MODES, NORM_SAWPUN, NORM_SELF, NORM_SRCS, NORM_VIS,
@@ -26,7 +26,7 @@ from .kernels import (C_ATTACKS, C_FERTILE, C_GIFTS, C_NFIELD, C_NFOOD, KIND_A, 
                       NT_TAKE, NT_TAKE_DMG_RECV, NT_TAKE_GAIN, NT_TAKE_IMP, NT_TAKE_KILL, NT_TAKE_KIN, NT_TAKE_LINE,
                       NT_MARKED_STEPS, NT_SAW_PUN, NT_TAKE_ON_MARKED, NT_TAKE_SIM0, NT_VIOL_DMG_RECV,
                       NT_HIT, NT_MUTUAL, NT_RET1, NT_RET5, NT_RET20, NT_HIT_HAWK, NT_HIT_HAWK5, NT_ROB, NT_ROB_AMT,
-                      NT_ROB_PUN, TOUCH_HIT, _kin_class, _norm_close_episode, _norm_row, _place_food, _wdiff, _wrap, make_room, pick_kind)
+                      NT_ROB_PUN, NT_COAL, TOUCH_HIT, _kin_class, _norm_close_episode, _norm_row, _place_food, _wdiff, _wrap, make_room, pick_kind)
 from .rng import (S_ATTACK_ORDER, S_FERTILE, S_NORM_BLIND, S_NORM_IMPULSE, S_NORM_MIX, S_NORM_NOISE, S_PERTURB,
                   normal, u01)
 
@@ -46,14 +46,15 @@ KIND_RNG_FERTILE = 1000003
  # 규범의 씨앗(뒤에만 덧붙인다)
  F_NORM_PUN_RET, F_NORM_INHIBIT, F_NORM_MEM_RATE, F_NORM_MEM_OBS, F_NORM_MEM_TAU, F_NORM_IMPULSE, F_NORM_NOISE,
  F_NORM_SIG_THETA, F_NORM_TAU, F_NORM_MIX_FRAC, F_NORM_RADIUS, F_NORM_VRANGE, F_NORM_FOV,
- F_FIGHT_EXTRA, N_FS) = range(62)      # F_FIGHT_EXTRA: 맞공격 추가 손실(뒤에 덧붙임)
+ F_FIGHT_EXTRA, F_NORM_COAL_KEEP, N_FS) = range(63)      # 뒤에 덧붙임: F_FIGHT_EXTRA(맞공격 추가 손실) · F_NORM_COAL_KEEP(연합 할인의 몫)
 # ---- 정수 설정 칸 ----
 (I_SEED, I_GW, I_GH, I_SECTORS, I_H_MAX, I_MIND, I_SOCIAL, I_NICHE, I_FOOD_CAP, I_STAGE_IN, I_KINDS,
  I_CAP_REPLACE, I_FIELD_CAP, I_TASTE_VIS0,
  # 규범의 씨앗(뒤에만 덧붙인다). I_NORM_ON은 norm_enabled이고 입력 칸이 충분할 때만 1, IN0·VIS0은 꺼지면 −1
  I_NORM_MEASURE, I_NORM_ON, I_NORM_MODE, I_NORM_SRC, I_NORM_AIM, I_NORM_OBS_MODE, I_NORM_IMP_LEN, I_NORM_BLOCK,
  I_NORM_BLOCK3, I_NORM_MIX_PERIOD, I_NORM_IN0, I_NORM_VIS0,
- I_FIGHT_RULE, I_SYNC_CH, I_SIG_HAND, I_NORM_LOOT, N_IS) = range(31)     # 뒤에 덧붙임: I_FIGHT_RULE(fight_extra가 걸리는 때) · I_NORM_LOOT(노획물 창)
+ I_FIGHT_RULE, I_SYNC_CH, I_SIG_HAND, I_NORM_LOOT, I_NORM_COAL, I_NORM_COAL_ON,
+ N_IS) = range(33)     # 뒤에 덧붙임: I_FIGHT_RULE(fight_extra가 걸리는 때) · I_NORM_LOOT(노획물 창) · I_NORM_COAL(연합 할인 창)·_ON(대상)
 
 
 def pack_stage_params(cfg):
@@ -105,6 +106,9 @@ def pack_stage_params(cfg):
     isp[I_NORM_IMP_LEN], isp[I_NORM_MIX_PERIOD] = cfg.norm_impulse_len, cfg.norm_mix_period
     isp[I_NORM_BLOCK], isp[I_NORM_BLOCK3] = cfg.norm_block_tag, cfg.norm_block3_tag
     isp[I_NORM_LOOT] = cfg.norm_loot_steps if norm_on else 0
+    isp[I_NORM_COAL] = cfg.norm_coal_steps if norm_on else 0
+    isp[I_NORM_COAL_ON] = NORM_COAL_ONS[cfg.norm_coal_on]
+    fs[F_NORM_COAL_KEEP] = cfg.norm_coal_keep
     isp[I_NORM_IN0] = cfg.norm_in0 if norm_on else -1
     isp[I_NORM_VIS0] = cfg.norm_in0 + NORM_VIS if norm_on else -1
     return fs, isp
@@ -1157,6 +1161,12 @@ def attack(step, s, fs, isp):
     blk = isp[I_NORM_BLOCK]
     blk3 = isp[I_NORM_BLOCK3]
     loot_n = isp[I_NORM_LOOT]
+    # 연합 할인(norm_coal_steps): 창이 0보다 크면 norm_on이라 count도 켜져 있다 → 아래 hitby_* 기록(계수 가지)이 늘 돈다.
+    # hitby_*는 저장하지 않는 배열이라 체크포인트에서 이으면 첫 W스텝 동안 "앞서 누가 쳤는가"의 기억이 비어 있다
+    # (그동안 함께 침이 덜 잡힌다 — 그대로 둔다)
+    coal_n = isp[I_NORM_COAL]
+    coal_keep = fs[F_NORM_COAL_KEEP]
+    coal_marked = isp[I_NORM_COAL_ON] == COAL_MARKED
     # 맞공격 추가 손실(fight_extra): 이 스텝에 각 개체가 친 대상의 칸을 적어 두고, 내가 친 대상이 이미 이 스텝에 나를
     # 쳤으면(서로 친 쌍) 둘 다 fx를 더 잃는다. 개체마다 차례가 한 번이라 한 쌍은 한 스텝에 한 번만. 난수 없음.
     # 꺼져 있으면(0) 길이 1짜리 빈 배열만 만들고 아무것도 안 한다(옛 동작·해시 그대로). 계수가 켜지면 같은 배열로
@@ -1239,6 +1249,21 @@ def attack(step, s, fs, isp):
                     tab[ri, NT_ATK_VOL_PLAIN] += 1.0
         if best < 0:
             continue
+        # 3b. 연합 할인: 맞은 대상을 마지막으로 친 개체가 내가 아닌 다른 개체이고 그것이 창 안(같은 스텝 포함)이면 "함께 침"
+        #     (충동 공격도 포함, marked 설정이면 맞은 순간 표시돼 있던 대상만). 낸 비용의 (1 − keep)을 돌려받는다 —
+        #     장부·계수에서 같은 만큼 빼므로 에너지가 생기지 않는다(비용이 줄 뿐). 아래 벌 비용 계수도 줄어든 값을 쓴다
+        coal = False
+        if coal_n > 0 and s.hitby_own[best] == s.ids[best] and s.hitby_id[best] != s.ids[i]:
+            dt = step - s.hitby_t[best]
+            if dt >= 0 and dt < coal_n and (marked_t or not coal_marked):
+                coal = True
+                back = cost * (1.0 - coal_keep)
+                s.energy[i] += back
+                s.ledger[L_MOVE] -= back
+                cost -= back
+                if count:
+                    tab[ri, NT_ATK_COST] -= back
+                    tab[ri, NT_COAL] += 1.0
         # 4. 분기: 충동은 늘 가로채기. 자발은 full 모드에서 맞은 순간 표시돼 있는 대상이면 벌. inert는 모두 가로채기
         pun = marked_t and full and not imp
         a_hit = a
@@ -1290,7 +1315,19 @@ def attack(step, s, fs, isp):
             s.mem[best] += fs[F_NORM_MEM_RATE] * (1.0 - s.mem[best])     # 삼가기 기억(float32, [0, 1] 안)
         elif mark_take and not (sym and marked_t and not imp):
             # 가로채기가 맞으면 친 쪽에만 표시. inert_sym은 full의 벌 자리(표시된 대상·자발)에서 표시하지 않는다
+            mt_old = s.mark_t[i]
+            was_marked = _is_marked(step, mt_old, tau)
             _attach_mark(s, i, step, best, s.ids[best], tau)
+            if coal:
+                # 연합 할인: 이 공격으로 붙은 표시의 남은 수명을 keep배로(붙은 시각을 뒤로 당긴다). 이미 표시돼 있었고
+                # 그 시각이 더 늦으면 옛 시각 그대로(연합이 표시를 늘리지 않되, 있던 표시를 줄이지도 않는다).
+                # 시각은 0 아래로 못 내린다(음수는 "표시 없음"이다 — 세계의 첫 τ스텝에서만 걸린다)
+                mt_new = step - int(tau * (1.0 - coal_keep))
+                if mt_new < 0:
+                    mt_new = 0
+                if was_marked and mt_old > mt_new:
+                    mt_new = mt_old
+                s.mark_t[i] = mt_new
         if count:
             rb = _norm_row(s.tag[best])
             killed = s.energy[best] <= 0.0
