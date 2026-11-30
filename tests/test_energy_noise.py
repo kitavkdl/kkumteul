@@ -32,7 +32,7 @@ def test_the_option_is_off_by_default_and_refuses_a_negative_value():
 
 def test_the_noise_stream_is_appended_after_the_old_ones_and_the_param_slot_is_last():
     assert S_ENERGY_NOISE == S_NORM_BLIND + 1 == 40
-    assert k.P_E_NOISE == k.N_FP - 1
+    assert k.P_E_NOISE == 76 and k.N_FP >= 77      # 출생 흩뿌리기가 77을 덧붙임
     assert k.pack_params(small("stage4", energy_sense_noise=0.7))[0][k.P_E_NOISE] == 0.7
     assert k.pack_params(small("stage4"))[0][k.P_E_NOISE] == 0.0
 

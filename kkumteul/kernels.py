@@ -327,7 +327,7 @@ DEATH_KILLED = 4         # 공격을 맞은 스텝에 에너지가 바닥남
  P_TEACH_GENE_SIGMA, P_FEED_RATE, P_FEED_GENE_SIGMA, P_FEED_LOSS, P_FEED_MIN,
  P_JUV_FOLLOW, P_JUV_FOLLOW_R,
  # 뒤에만 덧붙인다
- P_E_NOISE, N_FP) = range(78)
+ P_E_NOISE, P_BIRTH_SCATTER, P_BIRTH_BUD, N_FP) = range(80)
 
 # ---- 정수 설정 칸 ----
 (Q_SEED, Q_GW, Q_GH, Q_FOOD_CAP, Q_N_PATCH, Q_PATCH_LIFE, Q_MAX_AGE, Q_MIN_AGENTS,
@@ -464,6 +464,8 @@ def pack_params(cfg):
     fp[P_JUV_FOLLOW] = cfg.juv_follow
     fp[P_JUV_FOLLOW_R] = cfg.juv_follow_r
     fp[P_E_NOISE] = cfg.energy_sense_noise
+    fp[P_BIRTH_SCATTER] = cfg.birth_scatter
+    fp[P_BIRTH_BUD] = float(cfg.birth_bud_steps) if cfg.birth_patch else -1.0   # −1 꺼짐 · 0 하나씩 · T 무리째
     return fp, ip
 
 
@@ -2232,6 +2234,40 @@ def _child(s, i, j, step, fp, ip, e_child, kind, nb):
     dist = 2.0 * fp[P_A_RAD]
     px = _wrap(s.x[i] + dist * math.cos(ang), fp[P_W])
     py = _wrap(s.y[i] + dist * math.sin(ang), fp[P_H])
+    sc = fp[P_BIRTH_SCATTER]
+    if sc > 0.0:
+        # 출생 흩뿌리기(기본 꺼짐): 같은 용도 번호의 새 칸 2 · 3만 쓴다 — 꺼져 있으면 난수 호출이 옛것 그대로다
+        u2 = u01(seed, S_BIRTH_POS, cid, 2)
+        if sc >= 0.5 * min(fp[P_W], fp[P_H]):
+            px = u2 * fp[P_W]
+            py = u01(seed, S_BIRTH_POS, cid, 3) * fp[P_H]
+        else:
+            dist += sc * math.sqrt(u2)      # 반지름 sc인 원 안에 고르게
+            px = _wrap(s.x[i] + dist * math.cos(ang), fp[P_W])
+            py = _wrap(s.y[i] + dist * math.sin(ang), fp[P_H])
+    bud = fp[P_BIRTH_BUD]
+    if bud >= 0.0 and ip[Q_N_PATCH] > 0:
+        # 먹이 자리로 태어나기(기본 꺼짐): 새 칸 2 · 4만 쓴다. bud가 0이면 새끼마다 따로, T면 부모와 가장 가까운 먹이 자리와
+        # 창(step // T)이 같은 새끼들이 같은 자리로 간다.
+        npch = ip[Q_N_PATCH]
+        if bud >= 1.0:
+            src = 0
+            best = 1e300
+            for kq in range(npch):
+                qx, qy = patch_center(seed, kq, step, npch, ip[Q_PATCH_LIFE], fp[P_W], fp[P_H])
+                ddx = _wdiff(qx - s.x[i], fp[P_W])
+                ddy = _wdiff(qy - s.y[i], fp[P_H])
+                d2 = ddx * ddx + ddy * ddy
+                if d2 < best:
+                    best = d2
+                    src = kq
+            kp = int(u01(seed, S_BIRTH_POS, (step // int(bud)) * npch + src, 4) * npch)
+        else:
+            kp = int(u01(seed, S_BIRTH_POS, cid, 4) * npch)
+        cx, cy = patch_center(seed, kp, step, npch, ip[Q_PATCH_LIFE], fp[P_W], fp[P_H])
+        rr = fp[P_PATCH_SIGMA] * math.sqrt(u01(seed, S_BIRTH_POS, cid, 2))
+        px = _wrap(cx + rr * math.cos(ang), fp[P_W])
+        py = _wrap(cy + rr * math.sin(ang), fp[P_H])
     hd = 6.283185307179586 * u01(seed, S_BIRTH_POS, cid, 1)
     _reset_body(s, j, cid, s.ids[i], s.gen[i] + 1, s.tag[i], step, px, py, hd, e_child)
     copy_genome(s, i, j, cid, fp, ip)
