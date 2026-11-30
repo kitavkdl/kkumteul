@@ -44,3 +44,19 @@ def test_cli_keeps_rewind_in_the_folder(tmp_path, capsys):
     log = _read(tmp_path / "r0" / "none-0.json")["log"]
     assert log["config"]["rewind"] == 10 and len(log["days"]) == 30
     capsys.readouterr()
+
+
+def test_rewind_once_replays_the_first_block_once_then_goes_on(tmp_path, capsys):
+    once = replace(CFG, rewind_once=True)
+    sky, plain = make_sky(once), make_sky(replace(CFG, rewind=0))
+    assert sky[:5] == plain[:5] and sky[5:10] == plain[:5] and sky[10:] == plain[5:7]
+    log = play_seam_village(once, getattr(seam_fake, FAKES["fake-settler"])(seed=0))
+    starts = [tuple(s) for s in layout(once)["starts"]]
+    assert [tuple(r["at"]) for r in log["days"][5]] == starts
+    assert all(r["basket_in"] is None for r in log["days"][5])
+    assert any(r["basket_in"] is not None for r in log["days"][10])     # 둘째 되감기는 없다
+    assert system_text(once) == system_text(replace(CFG, rewind=0))
+    main(["--name", "r1", "--backend", "fake-settler", "--arms", "none", "--rewind", "10",
+          "--rewind-once", "--out", str(tmp_path)])
+    assert _read(tmp_path / "r1" / "run.json")["config"]["rewind_once"] is True
+    capsys.readouterr()

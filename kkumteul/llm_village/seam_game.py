@@ -54,7 +54,8 @@ def play_seam_village(cfg, backend, workers=1):
 
     with ThreadPoolExecutor(max_workers=workers) as ex:
         for d in range(cfg.n_days):
-            if cfg.rewind and d and d % cfg.rewind == 0:     # 되감기 — 자리 · 바구니가 첫날로(21절)
+            if cfg.rewind and d and (d == cfg.rewind if cfg.rewind_once      # 한 번뿐(22절)
+                                     else d % cfg.rewind == 0):   # 되감기 — 자리 · 바구니가 첫날로(21절)
                 pos, baskets, cells = list(lay["starts"]), [None] * n, [None] * n
             reqs = [day_request(cfg, sky, d, a, pos[a], baskets[a], hist[a], notes[a], heard,
                                 cells[a]) for a in range(n)]
