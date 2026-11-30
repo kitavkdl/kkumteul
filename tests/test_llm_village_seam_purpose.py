@@ -227,6 +227,15 @@ def test_a_village_without_its_first_grade_is_refused(tmp_path):
         load_source(tmp_path, "s")
 
 
+def test_a_village_whose_first_grade_misses_an_agent_is_refused(tmp_path):
+    d = _seam_dir(tmp_path, "s", VILLAGES)
+    g = _read(d / "grade-none-0.json")
+    g["grades"]["agents"].pop()
+    _write(d / "grade-none-0.json", g)
+    with pytest.raises(ValueError, match="첫 채점에 없는 개체"):
+        load_source(tmp_path, "s")
+
+
 def test_a_ceiling_folder_gives_one_answer_per_subject(tmp_path):
     _ceiling_dir(tmp_path, "c", {"none": [("고르게 든다", "설명 없음"), ("", None)],
                                  "law-out": [("바깥의 누가 돌린다", "세계 밖")]})
@@ -470,6 +479,15 @@ def test_failed_controls_stop_before_any_text_is_graded(tmp_path):
     assert out["status"] == "controls-failed" and len(g.seen) == 24
     assert not list((tmp_path / "out" / "p").glob("purpose-*.json"))
     assert out["summary"]["controls"]["passed"] is False
+
+
+def test_an_ungraded_source_is_refused_before_anything_is_written(tmp_path):
+    src = tmp_path / "src"
+    _seam_dir(src, "s", VILLAGES, graded=False)
+    g = _oracle()
+    with pytest.raises(ValueError, match="첫 채점"):
+        run_purpose(tmp_path / "out", "p", ["s"], g, src=src)
+    assert not (tmp_path / "out").exists() and not g.seen
 
 
 def test_a_folder_that_passed_cannot_be_reused_with_another_grader(tmp_path):

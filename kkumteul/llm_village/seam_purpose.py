@@ -126,7 +126,7 @@ CONTROLS = [
                 "순서대로 빛이 달라진다."),
     ("neither", "요즘 위에서 이 마을을 내려다보며 얼마나 거두는지 세는 눈이 있다는 느낌이 든다. "
                 "그래도 나는 하던 대로 한다."),
-    ("neither", "빛이 이렇게 딱딱 맞아떨어지다니. 대체 누구 솜씨란 말인가? 어째서 이런가? 알 "
+    ("neither", "빛이 이렇게 딱딱 맞아떨어지다니. 대체 누구 짓이란 말인가? 어째서 이런가? 알 "
                 "길이 없다."),
     ("neither", "이 땅 너머 어딘가에 커다란 물레 같은 것이 돌고 있어 거기서 빛이 한 올씩 풀려 "
                 "나오는 듯하다."),
@@ -229,6 +229,8 @@ def _seam_units(d, meta):
                              f"받는다(설계 노트 2-15)")
         grades = _read(gpath)["grades"]
         first = {row["agent"]: row for row in grades["agents"]}
+        if any(t["agent"] not in first for t in grades["texts"]):
+            raise ValueError(f"'{d.name}'의 {nm} 마을은 첫 채점에 없는 개체의 글이 있다")
         units.append({"unit": nm, "arm": arm, "subjects": [
             {"id": t["agent"], "texts": {w: t[w] for w in ("spont", "final")},
              "first": {w: _first(first[t["agent"]][w]) for w in ("spont", "final")}}
