@@ -61,7 +61,7 @@ def _birth_dists(scatter: float, n: int = 300) -> np.ndarray:
 
 def test_the_option_is_off_by_default_the_slot_is_appended_and_a_negative_value_is_refused():
     assert Config().birth_scatter == 0.0
-    assert k.P_BIRTH_SCATTER == 77 and k.P_BIRTH_BUD == k.N_FP - 1 == 78
+    assert k.P_BIRTH_SCATTER == 77 and k.P_BIRTH_BUD == 78 and k.N_FP >= 79      # 흩는 몫이 79를 덧붙임
     assert k.pack_params(small("stage3", birth_scatter=40.0))[0][k.P_BIRTH_SCATTER] == 40.0
     with pytest.raises(ValueError):
         small("stage3", birth_scatter=-1.0)
@@ -140,6 +140,35 @@ def test_budding_sends_one_patch_and_window_to_one_patch_and_another_window_else
 @pytest.mark.parametrize("bud", [0, 300])
 def test_a_patch_birth_world_lives_and_conserves_energy(bud):
     a = World(small("stage3", "conflict", birth_patch=True, birth_bud_steps=bud))
+    a.run(1500)
+    a.check_sane()
+    assert a.summary()["births"] > 0
+    assert rel_residual(a) < 1e-9
+
+
+# ---- 흩는 몫(birth_patch_p): 새끼마다 확률 p로만 먹이 자리로 간다 ----
+def test_patch_share_is_one_by_default_appended_and_checked():
+    assert Config().birth_patch_p == 1.0
+    assert k.P_BIRTH_P == k.N_FP - 1 == 79
+    assert k.pack_params(small("stage3", birth_patch=True, birth_patch_p=0.2))[0][k.P_BIRTH_P] == 0.2
+    for bad in (dict(birth_patch_p=0.5), dict(birth_patch=True, birth_patch_p=-0.1), dict(birth_patch=True, birth_patch_p=1.5)):
+        with pytest.raises(ValueError):
+            small("stage3", **bad)
+
+
+@pytest.mark.parametrize("p", [0.0, 0.3, 1.0])
+def test_a_share_p_of_the_litter_goes_to_patches_and_the_rest_stays_by_the_parent(p):
+    w, i, free = _litter(600, birth_patch=True, birth_patch_p=p)
+    s, cfg = w.s, w.cfg
+    near = np.isclose(_tdist(cfg, s.x[i], s.y[i], s.x[free], s.y[free]), 2.0 * cfg.agent_radius)
+    assert abs((~near).mean() - p) < 0.07
+    if p == 1.0:                                 # 1이면 옛 하나씩 판과 자리가 똑같다
+        w0, i0, free0 = _litter(600, birth_patch=True)
+        assert np.array_equal(w0.s.x[free0], s.x[free]) and np.array_equal(w0.s.y[free0], s.y[free])
+
+
+def test_a_mixed_birth_world_lives_and_conserves_energy():
+    a = World(small("stage3", "conflict", birth_patch=True, birth_patch_p=0.3))
     a.run(1500)
     a.check_sane()
     assert a.summary()["births"] > 0

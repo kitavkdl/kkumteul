@@ -332,7 +332,7 @@ DEATH_KILLED = 4         # 공격을 맞은 스텝에 에너지가 바닥남
  P_TEACH_GENE_SIGMA, P_FEED_RATE, P_FEED_GENE_SIGMA, P_FEED_LOSS, P_FEED_MIN,
  P_JUV_FOLLOW, P_JUV_FOLLOW_R,
  # 뒤에만 덧붙인다
- P_E_NOISE, P_BIRTH_SCATTER, P_BIRTH_BUD, N_FP) = range(80)
+ P_E_NOISE, P_BIRTH_SCATTER, P_BIRTH_BUD, P_BIRTH_P, N_FP) = range(81)
 
 # ---- 정수 설정 칸 ----
 (Q_SEED, Q_GW, Q_GH, Q_FOOD_CAP, Q_N_PATCH, Q_PATCH_LIFE, Q_MAX_AGE, Q_MIN_AGENTS,
@@ -471,6 +471,7 @@ def pack_params(cfg):
     fp[P_E_NOISE] = cfg.energy_sense_noise
     fp[P_BIRTH_SCATTER] = cfg.birth_scatter
     fp[P_BIRTH_BUD] = float(cfg.birth_bud_steps) if cfg.birth_patch else -1.0   # −1 꺼짐 · 0 하나씩 · T 무리째
+    fp[P_BIRTH_P] = cfg.birth_patch_p
     return fp, ip
 
 
@@ -2253,9 +2254,10 @@ def _child(s, i, j, step, fp, ip, e_child, kind, nb):
             px = _wrap(s.x[i] + dist * math.cos(ang), fp[P_W])
             py = _wrap(s.y[i] + dist * math.sin(ang), fp[P_H])
     bud = fp[P_BIRTH_BUD]
-    if bud >= 0.0 and ip[Q_N_PATCH] > 0:
+    if bud >= 0.0 and ip[Q_N_PATCH] > 0 and (fp[P_BIRTH_P] >= 1.0 or u01(seed, S_BIRTH_POS, cid, 5) < fp[P_BIRTH_P]):
         # 먹이 자리로 태어나기(기본 꺼짐): 새 칸 2 · 4만 쓴다. bud가 0이면 새끼마다 따로, T면 부모와 가장 가까운 먹이 자리와
-        # 창(step // T)이 같은 새끼들이 같은 자리로 간다.
+        # 창(step // T)이 같은 새끼들이 같은 자리로 간다. birth_patch_p가 1보다 작으면 새 칸 5로 새끼마다 갈지 말지를 뽑는다
+        # (안 가는 새끼는 위에서 정한 부모 곁 자리 그대로).
         npch = ip[Q_N_PATCH]
         if bud >= 1.0:
             src = 0
