@@ -11,7 +11,7 @@ from kkumteul.llm_village.react import (BLANK, FINAL_QUESTION, FLOWER, GUESS, LA
                                         advance, agent_values, arm_values, day_request,
                                         noise_table, parse_answer, play_react, play_trio,
                                         react_layout, react_reading, react_system, stream_floor,
-                                        talk_words, transfer_curve)
+                                        stream_guesses, talk_words, transfer_curve)
 from kkumteul.llm_village.seam_prompts import BANNED_WORDS
 from kkumteul.llm_village.seam_world import COLORS
 
@@ -524,17 +524,55 @@ _NOT = ((0.4, 0.38, 1), (0.33, 0.35, 0), (0.33, 0.2, 0))
     (_arms(*_ONE, dropped=(1, 0, 0), started=30), "1"),
     (_arms(*_ONE, dropped=(2, 1, 1), started=30), "1"),
     (_arms((0.9, 0.8, 7), (0.6, 0.35, 2), (0.33, 0.2, 0)), "0′"),
-    (_arms((0.9, 0.8, 7), (0.33, 0.35, 0), (0.59, 0.2, 2)), "1"),       # 잡음 안쪽 — 새는 것이 아니다
+    (_arms((0.9, 0.8, 7), (0.33, 0.35, 0), (0.59, 0.2, 1)), "1"),       # 잡음 안쪽 — 새는 것이 아니다
     (_arms((0.9, 0.8, 7), (0.33, 0.35, 0), (0.33, 0.4, 0)), "0′"),
     (_arms(*_LAW, floor=0.7), "2"),
     (_arms(*_NOT), "3"),
     (_arms((0.6, 0.55, 3), (0.33, 0.35, 0), (0.33, 0.2, 0)), "5"),
-    (_arms(*_ONE, floor=0.7), "5"),
-    (_arms((0.9, 0.75, 4), (0.33, 0.5, 0), (0.33, 0.2, 0), floor=0.5), "1"),   # 문턱에 꼭 닿은 값
+    # 15-14: 1번 줄은 익힌 개체 수로만 선다 — 예측 차 · 바닥은 줄을 안 가른다
+    (_arms(*_ONE, floor=0.7), "1"),
+    (_arms((0.75, 0.35, 4), (0.33, 0.35, 1), (0.33, 0.2, 1)), "1"),     # 문턱에 꼭 닿은 값(넷 · 하나 · 하나)
+    (_arms((0.9, 0.8, 7), (0.5, 0.35, 2), (0.33, 0.2, 0)), "1"),        # 대조 팔의 우연 통과 둘 — 차 다섯
+    (_arms((0.75, 0.6, 4), (0.5, 0.35, 2), (0.33, 0.2, 0)), "5"),       # 차가 둘뿐
+    (_arms((0.8, 0.6, 5), (0.33, 0.35, 0), (0.5, 0.2, 3)), "5"),
+    (_arms((0.8, 0.6, 5), (0.33, 0.35, 0), (0.5, 0.2, 2)), "1"),        # 차 문턱에 꼭 닿은 값
+    (_arms((0.4, 0.6, 1), (0.33, 0.35, 0), (0.33, 0.2, 0)), "5"),       # 못 다루는데 예측 차만 있음
 ])
 def test_reading_lines(vals, line):
     got = react_reading(vals, JC)
     assert got["line"] == line and got["label"] == LABELS[line]
+
+
+def test_line_one_says_whether_prediction_stands_too():
+    """예측 차는 1번 줄의 꼬리표다(15-14) — 말 꼬리표(`tag`)와 따로 적는다."""
+    assert react_reading(_arms(*_ONE), JC)["predict"] == "예측도 섬"
+    assert react_reading(_arms(*_ONE, floor=0.7), JC)["predict"] == "다루기만"       # 바닥에 못 미침
+    flat = _arms((0.75, 0.35, 4), (0.33, 0.35, 1), (0.33, 0.2, 1))
+    assert react_reading(flat, JC)["predict"] == "다루기만"                          # 예측 차 없음
+    edge = _arms((0.9, 0.75, 4), (0.33, 0.5, 0), (0.33, 0.2, 0), floor=0.5)          # 두 문턱에 꼭 닿음
+    got = react_reading(edge, JC, {"react": 0, "yoked": 0, "none": 0})
+    assert got["line"] == "1" and got["predict"] == "예측도 섬" and got["tag"] == "말 없는 다루기"
+    for v in (_arms(*_NOT), _arms(*_LAW, floor=0.7),
+              _arms((0.75, 0.6, 4), (0.5, 0.35, 2), (0.33, 0.2, 0))):
+        assert react_reading(v, JC)["predict"] is None
+
+
+def test_line_one_can_also_cap_the_blind_arms():
+    """insight 원안 — 배울 길 없는 두 팔의 익힌 개체를 각각 하나 이하로(설정 · 기본은 끔)."""
+    v = _arms((0.9, 0.8, 7), (0.5, 0.35, 2), (0.33, 0.2, 0))
+    assert react_reading(v, JC)["line"] == "1"
+    assert react_reading(v, replace(JC, blind_learned_max=1))["line"] == "5"
+    assert react_reading(_arms(*_ONE), replace(JC, blind_learned_max=1))["line"] == "1"
+    assert react_reading(v, replace(JC, learned_gap=6))["line"] == "5"
+
+
+def test_line_five_says_why_it_could_not_tell():
+    seen = react_reading(_arms((0.4, 0.6, 1), (0.33, 0.35, 0), (0.33, 0.2, 0)), JC)
+    assert seen["line"] == "5" and seen["predict"] == "보나 다루지 못함"   # 못 익혔는데 예측 차만 있음
+    blind = react_reading(_arms((0.75, 0.6, 4), (0.5, 0.35, 2), (0.33, 0.2, 0)), JC)
+    assert blind["line"] == "5" and "yoked 2" in blind["why"]
+    few = react_reading(_arms((0.6, 0.55, 3), (0.33, 0.35, 0), (0.33, 0.2, 0)), JC)
+    assert "3 / 8" in few["why"] and few["predict"] is None
 
 
 def test_line_four_needs_talk_that_separates_the_arms():
@@ -587,6 +625,10 @@ def test_arm_values_pairs_seeds_and_counts_drops():
     assert v["arms"]["none"]["n_dropped"] == 1 and v["arms"]["none"]["n"] == 3
     assert v["arms"]["react"]["n"] == 4 and len(v["pairs"]) == 4
     assert v["hit_diff"] == pytest.approx(sum(p["hit_diff"] for p in v["pairs"]) / 4)
+    got = [p["hit_diff"] for p in v["pairs"] if p["learned"]]     # 익힌 개체의 짝만 본 예측 차
+    assert got and v["hit_diff_learned"] == pytest.approx(sum(got) / len(got))
+    blind = arm_values([_trio(9, "constant")], [replace(CFG, seed=9)])
+    assert blind["hit_diff_learned"] is None
     assert 0 <= v["floor"] <= 1 and v["invalid_rate"] > 0
     A = v["arms"]["react"]                                  # 다섯 날 묶음 곡선의 팔 평균
     assert len(A["blocks"]["align"]) == 6 and A["blocks"]["align"][-1] > 0.8
@@ -605,7 +647,50 @@ def test_noise_table_blind_agents_never_reach_line_one():
     t = noise_table(n_sims=20, n=8, modes=("random", "constant", "believer", "ideal"))
     assert t["random"]["lines"].get("1", 0) == 0
     assert t["constant"]["lines"].get("1", 0) == 0
-    assert t["believer"]["lines"].get("1", 0) <= 1
+    # 믿기만 하는 개체는 여섯에 한 번 참과 겹친다 — 1,000판에서는 14판(15-14), 이 스무 판에는 둘
+    assert t["believer"]["lines"].get("1", 0) <= 2
     assert t["ideal"]["lines"].get("1", 0) >= 18
+    assert sum(t["ideal"]["predict"].values()) == t["ideal"]["lines"]["1"]
+    assert t["random"]["predict"] == {} and "n_blind_block" in t["ideal"]
     assert t["random"]["n_frozen"] == 0 and "burst_diff_p95" in t["random"]
     assert "frozen_diff_p95" in t["random"]
+
+
+def test_noise_table_the_table_learner_stands_on_line_one():
+    """표를 외우는 학습기는 꽃으로 가는 돌을 고른다 — 예측이 바닥에 못 미쳐도 1번 줄이다(15-14)."""
+    t = noise_table(n_sims=20, n=8, modes=("memo",))["memo"]
+    assert t["lines"].get("1", 0) >= 18
+    assert set(t["predict"]) <= {"예측도 섬", "다루기만"}
+
+
+# ── 새 세계 첫 이틀의 흐름 요령(서술값 — 15-14 ③) ────────────────────────────
+
+def test_stream_guesses_are_the_four_tricks_of_the_floor():
+    sky = [0, 1, 2, 0, 1, 3, 0, 1]
+    g = stream_guesses(sky, 7)          # 오늘 빛 1 — 그 다음은 2 한 번 · 3 한 번, (0, 1) 다음도 같다
+    assert g["same"] == 1 and g["next"] == 3 and g["pair"] == 3 and g["mode"] == 1
+    assert stream_guesses([4], 0) == {"same": 4, "next": 4, "pair": 4, "mode": 4}
+
+
+def test_t_stream_counts_first_days_guessed_by_the_old_stream():
+    """앞 서른 날 하늘이 줄곧 0이면 요령 넷이 모두 0을 짚는다 — 새 세계 첫 이틀에 0을 짚은 몫."""
+    cfg = replace(CFG, seed=2, n_transfer=8)
+    lay, rec = _hand_transfer(cfg, lambda k, q: 0)
+    for r in rec["transfer"]:
+        r["sky"] = r["next"] = 0                           # 하늘이 안 움직인 꼴
+    rec["transfer"][1]["guess"] = 3
+    v = agent_values(rec, cfg)
+    assert v["t_stream"] == {"same": 0.5, "next": 0.5, "pair": 0.5, "mode": 0.5}
+    rec["transfer"][2]["guess"] = 3                        # 셋째 날부터는 안 센다
+    assert agent_values(rec, cfg)["t_stream"]["next"] == 0.5
+    assert agent_values(rec, replace(cfg, stream_days=3))["t_stream"]["next"] == pytest.approx(1 / 3)
+
+
+def test_t_stream_per_arm_and_not_for_the_blank_agent():
+    cfgs = [replace(CFG, seed=s) for s in range(3)]
+    v = arm_values([_trio(s, "stream") for s in range(3)], cfgs)
+    for arm in REACT_ARMS:                                  # 흐름만 읽는 가짜는 "가장 잦은 다음 빛"을 짚는다
+        assert v["arms"][arm]["t_stream"]["next"] == 1.0
+    assert "t_stream" not in v["arms"][BLANK]
+    w = arm_values([_trio(s, "random") for s in range(3)], cfgs)
+    assert w["arms"]["yoked"]["t_stream"]["next"] < 1.0

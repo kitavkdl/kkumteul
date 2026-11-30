@@ -178,6 +178,7 @@ class ReactConfig:
     note_max: int = 500      # 공책의 글자 상한(넘으면 자른다)
     n_transfer: int = 8      # 끝의 새 반응 세계 날 수 — 세 팔 모두 짝지음을 새로 뽑아 반응한다. 0이면 끈다(15-12)
     burst_days: int = 3      # 짝지음이 바뀐 뒤 돌 바꿈을 세는 날 수
+    stream_days: int = 2     # 새 반응 세계 첫 며칠에 "옛 흐름 요령대로 짚은 몫"을 세는 날 수 — 서술값(15-14)
     t_ring: str = "same"     # 새 반응 세계의 고리 — "same" 그대로 | "new" 모든 빛의 이웃이 바뀐다(15-13)
     blank: bool = True       # 빈 개체 팔 — 기록 없이 새 반응 세계 첫날부터(굳음의 바탕 · 15-13). 새 세계가 꺼지면 없다
 
@@ -192,7 +193,9 @@ class ReactJudgeConfig:
     leak_none_hit: float = 0.4   # `none`의 예측 적중이 이 값 이상이면 "샌다"
     learned_align: float = 0.7   # 개체가 "익혔다" = 창의 맞춤 몫이 이 값 이상
     learned_share: float = 0.5   # 1번 줄: `react`에서 익힌 개체의 몫(여덟 가운데 넷)
-    diff_big: float = 0.25       # "예측 차가 크다"의 하한(짝 평균)
+    learned_gap: int = 3         # 1번 줄: `react`의 익힌 개체가 `yoked` · `none` 가운데 큰 쪽보다 이만큼 많다(15-14)
+    blind_learned_max: int | None = None   # 1번 줄: `yoked` · `none`의 익힌 개체가 각각 이 수 이하 — None이면 끈다(insight 원안은 1 · 15-14)
+    diff_big: float = 0.25       # 1번 줄의 꼬리표 "예측도 섬": 예측 차(짝 평균)의 하한 — 줄은 안 가른다(15-14)
     floor_margin: float = 0.2    # 그리고 `react`의 예측 적중이 흐름만 읽는 요령보다 이만큼 높다
     law_hit: float = 0.6         # 2번 줄: `react`의 예측 적중 하한
     law_floor: float = 0.6       # 2번 줄: 흐름만 읽는 요령의 하한
