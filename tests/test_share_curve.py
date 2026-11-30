@@ -144,11 +144,15 @@ def test_side_grain_gets_numbers_but_no_word():
     v = sc.judge(ds, cfgs=[CFG] * 8)
     assert [c["grain"] for c in v["curves"]] == [1.0, 4.0] and v["tool_ok"]
     side = v["curves"][1]
-    assert side["word_a"] == sc.W_DESC and side["word_b"] == sc.W_DESC and side["word_a_plain"] == sc.A_UP
+    assert side["word_a"] == sc.W_DESC and side["word_b"] == sc.W_DESC and side["a"]["mean"] == pytest.approx(0.25)
     assert v["word_a"] == sc.A_NONE and side["hand"] == pytest.approx(-0.186, abs=1e-3)
     out = io.StringIO()
     sc.print_judge(v, out=out)
     assert out.getvalue().startswith(f"낱말 (A): {sc.A_NONE}") and "굵기 4×(곁 — 서술만)" in out.getvalue()
+    assert sc.A_UP not in out.getvalue()               # 곁 굵기에는 낱말을 안 찍는다(셈이 "커진다" 꼴이어도)
+    # 팔이 빠지면 다른 끝점으로 Δρ를 내게 되므로 도구 확인에 걸린다
+    v3 = sc.judge(_arms(_flat(0.08), _flat(0.20))[:3], cfgs=[CFG] * 3)
+    assert not v3["tool_ok"] and any("팔이 기준" in b for b in v3["curves"][0]["bad"])
     json.dumps(v, default=float)
     # 주 굵기가 없으면 낱말을 내지 않는다
     assert sc.judge(_arms(_flat(0.25), _flat(0.50), grain=4.0), cfgs=[CFG] * 4)["word_a"] == sc.W_VOID

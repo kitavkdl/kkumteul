@@ -29,6 +29,7 @@ K, G = 2, 4                              # 먹이 아는 쪽 · 가기만 하는
 MAIN_GRAIN = 1.0                         # 낱말을 붙이는 굵기(그 밖은 서술만)
 A_MIN, B_MAX = 0.05, -0.02               # (A) · (B)의 낱말 문턱
 SHARE_TOL, MEAL_TOL, LEDGER_TOL, INTAKE_TOL = 0.01, 0.03, 1e-6, 0.05
+ARMS = (0.02, 0.125, 0.5, 0.95)          # 기준에 적은 팔 넷(Δρ · L은 양 끝 0.02 · 0.95의 짝 차)
 RHO_REF = {1.0: 0.082, 4.0: 0.247}       # 손셈에 쓰는 ρ(굵기 사다리에서 잰 값 — 기준 절에 미리 적음)
 A_UP, A_DOWN, A_NONE = "아는 쪽이 흔할수록 모르는 손해가 커진다", "아는 쪽이 흔할수록 아는 이득이 사라진다", "기울기를 못 가름"
 B_LESS, B_NONE = "아는 쪽이 늘면 아는 쪽이 덜 먹는다", "못 가름"
@@ -139,6 +140,8 @@ def curve(ds: list, grain: float, reps: int = 6) -> dict:
     lo, hi = arms[0], arms[-1]
     bad = [f"f {a['f']:g} {b}" for a in arms for b in a["bad"]]
     bad += [f"f {a['f']:g}: 판 {a['n']}개(기준 {reps})" for a in arms if a["n"] != reps]
+    if [a["f"] for a in arms] != list(ARMS):     # 팔이 빠지면 다른 끝점으로 Δρ · L을 내게 된다
+        bad.append(f"팔이 기준({' · '.join(format(x, 'g') for x in ARMS)})과 다르다: {[a['f'] for a in arms]}")
     for a in arms[1:]:                      # 같은 판은 태그를 붙이기 전까지 같은 세계여야 짝이 된다
         for x, y in zip(lo["rows"], a["rows"]):
             if (x["rep"], x["start_step"], x["pop0"]) != (y["rep"], y["start_step"], y["pop0"]):
@@ -162,7 +165,6 @@ def curve(ds: list, grain: float, reps: int = 6) -> dict:
     out.update({
         "a": a_s, "b": b_s, "a_all": a_all,
         "word_a": wa if main else W_DESC, "word_b": wb if main else W_DESC,
-        "word_a_plain": wa, "word_b_plain": wb,          # 서술만인 굵기에서도 셈은 남긴다(낱말로 안 쓴다)
         "a_t": {"up": _stands_t(a_s, +1, A_MIN), "down": _stands_t(a_s, -1, A_MIN)},
         "b_t": _stands_t(b_s, -1, -B_MAX),
         "hand": hand, "b_minus_hand": None if hand is None or "mean" not in b_s else b_s["mean"] - hand,
@@ -201,12 +203,13 @@ def _l(v: list, nd: int = 3) -> str:
 
 def print_judge(v: dict, out=None) -> None:
     out = out or sys.stdout
-    print(f"낱말 (A): {v['word_a']} · (B): {v['word_b']} · 도구 확인 {'통과' if v['tool_ok'] else '걸림'}", file=out)
+    print(f"낱말 (A): {v['word_a']} · (B): {v['word_b']} · 도구 확인 "
+          f"{'통과' if v['tool_ok'] else '걸림 — 낱말을 쓰기 전에 아래 걸림 줄부터 본다'}", file=out)
     for c in v["curves"]:
         print(f"== 굵기 {c['grain']:g}×({'주 — 낱말' if c['main'] else '곁 — 서술만'}) · 도구 확인 "
               f"{'통과' if c['tool_ok'] else '걸림'} · 팔 사이 전체 섭취율 차 "
               f"{'없음' if c['intake_spread'] is None else format(c['intake_spread'], '.2%')}"
-              f"({'5% 안' if c['intake_ok'] else '5% 밖 — (B)의 손셈 읽기를 안 쓴다'}) · ρ 평균 {c['order']}", file=out)
+              f"({'5% 안' if c['intake_ok'] else '5% 밖 — 머릿수 · 총 섭취가 달라졌다 · (B)의 손셈 읽기를 안 쓴다'}) · ρ 평균 {c['order']}", file=out)
         for b in c["bad"]:
             print(f"  걸림: {b}", file=out)
         for a in c["arms"]:
@@ -214,14 +217,18 @@ def print_judge(v: dict, out=None) -> None:
             print(f"    W_k {_pm(a['wk'])} · W_g {_pm(a['wg'])} · 전체 섭취율 {_pm(a['intake_all'])}", file=out)
             print(f"    창 안의 실제 몫(개체-스텝) {_pm(a['share_steps'])} · 끝 머릿수 몫 {_pm(a['share1'])} · "
                   f"처음 개체가 끝까지 산 몫 아는 쪽 {_pm(a['fsurv_k'])} · 가기만 {_pm(a['fsurv_g'])}", file=out)
-            print(f"    곁 — 무리 전체(새끼 포함) 섭취의 ρ {_pm(a['rho_all'])}", file=out)
+            print(f"    곁 — 무리 전체(새끼 포함) 섭취의 ρ {_pm(a['rho_all'])} · 판별 {_l([r['rho_all'] for r in a['rows']])}",
+                  file=out)
+            print(f"    판별 실제 몫(개체-스텝) {_l([r['share_steps'] for r in a['rows']])} · 끝 머릿수 몫 "
+                  f"{_l([r['share1'] for r in a['rows']])}", file=out)
         if "a" not in c:
             continue
-        print(f"  (A) Δρ = ρ({c['f_hi']:g}) − ρ({c['f_lo']:g}): {_pm(c['a'])} → {c['word_a']}"
-              f"(셈: {c['word_a_plain']} · 고친 잣대 꼴: {'커진다' if c['a_t']['up'] else '사라진다' if c['a_t']['down'] else '못 가름'})"
+        # 낱말은 주 굵기에만 붙인다 — 곁 굵기는 숫자만(고친 잣대 꼴의 낱말도 안 찍는다)
+        ta = f"(고친 잣대 꼴: {'커진다' if c['a_t']['up'] else '사라진다' if c['a_t']['down'] else '못 가름'})" if c["main"] else ""
+        tb = f"(고친 잣대 꼴: {'덜 먹는다' if c['b_t'] else '못 가름'})" if c["main"] else ""
+        print(f"  (A) Δρ = ρ({c['f_hi']:g}) − ρ({c['f_lo']:g}): {_pm(c['a'])} → {c['word_a']}{ta}"
               f" · 곁(무리 전체) {_pm(c['a_all'])}", file=out)
-        print(f"  (B) L = W_k({c['f_hi']:g}) ÷ W_k({c['f_lo']:g}) − 1: {_pm(c['b'], True)} → {c['word_b']}"
-              f"(셈: {c['word_b_plain']} · 고친 잣대 꼴: {'덜 먹는다' if c['b_t'] else '못 가름'})", file=out)
+        print(f"  (B) L = W_k({c['f_hi']:g}) ÷ W_k({c['f_lo']:g}) − 1: {_pm(c['b'], True)} → {c['word_b']}{tb}", file=out)
         if c["hand"] is not None:
             print(f"      손셈(ρ {RHO_REF[c['grain']]:+.3f}이 f와 무관할 때) {c['hand'] * 100:+.1f}% · 잰 값 − 손셈 "
                   f"{'없음' if c['b_minus_hand'] is None else format(c['b_minus_hand'] * 100, '+.1f') + '%p'} · 잰 두 끝의 ρ를 넣은 손셈 "
