@@ -15,7 +15,7 @@ import time
 from dataclasses import asdict, replace
 from pathlib import Path
 
-from .backend import BatchFailed, BatchMiss
+from .backend import BatchFailed, BatchMiss, in_chars
 from .config import (BATCH_MISS_SYNC_SHARE, MODEL_RETRIES, N_MAIN, N_PRIOR_LISTEN, N_PRIOR_SPEAK, N_SCRAMBLE,
                      RETRY_BACKOFF_MAX_S, RETRY_WAIT_MAX_S, SCRAMBLE_SEED0, SPEND_CAP_USD,
                      JudgeConfig, VillageConfig)
@@ -161,7 +161,7 @@ class Budgeted:
             self._settle(cap, in_tokens=rep.in_tokens, out_tokens=rep.out_tokens,
                          usd=(rep.in_tokens * self.prices[0]
                               + rep.out_tokens * self.prices[1]) / 1e6,
-                         in_chars=len(req.system) + len(req.user),
+                         in_chars=in_chars(req),
                          out_chars=len(rep.text) + len(rep.thinking))
             return rep
 
@@ -214,7 +214,7 @@ class Budgeted:
         self._settle(cap if new else 0.0, usd=usd - back, usd_unconfirmed=-back,
                      in_tokens=sum(r.in_tokens for _, r in got),
                      out_tokens=sum(r.out_tokens for _, r in got),
-                     in_chars=sum(len(q.system) + len(q.user) for q, _ in got),
+                     in_chars=sum(in_chars(q) for q, _ in got),
                      out_chars=sum(len(r.text) + len(r.thinking) for _, r in got))
         miss = [i for i, r in enumerate(items) if isinstance(r, BatchMiss)]
         bad = [items[i] for i in miss if not items[i].retry]

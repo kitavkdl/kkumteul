@@ -11,6 +11,28 @@ class Request:
     options: list | None      # 고를 수 있는 답(글자 그대로). None이면 자유 서술
     info: dict = field(default_factory=dict)  # 가짜 백엔드 · 기록용(실제 모델에는 안 감)
     fields: dict | None = None  # 여러 칸으로 답할 때: 칸 이름 → 고를 목록(None이면 글)
+    # 앞 주고받음 — [역할, 글] 짝의 목록("user"로 시작해 번갈고 "assistant"로 끝난다). 그 뒤에 `user`가
+    # 오늘의 물음으로 붙는다. None이면 요청 꼴이 이 칸이 생기기 전과 글자까지 같다(설계 노트 16-1)
+    prior: list | None = None
+
+
+def messages_of(req):
+    """모델에 보내는 차례 목록 — 앞 주고받음(있으면) 뒤에 오늘의 물음. 꼴이 틀리면 보내기 전에 멈춘다."""
+    prior = getattr(req, "prior", None)
+    if prior is None:
+        return [{"role": "user", "content": req.user}]
+    roles = [r for r, _ in prior]
+    if not prior or roles != ["user", "assistant"] * (len(prior) // 2) \
+            or not all(isinstance(t, str) and t for _, t in prior):
+        raise ValueError("앞 주고받음은 user로 시작해 번갈고 assistant로 끝나는, 빈 글 없는 "
+                         f"[역할, 글] 짝이어야 한다: {roles}")
+    return [*({"role": r, "content": t} for r, t in prior), {"role": "user", "content": req.user}]
+
+
+def in_chars(req):
+    """모델이 읽는 글자 수 — 지시문 · 앞 주고받음 · 물음(값 어림과 계량기가 같이 쓴다)."""
+    return len(req.system) + len(req.user) + \
+        sum(len(t) for _, t in getattr(req, "prior", None) or ())
 
 
 @dataclass

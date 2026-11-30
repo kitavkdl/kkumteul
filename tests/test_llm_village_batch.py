@@ -333,7 +333,8 @@ def test_the_batch_switch_reaches_the_backend_and_play_still_asks_one_by_one(mon
     assert b.ask(REQS[0]).text == "하나씩 답" and batches.created == []
 
 
-@pytest.mark.parametrize("mod", ["run", "seam_run", "seam_ceiling", "seam_spread"])
+@pytest.mark.parametrize("mod", ["run", "seam_run", "seam_ceiling", "seam_spread",
+                                 "react_authority"])
 def test_every_tool_that_asks_one_shot_questions_has_the_batch_switch(mod, capsys):
     import importlib
     with pytest.raises(SystemExit):

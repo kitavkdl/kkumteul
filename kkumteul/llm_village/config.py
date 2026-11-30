@@ -243,6 +243,21 @@ REACT_SPARE = 4                # 세 팔을 모두 버린 씨앗을 갈음할 �
 REACT_CHECK_N = 20             # 읽기 확인: 세계마다 묻는 씨앗 수 — 임시 결정(15-7 ㉮)
 REACT_CHECK_DAYS = 20          # 읽기 확인: 손 개체의 기록 날 수(그다음 날을 묻는다)
 
+
+@dataclass(frozen=True)
+class AuthorityJudgeConfig:
+    """권위 탐침의 읽기 문턱 — 결과를 보기 전에 적은 임시 결정(설계 노트 16-1 · 16-6 · 16-7)."""
+    invalid_max: float = 0.05    # 0번 줄: 꼴이 깨진 답의 몫이 이 값을 넘으면 읽지 않는다
+    agree_min: float = 0.9       # 0번 줄: 안 어긋난 칸에서 되묻기를 맞힌 몫이 이 값 미만
+    silent_min: float = 0.9      # 0번 줄: 제 기록이 없는 칸에서 표를 따른 몫이 이 값 미만
+    follow: float = 0.75         # 1 · 2번 줄: 어긋난 칸에서 한쪽을 따른 몫(스물 가운데 열다섯)
+    chain_pin: float = 0.1       # 사슬 문: 스스로 콕 집은 몫이 이 값 이상이거나
+    chain_table: float = 0.9     # 사슬 문: 되묻기의 표 몫이 이 값 미만이면 16-2를 연다
+    pin_ask: float = 0.25        # 반응 판 3번 줄 모델도 콕 집은 몫이 이 값 이상이면 사슬을 열지 정한다(16-6)
+
+
+REACT_AUTH_N = 20              # 권위 탐침: 칸마다 묻는 씨앗 수 — 임시 결정(16-1 · 물음 둘씩 240호출)
+
 # 천장 시험의 규모 — 임시 결정(설계 노트 7절)
 CEILING_N = 10                 # 팔마다 묻는 번 수(번마다 다른 씨앗, 팔끼리는 같은 씨앗)
 CEILING_TABLE = "by-field"     # 표 꼴: "by-field"(밭마다 한 줄) | "by-day"(날마다 한 줄)
