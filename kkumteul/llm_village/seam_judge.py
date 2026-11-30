@@ -38,6 +38,13 @@ def is_learned(agent, jc=SeamJudgeConfig()):
 BASKET_ROWS = {1: "섞임 — 우연 통과", 2: "걸기로 닿는다",
                3: "닿게 하면 익힌다 — 스스로는 곁에 안 건다",
                4: "걸 수 있어도 못 익힘 — 걸기로도 안 닿음"}
+# 줄마다 미리 적어 둔 "다음"(9-4 · 9-7 ⓓ) — 읽기 도구가 같이 찍는다
+BASKET_NEXT = {
+    1: "읽지 않는다. 문턱 0.8로 다시 센 값을 곁에 적고 insight와 한 바퀴",
+    2: "시범으로 넘어가기 전에 익힌 개체의 공책 · 걸기 줄을 사람이 먼저 읽는다(운 좋은 다섯 번인지). "
+       "그 뒤 시범(네 팔 × 세 마을, near)의 비용을 다시 어림해 부른다",
+    3: "시범을 바로 열지 않는다. 강제 꼴을 본판으로 삼을지 insight와 한 바퀴",
+    4: "이 마을 꼴의 손질을 여기서 멈춘다. 잰 값을 insight에 넘겨 이 줄을 닫을지 한 바퀴"}
 BASKET_CELLS = [(arm, reach) for arm in ("none", "law-out") for reach in ("near", "near-forced")]
 
 
@@ -47,7 +54,7 @@ def basket_reading(learned, invalid_rate, controls, jc=SeamJudgeConfig()):
         raise ValueError(f"네 칸이 다 있어야 한다: {BASKET_CELLS}")
 
     def out(row, label, why):
-        return {"row": row, "label": label, "why": why}
+        return {"row": row, "label": label, "why": why, "next": BASKET_NEXT.get(row)}
 
     if invalid_rate > jc.invalid_max:
         return out(None, "도구 깨짐", f"무효 답 {invalid_rate:.1%} > {jc.invalid_max:.0%}")

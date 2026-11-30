@@ -395,6 +395,9 @@ def test_notes_that_write_down_a_miss_are_counted_on_miss_days_only():
     m = miss_noted(mk(rows))
     assert m == {"n_miss": 4, "noted": 3, "share": pytest.approx(3 / 4)}
     assert miss_noted(mk([[(at, None, None, False, "")] * 2]))["share"] is None
+    rec = mk(rows)
+    rec["days"][2][0]["invalid"] = True          # 답이 깨진 날 — 공책은 어제 것이라 안 센다
+    assert miss_noted(rec) == {"n_miss": 3, "noted": 2, "share": pytest.approx(2 / 3)}
 
 
 def test_an_old_record_without_basket_places_reads_as_bets_on_the_own_cell():
@@ -436,6 +439,7 @@ def test_basket_reading_takes_the_first_row_that_fits():
     assert basket_reading(_learned(nf=1), 0.0, OK)["label"] == "섞임 — 우연 통과"
     got = basket_reading(_learned(ln=1), 0.0, OK)
     assert got["row"] == 2 and got["label"] == "걸기로 닿는다"
+    assert "공책" in got["next"] and "사람이 먼저 읽는다" in got["next"]      # 9-7 ⓓ
     assert basket_reading(_learned(ln=2, lf=1), 0.0, OK)["row"] == 2
     got = basket_reading(_learned(lf=1), 0.0, OK)
     assert got["row"] == 3 and got["label"].startswith("닿게 하면 익힌다")

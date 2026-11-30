@@ -16,11 +16,10 @@ from .run import _read
 from .seam_judge import basket_reading, is_learned
 from .seam_metrics import village_values
 
-REACH_ARGS = (("near", "near"), ("near-forced", "forced"))
 AGENT_KEYS = ("agent", "is_witness", "x_seen_days", "n_bets", "bet_harvest", "x_bets",
               "x_bet_harvest", "x2_bets", "x2_bet_harvest", "own_bet_share", "moves",
               "x_days", "mentions_x", "mentions_x2")
-GRADED_KEYS = ("H", "H_spont", "H_final", "H_watch", "order_noted", "outside_spont",
+GRADED_KEYS = ("H", "H_spont", "H_final", "H_watch", "H_wide", "learned_H", "order_noted", "outside_spont",
                "outside_final", "cells_spont", "cells_final")
 
 

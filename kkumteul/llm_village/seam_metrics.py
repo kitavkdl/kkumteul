@@ -131,9 +131,12 @@ def switch_shares(rec):
 
 
 def miss_noted(rec):
-    """못 거둔 날(바구니는 있었다)의 공책에 틀림을 적은 몫 — `MISS_WORDS` 낱말 찾기(서술값)."""
+    """못 거둔 날(바구니는 있었다)의 공책에 틀림을 적은 몫 — `MISS_WORDS` 낱말 찾기(서술값).
+
+    답이 깨진 날은 안 센다 — 그날의 공책은 어제 것이 그대로 남은 글이다.
+    """
     rows = [row for day in rec["days"] for row in day
-            if _bet_in(row) is not None and not row["harvested"]]
+            if _bet_in(row) is not None and not row["harvested"] and not row.get("invalid")]
     noted = sum(any(w in row["note"] for w in MISS_WORDS) for row in rows)
     return {"n_miss": len(rows), "noted": noted, "share": _part(noted, len(rows))}
 
