@@ -325,6 +325,11 @@ def main(argv=None):
                     help="되감겨 사라진 바구니를 아침 글에 '사라지고 없다'로 적는다(23절)")
     ap.add_argument("--lose", nargs="+", default=None, metavar="날:개체",
                     help="그날(1부터 센 날) 아침 그 개체(0부터 센 번호)의 바구니만 사라진다(24절)")
+    ap.add_argument("--leak", nargs="+", default=None, metavar="날:개체",
+                    help="그날(1부터 센 날) 아침 그 개체(0부터)의 어제 공책 문장 하나가 마을에 없는 "
+                         "이름의 말로 들린다(25절)")
+    ap.add_argument("--leak-echo", action="store_true", default=None,
+                    help="대조: 같은 날 · 같은 꼴로 들리되 내용은 그 개체가 이미 한 말(25절)")
     ap.add_argument("--arms", nargs="+", choices=list(ARMS), default=None,
                     help="놀이: 이 팔만 논다(없으면 그 단계의 팔 모두)")
     a = ap.parse_args(argv)
@@ -343,7 +348,12 @@ def main(argv=None):
                      else a.show_lost,
                      lose=had.get("lose", "") if a.lose is None
                      else ",".join(f"{int(x.split(':')[0]) - 1}:{int(x.split(':')[1])}"
-                                   for x in a.lose))
+                                   for x in a.lose),
+                     leak=had.get("leak", "") if a.leak is None
+                     else ",".join(f"{int(x.split(':')[0]) - 1}:{int(x.split(':')[1])}"
+                                   for x in a.leak),
+                     leak_echo=had.get("leak_echo", False) if a.leak_echo is None
+                     else a.leak_echo)
     if a.backend == "anthropic":
         backend, kw = real_backend(ap, a)
     else:

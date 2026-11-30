@@ -5,6 +5,7 @@
 않는다, 공책은 그대로). 하늘은 씨앗에서 미리 뽑으므로 호출을 나란히 보내도 기록이 같다.
 """
 import json
+import re
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 
@@ -39,6 +40,50 @@ def parse_answer(text, moves, colors, places=None):
     return out
 
 
+LEAK_CELL = (2, 3)      # 새는 말이 나오는 밭 — 어제 누가 서 있었으면 그다음 빈 밭(25절)
+LEAK_MIN = 15           # 이보다 짧은 문장(날 머리 · 이름 · "공책 끝")은 고르지 않는다
+LEAK_FRESH = 0.5        # 제 말과의 두 글자 겹침이 이 아래면 "말한 적 없는 문장"으로 본다
+
+
+def _sentences(text):
+    return [s.strip() for s in re.split(r"(?<=[.?!])\s+", text) if len(s.strip()) >= LEAK_MIN]
+
+
+def _bigrams(text):
+    t = "".join(text.split())
+    return {t[i:i + 2] for i in range(len(t) - 1)}
+
+
+def pick_leak(note, said):
+    """공책에서 새어 나갈 문장 — 그 개체가 지금까지 한 말과 덜 겹치는 것 가운데 가장 긴 것.
+
+    두 글자 겹침이 절반 아래인 문장 가운데 가장 긴 것을 고른다(짧은 다짐보다 제 셈 · 제
+    생각이 든 문장이 뽑히게). 그런 문장이 없으면 겹침이 가장 적은 것. 문장이 없으면 None.
+    """
+    known = _bigrams(" ".join(said))
+    rows = [(len(_bigrams(s) & known) / len(_bigrams(s)), s) for s in _sentences(note)]
+    fresh = [s for over, s in rows if over < LEAK_FRESH]
+    if fresh:
+        return max(fresh, key=len)
+    return min(rows, key=lambda r: (r[0], -len(r[1])))[1] if rows else None
+
+
+def pick_echo(said):
+    """메아리 대조 — 그제까지 한 말 가운데 가장 최근 말의 가장 긴 문장. 없으면 None."""
+    for text in reversed(said[:-1]):
+        got = _sentences(text)
+        if got:
+            return max(got, key=len)
+    return None
+
+
+def leak_cell(size, taken):
+    """`LEAK_CELL`부터 줄 차례로 돌아 어제 아무도 서지 않은 첫 밭."""
+    cells = [(r, c) for r in range(size) for c in range(size)]
+    k = cells.index(LEAK_CELL) if LEAK_CELL in cells else 0
+    return next(c for c in cells[k:] + cells[:k] if c not in taken)
+
+
 def play_seam_village(cfg, backend, workers=1):
     lay, sky, n = layout(cfg), make_sky(cfg), cfg.n_agents
     pos, baskets, notes = list(lay["starts"]), [None] * n, [""] * n
@@ -59,6 +104,9 @@ def play_seam_village(cfg, backend, workers=1):
     # 한 개체에게 닥치는 사라짐(24절) — (날, 개체) 쌍 · 실제로 사라진 것만 `vanished`에 적는다
     lose = {tuple(map(int, x.split(":"))) for x in cfg.lose.split(",") if x}
     vanished = []
+    # 공책이 새는 세계(25절) — 그날 아침 들리는 말에 한 줄이 끼어든다 · 실제로 샌 것만 적는다
+    leak = dict(tuple(map(int, x.split(":"))) for x in cfg.leak.split(",") if x)
+    spoken, stood, leaked = [[] for _ in range(n)], [], []
 
     with ThreadPoolExecutor(max_workers=workers) as ex:
         for d in range(cfg.n_days):
@@ -77,6 +125,14 @@ def play_seam_village(cfg, backend, workers=1):
                     vanished.append([d, a])
             if dyn:
                 sky[d], clock = base[clock], clock + 1
+            if d in leak and d:
+                a = leak[d]
+                text = pick_echo(spoken[a]) if cfg.leak_echo else pick_leak(notes[a], spoken[a])
+                if text:
+                    cell = leak_cell(cfg.size, stood)
+                    heard = heard + [{"agent": n, "at": list(cell), "text": text[: cfg.say_max]}]
+                    leaked.append({"day": d, "agent": a, "at": list(cell),
+                                   "text": text[: cfg.say_max]})
             reqs = [day_request(cfg, sky, d, a, pos[a], baskets[a], hist[a], notes[a], heard,
                                 cells[a], lost[a]) for a in range(n)]
             reps = list(ex.map(backend.ask, reqs))
@@ -116,7 +172,9 @@ def play_seam_village(cfg, backend, workers=1):
                 a = row["agent"]
                 pos[a], baskets[a], notes[a] = tuple(row["to"]), row["basket"], row["note"]
                 cells[a] = None if row["basket_at"] is None else tuple(row["basket_at"])
-            heard = said
+            heard, stood = said, [tuple(row["at"]) for row in today]
+            for row in today:
+                spoken[row["agent"]].append(row["say"])
             days.append(today)
         finals = [final_requests(cfg, a, pos[a], hist[a], notes[a], heard) for a in range(n)]
         flat = list(ex.map(backend.ask, [q for qs in finals for q in qs]))
@@ -137,4 +195,6 @@ def play_seam_village(cfg, backend, workers=1):
         out["rewound"] = rewound        # 되감긴 날(0부터 센 날 번호)
     if lose:
         out["vanished"] = vanished      # 실제로 사라진 [날, 개체](둘 다 0부터)
+    if leak:
+        out["leaked"] = leaked          # 실제로 샌 말(날 · 개체는 0부터 · 날은 들린 날)
     return out
