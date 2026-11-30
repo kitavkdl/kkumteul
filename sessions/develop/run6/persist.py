@@ -17,7 +17,7 @@ def pct(v, nd=2):
         return "—"
     s = f"{100 * v['mean']:.{nd}f}% ± {100 * v.get('sd', 0.0):.{nd}f}%"
     if "t" in v:
-        s += f"(t {v['t']:+.2f} · {v['pos']}/{v['n']} 양)"
+        s += f"(t {v['t']:+.2f}" + (f" · {v['pos']}/{v['n']} 양)" if "pos" in v else ")")
     return s
 
 
