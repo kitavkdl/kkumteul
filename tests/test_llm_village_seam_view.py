@@ -313,3 +313,5 @@ def test_also_refuses_a_run_of_the_other_kind(tmp_path):
     run_stage(tmp_path, "s", "0", LearnerFake(seed=0), VillageConfig(), describe=REAL)
     with pytest.raises(ValueError):
         bundle(tmp_path / "a", also=[tmp_path / "s"])
+    with pytest.raises(ValueError):          # 판정 문턱을 직접 넘겨도 같은 거절이어야 한다
+        bundle(tmp_path / "a", jc=SeamJudgeConfig(), also=[tmp_path / "s"])

@@ -215,6 +215,10 @@ def _seam_bundle(d, meta, jc=SeamJudgeConfig(), also=""):
     return out
 
 
+def _kind(meta):
+    return "seam" if meta.get("kind") == "seam" else "symbols"
+
+
 def bundle(run_dir, jc=None, also=()):
     """실행 폴더 → 페이지가 그리는 자료 묶음. 끝난 마을만 담는다.
 
@@ -225,7 +229,11 @@ def bundle(run_dir, jc=None, also=()):
     meta = _read(d / "run.json")
     if meta is None:
         raise FileNotFoundError(f"실행 폴더가 아니다(run.json 없음): {d.name}")
-    kind = "seam" if meta.get("kind") == "seam" else "symbols"
+    kind = _kind(meta)
+    for p in also:      # 판이 다르면 묶음을 만들기 전에 거절한다(판정 문턱 `jc`의 꼴이 판마다 다르다)
+        other = _read(Path(p) / "run.json")
+        if other is not None and _kind(other) != kind:
+            raise ValueError(f"곁들일 수 없는 실행이다(판이 다르다): {Path(p).name}")
     also = "".join(_also_sentence(kind, bundle(p, jc)) for p in also)
     if kind == "seam":
         return _seam_bundle(d, meta, jc or SeamJudgeConfig(), also)
