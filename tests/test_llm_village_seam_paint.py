@@ -286,3 +286,53 @@ def test_paint_ledger_shows_everyone_the_harvest_counts_from_a_day_on_a_replayed
     assert _read(tmp_path / "a1" / "run.json")["config"]["paint_ledger"] == 6
     assert new["replayed"] == 6 and new["usage"]["calls"] == (30 - 6) * 4 + 8
     capsys.readouterr()
+
+
+def test_decree_announces_a_law_change_for_one_field_a_day_ahead_or_a_day_late(tmp_path, capsys):
+    """선포하는 안내 글(31절) — 한 밭의 법칙이 간격 날마다 바뀌고, 전날(대조는 다음 날) 한 줄이 붙는다."""
+    from kkumteul.llm_village.seam_world import decrees
+    cfg = replace(CFG, n_days=14, decree="3:1:3")
+    plain, late = replace(cfg, decree=""), replace(cfg, decree_after=True)
+    assert decrees(cfg) == [(1, "next"), (4, "west"), (7, "prev"), (10, "east"), (13, "skip")]
+    sky, base = make_sky(cfg), make_sky(plain)
+    assert sky == make_sky(late)                                 # 두 마을은 같은 하늘을 겪는다
+    K, law = cfg.n_colors, None
+    for d in range(cfg.n_days):
+        law = dict(decrees(cfg)).get(d, law)
+        was = sky[d - 1][3][1]
+        want = {None: base[d][3][1], "next": (was + 1) % K, "prev": (was - 1) % K,
+                "skip": (was + 2) % K, "west": base[d - 1][3][0], "east": base[d - 1][3][2]}[law]
+        assert sky[d][3][1] == want
+        assert all(sky[d][r][c] == base[d][r][c] for r in range(5) for c in range(5)
+                   if (r, c) != (3, 1))                          # 그 밭 말고는 그대로다
+    log, ctl, off = (play_seam_village(c, seam_fake.SettlerFake(seed=0)) for c in (cfg, late, plain))
+    assert log["decrees"] == [[0, 1, "next"], [3, 4, "west"], [6, 7, "prev"], [9, 10, "east"],
+                              [12, 13, "skip"]]
+    assert ctl["decrees"] == [[2, 1, "next"], [5, 4, "west"], [8, 7, "prev"], [11, 10, "east"]]
+    assert "decrees" not in off
+    for run, head in ((log, "내일부터"), (ctl, "어제부터")):
+        days = {d: law for d, _, law in run["decrees"]}
+        for d, day in enumerate(run["days"]):
+            for r in day:
+                line = [x for x in r["ask"].split("\n") if x.startswith(f"{head} (4,2) 밭의 하늘빛은")]
+                assert len(line) == (d in days)                  # 모두에게 · 그날에만
+                assert not any(w in x for x in line for w in BANNED_WORDS)
+                assert ("부터 (4,2) 밭의 하늘빛은" in r["ask"]) == (d in days)
+    first = next(x for x in log["days"][0][0]["ask"].split("\n") if x.startswith("내일부터"))
+    assert first == ("내일부터 (4,2) 밭의 하늘빛은 날마다 다음 차례로 넘어간다"
+                     "(차례: 붉은빛 → 누런빛 → 푸른빛 → 흰빛 → 검은빛 → 다시 붉은빛).")
+    assert "어제부터 (4,2) 밭의 하늘빛은 전날 서쪽 곁 밭 (4,1)에 든 빛을 따른다." in ctl["days"][5][2]["ask"]
+    assert "(차례: 붉은빛 → 검은빛 → 흰빛 → 푸른빛 → 누런빛 → 다시 붉은빛)" in log["days"][6][1]["ask"]
+    assert "전날 동쪽 곁 밭 (4,3)에 든 빛을 따른다." in log["days"][9][1]["ask"]
+    assert "(차례: 붉은빛 → 푸른빛 → 검은빛 → 누런빛 → 흰빛 → 다시 붉은빛)" in log["days"][12][3]["ask"]
+    assert system_text(cfg) == system_text(CFG)
+    try:
+        make_sky(replace(cfg, decree="3:0:3"))
+        raise AssertionError("가장자리 칸을 받았다")
+    except ValueError:
+        pass
+    main(["--name", "e0", "--backend", "fake-settler", "--arms", "none", "--decree", "4", "2", "6",
+          "--decree-after", "--out", str(tmp_path)])
+    had = _read(tmp_path / "e0" / "run.json")["config"]
+    assert (had["decree"], had["decree_after"]) == ("3:1:6", True)
+    capsys.readouterr()

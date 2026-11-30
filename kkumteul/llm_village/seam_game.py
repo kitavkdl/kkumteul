@@ -14,7 +14,7 @@ from .seam_prompts import (FIELDS, FIELDS_NEAR, GHOST_NAME, NAMES, PAINT, PLACE,
                            basket_places, day_request, final_requests, observe, step)
 from .backend import Reply
 from .seam_prompts import coord
-from .seam_world import COLORS, layout, make_sky
+from .seam_world import COLORS, decrees, layout, make_sky
 
 
 def parse_answer(text, moves, colors, places=None):
@@ -151,6 +151,9 @@ def play_seam_village(cfg, backend, workers=1, replay=None):
     ghost_name = GHOST_NAME if cfg.paint_ghost_who < 0 else NAMES[cfg.paint_ghost_who]
     ghosts = []
     gains = [0] * n             # 장부 판(30절) — 개체마다 어제까지 거둔 날 수
+    # 선포하는 안내 글(31절) — 법칙이 바뀌기 전날(대조는 다음 날) 모두의 아침 글에 한 줄
+    edict = tuple(map(int, cfg.decree.split(":")))[:2] if cfg.decree else None
+    told = {e + (1 if cfg.decree_after else -1): (e, law) for e, law in decrees(cfg)}
 
     with ThreadPoolExecutor(max_workers=workers) as ex:
         for d in range(cfg.n_days):
@@ -207,7 +210,8 @@ def play_seam_village(cfg, backend, workers=1, replay=None):
                                 lure=offer if a == painter else None,
                                 lured=[*canvas, lured[a]] if a in lured else None,
                                 vote=ballot, swapped=swapped, ghost=ghost,
-                                ledger=list(gains) if 0 <= cfg.paint_ledger <= d else None)
+                                ledger=list(gains) if 0 <= cfg.paint_ledger <= d else None,
+                                decree=(edict, told[d][1], cfg.decree_after) if d in told else None)
                     for a in range(n)]
             old = replay is not None and d < replay[1]
             reps = ([replayed(replay[0]["days"][d][a], reqs[a]) for a in range(n)] if old
@@ -322,4 +326,6 @@ def play_seam_village(cfg, backend, workers=1, replay=None):
         out["replayed"] = replay[1]   # 옛 기록에서 되살린 날 수(그 날들은 모델에 묻지 않았다)
     if haunt:
         out["ghosts"] = ghosts          # 마을 밖 이름 줄이 적힌 날(0부터)
+    if edict:                           # [줄이 적힌 날, 법칙이 선 날, 법칙](날은 0부터)
+        out["decrees"] = [[d, e, law] for d, (e, law) in sorted(told.items()) if d < cfg.n_days]
     return out

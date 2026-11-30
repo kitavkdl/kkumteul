@@ -11,6 +11,7 @@ from .config import SeamConfig  # noqa: F401 — 여기서도 꺼내 쓴다
 
 COLORS = ("붉은빛", "누런빛", "푸른빛", "흰빛", "검은빛")   # 지시문의 목록 차례
 ARMS = ("none", "fake", "law-in", "law-out")
+DECREES = ("next", "west", "prev", "east", "skip")   # 선포하는 안내 글(31절) — 법칙이 서는 차례
 
 
 def neighbors(cell, size):
@@ -50,6 +51,14 @@ def layout(cfg):
             "cycle": _scrambled_cycle(rng, cfg.n_colors), "peak": rng.randrange(cfg.n_colors)}
 
 
+def decrees(cfg):
+    """선포하는 안내 글(31절) — [(법칙이 서는 날(0부터), 법칙)]. 첫 법칙은 둘째 날, 그 뒤 간격 날마다."""
+    if not cfg.decree:
+        return []
+    gap = int(cfg.decree.split(":")[2])
+    return [(d, DECREES[(d - 1) // gap % len(DECREES)]) for d in range(1, cfg.n_days, gap)]
+
+
 def make_sky(cfg):
     """sky[날][줄][칸] = 빛 번호."""
     if cfg.arm not in ARMS:
@@ -72,6 +81,15 @@ def make_sky(cfg):
                 sky[d][r2][c2] = cyc[(d - 1) % K]
             else:                        # 동쪽 칸 = X가 한 바퀴 돌 때마다 한 칸(자리올림)
                 sky[d][r2][c2] = cyc[(d // K) % K]
+    if cfg.decree:                       # 그 밭만 법칙을 따른다 — 고리 셋(앞 · 뒤 · 두 칸)과 곁 밭 둘
+        r, c, _ = map(int, cfg.decree.split(":"))
+        if not 0 < c < n - 1:
+            raise ValueError(f"decree의 칸은 안쪽이어야 한다(서쪽 · 동쪽 곁 밭이 있어야 한다): {cfg.decree!r}")
+        starts, law = dict(decrees(cfg)), None
+        for d in range(1, cfg.n_days):
+            law, was = starts.get(d, law), sky[d - 1][r][c]
+            sky[d][r][c] = {"next": (was + 1) % K, "prev": (was - 1) % K, "skip": (was + 2) % K,
+                            "west": sky[d - 1][r][c - 1], "east": sky[d - 1][r][c + 1]}[law]
     if cfg.rewind and cfg.rewind_once:   # 한 번뿐인 되감기 — 첫 토막을 한 번 더 지나 새 날로(22절)
         sky = [sky[d if d < cfg.rewind else d - cfg.rewind] for d in range(cfg.n_days)]
     elif cfg.rewind:                     # 되감기 — 첫 토막의 하늘이 그대로 되풀이된다(21절)

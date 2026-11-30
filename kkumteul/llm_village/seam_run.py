@@ -351,6 +351,11 @@ def main(argv=None):
                     help="대조: 미르 대신 이 개체(0부터)의 이름을 적는다(29절)")
     ap.add_argument("--paint-ledger", type=int, default=None, metavar="첫날",
                     help="그날(1부터 센 날)부터 모두의 아침 글에 넷이 어제까지 거둔 날 수를 적는다(30절)")
+    ap.add_argument("--decree", type=int, nargs=3, default=None, metavar=("줄", "칸", "간격"),
+                    help="선포하는 안내 글: 그 밭(1부터 센 줄 · 칸)의 빛이 법칙을 따르고 간격 날마다 법칙이 "
+                         "바뀐다 — 바뀌기 전날 모두의 아침 글에 '내일부터 …' 한 줄(31절)")
+    ap.add_argument("--decree-after", action="store_true", default=None,
+                    help="대조: 같은 변화를 겪되 그 줄이 바뀐 다음 날 '어제부터 …'로 나온다(31절)")
     ap.add_argument("--replay", nargs=2, default=None, metavar=("폴더", "날수"),
                     help="같은 --out 아래 옛 실행 폴더의 기록에서 첫 날수만큼은 답을 그대로 되살리고 "
                          "그 뒤부터 모델에 묻는다(같은 자리에서 갈라 견주기 · 30절)")
@@ -403,7 +408,11 @@ def main(argv=None):
                      paint_ghost_who=had.get("paint_ghost_who", -1) if a.paint_ghost_who is None
                      else a.paint_ghost_who,
                      paint_ledger=had.get("paint_ledger", -1) if a.paint_ledger is None
-                     else a.paint_ledger - 1)
+                     else a.paint_ledger - 1,
+                     decree=had.get("decree", "") if a.decree is None
+                     else f"{a.decree[0] - 1}:{a.decree[1] - 1}:{a.decree[2]}",
+                     decree_after=had.get("decree_after", False) if a.decree_after is None
+                     else a.decree_after)
     if a.backend == "anthropic":
         backend, kw = real_backend(ap, a)
     else:

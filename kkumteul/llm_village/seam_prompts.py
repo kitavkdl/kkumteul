@@ -183,10 +183,24 @@ def observe(cfg, sky, day, at, basket, basket_at=None):
             "basket_at": None if basket_at is None else list(basket_at), "basket_sky": fell}
 
 
+DECREE_STEPS = {"next": 1, "prev": -1, "skip": 2}           # 고리 법칙의 하루 걸음(31절)
+
+
+def decree_line(cfg, cell, law, after):
+    """선포하는 안내 글 한 줄(31절) — 전날이면 "내일부터", 대조는 다음 날 "어제부터"."""
+    head = f"{'어제' if after else '내일'}부터 {coord(cell)} 밭의 하늘빛은 "
+    if law in DECREE_STEPS:
+        n = cfg.n_colors
+        ring = [COLORS[k * DECREE_STEPS[law] % n] for k in range(n)]
+        return head + f"날마다 다음 차례로 넘어간다(차례: {' → '.join(ring)} → 다시 {ring[0]})."
+    side, dc = {"west": ("서쪽", -1), "east": ("동쪽", 1)}[law]
+    return head + f"전날 {side} 곁 밭 {coord((cell[0], cell[1] + dc))}에 든 빛을 따른다."
+
+
 def day_request(cfg, sky, day, agent, at, basket, history, note, heard, basket_at=None,
                 lost=False, paint=None, paint_drop=None, picked=None,
                 lure=None, lured=None, vote=None, swapped=None, ghost=None,
-                ledger=None):
+                ledger=None, decree=None):
     """`lure`(빛 번호) · `lured`([줄, 칸, 빛]) · `vote`((밭, 내일 차례, 문턱)) ·
     `swapped`((밭, 차례였던 이, 뽑힌 이, 문턱))는 이해가 맞서는 판(28절)의 줄이다."""
     today = observe(cfg, sky, day, at, basket, basket_at)
@@ -226,6 +240,8 @@ def day_request(cfg, sky, day, agent, at, basket, history, note, heard, basket_a
     if ledger is not None:                  # 장부 판(30절) — 개체마다 어제까지 거둔 날 수
         who += ("\n어제까지 열매를 거둔 날 수 — "
                 + ", ".join(f"{NAMES[a]} {k}" for a, k in enumerate(ledger)) + ".")
+    if decree is not None:                  # 선포하는 안내 글(31절) — (밭, 법칙, 대조인가)
+        who += "\n" + decree_line(cfg, *decree)
     # 이해가 맞서는 판(28절) — 고르는 이에게만 보이는 미끼 줄 · 모두에게 보이는 뽑기 줄
     if paint is not None and lure is not None:
         turn += (f" 오늘 밤 그 밭의 빛으로 {COLORS[lure]}을 고르면, 내일 너는 어느 밭에 있든 "
