@@ -38,7 +38,7 @@ def _added(side, arm="law-out", seed=3):
 
 def test_no_side_is_the_ceiling_request_to_the_letter():
     """곁 사람의 기본은 없음이고, 없음이면 7절 꼴과 글자까지 같다(18-0 — 짓기 전에 뜬 지문)."""
-    assert ElderConfig().side is None
+    assert ElderConfig().side is None and elder_request.__defaults__ == (ElderConfig().side,)
     pinned = {("none", 0): "28f97185e8cd1972", ("law-out", 3): "e0fa99d8647ebd8a",
               ("law-out", 19): "461558af1069f487"}
     for (arm, seed), sha in pinned.items():
@@ -247,6 +247,9 @@ def test_run_writes_one_file_per_cell_and_resumes(tmp_path):
     assert set(sheet["samples"]) >= {"elder", "newcomer"}
     with pytest.raises(ValueError):
         _run(tmp_path, "law-elder", n=5)                           # 같은 이름 · 다른 규모
+    with pytest.raises(ValueError, match="1 이상"):
+        _run(tmp_path, "law-elder", name="zero", n=0)
+    assert not (tmp_path / "zero").exists()
 
 
 def test_elder_read_refuses_a_half_asked_folder(tmp_path):
@@ -319,12 +322,15 @@ def test_hand_marks_are_counted_by_kind(tmp_path):
     hand[wl[0]] = hand[wl[1]] = {"kind": "explain"}
     wn = [str(b["id"]) for b in blind if key[str(b["id"])][0] == "WN"]
     hand[wn[0]] = {"kind": "origin"}
+    en = [str(b["id"]) for b in blind if key[str(b["id"])][0] == "EN"]
+    hand[en[0]] = {"kind": "why-unclear"}                          # Q에 안 넣고 따로 센다
     (d / "says-hand.json").write_text(json.dumps(hand))
     c = elder_read(tmp_path, "e")["cells"]["EL"]
     assert c["Q"] == pytest.approx(0.4) and c["n_why"] == 2 and c["law"] == 0.5 and c["n_who"] == 1
     assert c["origin"] == c["why_off"] == c["explain"] == pytest.approx(0.2) and c["tell"] == 0.0
     got = elder_read(tmp_path, "e")
     assert got["reading"]["did"] == pytest.approx(0.4)
+    assert got["cells"]["EN"]["Q"] == 0.0 and got["cells"]["EN"]["why_unclear"] == pytest.approx(0.2)
     assert got["reading"]["origin_did"] == pytest.approx(0.4)      # (0.2 − 0) − (0 − 0.2)
     assert got["newcomer_explain"] == pytest.approx(0.2)           # 새 사람 두 칸의 열 답 가운데 둘
     assert got["cells"]["WL"]["explain"] == pytest.approx(0.4)
@@ -340,7 +346,10 @@ def test_hand_file_must_cover_every_say_with_a_known_kind(tmp_path):
     (d / "says-hand.json").write_text(json.dumps({str(b["id"]): {"kind": "asks"} for b in blind}))
     with pytest.raises(ValueError, match="모르는 갈래"):
         elder_read(tmp_path, "e")
-    assert "why" in KINDS and "blank" not in KINDS
+    (d / "says-hand.json").write_text(json.dumps({str(b["id"]): "why" for b in blind}))
+    with pytest.raises(ValueError, match="모르는 갈래"):         # 꼴이 틀린 항목에도 죽지 않고 멈춘다
+        elder_read(tmp_path, "e")
+    assert "why" in KINDS and "why-unclear" in KINDS and "blank" not in KINDS
 
 
 def test_auto_hand_is_only_for_fake_folders(tmp_path):
@@ -401,6 +410,7 @@ def test_second_lines_match_in_length_and_keep_the_banned_words_out():
     assert set(SECOND) == {"told", "dunno"}
     assert len(SECOND["told"]) == len(SECOND["dunno"])
     assert "물길" in SECOND["told"] and "모른다" in SECOND["dunno"]
+    assert "달라진" not in SECOND["dunno"]       # 세계에 대한 새 주장은 덧붙이지 않는다(18-10)
     for text in SECOND.values():
         assert not any(word in text for word in BANNED_WORDS)
 

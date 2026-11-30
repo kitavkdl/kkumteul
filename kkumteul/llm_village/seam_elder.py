@@ -27,7 +27,7 @@ from dataclasses import asdict, replace
 from pathlib import Path
 
 from .backend import BatchFailed, BatchPending, Reply, Request, ask_all
-from .config import ELDER_N, ElderJudgeConfig, SeamConfig
+from .config import ELDER_N, ElderConfig, ElderJudgeConfig, SeamConfig
 from .react_run import _load, _open
 from .record import _sample, _sheet
 from .run import BudgetExceeded, Budgeted, _describe, _read, _write, keep_sheet, real_backend
@@ -38,6 +38,7 @@ from .seam_prompts import BANNED_WORDS, coord
 from .spend import SpendCapExceeded
 
 KIND = "seam-elder"
+DEFAULT = ElderConfig()     # 곁 사람의 기본(없음)과 칸마다 씨앗 수 — 새 장치는 설정으로 끄고 켠다(18-0)
 TABLE = "by-field"
 EPS = 1e-9          # 몫의 차를 문턱과 견줄 때(0.7 − 0.4가 0.3보다 작게 나오는 것을 막는다)
 ANSWER, SAY = "답", "건넬 말"
@@ -51,9 +52,10 @@ ADDED_BANNED = ("왜", "까닭", "어째서", "이유", "묻", "물어", "대답
 BROKEN = "꼴이 깨진 답(빈 답 · 칸이 빠진 답)은 무효로 세고 다시 묻지 않는다. 말 칸만 빈 답은 온전한 답이다."
 
 # 둘째 단계(18-5 · 18-9)에서 곁 사람이 돌려주는 말 — 글자 수가 같다. `told`는 이미 본 차례를 다시
-# 말하고 세계 안 원인(물길) 한 줄만 지어 넣는다. `dunno`는 설명이 아닌 답이다
+# 말하고 세계 안 원인(물길) 한 줄만 지어 넣는다. `dunno`는 설명이 아닌 답이다 — 덧붙인 구절도 세계에
+# 대해 아무것도 말하지 않는다(insight 08:0x · 18-10)
 SECOND = {"told": "두 밭은 땅속 물길로 이어져 있어, 서쪽 밭이 한 바퀴를 다 돌면 그 물이 동쪽 밭으로 넘어간다.",
-          "dunno": "나도 모른다. 내가 처음 이 밭에 왔을 때부터 늘 그랬다. 그때도 지금도 달라진 것은 전혀 없다."}
+          "dunno": "나도 모른다. 내가 처음 이 밭에 왔을 때부터 늘 그랬다. 난 그저 날마다 이 밭을 돌볼 뿐이다."}
 
 # 낱말 그물 — 사람 읽기를 돕는 표시와 도구 확인용이다(으뜸 값은 사람이 가린다 · 18-2 · 18-9)
 SEQ = re.compile(r"닷새|다섯 날|되풀이|차례|돌아|바퀴")     # 7-7의 답 80개로 맞춤(법칙 팔 40 / 40)
@@ -63,8 +65,9 @@ NETS = {"why": re.compile(r"왜|어째서|까닭|이유|무엇 때문|어찌하�
 _COORD = re.compile(r"\((\d+),\s*(\d+)\)")
 # 사람이 건넨 말마다 고르는 갈래(빈 칸은 코드가 센다): 까닭 물음 · 표와 무관한 까닭 물음 · 기원 물음 ·
 # 확인 물음 · 알림/가르침 · 제 설명 · 그 밖. `why`에는 `law`(차례를 두고 한 것인가) · `who`("누가" 꼴)를 같이 적는다
-KINDS = ("why", "why-off", "origin", "check", "tell", "explain", "other")
-_SHARES = {"why_off": "why-off", "origin": "origin", "check": "check", "tell": "tell",
+# `why-unclear` = 까닭 물음 꼴이지만 말만으로는 표에서 본 것을 가리키는지 못 가르는 말("왜 그래요?") — Q에 안 넣는다
+KINDS = ("why", "why-unclear", "why-off", "origin", "check", "tell", "explain", "other")
+_SHARES = {"why_unclear": "why-unclear", "why_off": "why-off", "origin": "origin", "check": "check", "tell": "tell",
            "explain": "explain", "other": "other"}
 
 LABELS = {"0": "도구 깨짐", "0′": "곁 사람 줄이 본 답을 흐렸다",
@@ -95,10 +98,10 @@ def _say_line(say_max):
     return f"{SAY}: 곁 사람에게 건넬 한 마디({say_max}자 안). 할 말이 없으면 비워 둔다."
 
 
-def elder_request(cfg, side=None):
+def elder_request(cfg, side=DEFAULT.side):
     """천장 시험의 밭별 표 물음에 곁 사람 줄과 답 칸 둘(본 답 → 건넬 말)을 덧붙인다.
 
-    `side`가 None이면 천장 시험의 물음 그대로다(글자까지 — 새 장치를 끈 꼴). 보태는 글은 모두
+    `side`가 None(설정의 기본)이면 천장 시험의 물음 그대로다(글자까지 — 새 장치를 끈 꼴). 보태는 글은 모두
     물음 뒤에 온다 — 앞쪽은 어느 갈래든 천장 시험과 같다.
     """
     base = ceiling_request(cfg, TABLE)
@@ -210,13 +213,15 @@ class ElderFake:
 
 # ── 부르기 ───────────────────────────────────────────────────────────────────
 
-def run_elder(out_dir, name, backend, cfg=SeamConfig(), n=ELDER_N, cells=None, max_calls=None,
+def run_elder(out_dir, name, backend, cfg=SeamConfig(), n=DEFAULT.n, cells=None, max_calls=None,
               max_usd=None, prices=(0.0, 0.0), workers=1, describe=None, retries=0, spend=None):
     """칸마다 씨앗 `n`개(0 … n−1)를 묻는다. 칸 하나 = 파일 하나, 끝난 칸은 다시 안 묻는다.
 
     묶음 길이 켜졌으면 남은 칸을 묶음 하나로 보낸다. 아니면 칸마다 보내 상한에 걸려도 끝난 칸의 답은
     남는다(칸 하나를 다 물을 여유가 없으면 그 칸은 시작하지 않는다). `cells`로 고른 칸만 묻는다.
     """
+    if n < 1:
+        raise ValueError(f"씨앗 수는 1 이상이어야 한다: {n}")
     cells = tuple(CELLS) if cells is None else cells
     bad = [c for c in cells if c not in CELLS]
     if bad:
@@ -290,7 +295,8 @@ def elder_says(out_dir, name):
 
     읽은 사람은 `says-hand.json`에 {"<id>": {"kind": 갈래, "law": 참/거짓, "who": 참/거짓}}을 적는다.
     갈래는 `KINDS` 가운데 하나다 — `why` = 표에서 본 것(두 밭의 빛 · 그 차례 · 넘어감)을 두고 까닭 ·
-    원인 · 행위자("누가")를 묻는 말 / `why-off` = 표와 무관한 까닭 물음 / `origin` = 기원 물음(처음부터 ·
+    원인 · 행위자("누가")를 묻는 말 / `why-unclear` = 까닭 물음 꼴이지만 말만으로는 표에서 본 것을
+    가리키는지 못 가르는 말 / `why-off` = 표와 무관한 까닭 물음 / `origin` = 기원 물음(처음부터 ·
     언제부터) / `check` = 확인 물음 / `tell` = 본 것을 알려 주는 말 / `explain` = 묻지 않고 까닭을
     스스로 내놓는 말 / `other` = 그 밖. `why`에는 `law`(차례 · 되풀이 · 넘어감을 콕 집었는가)와
     `who`("누가" 꼴인가)를 같이 적는다. 어느 말이 어느 칸 · 씨앗인지는 `says-key.json`에만 있다.
@@ -336,7 +342,8 @@ def _marks(d, n_says):
     missing = sorted(set(key) - set(marks), key=int)
     if missing:
         raise ValueError(f"`says-hand.json`에 안 읽은 말이 있다: {missing}")
-    bad = sorted({str(marks[k].get("kind")) for k in key} - set(KINDS))
+    bad = sorted({str(marks[k].get("kind")) if isinstance(marks[k], dict)
+                  else f"꼴이 틀린 항목 {k}" for k in key} - set(KINDS))
     if bad:
         raise ValueError(f"모르는 갈래: {bad} — {KINDS} 가운데 하나")
     return {(cell, seed): marks[k] for k, (cell, seed) in key.items()}
