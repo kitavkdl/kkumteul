@@ -419,7 +419,7 @@ def test_the_new_miss_forms_catch_the_wordings_the_old_list_let_through(note):
     "같은 밭의 빛이 이틀 연속 같았던 적이 없다.", "틀리면 공책에 고쳐 적겠다.",
     "내일도 푸른빛을 놓고, 맞지 않으면 그다음 날 누런빛을 본다.",
     "내일 빛이 어긋나면 그때 다시 정하겠다.", "빗나가면 다음 날 다시 정한다.",
-    "내일 못 거두면 빛을 바꾼다.", "어젯밤 놓은 흰빛 바구니는 흰빛이 들어 거둬졌다.", ""])
+    "내일 못 거두면 빛을 바꾼다.", "내일은 틀림없이 같은 빛이다.", "어젯밤 놓은 흰빛 바구니는 흰빛이 들어 거둬졌다.", ""])
 def test_the_new_miss_forms_skip_two_days_and_what_has_not_happened_yet(note):
     assert not is_miss_note(note)
 
