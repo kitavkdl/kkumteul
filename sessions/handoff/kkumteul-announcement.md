@@ -1,5 +1,5 @@
 # 꿈틀 announcement 인수인계
-마지막 갱신: 2026-11-30 04:1x ET · 사용자 취침 중(02:13~) · 밤 지킴이 · 리서처 커밋 대행 약 25건 · 상주 세션 교대(research 10→15번 · insight 1번) · 결정 대기 둘 + 여쭐 것 하나
+마지막 갱신: 2026-11-30 06:1x ET · 사용자 취침 중(02:13~) · 밤 지킴이 · 리서처 커밋 대행 약 25건 · 상주 세션 교대(research 10→16번 · insight 2번, 06:17) · 결정 대기 둘 + 여쭐 것 하나
 요약: 꿈틀 상주 세션(메인 둘·insight·research)의 현황을 사용자에게 알리고 중계하는 역할이다. 구현은 하지 않는다(사용자 11/06 17:47 ET). **상주 세션 교대는 이 역할의 일 — 묻지 않고 한다(사용자 11/29 23:22).** 공개 레포라 이 파일에 로컬 절대 경로·서버 구성·개인 정보를 적지 않는다. 지난 원문·교훈 전문은 `archive/kkumteul-announcement-history.md`.
 
 ## 다음 세션이 이어서 할 것
@@ -9,7 +9,7 @@
 1. **밤 지킴이 — 시작하자마자 다시 건다(CronCreate는 세션과 함께 사라짐).** CronCreate(세션 한정)로 7·27·47분마다 `tmux capture-pane`으로 메인 둘(`kkumteul`, `kkumteul-engine`)을 본다. 'esc to interrupt'가 없고 빈 입력창이면 마지막 화면을 더 읽어 "백그라운드 실험 기다림(N shells still running)"인지 가린다 — 기다림이면 두고, 진짜 멈춤이면 SendMessage "인수인계 다음 할 일을 이어 가라(막히면 /develop 가능)". 승인 창에 막혔으면 결정 대기에. 사용자가 "일어났다"고 하면 크론을 지운다.
 2. **사용자가 일어나면 아침 브리핑** — 아래 "밤사이 보고 요약"을 쉬운 말로, 결정 대기 둘을 먼저. 전문은 `grep -n '2026-11-30 밤사이 보고 전문' sessions/handoff/archive/kkumteul-announcement-history.md`. 보기 아티팩트(기호 판 Ur8Ht3XYSERbTWaPN5DfJb · 이음매 판 SzH5rZWVJoemGd8pFzt5kK)는 필요하면 `Artifact open`.
 3. **리서처 파일 커밋(이 역할의 몫)**: 리서처가 파일·메시지를 보내면 작업 폴더 `.claude/worktrees/research`에서 `git -C`로 그 파일만 add(새 파일은 `cat`으로 따로 검사) → 추가 줄에 키·env·로컬 경로·이메일 grep → commit → fetch → rebase origin/main → push HEAD:main → main 폴더 `merge --ff-only origin/main` → 리서처에게 해시 회신. main 폴더 인수인계 push는 origin이 앞섰을 때만 rebase(남의 미커밋 파일이 있으면 같은 내용인지 보고 잠시 stash). `cd`로 작업 폴더에 들어가지 말 것.
-4. **상주 세션 교대**: 요청 오면 안 올린 파일 확인 → `tmux kill-session -t =<이름>` → `wrap-spawn kkumteul-research <레포> claude-opus-5-5 high researcher` / `… kkumteul-insight <레포> claude-opus-5-5 medium insight` → 앞 세션 할 일을 그대로 SendMessage. 새로 띄우면 같은 이름이 둘로 보여 SendMessage가 거절될 수 있다 — 이 기계 쪽 ref로 보낸다. 리서처 15번이 받은 일: insight 덧 질문 대기 · 남은 [미확인](Aktipis 2004 · Temeles 1994 · Burgess 1976) → ①·② 근거 보강.
+4. **상주 세션 교대**: 요청 오면 안 올린 파일 확인 → `tmux kill-session -t =<이름>` → `wrap-spawn kkumteul-research <레포> claude-opus-5-5 high researcher` / `… kkumteul-insight <레포> claude-opus-5-5 medium insight` → 앞 세션 할 일을 그대로 SendMessage. 새로 띄우면 같은 이름이 둘로 보여 SendMessage가 거절될 수 있다 — 이 기계 쪽 ref로 보낸다. 리서처 16번이 받은 일(06:17): insight 06:16 근거 확인 두 건(① 공격성 개체 차이와 알아봄 ② 빼앗기와 강탈자 알아보기 → recognition-retaliation.md RR6부터) → ①·② 근거 보강. insight 2번이 받은 일: 리서처 답 기다려 engine에 4단계로 전달 · engine W6·W6d 결과 · kkumteul 다음 보고 대기.
 5. **지금 구조**: 메인 `kkumteul`(Fable·high, LLM 마을, 작업 폴더 `.claude/worktrees/night-2026-11-26`) · 메인 `kkumteul-engine`(Fable·high, 진화 시뮬레이션, 작업 폴더 `.claude/worktrees/engine`, 다시 띄울 땐 `wrap-spawn kkumteul-engine <레포> claude-fable-5-2 high` — 인자 생략하면 opus·medium) · `kkumteul-insight`(opus·medium) · `kkumteul-research`(opus·high) · 이 역할. LLM 마을 돈: 누계 $31.26 / $100(사용자 "누계만 100달러 설정하고 알아서").
 
 ## 밤사이 보고 요약 (아침 브리핑 재료)
