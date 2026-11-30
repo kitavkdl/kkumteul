@@ -114,7 +114,7 @@ def find_hits(ids, x, y, touch, atk_on, w: float, h: float, reach: float, hit_va
 def _empty_seg(deltas) -> dict:
     return {"snaps": 0, "pop": 0, "first": 0, "reunion": 0, "unknown_meet": 0,
             "nn_n": 0, "nn_novel": 0, "nn_unknown": 0, "age": {b: 0 for b in AGE_BINS},
-            "kin": {"novel": [0, 0], "fam": [0, 0]},
+            "kin": {"novel": [0, 0], "fam": [0, 0]}, "kin_known": [0, 0],
             "w": {d: [0, 0] for d in deltas}, "w_act": {d: [0, 0] for d in deltas},
             "w_touch": {d: [0, 0] for d in deltas},
             "c": [0, 0], "kappa": [0, 0], "near_pairs": 0,
@@ -143,6 +143,7 @@ class Tracker:
         self.ind_done: list[list] = []            # 끝난 개체의 묶음별 u
         self.t0: int | None = None                # 세는 창의 첫 스냅숏 스텝
         self.started = False
+        self.last_kappa: int | None = None
         self.seg = _empty_seg(self.deltas)
 
     # -- 해
@@ -261,7 +262,10 @@ class Tracker:
                     e["alive_rehit"] += int(ep[1])
                     e["alive_retal"] += int(ep[2])
         # 아는 얼굴의 몫 · 죽은 짝 치우기
-        if step % self.kappa_every == 0:
+        if self.last_kappa is None:
+            self.last_kappa = step
+        if step - self.last_kappa >= self.kappa_every:
+            self.last_kappa = step
             self.pairs = pairs = {k: v for k, v in pairs.items() if (k >> 32) in alive and (k & 0xFFFFFFFF) in alive}
             if count:
                 sg["kappa"][0] += len(pairs)
@@ -293,7 +297,10 @@ class Tracker:
         sg["age"]["100to1000"] += int(((age >= 100) & (age <= 1000)).sum())
         sg["age"]["gt1000"] += int((age > 1000).sum())
         if self.lin is not None and len(sub):
-            rel = related(self.lin.chains(ids[sub]), self.lin.chains(ids[oth]))
+            ca = self.lin.chains(ids[sub])
+            rel = related(ca, self.lin.chains(ids[oth]))
+            sg["kin_known"][0] += int((ca[:, 1] >= 0).sum())
+            sg["kin_known"][1] += int(len(sub))
             sg["kin"]["novel"][0] += int((rel & nov).sum())
             sg["kin"]["novel"][1] += int(nov.sum())
             sg["kin"]["fam"][0] += int((rel & ~nov).sum())
@@ -341,7 +348,7 @@ def ratios(sg: dict) -> dict:
            "unknown_meet": sg["unknown_meet"], "nn_unknown": sg["nn_unknown"],
            "c": _div(*sg["c"]), "kappa": _div(*sg["kappa"]),
            "age": {b: _div(v, sg["nn_n"]) for b, v in sg["age"].items()},
-           "kin_novel": _div(*sg["kin"]["novel"]), "kin_fam": _div(*sg["kin"]["fam"]),
+           "kin_novel": _div(*sg["kin"]["novel"]), "kin_fam": _div(*sg["kin"]["fam"]), "kin_known": _div(*sg["kin_known"]),
            "hits": sg["hits"]}
     for name in ("w", "w_act", "w_touch"):
         out[name] = {str(d): _div(*v) for d, v in sg[name].items()}
@@ -370,7 +377,7 @@ SPLIT_KEYS = ("rho_act_minus_c", "rho_act_minus_touch")
 def build_summary(segs: list) -> dict:
     out = {}
     for key in ("rho", "u", "c", "kappa", "near_mean", "pop_mean", "rho_over_kappa", "w_big_over_c", "rho_act", "rho_act_over_c",
-                "kin_novel", "kin_fam", "kin_gap", "meets", "nn_n", "hits", "rho_act_minus_c", "rho_act_minus_touch"):
+                "kin_novel", "kin_fam", "kin_gap", "kin_known", "meets", "nn_n", "hits", "rho_act_minus_c", "rho_act_minus_touch"):
         out[key] = ps.msd([sg.get(key) for sg in segs], key in SPLIT_KEYS)
     for name in ("w", "w_act", "w_touch", "age", "ep", "life"):
         ks = list(segs[0][name]) if segs else []
@@ -427,6 +434,8 @@ def verdict(sm: dict, n_seg: int, hit_match: float | None = None) -> dict:
         out["act"] = "해 준 상대를 다시 만난다"
     else:
         out["act"] = "되갚을 기회가 없다 — 알아보는 감각을 줘도 쓸 데가 없다"
+        if d.get("split") and d["mean"] < 0:
+            out["notes"].append("ρ_act − c가 음으로 가름(기준 밖 — 까닭부터)")
     return out
 
 
@@ -512,7 +521,7 @@ def print_summary(res: dict, sm: dict, vd: dict, out=None) -> None:
           f" · w(Δ) " + " · ".join(f"{d}: {_fmt(v)}" for d, v in sm["w"].items())
           + f" · w(끝) ÷ c {_fmt(sm['w_big_over_c'], 2)} → {vd['p41']}", file=out)
     print(f"[P44] u {_fmt(sm['u'])} · 안 지 얼마 " + " · ".join(f"{b}: {_fmt(v, 3)}" for b, v in sm["age"].items())
-          + f" · 친척 몫 낯선 {_fmt(sm['kin_novel'], 3)} / 낯익은 {_fmt(sm['kin_fam'], 3)} · 개체 안 흩어짐 {res['individual']}"
+          + f" · 친척 몫 낯선 {_fmt(sm['kin_novel'], 3)} / 낯익은 {_fmt(sm['kin_fam'], 3)}(어미를 아는 몫 {_fmt(sm['kin_known'], 3)}) · 개체 안 흩어짐 {res['individual']}"
           f" → {vd['p44']}", file=out)
     print(f"[평생] " + " · ".join(f"{k_}: {_fmt(v, 3)}" for k_, v in sm["life"].items()), file=out)
     if res.get("harm"):
@@ -540,6 +549,8 @@ def main(argv=None) -> int:
     res = measure(world, a.burn, a.seg, a.segs, a.every, a.near, log=sys.stderr)
     sm = build_summary(res["segments"])
     vd = verdict(sm, a.segs, res["hit_match"] if res["harm"] else None)
+    if res["harm"] and res["hit_match"] is None:
+        vd["act"] = "셈 없음"                             # 공격은 켜졌는데 세는 창에 맞힘이 0
     out = {"ckpt": a.ckpt.name, "args": {k_: (str(v) if isinstance(v, Path) else v) for k_, v in vars(a).items()},
            **res, "summary": sm, "verdict": vd}
     if a.json:
