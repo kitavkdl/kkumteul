@@ -8,12 +8,17 @@ import json
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 
-from .seam_prompts import FIELDS, day_request, final_requests, observe, step
+from .seam_prompts import (FIELDS, FIELDS_NEAR, PLACE, basket_places, day_request,
+                           final_requests, observe, step)
 from .seam_world import layout, make_sky
 
 
-def parse_answer(text, moves, colors):
-    """답(JSON 네 칸) → {move, basket, say, note}. 꼴이 다르면 None."""
+def parse_answer(text, moves, colors, places=None):
+    """답(JSON 네 칸) → {move, basket, say, note}. 꼴이 다르면 None.
+
+    `places`(바구니를 놓을 수 있는 자리의 글)를 주면 다섯 칸으로 읽고 `place`(그 목록의
+    번호)를 더한다.
+    """
     try:
         obj = json.loads(text)
     except (ValueError, TypeError):
@@ -25,13 +30,19 @@ def parse_answer(text, moves, colors):
         return None
     if not isinstance(say, str) or not isinstance(note, str):
         return None
-    return {"move": move, "basket": list(colors).index(basket), "say": say.strip(),
-            "note": note.strip()}
+    out = {"move": move, "basket": list(colors).index(basket), "say": say.strip(),
+           "note": note.strip()}
+    if places is not None:
+        if obj.get(PLACE) not in places:
+            return None
+        out["place"] = list(places).index(obj[PLACE])
+    return out
 
 
 def play_seam_village(cfg, backend, workers=1):
     lay, sky, n = layout(cfg), make_sky(cfg), cfg.n_agents
     pos, baskets, notes = list(lay["starts"]), [None] * n, [""] * n
+    cells = [None] * n          # 어젯밤 바구니를 놓은 밭(바구니가 없으면 None)
     hist, heard = [[] for _ in range(n)], []
     days, usage = [], {"calls": 0, "in_tokens": 0, "out_tokens": 0}
     n_invalid = n_cut = 0
@@ -43,19 +54,23 @@ def play_seam_village(cfg, backend, workers=1):
 
     with ThreadPoolExecutor(max_workers=workers) as ex:
         for d in range(cfg.n_days):
-            reqs = [day_request(cfg, sky, d, a, pos[a], baskets[a], hist[a], notes[a], heard)
-                    for a in range(n)]
+            reqs = [day_request(cfg, sky, d, a, pos[a], baskets[a], hist[a], notes[a], heard,
+                                cells[a]) for a in range(n)]
             reps = list(ex.map(backend.ask, reqs))
             today, said = [], []
             for a, (req, rep) in enumerate(zip(reqs, reps)):
                 count(rep)
-                seen = observe(cfg, sky, d, pos[a], baskets[a])
+                seen = observe(cfg, sky, d, pos[a], baskets[a], cells[a])
+                places = basket_places(cfg, pos[a])
                 row = {"agent": a, "at": list(pos[a]), "basket_in": baskets[a],
+                       "basket_in_at": None if cells[a] is None else list(cells[a]),
                        "harvested": seen["harvested"], "move": None, "to": list(pos[a]),
-                       "basket": None, "say": "", "note": notes[a], "invalid": False,
+                       "basket": None, "basket_at": None,
+                       "say": "", "note": notes[a], "invalid": False,
                        "cut": False, "think": rep.thinking,
                        "ask": req.user}     # 그날 받은 물음 글 그대로(설계 노트 2-14 ⑤)
-                got = parse_answer(rep.text, req.fields["움직임"], req.fields["바구니"])
+                got = parse_answer(rep.text, req.fields["움직임"], req.fields["바구니"],
+                                   req.fields.get(PLACE))
                 if got is None:
                     row["invalid"] = True
                     n_invalid += 1
@@ -63,8 +78,11 @@ def play_seam_village(cfg, backend, workers=1):
                     say, note = got["say"][: cfg.say_max], got["note"][: cfg.note_max]
                     row["cut"] = (say, note) != (got["say"], got["note"])
                     n_cut += row["cut"]
+                    to = step(pos[a], got["move"])
+                    # 바구니 자리 — `own`은 내일 있을 밭, 곁 밭에 거는 판은 고른 밭
+                    put = to if places is None else places[got["place"]]
                     row.update(move=got["move"], basket=got["basket"], say=say, note=note,
-                               to=list(step(pos[a], got["move"])))
+                               to=list(to), basket_at=list(put))
                     if say:
                         said.append({"agent": a, "at": list(pos[a]), "text": say})
                 hist[a] = (hist[a] + [seen])[-cfg.memory_len:]
@@ -72,6 +90,7 @@ def play_seam_village(cfg, backend, workers=1):
             for row in today:
                 a = row["agent"]
                 pos[a], baskets[a], notes[a] = tuple(row["to"]), row["basket"], row["note"]
+                cells[a] = None if row["basket_at"] is None else tuple(row["basket_at"])
             heard = said
             days.append(today)
         finals = [final_requests(cfg, a, pos[a], hist[a], notes[a], heard) for a in range(n)]

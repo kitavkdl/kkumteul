@@ -58,11 +58,13 @@ def seam_sheet(cfg, retries=0):
     at, day = lay["starts"][0], min(1, cfg.n_days - 1)
     history = [seam_prompts.observe(cfg, sky, 0, at, None)]
     heard = [{"agent": other, "at": list(lay["starts"][other]), "text": SAMPLE_SAY}]
-    asked = seam_prompts.day_request(cfg, sky, day, 0, at, 0, history, SAMPLE_NOTE, heard)
+    places = seam_prompts.basket_places(cfg, at)      # 곁 밭에 거는 판 — 본보기 바구니의 자리
+    asked = seam_prompts.day_request(cfg, sky, day, 0, at, 0, history, SAMPLE_NOTE, heard,
+                                     places[0] if places else None)
     finals = seam_prompts.final_requests(cfg, 0, at, history, SAMPLE_NOTE, heard)
     seen = {"kind": "seam", "system": seam_prompts.system_text(cfg),
             "final_questions": list(seam_prompts.FINAL_QUESTIONS),
-            "fields": list(seam_prompts.FIELDS),
+            "fields": list(seam_prompts.fields_of(cfg)),
             "banned_words": list(seam_prompts.BANNED_WORDS),
             "samples": {"day": _sample(asked),
                         **{f"final{k + 1}": _sample(r) for k, r in enumerate(finals)}}}

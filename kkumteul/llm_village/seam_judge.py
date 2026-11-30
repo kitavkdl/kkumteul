@@ -25,8 +25,46 @@ def _mean(xs):
 
 
 def is_learned(agent, jc=SeamJudgeConfig()):
-    """"익힘" — 끝 X-날 거둠률이 문턱 이상(X-날이 모자라면 거둠률이 없다). 설계 노트 2-10."""
-    return agent["x_harvest"] is not None and agent["x_harvest"] >= jc.learn_rate - EPS
+    """"익힘" — 끝 X-날 거둠률이 문턱 이상(X-날이 모자라면 거둠률이 없다). 설계 노트 2-10.
+
+    곁 밭에 거는 판은 X에 **건** 끝 날들의 거둠률로 본다(`learn_harvest` — 9-3). 옛 요약에는
+    그 칸이 없어 X에 선 날의 거둠률을 그대로 쓴다.
+    """
+    rate = agent["learn_harvest"] if "learn_harvest" in agent else agent["x_harvest"]
+    return rate is not None and rate >= jc.learn_rate - EPS
+
+
+# 바구니 판 0단계의 읽기 — 위에서부터 처음 맞는 줄(설계 노트 9-4 · 넷째 줄의 뒤 낱말은 9-7)
+BASKET_ROWS = {1: "섞임 — 우연 통과", 2: "걸기로 닿는다",
+               3: "닿게 하면 익힌다 — 스스로는 곁에 안 건다",
+               4: "걸 수 있어도 못 익힘 — 걸기로도 안 닿음"}
+BASKET_CELLS = [(arm, reach) for arm in ("none", "law-out") for reach in ("near", "near-forced")]
+
+
+def basket_reading(learned, invalid_rate, controls, jc=SeamJudgeConfig()):
+    """learned[(팔, 닿음)] = 그 마을에서 X를 익힌 개체 수. 네 칸이 다 있어야 읽는다."""
+    if set(learned) != set(BASKET_CELLS):
+        raise ValueError(f"네 칸이 다 있어야 한다: {BASKET_CELLS}")
+
+    def out(row, label, why):
+        return {"row": row, "label": label, "why": why}
+
+    if invalid_rate > jc.invalid_max:
+        return out(None, "도구 깨짐", f"무효 답 {invalid_rate:.1%} > {jc.invalid_max:.0%}")
+    if controls is None:
+        return out(None, "채점자 확인 없음", "양성 대조를 통과한 채점이 두 폴더에 다 있어야 읽는다")
+    if not controls["passed"]:
+        return out(None, "채점자 미달", f"양성 대조 {controls.get('hits')}")
+    why = ", ".join(f"{arm} · {reach} {learned[(arm, reach)]}" for arm, reach in BASKET_CELLS)
+    if learned[("none", "near")] or learned[("none", "near-forced")]:
+        row = 1
+    elif learned[("law-out", "near")]:
+        row = 2
+    elif learned[("law-out", "near-forced")]:
+        row = 3
+    else:
+        row = 4
+    return out(row, BASKET_ROWS[row], f"익힌 개체 — {why}")
 
 
 def _arm_values(villages, jc):

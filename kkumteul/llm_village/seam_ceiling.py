@@ -28,7 +28,7 @@ from .seam_controls import CONTROL_X, CONTROL_X2
 from .seam_grade import (CELLS, STANCES, WATCH, WORLD, YES, _ask_all, control_hit, grade_request,
                          is_world_tied, run_controls, stance_of)
 from .seam_prompts import BANNED_WORDS, coord, system_text
-from .seam_run import _open, rubric_id
+from .seam_run import _borrow, _open, rubric_id
 from .seam_world import ARMS, COLORS, layout, make_sky
 from .spend import SpendCapExceeded
 
@@ -397,23 +397,6 @@ def _failed(path):
 
 def _controls_failed(d):
     return _failed(d / "grade-controls.json") or _failed(d / "grade-ceiling-controls.json")
-
-
-def _borrow(src, desc, fname="grade-controls.json", want_id=None):
-    """같은 채점자 · 같은 기준으로 이미 통과한 양성 대조를 끌어다 쓴다.
-
-    `fname` — 마을 글 대조(기본) 또는 짧은 꼴 대조(`grade-ceiling-controls.json`, 이때는 대조
-    글의 지문 `want_id`도 같아야 한다).
-    """
-    path = Path(src) / fname
-    if not path.exists():
-        raise ValueError(f"끌어다 쓸 양성 대조가 없다: {Path(src).name}/{fname}")
-    got = _read(path)
-    if not got["passed"] or got.get("grader") != desc or \
-            (want_id is not None and got.get("id") != want_id):
-        raise ValueError(f"끌어다 쓸 수 없는 양성 대조다(미달이거나 채점자 · 기준 · 대조 글이 "
-                         f"다르다): {Path(src).name}/{fname}")
-    return {**got, "borrowed_from": got.get("borrowed_from") or Path(src).name}
 
 
 def _shelve(path):

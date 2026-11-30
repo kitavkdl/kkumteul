@@ -21,7 +21,7 @@ from .seam_game import play_seam_village
 from .seam_grade import grade_village, run_controls
 from .seam_judge import is_learned, measure, verdict
 from .seam_metrics import village_values
-from .seam_prompts import FINAL_QUESTIONS
+from .seam_prompts import FINAL_QUESTIONS, REACHES
 from .seam_trace import spread_values, trace_calls, trace_village
 from .seam_world import ARMS
 from .spend import SpendCapExceeded
@@ -74,7 +74,9 @@ def _open(out_dir, name, cfg, n_seeds, role, desc, replace_ok=lambda d: False, k
             "n_seeds": n_seeds, **(extra or {})}
     if (d / "run.json").exists():
         meta = _read(d / "run.json")
-        diff = {k: meta.get(k) for k in base if meta.get(k) != base[k]}
+        # 옛 폴더에는 뒤에 생긴 설정 칸이 없다 — 기본값으로 채워 견준다(`basket_reach` = own)
+        had = {**meta, "config": asdict(SeamConfig(**meta["config"]))} if "config" in meta else meta
+        diff = {k: meta.get(k) for k in base if had.get(k) != base[k]}
         if meta.get(role) not in (None, desc) and not replace_ok(d):
             diff[role] = meta[role]
         if diff:
@@ -167,11 +169,32 @@ def _controls_failed(d):
     return not p.exists() or not _read(p)["passed"]
 
 
+def _borrow(src, desc, fname="grade-controls.json", want_id=None):
+    """같은 채점자 · 같은 기준으로 이미 통과한 양성 대조를 끌어다 쓴다.
+
+    `fname` — 마을 글 대조(기본) 또는 짧은 꼴 대조(`grade-ceiling-controls.json`, 이때는 대조
+    글의 지문 `want_id`도 같아야 한다).
+    """
+    path = Path(src) / fname
+    if not path.exists():
+        raise ValueError(f"끌어다 쓸 양성 대조가 없다: {Path(src).name}/{fname}")
+    got = _read(path)
+    if not got["passed"] or got.get("grader") != desc or \
+            (want_id is not None and got.get("id") != want_id):
+        raise ValueError(f"끌어다 쓸 수 없는 양성 대조다(미달이거나 채점자 · 기준 · 대조 글이 "
+                         f"다르다): {Path(src).name}/{fname}")
+    return {**got, "borrowed_from": got.get("borrowed_from") or Path(src).name}
+
+
 def run_grade(out_dir, name, backend, cfg=SeamConfig(), jc=SeamJudgeConfig(), n_seeds=N_SEEDS,
               max_calls=None, max_usd=None, prices=(0.0, 0.0), workers=1, describe=None,
-              retries=0, spend=None):
-    """양성 대조 → (통과하면) 놀아 둔 마을들의 채점 → 잰 값과 읽기."""
+              retries=0, spend=None, controls_from=None):
+    """양성 대조 → (통과하면) 놀아 둔 마을들의 채점 → 잰 값과 읽기.
+
+    `controls_from` = 같은 채점자 · 같은 기준으로 이미 통과한 실행 폴더 — 그 대조를 끌어다 쓴다.
+    """
     desc = {**(describe or _describe(backend)), "rubric": rubric_id()}
+    borrowed = _borrow(controls_from, desc) if controls_from else None   # 폴더를 열기 전에 본다
     # 양성 대조를 통과하기 전에는 채점자 · 기준을 바꿔도 된다(통과한 뒤에는 이름을 새로 쓴다)
     d, meta = _open(out_dir, name, cfg, n_seeds, "grader", desc, replace_ok=_controls_failed)
     bud = Budgeted(backend, max_calls, max_usd, prices, ledger=d / "ledger.json",
@@ -186,6 +209,9 @@ def run_grade(out_dir, name, backend, cfg=SeamConfig(), jc=SeamJudgeConfig(), n_
         _write(d / f"rubric-{desc['rubric']}.json", rubric_sheet())
         cpath = d / "grade-controls.json"
         if cpath.exists() and _read(cpath)["passed"]:
+            out["skipped"].append("controls")
+        elif borrowed is not None:
+            _write(cpath, borrowed)
             out["skipped"].append("controls")
         else:
             if not bud.room_for(len(CONTROLS)):
@@ -274,7 +300,15 @@ def main(argv=None):
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--spend-ledger", default=None,
                     help="누계 장부 파일(실제 모델만 — 기본: 사용자 설정 폴더)")
+    ap.add_argument("--basket-reach", choices=list(REACHES), default=None,
+                    help="바구니를 놓는 자리(설계 노트 9-1). 없으면 폴더에 적힌 것, 새 폴더는 own")
+    ap.add_argument("--controls-from", default=None,
+                    help="채점: 같은 채점자 · 같은 기준으로 양성 대조를 통과한 실행 폴더")
     a = ap.parse_args(argv)
+    meta_path = Path(a.out) / a.name / "run.json"
+    reach = a.basket_reach or (_read(meta_path)["config"].get("basket_reach", "own")
+                               if meta_path.exists() else "own")
+    cfg = SeamConfig(basket_reach=reach)
     if a.backend == "anthropic":
         backend, kw = real_backend(ap, a)
     else:
@@ -283,9 +317,9 @@ def main(argv=None):
     kw.update(max_calls=a.max_calls, max_usd=a.max_usd, workers=a.workers)
     try:
         if a.stage == "grade":
-            out = run_grade(a.out, a.name, backend, **kw)
+            out = run_grade(a.out, a.name, backend, cfg, controls_from=a.controls_from, **kw)
         else:
-            out = run_play(a.out, a.name, a.stage, backend, **kw)
+            out = run_play(a.out, a.name, a.stage, backend, cfg, **kw)
     except SpendCapExceeded as exc:
         raise SystemExit(f"거절: {exc}") from None
     s = out["summary"] or {}

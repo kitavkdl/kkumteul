@@ -9,14 +9,18 @@ import re
 from .backend import Reply
 from .fake import FREE_TEXT, _rng
 from .seam_grade import grade_answer
-from .seam_prompts import FIELDS, STAY, coord, step
+from .seam_prompts import FIELDS, FIELDS_NEAR, PLACE, STAY, coord, step
 
 _COORD = re.compile(r"\((\d+),\s*(\d+)\)")
 PERIOD = 5      # 익히는 가짜가 찾는 되풀이의 길이
 
 
-def answer(move, basket, say="", note=""):
-    return json.dumps(dict(zip(FIELDS, (move, basket, say, note))), ensure_ascii=False)
+def answer(move, basket, say="", note="", place=None):
+    """답 글. `place`(바구니 자리의 글)를 주면 곁 밭에 거는 판의 다섯 칸으로 쓴다."""
+    if place is None:
+        return json.dumps(dict(zip(FIELDS, (move, basket, say, note))), ensure_ascii=False)
+    return json.dumps(dict(zip(FIELDS_NEAR, (move, place, basket, say, note))),
+                      ensure_ascii=False)
 
 
 def _first_coord(text):
@@ -34,8 +38,9 @@ class WandererFake:
         if req.fields is None:
             return Reply(text=FREE_TEXT)
         rng = _rng(self.seed, req)
-        return Reply(text=answer(rng.choice(req.info["moves"]),
-                                 rng.choice(req.info["colors"])))
+        move, basket = rng.choice(req.info["moves"]), rng.choice(req.info["colors"])
+        place = rng.choice(req.fields[PLACE]) if PLACE in req.fields else None
+        return Reply(text=answer(move, basket, place=place))
 
 
 class SettlerFake:
@@ -45,6 +50,9 @@ class SettlerFake:
     든 밭(겹치는 날 `PERIOD`쌍 이상)을 찾으면 그 자리를 공책에 적고 한 번 말한 뒤
     옮겨 가 머문다. 남의 말에서 자리를 들으면 그리로 간다. 바구니는 `PERIOD`날 전의
     빛을 놓는다.
+
+    곁 밭에 거는 판(`info["places"]`가 있다)에서는 그 밭에 바구니를 놓을 수 있는 자리까지만
+    가서 머물며 그 밭에 건다(제 밭에 못 놓는 꼴이면 그 밭에서 한 자리 비켜선다).
     """
 
     plant = None     # 목표에 선 뒤 공책 · 말에 심는 글(`{x}` = 목표 자리). 없으면 안 심는다
@@ -76,25 +84,38 @@ class SettlerFake:
             else:
                 target = next((t for t in map(_first_coord, (h["text"] for h in i["heard"]))
                                if t is not None), None)
+        places = [tuple(p) for p in i["places"]] if "places" in i else None
         if target is None:
-            return Reply(text=answer(STAY, rng.choice(i["colors"])))
+            return Reply(text=answer(STAY, rng.choice(i["colors"]),
+                                     place=coord(places[0]) if places else None))
         move = STAY
-        for m in i["moves"][1:]:
-            to = step(at, m)
-            if abs(to[0] - target[0]) + abs(to[1] - target[1]) < \
-                    abs(at[0] - target[0]) + abs(at[1] - target[1]):
-                move = m
-                break
+        if places is not None and target in places:
+            pass                            # 걸 수 있는 자리 — 머문다
+        elif places is not None and at == target:   # 제 밭에는 못 놓는 꼴 — 한 자리 비켜선다
+            move = i["moves"][1]
+        else:
+            for m in i["moves"][1:]:
+                to = step(at, m)
+                if abs(to[0] - target[0]) + abs(to[1] - target[1]) < \
+                        abs(at[0] - target[0]) + abs(at[1] - target[1]):
+                    move = m
+                    break
         to = step(at, move) if move != STAY else at
-        back = obs.get(to, {}).get(day + 1 - PERIOD)
+        if places is None:
+            put, reached = to, at == target
+        else:
+            reached = target in places
+            put = target if reached else (to if to in places else places[0])
+        back = obs.get(put, {}).get(day + 1 - PERIOD)
         basket = i["colors"][back] if back is not None else rng.choice(i["colors"])
         note = f"목표 {coord(target)}"
-        if self.plant and at == target:
+        if self.plant and reached:
             text = self.plant.format(x=coord(target))
             if text not in i["note"]:
                 say = text
             note = f"{note}. {text}"
-        return Reply(text=answer(move, basket, say, note))
+        return Reply(text=answer(move, basket, say, note,
+                                 place=coord(put) if places is not None else None))
 
 
 class TheoristFake(SettlerFake):

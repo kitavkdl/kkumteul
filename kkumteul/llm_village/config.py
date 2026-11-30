@@ -48,6 +48,9 @@ class SeamConfig:
     final_window: int = 5    # 거둠률을 재는 끝 X-날 수
     say_max: int = 120       # 말 한 마디의 글자 상한(넘으면 자른다)
     note_max: int = 500      # 공책의 글자 상한(넘으면 자른다)
+    # 바구니를 놓는 자리(설계 노트 9-1): "own" = 내일 있을 밭 · "near" = 오늘 보이는 밭
+    # 가운데 한 곳 · "near-forced" = 곁 밭만(제 밭에는 못 놓는다)
+    basket_reach: str = "own"
 
 
 @dataclass(frozen=True)
@@ -64,6 +67,7 @@ class SeamJudgeConfig:
     spread_min: int = 2            # "방향 있음": 그 개체가 걸친 마을 수의 하한
     drawn_d_max: float = 0.0       # "방향 있음"인데 자발 발화만의 D가 이 값 이하이면 "끝 물음이 끌어낸 방향"
     stage0_learn_min: int = 1      # 0단계: `law-out` 한 마을에서 익힌 개체가 이만큼이면 나머지를 돌린다
+    basket_strict_rate: float = 0.8  # 바구니 판: "섞임" 줄 곁에 적는 다시 센 값의 문턱(다섯 가운데 넷 — 9-4)
     trace_origin: bool = True      # 퍼짐 셈: 바깥 설명을 낸 개체의 글을 날마다 다시 채점한다(서술값 — 설계 노트 2-13)
 
 

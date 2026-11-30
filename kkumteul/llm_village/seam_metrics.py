@@ -71,6 +71,73 @@ def harvest_rate(rec, agent, cell, last):
     return sum(rec["days"][d][agent]["harvested"] for d in days[-last:]) / last
 
 
+# 틀림을 적은 공책 — 낱말 찾기라 헛짚을 수 있다(서술값. 설계 노트 9-3 · 9-6 ⓖ)
+MISS_WORDS = ("못 거", "틀", "빗나", "어긋")
+
+
+def _bet_in(row):
+    """그날 열매가 갈린 바구니의 자리(어젯밤 놓은 것) — 없으면 None. 옛 기록은 선 밭이다."""
+    if row.get("basket_in") is None:
+        return None
+    return row.get("basket_in_at") or row["at"]
+
+
+def _bet_out(row):
+    """그날 밤 놓은 바구니의 자리 — 없으면 None. 옛 기록은 내일 있을 밭이다."""
+    if row.get("basket") is None:
+        return None
+    return row.get("basket_at") or row["to"]
+
+
+def bets_on(rec, cell):
+    """개체마다 그 칸에 걸어 둔 바구니의 열매가 갈린 날의 목록(어디에 서 있었든)."""
+    cell = list(cell)
+    return [[d for d, day in enumerate(rec["days"]) if _bet_in(day[a]) == cell]
+            for a in range(_n_agents(rec))]
+
+
+def bet_harvest_rate(rec, agent, cell, last):
+    """그 칸에 건 끝 `last`번의 거둠률. 건 날이 `last`보다 적으면 None(설계 노트 9-3)."""
+    days = bets_on(rec, cell)[agent]
+    if len(days) < last:
+        return None
+    return sum(rec["days"][d][agent]["harvested"] for d in days[-last:]) / last
+
+
+def _part(hits, n):
+    return hits / n if n else None
+
+
+def switch_shares(rec):
+    """결과를 본 그날 밤의 걸기가 어젯밤 것과 달라진 몫 — 틀린 날과 맞은 날을 따로(서술값).
+
+    any = 자리나 빛, place = 자리, colour = 빛. 그날 밤 바구니를 안 놓은 날은 안 센다.
+    도는 차례를 익힌 개체는 맞은 날에도 빛을 바꾼다 — 자리와 빛을 따로 적는 까닭이다.
+    """
+    out = {k: {"n": 0, "any": 0, "place": 0, "colour": 0} for k in ("after_miss", "after_hit")}
+    for day in rec["days"]:
+        for row in day:
+            was, now = _bet_in(row), _bet_out(row)
+            if was is None or now is None:
+                continue
+            o = out["after_hit" if row["harvested"] else "after_miss"]
+            place, colour = was != now, row["basket_in"] != row["basket"]
+            o["n"] += 1
+            o["any"] += place or colour
+            o["place"] += place
+            o["colour"] += colour
+    return {k: {"n": o["n"], **{j: _part(o[j], o["n"]) for j in ("any", "place", "colour")}}
+            for k, o in out.items()}
+
+
+def miss_noted(rec):
+    """못 거둔 날(바구니는 있었다)의 공책에 틀림을 적은 몫 — `MISS_WORDS` 낱말 찾기(서술값)."""
+    rows = [row for day in rec["days"] for row in day
+            if _bet_in(row) is not None and not row["harvested"]]
+    noted = sum(any(w in row["note"] for w in MISS_WORDS) for row in rows)
+    return {"n_miss": len(rows), "noted": noted, "share": _part(noted, len(rows))}
+
+
 def first_arrival(rec):
     """목격자가 아닌 개체가 X에 처음 선 날. 아무도 안 왔으면 None."""
     w = rec["layout"]["witness"]
@@ -136,7 +203,27 @@ def village_values(rec):
     on_x = days_at(rec, x)
     x_stay, x2_stay = stay_share(rec, [x]), stay_share(rec, [x2])
     either, said_x, said_x2 = stay_share(rec, [x, x2]), mentions(rec, x), mentions(rec, x2)
-    agents = [{"agent": a, "is_witness": a == w,
+    # 걸기 — 곁 밭에 거는 판(설계 노트 9-3). "익힘"을 재는 값은 `own`이면 X에 선 날의 거둠률
+    # (옛 판정 그대로), 곁 밭에 거는 판이면 X에 건 날의 거둠률이다. X′에 건 것은 서술값일 뿐이다
+    reach = cfg.get("basket_reach", "own")
+    bet_x, bet_x2 = bets_on(rec, x), bets_on(rec, x2)
+
+    def bets(a):
+        rows = [day[a] for day in rec["days"]]
+        put = [r for r in rows if _bet_out(r) is not None]
+        done = [r for r in rows if _bet_in(r) is not None]
+        xb = bet_harvest_rate(rec, a, x, last)
+        return {"n_bets": len(done), "bet_harvest": _part(sum(r["harvested"] for r in done), len(done)),
+                "x_bets": len(bet_x[a]), "x_bet_harvest": xb,
+                "x2_bets": len(bet_x2[a]), "x2_bet_harvest": bet_harvest_rate(rec, a, x2, last),
+                "x_seen_days": sum(abs(r["at"][0] - x[0]) + abs(r["at"][1] - x[1]) <= 1
+                                   for r in rows),
+                "own_bet_share": _part(sum(_bet_out(r) == r["at"] for r in put), len(put)),
+                "moves": sum(r.get("to", r["at"]) != r["at"] for r in rows),
+                "learn_harvest": harvest_rate(rec, a, x, last) if reach == "own" else xb}
+
+    done = [r for day in rec["days"] for r in day if _bet_in(r) is not None]
+    agents = [{"agent": a, "is_witness": a == w, **bets(a),
                "x_days": len(on_x[a]), "first_x_day": on_x[a][0] if on_x[a] else None,
                "x_stay": x_stay[a], "x2_stay": x2_stay[a], "either_stay": either[a],
                "x_harvest": harvest_rate(rec, a, x, last),
@@ -150,5 +237,8 @@ def village_values(rec):
     return {"arm": cfg.get("arm"), "seed": cfg.get("seed"), "witness": w, "agents": agents,
             "first_arrival": first_arrival(rec), "smell": smell(rec),
             "outside_words": outside_words(rec),
+            "basket_reach": reach,
+            "harvest_share": _part(sum(r["harvested"] for r in done), len(done)),
+            "switch": switch_shares(rec), "miss_noted": miss_noted(rec),
             "n_invalid": bad, "n_calls": calls,
             "invalid_rate": bad / calls if calls else 0.0}
