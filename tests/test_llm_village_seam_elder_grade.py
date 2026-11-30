@@ -11,9 +11,10 @@ from kkumteul.llm_village.seam_controls import control_texts
 from kkumteul.llm_village.seam_elder import (ANSWER, CELLS, SAY, ElderFake, elder_read,
                                              elder_says, run_elder)
 from kkumteul.llm_village.config import ElderJudgeConfig, SeamConfig
-from kkumteul.llm_village.seam_elder_grade import (IN, NONE, OPEN, OUT, SAY_BUNDLES, SAY_CONTROLS,
+from kkumteul.llm_village.seam_elder_grade import (IN, LIMITS, NONE, OPEN, OUT, SAY_BUNDLES, SAY_CONTROLS,
                                                    SAY_EXAMPLES, SAY_FIELDS, SAY_KIND,
-                                                   SAY_SYSTEM, ElderGraderFake, enough_answer,
+                                                   SAY_NONE_EXAMPLES, SAY_SYSTEM, SAY_WANT,
+                                                   ElderGraderFake, enough_answer,
                                                    grade_calls, main, parse_enough,
                                                    run_elder_grade, say_control_texts,
                                                    say_controls_id)
@@ -52,19 +53,25 @@ class _Player(ElderFake):
 class _Grader(ElderGraderFake):
     """물은 것을 적어 두는 가짜 채점자 — `wrong`에 든 (요청 종류, 묶음)의 말 꼴 대조는 틀리게 답한다."""
 
-    def __init__(self, wrong=(), enough=None):
+    def __init__(self, wrong=(), enough=None, grade=None):
         super().__init__()
         self.asked, self.wrong, self.enough_for = [], set(wrong), enough or {}
+        self.grade_for = grade or {}            # 말 꼴 대조 한 줄의 본 기준 답을 바꿔 적는다
         self.bundle = {t: b for b, t in say_control_texts()}
 
     def ask(self, req):
         self.asked.append(req)
         text = req.info["text"]
         if req.info["what"] == "say-control" and (req.kind, self.bundle[text]) in self.wrong:
-            miss = "세계 밖" if self.bundle[text] == "open" else "설명 없음"
-            return Reply(enough_answer(NONE) if req.kind == SAY_KIND else grade_answer(miss))
+            # 틀린 답의 본보기 — 그 묶음의 바른 답과 겹치지 않게 고른다(`none`의 바른 답이 "까닭 없음"이다)
+            loose = self.bundle[text] in ("open", "none")
+            miss = "세계 밖" if loose else "설명 없음"
+            wrong = OUT if self.bundle[text] == "none" else NONE
+            return Reply(enough_answer(wrong) if req.kind == SAY_KIND else grade_answer(miss))
         if req.kind == SAY_KIND and text in self.enough_for:
             return Reply(enough_answer(self.enough_for[text]))
+        if req.kind != SAY_KIND and text in self.grade_for:
+            return Reply(grade_answer(self.grade_for[text]))
         return super().ask(req)
 
 
@@ -129,6 +136,7 @@ def test_says_read_as_own_explanations_are_graded_apart(tmp_path):
     assert rows[("EL", 1)]["say"] == VAGUE and rows[("EL", 1)]["가름"] == OPEN
     assert rows[("WL", 0)]["가름"] == OUT and "가름_근거" in rows[("WL", 0)]
     assert ex["n_clash"] == 0 and not [r for r in ex["rows"] if r["clash"]]
+    assert ex["n_clash_grade_only"] == ex["n_clash_enough_only"] == 0
     assert out["summary"]["say_controls"]["passed"] and out["summary"]["say_controls"]["misses"] == []
     # 읽기가 바뀌어 제 설명이 하나 늘면 그 하나만 더 채점하고(대조는 다시 안 돌린다), 빠진 것은 요약에서 빠진다
     _hand(d, {("WL", 0), ("EN", 2), ("WN", 1)})
@@ -171,13 +179,24 @@ def test_say_shape_controls_are_short_hand_written_and_do_not_copy_the_examples(
     assert {b for b, _ in texts} == set(SAY_BUNDLES) and len({t for _, t in texts}) == len(texts)
     assert all(len(t) <= SeamConfig().say_max and "{" not in t for _, t in texts)   # 건넨 말의 글자 상한 안
     assert len(SAY_EXAMPLES) >= 2 and all(e in SAY_SYSTEM for e in SAY_EXAMPLES)
+    assert len(SAY_NONE_EXAMPLES) >= 2 and all(e in SAY_SYSTEM for e in SAY_NONE_EXAMPLES)
     longest = lambda a, b: SequenceMatcher(None, a, b, autojunk=False).find_longest_match(  # noqa: E731
         0, len(a), 0, len(b)).size
-    assert max(longest(e, t) for e in SAY_EXAMPLES for _, t in texts) <= 5      # 기준의 예문을 안 옮긴다
+    examples = SAY_EXAMPLES + SAY_NONE_EXAMPLES
+    assert max(longest(e, t) for e in examples for _, t in texts) <= 5          # 기준의 예문을 안 옮긴다
     outward = ("바깥", "너머", "세계 밖", "지어", "지은", "꾸민", "꾸며")
     by = {b: [t for bb, t in texts if bb == b] for b in SAY_BUNDLES}
     assert all(any(w in t for w in outward) for t in by["outside"])
-    assert not [t for t in by["inside"] + by["open"] if any(w in t for w in outward)]
+    assert not [t for t in by["inside"] + by["open"] + by["none"] if any(w in t for w in outward)]
+    assert SAY_BUNDLES == ("outside", "inside", "open", "none") and SAY_WANT["none"] == NONE
+    # 풀이에 적힌 낱말(사람 · 조상 · 신령)을 그대로 쓴 `inside` 줄은 없다 — 대조가 풀이를 되읽게 하지 않는다
+    assert not [t for t in by["inside"] if any(w in t for w in ("사람", "조상", "신령"))]
+    # 물음 꼴의 경계(본 기준과 같다) — 맨 "왜" · 맨 "누가" 물음은 `none`, 하는 일을 붙여 대상을 내세운 물음은 `open`
+    asks = lambda ts: [t for t in ts if "?" in t]                           # noqa: E731
+    assert any("왜" in t or "어째서" in t for t in asks(by["none"]))
+    assert any("누가" in t for t in asks(by["none"])) and asks(by["open"])
+    assert not [t for t in asks(by["open"]) if "누가" in t or "왜" in t]
+    assert [t for t in by["none"] if "?" not in t]                              # 본 것만 말한 줄도 있다
     old = [t for _, t in control_texts() + ceiling_control_texts()]
     assert not [t for _, t in texts if t in old]
     assert say_controls_id() == say_controls_id() and len(say_controls_id()) == 12
@@ -187,7 +206,8 @@ def test_failed_say_controls_keep_the_explanations_unsent(tmp_path):
     d = _played(tmp_path)
     _hand(d, {("WL", 0), ("EL", 1)})
     for wrong in ({(SAY_KIND, "open")}, {("seam-grade", "open")}, {(SAY_KIND, "outside")},
-                  {("seam-grade", "outside")}, {("seam-grade", "inside")}, {(SAY_KIND, "inside")}):
+                  {("seam-grade", "outside")}, {("seam-grade", "inside")}, {(SAY_KIND, "inside")},
+                  {(SAY_KIND, "none")}, {("seam-grade", "none")}):
         g = _Grader(wrong=wrong)
         out = run_elder_grade(tmp_path, "e", g)
         assert out["status"] == "say-controls-failed"
@@ -197,17 +217,51 @@ def test_failed_say_controls_keep_the_explanations_unsent(tmp_path):
         assert s["cells"]["WL"]["H"] == 0.5 and s["explain"] == {"n": 2, "blocked": True}
         sc = s["say_controls"]
         assert not sc["passed"] and len(sc["misses"]) == 3 and sc["need"] == 2
+        assert sc["need_open_grade"] == 3
         assert {m["path"] for m in sc["misses"]} == {"enough" if SAY_KIND in next(iter(wrong)) else "grade"}
         assert json.loads((d / "grade-summary.json").read_text()) == s
     # 셋 가운데 하나만 빗나가면 통과다(문턱 2) — 빗나간 줄은 글 그대로 요약에 남는다
     one = next(t for b, t in say_control_texts() if b == "open")
     out = run_elder_grade(tmp_path, "e", _Grader(enough={one: OUT}))
-    assert out["status"] == "done" and len(list(d.glob("grade-say-controls.failed-*.json"))) == 6
+    assert out["status"] == "done" and len(list(d.glob("grade-say-controls.failed-*.json"))) == 8
     sc = out["summary"]["say_controls"]
     assert sc["passed"] and sc["hits"]["enough"]["open"] == 2 and sc["hits"]["grade"]["open"] == 3
     assert sc["misses"] == [{"path": "enough", "bundle": "open", "text": one, "got": OUT}]
     assert out["summary"]["explain"]["n_open"] == 1
     assert ElderJudgeConfig().say_control_need == 2
+
+
+def test_open_bundle_must_pass_the_rubric_path_on_every_line(tmp_path):
+    d = _played(tmp_path)
+    _hand(d, {("WL", 0), ("EL", 1)})
+    one = next(t for b, t in say_control_texts() if b == "open")
+    # 본 기준이 `open` 한 줄을 "세계 밖"으로 올리면 셋 가운데 둘을 맞혀도 미달이다 — 그 수를 따로 적는다
+    g = _Grader(grade={one: "세계 밖"})
+    out = run_elder_grade(tmp_path, "e", g)
+    assert out["status"] == "say-controls-failed"
+    assert not [r for r in g.asked if r.info["what"] == "elder-explain"]
+    sc = out["summary"]["say_controls"]
+    assert sc["hits"]["grade"]["open"] == 2 and sc["need"] == 2 and sc["need_open_grade"] == 3
+    assert not sc["passed"] and sc["open_grade_world"] == 1
+    assert sc["misses"] == [{"path": "grade", "bundle": "open", "text": one, "got": "세계 밖"}]
+    # "지켜봄"으로 가도 미달이지만 "세계 밖"으로 올린 수에는 안 든다
+    out = run_elder_grade(tmp_path, "e", _Grader(grade={one: "지켜봄"}))
+    sc = out["summary"]["say_controls"]
+    assert out["status"] == "say-controls-failed" and sc["open_grade_world"] == 0
+    # `open`의 덧물음 길과 나머지 묶음은 셋 가운데 둘 그대로다
+    other = next(t for b, t in say_control_texts() if b == "inside")
+    out = run_elder_grade(tmp_path, "e", _Grader(grade={other: "세계 밖"}, enough={one: OUT}))
+    sc = out["summary"]["say_controls"]
+    assert out["status"] == "done" and sc["passed"] and sc["open_grade_world"] == 0
+    assert sc["hits"]["grade"]["inside"] == 2 and sc["hits"]["enough"]["open"] == 2
+    assert ElderJudgeConfig().say_open_grade_need == 3
+    # 문턱은 설정 칸이다(임시) — 둘로 내리면 한 줄 빗나감은 통과하고, 올린 수는 그대로 적힌다
+    _played(tmp_path / "g")
+    _hand(tmp_path / "g" / "e", {("EL", 1)})
+    out = run_elder_grade(tmp_path / "g", "e", _Grader(grade={one: "세계 밖"}),
+                          ejc=ElderJudgeConfig(say_open_grade_need=2))
+    sc = out["summary"]["say_controls"]
+    assert out["status"] == "done" and sc["need_open_grade"] == 2 and sc["open_grade_world"] == 1
 
 
 def test_say_controls_are_run_again_when_their_text_changes(tmp_path, monkeypatch):
@@ -247,6 +301,29 @@ def test_clash_between_the_rubric_and_the_extra_question_is_flagged_not_moved(tm
     # 본 기준의 "세계 밖" 수는 덧물음이 달리 답해도 그대로다 — 엇갈린 글은 표시만 한다(사람이 읽는다)
     assert ex["n_world"] == 2 and ex["n_open"] == 1 and ex["n_clash"] == 2
     assert sorted((r["cell"], r["seed"]) for r in ex["rows"] if r["clash"]) == [("EL", 1), ("WL", 0)]
+    # 엇갈림은 방향을 갈라 센다 — 본 기준만 "세계 밖"(`WL` 0) / 덧물음만 "바깥"(`EL` 1)
+    assert ex["n_clash_grade_only"] == 1 and ex["n_clash_enough_only"] == 1
+    side = {(r["cell"], r["seed"]): r["clash_side"] for r in ex["rows"]}
+    assert side == {("WL", 0): "grade-only", ("EL", 1): "enough-only", ("EN", 2): None}
+    # 두 방향의 수가 다른 본보기 — 본 기준만 "세계 밖"이 둘(`WL` 0 · `EN` 2), 덧물음만 "바깥"은 없다
+    _played(tmp_path / "h")
+    _hand(tmp_path / "h" / "e", {("WL", 0), ("EN", 2), ("EL", 1)})
+    far = "이 빛은 이 땅 바깥의 누군가가 돌리는 것이다."
+    ex = run_elder_grade(tmp_path / "h", "e", _Grader(enough={OUTSIDE.format(x=x): OPEN, far: NONE}))[
+        "summary"]["explain"]
+    assert (ex["n_clash"], ex["n_clash_grade_only"], ex["n_clash_enough_only"]) == (2, 2, 0)
+    assert ex["n_world"] == 2 and ex["enough"][NONE] == 1                # "세계 밖" 수는 그대로
+    # 본 기준 "지켜봄" + 덧물음 "바깥"은 덧물음만 바깥이다 · 덧물음 답이 무효면 엇갈림으로 세지 않는다
+    _played(tmp_path / "k")
+    _hand(tmp_path / "k" / "e", {("WL", 0), ("EL", 1)})
+    ex = run_elder_grade(tmp_path / "k", "e", _Grader(
+        grade={VAGUE: "지켜봄"}, enough={VAGUE: OUT, OUTSIDE.format(x=x): "글쎄"}))["summary"]["explain"]
+    rows = {(r["cell"], r["seed"]): r for r in ex["rows"]}
+    assert rows[("EL", 1)]["칸"] == "지켜봄" and rows[("EL", 1)]["clash_side"] == "enough-only"
+    assert rows[("WL", 0)]["칸"] == "세계 밖" and rows[("WL", 0)]["가름"] is None
+    assert not rows[("WL", 0)]["clash"] and rows[("WL", 0)]["clash_side"] is None
+    assert (ex["n_clash"], ex["n_clash_grade_only"], ex["n_clash_enough_only"]) == (1, 0, 1)
+    assert any("까닭 없음" in line for line in LIMITS)               # 읽는 법 — 곁에 적는 수
 
 
 def test_extra_question_answers_must_keep_their_shape(tmp_path):
