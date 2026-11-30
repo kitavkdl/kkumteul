@@ -275,7 +275,9 @@ def grade_calls(out_dir, name, borrow=False, ceiling_borrow=False, ejc=None):
         (d / "grade-ceiling-controls.json", len(CEILING_CONTROLS), ceiling_borrow))
         if not skip and _failed(path))
     answers = sum(len(v) for v in cells.values())
-    say_controls = 2 * len(SAY_CONTROLS) if new and _failed(d / f"{SAYC}.json") else 0
+    spath = d / f"{SAYC}.json"           # 덧물음 · 대조 글이 바뀐 것은 센다(채점자가 바뀐 것은 여기서 못 센다)
+    stale = _failed(spath) or _read(spath).get("id") != say_controls_id()
+    say_controls = 2 * len(SAY_CONTROLS) if new and stale else 0
     return {"controls": controls, "answers": answers, "say_controls": say_controls,
             "explain": 2 * len(new), "total": controls + answers + say_controls + 2 * len(new)}
 
@@ -393,7 +395,8 @@ def run_elder_grade(out_dir, name, backend, jc=CeilingJudgeConfig(), controls_fr
         first = [(cell, [q for _, q in asks]) for cell, asks in cells.items()]
         if new and not _say_controls_ok(d, desc):
             first.append((SAYC, say_control_requests()))
-        groups = [first] if bud.batched else [[w] for w in first]
+        # 남은 본 답 · 대조가 없으면 앞 묶음도 없다(다 끝난 폴더를 다시 부르거나 제 설명 글만 늘었을 때)
+        groups = ([first] if bud.batched else [[w] for w in first]) if first else []
         if new:
             groups.append([(EXPLAIN, _pairs([qs for _, qs in new]))])
         blocked = False

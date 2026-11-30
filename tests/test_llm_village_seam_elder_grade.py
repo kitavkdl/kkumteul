@@ -222,6 +222,7 @@ def test_say_controls_are_run_again_when_their_text_changes(tmp_path, monkeypatc
     monkeypatch.setattr(mod, "SAY_CONTROLS", [*SAY_CONTROLS[:-1], ("open", "어떤 손이 이 빛을 고르는 듯합니다.")])
     assert say_controls_id() != before
     g = _Grader()
+    assert grade_calls(tmp_path, "e")["say_controls"] == N_SAYC      # 글이 바뀐 대조는 다시 돌릴 것으로 센다
     assert run_elder_grade(tmp_path, "e", g)["status"] == "done"
     assert [r.info["what"] for r in g.asked] == ["say-control"] * N_SAYC + ["elder-explain"] * 2
     assert json.loads((d / "grade-say-controls.json").read_text())["id"] == say_controls_id()
@@ -357,6 +358,13 @@ def test_batch_sends_say_controls_with_the_cells_and_explanations_after(tmp_path
     assert out["status"] == "done" and g.sizes == [len(control_texts()), len(CEILING_CONTROLS),
                                                    15 + N_SAYC, 4]
     assert out["summary"]["explain"]["n"] == 2
+    # 다 끝난 폴더를 다시 불러도, 제 설명 글만 하나 늘어도 묶음 길이 죽지 않는다(늘어난 글만 더 가린다)
+    again = _Batched()
+    assert run_elder_grade(tmp_path, "e", again)["status"] == "done" and again.sizes == []
+    _hand(d, {("WL", 0), ("EN", 2), ("EL", 1)})
+    more = _Batched()
+    out = run_elder_grade(tmp_path, "e", more)
+    assert out["status"] == "done" and more.sizes == [2] and out["summary"]["explain"]["n"] == 3
     _played(tmp_path / "f")
     _hand(tmp_path / "f" / "e", {("WL", 0), ("EN", 2)})
     bad = _Batched()
