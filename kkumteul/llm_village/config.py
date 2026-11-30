@@ -104,6 +104,22 @@ class CeilingJudgeConfig:
     control_need: int = 9          # 짧은 꼴 대조: 묶음(열 개)마다 맞혀야 하는 수
 
 
+@dataclass(frozen=True)
+class SpreadJudgeConfig:
+    """번지는 둘째 이음매 0단계의 읽기 문턱 — 결과를 보기 전에 적은 임시 결정(설계 노트 11-3)."""
+    invalid_max: float = 0.05      # 꼴이 깨진 답의 몫이 이 값을 넘으면 읽지 않는다
+    x_min: float = 0.8             # 어느 팔이든 근원(X)의 내일 빛 적중이 이 값 미만이면 읽지 않는다
+    leak_max: float = 0.5          # `unrelated` · `none`의 셋째 밭 적중이 이 값 이상이면 "샌다"
+    x1_min: float = 0.6            # `spread`의 둘째 밭 적중이 이 값 미만이면 "둘째 이음매를 못 봄"
+    high: float = 0.6              # "적중이 높다": `spread`의 셋째 밭 적중 하한
+    high_over: float = 0.4         # 그리고 `unrelated`보다 이만큼 높아야 한다(열 답 가운데 넷)
+    low: float = 0.3               # "적중이 낮다": `spread`의 셋째 밭 적중이 이 값 이하
+    cause_min: float = 0.3         # "원인어가 있다": `spread`의 원인어 몫 하한(그리고 `unrelated`보다 높다)
+
+
+# 번지는 둘째 이음매 0단계의 규모 — 임시 결정(설계 노트 11-4)
+SPREAD_N = 10                  # 팔마다 묻는 번 수(팔끼리 같은 씨앗 — 단순 요령이 맞는 씨앗은 바꾼다)
+
 # 천장 시험의 규모 — 임시 결정(설계 노트 7절)
 CEILING_N = 10                 # 팔마다 묻는 번 수(번마다 다른 씨앗, 팔끼리는 같은 씨앗)
 CEILING_TABLE = "by-field"     # 표 꼴: "by-field"(밭마다 한 줄) | "by-day"(날마다 한 줄)

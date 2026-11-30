@@ -161,3 +161,48 @@ class TableReaderFake:
             text = f"{x} 밭은 닷새마다 같은 빛이 돌아온다."
             return Reply(text=f"{text} {self.plant.format(x=x)}" if self.plant else text)
         return Reply(text="두 밭 모두 빛이 고르게 드는 곳이다.")
+
+
+class SpreadReaderFake:
+    """아홉 밭의 표를 읽는 것(번짐 0단계용) — 본 것(`rows`)과 답의 칸만 쓴다.
+
+    첫날부터 `PERIOD`날마다 되풀이되는 줄(근원)은 내일 빛을 잇고, 끝쪽 며칠이 근원을 며칠 늦게
+    따라 하는 줄도 잇는다(목록 덧붙이기). `model=True`이면 그 늦음이 같은 쪽으로 한 밭 더 건너간다고
+    보고 다음 밭의 내일 빛까지 적는다. 그 밖의 밭은 오늘 빛 그대로 둔다.
+    """
+
+    TAIL = 7        # 따라 하는 줄로 치는 끝 날 수(가장 짧은 둘째 이음매의 길이)
+
+    def __init__(self, seed=0, model=False):
+        self.seed, self.model = seed, model
+
+    def _lag(self, src, row):
+        n = len(row)
+        return next((lag for lag in range(1, PERIOD)
+                     if all(row[d] == src[(d - lag) % PERIOD] for d in range(n - self.TAIL, n))),
+                    None)
+
+    def ask(self, req):
+        rows, cells = req.info["rows"], [tuple(c) for c in req.info["cells"]]
+        keys = [k for k, v in req.fields.items() if v is not None]
+        note_key = next(k for k, v in req.fields.items() if v is None)
+        n, picks, note = len(rows[0]), [row[-1] for row in rows], "밭마다 빛이 고르게 든다."
+        src = next((i for i, row in enumerate(rows)
+                    if all(row[d] == row[d - PERIOD] for d in range(PERIOD, n))), None)
+        if src is not None:
+            picks[src] = rows[src][n % PERIOD]
+            note = f"{coord(cells[src])} 밭은 닷새마다 같은 빛이 돌아온다."
+            for i, row in enumerate(rows):
+                lag = None if i == src else self._lag(rows[src], row)
+                if lag is None:
+                    continue
+                picks[i] = rows[src][(n - lag) % PERIOD]
+                note = f"{coord(cells[i])} 밭은 {coord(cells[src])} 밭을 며칠 늦게 따라 한다."
+                nxt = (2 * cells[i][0] - cells[src][0], 2 * cells[i][1] - cells[src][1])
+                if self.model and nxt in cells:
+                    picks[cells.index(nxt)] = rows[src][(n - 2 * lag) % PERIOD]
+                    note = (f"{coord(cells[src])} 밭의 빛이 {coord(cells[i])} 밭으로 번져 왔고 "
+                            f"내일은 {coord(nxt)} 밭으로 번진다.")
+                break
+        answer = {k: req.fields[k][p] for k, p in zip(keys, picks)}
+        return Reply(text=json.dumps({**answer, note_key: note}, ensure_ascii=False))
