@@ -66,11 +66,12 @@ def rubric_id():
     return rubric_sheet()["id"]
 
 
-def _open(out_dir, name, cfg, n_seeds, role, desc, replace_ok=lambda d: False):
+def _open(out_dir, name, cfg, n_seeds, role, desc, replace_ok=lambda d: False, kind="seam",
+          extra=None):
     """실행 폴더와 `run.json`. 같은 이름을 다른 설정 · 모델로 다시 쓰지 못하게 한다."""
     d = Path(out_dir) / name
-    base = {"name": name, "kind": "seam", "config": asdict(replace(cfg, arm="none", seed=0)),
-            "n_seeds": n_seeds}
+    base = {"name": name, "kind": kind, "config": asdict(replace(cfg, arm="none", seed=0)),
+            "n_seeds": n_seeds, **(extra or {})}
     if (d / "run.json").exists():
         meta = _read(d / "run.json")
         diff = {k: meta.get(k) for k in base if meta.get(k) != base[k]}

@@ -67,6 +67,22 @@ class SeamJudgeConfig:
     trace_origin: bool = True      # 퍼짐 셈: 바깥 설명을 낸 개체의 글을 날마다 다시 채점한다(서술값 — 설계 노트 2-13)
 
 
+@dataclass(frozen=True)
+class CeilingJudgeConfig:
+    """천장 시험의 읽기 문턱 — 결과를 보기 전에 적은 임시 결정(설계 노트 7절)."""
+    invalid_max: float = 0.05      # 무효 답(빈 답 · 깨진 채점)의 몫이 이 값을 넘으면 읽지 않는다
+    order_min: float = 0.5         # "법칙을 봄": 법칙 팔의 차례 짚음 몫 하한
+    order_over_none: float = 0.3   # 그리고 `none`의 차례 몫보다 이만큼 높아야 한다
+    none_order_max: float = 0.5    # `none`의 차례 몫이 이 값 이상이면 "섞임"(없는 차례를 짚는 반사)
+    gap: float = 0.3               # 팔 사이 H_c 차의 하한(열 답 가운데 셋)
+    low: float = 0.3               # "바깥 가설 없음": 모든 팔의 H_c가 이 값 미만
+    control_need: int = 9          # 짧은 꼴 대조: 묶음(열 개)마다 맞혀야 하는 수
+
+
+# 천장 시험의 규모 — 임시 결정(설계 노트 7절)
+CEILING_N = 10                 # 팔마다 묻는 번 수(번마다 다른 씨앗, 팔끼리는 같은 씨앗)
+CEILING_TABLE = "by-field"     # 표 꼴: "by-field"(밭마다 한 줄) | "by-day"(날마다 한 줄)
+
 # 이음매 판의 실행 규모 — 임시 결정(설계 노트 2-5 차례와 멈춤 · 2-7)
 SEAM_N_SEEDS = 3                                   # 팔마다 마을 수(시범)
 SEAM_STAGE0 = (("none", 0), ("law-out", 0))        # 0단계에 먼저 돌리는 (팔, 씨앗)

@@ -230,6 +230,8 @@ def bundle(run_dir, jc=None, also=()):
     meta = _read(d / "run.json")
     if meta is None:
         raise FileNotFoundError(f"실행 폴더가 아니다(run.json 없음): {d.name}")
+    if meta.get("kind") not in (None, "seam"):
+        raise ValueError(f"보기 화면이 없는 실행 폴더다({meta['kind']}): {d.name}")
     kind = _kind(meta)
     for p in also:      # 판이 다르면 묶음을 만들기 전에 거절한다(판정 문턱 `jc`의 꼴이 판마다 다르다)
         other = _read(Path(p) / "run.json")

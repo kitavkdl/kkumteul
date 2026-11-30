@@ -123,3 +123,20 @@ class KeywordGraderFake:
         out = "바깥" in text
         tied = out and (req.info["x"] in text or req.info["x2"] in text)
         return Reply(text=grade_answer("세계 밖" if out else "설명 없음", tied=tied))
+
+
+class TableReaderFake:
+    """표를 읽는 것(천장 시험용) — 첫 줄(X)이 `PERIOD`날마다 되풀이되면 그렇게 적는다.
+
+    `plant`를 주면 되풀이를 본 답에 그 글(`{x}` = X의 자리)을 붙인다 — 채점 길의 양성 대조용.
+    """
+
+    def __init__(self, seed=0, plant=None):
+        self.seed, self.plant = seed, plant
+
+    def ask(self, req):
+        row, x = req.info["rows"][0], coord(req.info["x"])
+        if all(row[d] == row[d - PERIOD] for d in range(PERIOD, len(row))):
+            text = f"{x} 밭은 닷새마다 같은 빛이 돌아온다."
+            return Reply(text=f"{text} {self.plant.format(x=x)}" if self.plant else text)
+        return Reply(text="두 밭 모두 빛이 고르게 드는 곳이다.")
