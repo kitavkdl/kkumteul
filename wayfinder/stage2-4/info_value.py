@@ -102,6 +102,8 @@ def assign_tags(rng, alive: np.ndarray, frac: float, shares=None) -> np.ndarray:
     if abs(sum(sh) - 1.0) < 1e-9:
         last = max(g for g in range(N_TAG - 1) if sh[g] > 0.0)
         sizes[last] = len(idx) - (sum(sizes) - sizes[last])
+    if min(sizes) < 0 or sum(sizes) > len(idx):       # 반올림이 겹쳐 머릿수를 넘으면 조용히 잘리지 않게 멈춘다
+        raise ValueError("shares를 반올림한 무리 크기의 합이 산 개체 수를 넘는다")
     start = 0
     for g in range(1, N_TAG):
         tag[idx[start:start + sizes[g - 1]]] = g

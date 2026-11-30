@@ -59,6 +59,13 @@ def test_assign_tags_with_shares_fills_the_given_groups_only():
         except ValueError:
             continue
         raise AssertionError(bad)
+    few = np.ones(5, dtype=bool)                      # 반올림 합(2 + 2 + 2 + 0)이 다섯 마리를 넘는다
+    try:
+        iv.assign_tags(np.random.default_rng(5), few, 0.05, shares=[0.3, 0.3, 0.3, 0.09])
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("머릿수를 넘는 몫이 조용히 지나갔다")
 
 
 def test_contrasts_leave_empty_groups_as_none():
