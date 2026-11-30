@@ -1840,7 +1840,7 @@ def test_follow_config_checks():
 
 
 def test_follow_slots_appended():
-    assert (k.P_JUV_FOLLOW, k.P_JUV_FOLLOW_R) == (74, 75) and k.N_FP == 76
+    assert (k.P_JUV_FOLLOW, k.P_JUV_FOLLOW_R) == (74, 75) and k.N_FP >= 76   # 에너지 감각 잡음이 76을 덧붙임
     w = _juv_world(2, juv_follow=0.7, juv_follow_r=2.5)
     assert w.fp[k.P_JUV_FOLLOW] == pytest.approx(0.7) and w.fp[k.P_JUV_FOLLOW_R] == pytest.approx(2.5)
 

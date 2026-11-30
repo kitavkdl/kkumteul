@@ -15,7 +15,7 @@ from numba import njit, prange
 from .config import (ACT_ATTACK, ACT_CARRY, ACT_DEPOSIT, ACT_GIVE, ACT_REPRO, ACT_THRUST, ACT_TURN, FIRST_MEALS, N_NORM_IN, N_REWARD,
                      N_TASTE_IN, N_TASTE_VIS, SOC_BLIND, SOC_INERT, SOC_MODES, SOC_WHAT, TASTE_VAL, TASTE_VIS,
                      TEACH_ANY, TEACH_COSTONLY, TEACH_DRIFT, TEACH_KNOWER, TEACH_MODES, TEACH_WHENS, WHEN_MEAL)
-from .rng import (S_BIRTH_ORDER, S_BIRTH_POS, S_FOOD, S_KIND, S_INIT_AGE, S_INIT_GENOME, S_INIT_POS, S_MUT_GENE,
+from .rng import (S_BIRTH_ORDER, S_BIRTH_POS, S_ENERGY_NOISE, S_FOOD, S_KIND, S_INIT_AGE, S_INIT_GENOME, S_INIT_POS, S_MUT_GENE,
                   S_MUT_W, S_NOISE, S_PASSIVE, S_PATCH, S_RESEED, S_SOC_BLIND, S_SOC_GENE, S_TASTE_GENE, S_TEACH_GENE, S_FEED_GENE, normal,
                   soc_pair_key, u01)
 
@@ -325,7 +325,9 @@ DEATH_KILLED = 4         # 공격을 맞은 스텝에 에너지가 바닥남
  P_SOC_RATE, P_SOC_COST, P_SOC_GENE_SIGMA, P_SOC_RADIUS,
  P_JUV_EAT_FLOOR, P_JUV_MOVE_FLOOR, P_JUV_POISON_MULT, P_JUV_KNOW_THETA, P_TEACH_GAIN, P_TEACH_COST,
  P_TEACH_GENE_SIGMA, P_FEED_RATE, P_FEED_GENE_SIGMA, P_FEED_LOSS, P_FEED_MIN,
- P_JUV_FOLLOW, P_JUV_FOLLOW_R, N_FP) = range(77)
+ P_JUV_FOLLOW, P_JUV_FOLLOW_R,
+ # 뒤에만 덧붙인다
+ P_E_NOISE, N_FP) = range(78)
 
 # ---- 정수 설정 칸 ----
 (Q_SEED, Q_GW, Q_GH, Q_FOOD_CAP, Q_N_PATCH, Q_PATCH_LIFE, Q_MAX_AGE, Q_MIN_AGENTS,
@@ -461,6 +463,7 @@ def pack_params(cfg):
     fp[P_FEED_MIN] = cfg.give_min_energy
     fp[P_JUV_FOLLOW] = cfg.juv_follow
     fp[P_JUV_FOLLOW_R] = cfg.juv_follow_r
+    fp[P_E_NOISE] = cfg.energy_sense_noise
     return fp, ip
 
 
@@ -843,6 +846,7 @@ def _sense_par(step, fp, ip, alive, x, y, heading, vx, vy, energy, age, touch, a
     a_rad = fp[P_A_RAD]
     f_rad = fp[P_F_RAD]
     noise = fp[P_VNOISE]
+    e_noise = fp[P_E_NOISE]
     sl2 = fp[P_SMELL_LEN] * fp[P_SMELL_LEN]
     reach = int(math.ceil(vrange * inv_cell))
     base = 2 * nsec
@@ -925,6 +929,9 @@ def _sense_par(step, fp, ip, alive, x, y, heading, vx, vy, energy, age, touch, a
         e = energy[i] / fp[P_E_REPRO]
         if e > 2.0:
             e = 2.0
+        if e_noise > 0.0:
+            # 제 에너지 감각의 잡음(자르지 않고 더한다). 꺼져 있으면 난수도 안 부른다. 에너지 자체는 안 건드린다
+            e += e_noise * normal(seed, S_ENERGY_NOISE, i, step)
         obs[i, base + 0] = e
         obs[i, base + 1] = age[i] / ip[Q_MAX_AGE]
         obs[i, base + 2] = (vx[i] * ch + vy[i] * sh) / vmax
