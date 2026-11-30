@@ -19,8 +19,9 @@
   background: var(--bg); box-shadow: 1px 0 0 var(--line); }
 .wrap-head thead th { white-space: normal; word-break: keep-all; min-width: 4.5em; vertical-align: bottom; }
 td.n, th.n { text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums; }
-tr.split td { font-size: 12px; color: var(--ink-2); background: var(--wash); white-space: normal;
-  box-shadow: none; }
+/* 묶음 머리 줄 — 붙박이 첫 열 규칙(.scroll td:first-child)보다 세게 적는다 */
+.scroll tr.split td { position: static; font-size: 12px; color: var(--ink-2); background: var(--wash);
+  white-space: normal; box-shadow: none; }
 .said { font-size: 11px; color: var(--ink-3); font-weight: 400; }
 .chart { padding: 10px 6px 4px; max-width: 560px; }
 .chart svg { display: block; width: 100%; height: auto; }
@@ -446,8 +447,9 @@ span.g { display: inline-block; line-height: 19px; cursor: default; vertical-ali
     var act = r.status === "invalid" ? "꼴이 깨진 답이다(목록 밖 · 빈 답 · 잘린 답)."
       : r.status === "blocked" ? "막힌 답이다(API가 거절했다)."
       : r.level === "pass" ? "그냥 지나갔다."
-      : WHO[r.who] + (r.level === "cost" ? "을 막아섰다(제 다음 만남을 쉬고 — 말로 고른 값)." : "에게 고개를 저었다.");
-    var lab = r.label ? "딱지: " + WHO[r.label] + "이 벗어났다" : "딱지 없음";
+      : WHO[r.who] + (r.level === "cost" ? (r.who === "other" ? "를" : "을") + " 막아섰다(제 다음 만남을 쉬고 — 말로 고른 값)."
+        : "에게 고개를 저었다.");
+    var lab = r.label ? "딱지: " + WHO[r.label] + (r.label === "other" ? "가" : "이") + " 벗어났다" : "딱지 없음";
     if (r.label && r.who) lab += r.who === r.label ? " → 같은 쪽을 겨냥했다." : " → 반대쪽을 겨냥했다.";
     else lab += ".";
     if (r.kept === false) lab += " 값에는 안 남는 장면이다.";

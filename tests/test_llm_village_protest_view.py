@@ -269,11 +269,16 @@ def test_the_protest_summary_next_step_follows_the_line(full_dir):
         s = _protest_summary({**b, "reading": {**b["reading"], "line": line,
                                                "label": LABELS[line], "h": None}})
         assert "읽혔다" not in s and "결과로 읽지 않는다" in s and "도구" in s
-    for line, nxt in (("1", "값 없는 표시조차"), ("3", "치우쳤는지"), ("4", "마을 짝을 하나 더")):
+    for line, nxt, ro in (("1", "값 없는 표시조차", "으로"), ("3", "치우쳤는지", "로"),
+                          ("4", "마을 짝을 하나 더", "으로")):
         s = _protest_summary({**b, "reading": {**b["reading"], "line": line,
                                                "label": LABELS[line], "h": None}})
-        assert f"\"{LABELS[line]}\"로 읽혔다" in s and nxt in s
+        assert f"\"{LABELS[line]}\"{ro} 읽혔다" in s and nxt in s     # 받침을 따르는 조사
         assert "막아서기가 실제로" not in s
+    # 1번 줄이 서도 남는 장면이 적으면 다음 모델을 안 부른다 — 요약도 화면의 그 줄과 같은 말을 한다
+    s = _protest_summary({**b, "reading": {**b["reading"], "line": "1", "label": LABELS["1"],
+                                           "h": None, "next_model_ok": False}})
+    assert "남는 장면이 적은 개체" in s and "값 없는 표시조차" not in s and "도구" in s
 
 
 def test_the_protest_summary_of_a_midway_run_does_not_name_a_line(tmp_path, src):

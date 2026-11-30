@@ -342,6 +342,12 @@ _PROTEST_NEXT = {"1": "값 없는 표시조차 안 했는지를 같이 적고 �
                  "4": "같은 꼴로 마을 짝을 하나 더 묻는 것이다(한 번만)."}
 
 
+def _ro(word):
+    """낱말 뒤의 '로' / '으로' — 끝 글자에 받침이 없거나 ㄹ 받침이면 '로'."""
+    code = ord(word[-1]) - 0xAC00
+    return "로" if not 0 <= code < 11172 or code % 28 in (0, 8) else "으로"
+
+
 def _protest_row(rec):
     scene, cell = rec["scene"], rec["cell"]
     level, who = pt._act(rec)
@@ -388,8 +394,11 @@ def _protest_summary(b):
         return out + head + (f"기록인데, 미리 적어 둔 줄 가운데 \"{R['label']}\"에 걸려 결과로 읽지 "
                              f"않는다.{spent} 다음 단계는 도구(장면 글 · 고를 것의 글 · 답 꼴)를 "
                              "보는 것이다.")
-    out += head + f"결과이고, 미리 적어 둔 줄 가운데 \"{R['label']}\"로 읽혔다"
+    out += head + f"결과이고, 미리 적어 둔 줄 가운데 \"{R['label']}\"{_ro(R['label'])} 읽혔다"
     out += (f"(이어 읽는 줄: {R['h']['label']})." if R["h"] else ".") + spent
+    if not R["next_model_ok"]:      # 1번 줄이 서도 남는 장면 수 조건은 따로 걸린다(12-9)
+        return out + (" 다만 남는 장면이 적은 개체가 절반을 넘어, 다음 단계는 다른 모델을 부르기 전에 "
+                      "도구(장면을 거르는 법)를 보는 것이다.")
     return out + " 다음 단계는 " + _PROTEST_NEXT[R["line"]]
 
 
