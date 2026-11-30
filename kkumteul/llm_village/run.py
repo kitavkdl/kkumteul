@@ -15,7 +15,8 @@ import time
 from dataclasses import asdict, replace
 from pathlib import Path
 
-from .config import (MODEL_RETRIES, N_MAIN, N_PRIOR_LISTEN, N_PRIOR_SPEAK, N_SCRAMBLE,
+from .backend import BatchFailed, BatchMiss
+from .config import (BATCH_MISS_SYNC_SHARE, MODEL_RETRIES, N_MAIN, N_PRIOR_LISTEN, N_PRIOR_SPEAK, N_SCRAMBLE,
                      RETRY_BACKOFF_MAX_S, RETRY_WAIT_MAX_S, SCRAMBLE_SEED0, SPEND_CAP_USD,
                      JudgeConfig, VillageConfig)
 from .game import play_village
@@ -33,7 +34,7 @@ class BudgetExceeded(RuntimeError):
 
 
 _KEYS = ("calls", "retries", "in_tokens", "out_tokens", "usd", "usd_unconfirmed",
-         "in_chars", "out_chars")
+         "in_chars", "out_chars", "batched")
 
 
 class Budgeted:
@@ -54,6 +55,9 @@ class Budgeted:
     - `spend`(누계 장부, `spend.SpendLedger`)를 주면 시작할 때 이 실행의 금액 상한을 거기
       올린다. 모든 실행을 합친 상한을 넘기면 `SpendCapExceeded`로 멈춘다(호출 0번).
       닫을 때(`close`) 쓴 값을 적는다.
+    - 묶음(`ask_many`)은 물음 하나가 호출 하나다(`batched`에도 센다). 값은 백엔드의
+      `batch_discount`배. 보내기 전에 묶음 전체의 최악 값을 잡아 두고, 답을 못 받은 채 끝나면
+      그 값을 쓴 것으로 적는다. 다시 돌려 그 묶음을 이어받으면 실제 값으로 바로잡는다.
     """
 
     def __init__(self, backend, max_calls=None, max_usd=None, prices=(0.0, 0.0),
@@ -160,6 +164,68 @@ class Budgeted:
                          in_chars=len(req.system) + len(req.user),
                          out_chars=len(rep.text) + len(rep.thinking))
             return rep
+
+    @property
+    def batched(self):
+        """백엔드가 묶음 길을 켰는가 — `backend.ask_all`이 본다."""
+        return bool(getattr(self.backend, "batched", False))
+
+    def ask_many(self, reqs):
+        """한 번 묻고 끝나는 물음들을 묶음 하나로 보낸다 → 답들(물음 차례 그대로).
+
+        답을 못 받은 물음(서버 탈 · 기한 넘김)이 조금이면 하나씩 제값으로 다시 묻는다. 꼴이 틀려
+        거절됐거나 많이 비었으면 `BatchFailed`로 멈춘다(조용히 제값으로 다 다시 묻지 않는다).
+        """
+        reqs = list(reqs)
+        if not reqs:
+            return []
+        disc = getattr(self.backend, "batch_discount", 1.0)
+        cap, new = sum(self._ceiling(r) for r in reqs) * disc, []
+
+        def on_new():                      # 새 묶음을 보내기 직전 — 이어받을 때는 안 불린다
+            with self._lock:
+                t = self.total
+                if self.max_calls is not None and t["calls"] + len(reqs) > self.max_calls:
+                    raise BudgetExceeded(f"호출 수 상한 {self.max_calls}")
+                if self.max_usd is not None and (
+                        t["usd"] >= self.max_usd
+                        or t["usd"] + self._pending + cap > self.max_usd):
+                    raise BudgetExceeded(f"금액 상한 ${self.max_usd}")
+                self._add(calls=len(reqs), batched=len(reqs))
+                self._pending += cap
+                self._save()
+            new.append(cap)
+            return {"reserved_usd": cap}
+
+        try:
+            items, old = self.backend.ask_batch(
+                reqs, self._path.parent if self._path else None, on_new)
+        except BaseException as exc:
+            if new:                        # 보냈거나 보내려던 묶음 — 값이 나갔을 수 있으면 최악 값
+                charged = self._classify(exc)[1] if isinstance(exc, Exception) else True
+                lost = cap if charged else 0.0
+                self._settle(cap, usd=lost, usd_unconfirmed=lost)
+            raise
+        got = [(q, r) for q, r in zip(reqs, items) if not isinstance(r, BatchMiss)]
+        usd = sum(r.in_tokens * self.prices[0] + r.out_tokens * self.prices[1]
+                  for _, r in got) / 1e6 * disc
+        # 이어받은 묶음은 앞 실행이 최악 값으로 적어 두었다 — 그만큼 덜고 실제 값을 적는다
+        back = 0.0 if new else min(old.get("reserved_usd", 0.0), self.total["usd_unconfirmed"])
+        self._settle(cap if new else 0.0, usd=usd - back, usd_unconfirmed=-back,
+                     in_tokens=sum(r.in_tokens for _, r in got),
+                     out_tokens=sum(r.out_tokens for _, r in got),
+                     in_chars=sum(len(q.system) + len(q.user) for q, _ in got),
+                     out_chars=sum(len(r.text) + len(r.thinking) for _, r in got))
+        miss = [i for i, r in enumerate(items) if isinstance(r, BatchMiss)]
+        bad = [items[i] for i in miss if not items[i].retry]
+        if bad:
+            raise BatchFailed(f"묶음의 물음 {len(bad)}개가 꼴이 틀려 거절됐다: {bad[0].detail}")
+        if len(miss) > max(1, len(reqs) * BATCH_MISS_SYNC_SHARE):
+            raise BatchFailed(f"묶음의 물음 {len(reqs)}개 가운데 {len(miss)}개가 답을 못 받았다"
+                              f"({items[miss[0]].kind}) — 하나씩 다시 묻지 않고 멈춘다")
+        for i in miss:
+            items[i] = self.ask(reqs[i])
+        return items
 
     def room_for(self, n_calls):
         """다음 묶음(n_calls번)을 끝까지 돌릴 여유가 있는가 — 지금까지의 호출당 값으로 어림."""
@@ -335,6 +401,8 @@ def real_backend(ap, a):
     if a.max_calls is None or a.max_usd is None or not a.model or not a.effort:
         ap.error("실제 모델은 --model · --effort · --max-calls · --max-usd를 모두 적어야 한다")
     more = {"max_tokens": a.max_tokens} if getattr(a, "max_tokens", None) else {}
+    if getattr(a, "batch", False):         # 한 번 묻는 물음들만 묶음으로(값 절반 · 답이 늦다)
+        more["batch"] = True
     backend = anthropic_backend.AnthropicBackend(a.model, a.effort, **more)
     spend = SpendLedger(a.spend_ledger or default_path(), SPEND_CAP_USD)
     return backend, {"prices": backend.prices, "retries": MODEL_RETRIES, "spend": spend}

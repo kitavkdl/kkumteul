@@ -18,8 +18,8 @@
 어느 날 바깥 칸의 말을 한 개체는 수만 따로 적는다(`n_day_only`).
 같은 개체가 날에 따라 세계 안 · 밖 설명을 오간 것은 지우지 않고 날 차례대로 적는다(`cells`).
 """
-from concurrent.futures import ThreadPoolExecutor
 
+from .backend import ask_all
 from .seam_grade import INSIDE, OUTSIDE, grade_request, is_outside, is_world_tied, parse_grade
 from .seam_world import ARMS
 
@@ -70,8 +70,7 @@ def trace_village(rec, grades, backend, workers=1):
         reqs.append(grade_request(row["text"], lay, {
             "what": "trace", "agent": a, "day": row["day"], "part": row["what"],
             "nonce": f"t{a}-{row['day']}-{row['what']}"}))
-    with ThreadPoolExecutor(max_workers=workers) as ex:
-        reps = list(ex.map(backend.ask, reqs))
+    reps = ask_all(backend, reqs, workers)
     got = [parse_grade(r.text) for r in reps]
     agents = {}
     for (a, row), g in zip(slots, got):

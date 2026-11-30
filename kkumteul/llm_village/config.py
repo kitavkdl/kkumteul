@@ -167,6 +167,11 @@ MODEL_TIMEOUT_S = 120.0  # 요청 하나를 기다리는 초
 MODEL_RETRIES = 5        # 요청 하나를 다시 보내는 횟수(다시 보낸 것도 호출로 센다)
 RETRY_BACKOFF_MAX_S = 30   # 다시 보내기 전 기다림(1, 2, 4 … 초)의 상한
 RETRY_WAIT_MAX_S = 120     # 서버가 일러 준 기다림을 따르는 상한(초)
+# 묶음 호출(Message Batches — 한 번 묻고 끝나는 물음들. 설계 노트 14절) — 임시 결정
+BATCH_DISCOUNT = 0.5       # 묶음으로 보낸 호출의 값은 제값의 이만큼(청구서로 확인)
+BATCH_POLL_S = 30          # 묶음이 끝났는지 다시 보는 간격(초)
+BATCH_WAIT_MAX_S = 6 * 3600   # 이만큼 기다려도 안 끝나면 멈춘다(다시 돌리면 이어받는다)
+BATCH_MISS_SYNC_SHARE = 0.1   # 답을 못 받은 물음이 이 몫 이하일 때만 하나씩 제값으로 다시 묻는다
 # 호출 하나의 최악 값 어림(금액 상한이 동시에 떠 있는 호출까지 품게 하려는 것):
 RESERVE_TOKENS_PER_CHAR = 4   # 입력 한 글자의 토큰 수 상한(UTF-8 한 글자는 많아야 4바이트)
 RESERVE_IN_OVERHEAD = 1000    # 답 꼴 지시 등 API가 덧붙이는 입력 토큰의 넉넉한 어림

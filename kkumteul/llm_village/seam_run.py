@@ -302,6 +302,9 @@ def main(argv=None):
     ap.add_argument("--max-calls", type=int, default=None)
     ap.add_argument("--max-usd", type=float, default=None)
     ap.add_argument("--workers", type=int, default=4)
+    ap.add_argument("--batch", action="store_true",
+                    help="한 번 묻고 끝나는 물음들을 묶음 호출로 보낸다(실제 모델만 — 값 절반 · "
+                         "대개 한 시간 안. 기다리다 끊기면 같은 명령으로 이어받는다)")
     ap.add_argument("--spend-ledger", default=None,
                     help="누계 장부 파일(실제 모델만 — 기본: 사용자 설정 폴더)")
     ap.add_argument("--basket-reach", choices=list(REACHES), default=None,

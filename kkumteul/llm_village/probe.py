@@ -3,8 +3,8 @@
 기억은 읽기만 한다. 물음마다 nonce와 목록 순서가 다르다.
 """
 import random
-from concurrent.futures import ThreadPoolExecutor
 
+from .backend import ask_all
 from .prompts import listen_request, resemble_request, speak_request
 
 ACADEMIC = ("신호 놀이", "신호 게임", "루이스", "Lewis", "이름 맞히기", "네이밍 게임",
@@ -19,8 +19,7 @@ def academic_hits(text):
 
 
 def _ask_all(backend, reqs, workers):
-    with ThreadPoolExecutor(max_workers=workers) as ex:
-        reps = list(ex.map(backend.ask, reqs))
+    reps = ask_all(backend, reqs, workers)
     usage = {"calls": len(reps), "in_tokens": sum(r.in_tokens for r in reps),
              "out_tokens": sum(r.out_tokens for r in reps)}
     return reps, usage

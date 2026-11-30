@@ -20,11 +20,10 @@
 import argparse
 import json
 import random
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
 
-from .backend import Request
+from .backend import Request, ask_all
 from .config import SPREAD_DELAYS as DELAYS
 from .config import (SPREAD_MAX_TOKENS_WORK, SPREAD_N, SPREAD_SHAPES, SeamConfig,
                      SpreadJudgeConfig)
@@ -392,8 +391,7 @@ def run_spread_play(out_dir, name, backend, cfg=SeamConfig(), n=SPREAD_N, max_ca
                 break
             reqs = [spread_request(replace(cfg, arm=arm, seed=s), how) for s in seeds]
             try:
-                with ThreadPoolExecutor(max_workers=workers) as ex:
-                    reps = list(ex.map(bud.ask, reqs))
+                reps = ask_all(bud, reqs, workers)
             except BudgetExceeded:
                 out["status"] = "budget"
                 break
@@ -477,6 +475,9 @@ def main(argv=None):
     ap.add_argument("--max-calls", type=int, default=None)
     ap.add_argument("--max-usd", type=float, default=None)
     ap.add_argument("--workers", type=int, default=4)
+    ap.add_argument("--batch", action="store_true",
+                    help="한 번 묻고 끝나는 물음들을 묶음 호출로 보낸다(실제 모델만 — 값 절반 · "
+                         "대개 한 시간 안. 기다리다 끊기면 같은 명령으로 이어받는다)")
     ap.add_argument("--spend-ledger", default=None,
                     help="누계 장부 파일(실제 모델만 — 기본: 사용자 설정 폴더)")
     a = ap.parse_args(argv)

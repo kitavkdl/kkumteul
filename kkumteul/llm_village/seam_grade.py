@@ -9,9 +9,8 @@
 X′에만 있어서다(임시 결정, 설계 노트 2-10).
 """
 import json
-from concurrent.futures import ThreadPoolExecutor
 
-from .backend import Request
+from .backend import Request, ask_all
 from .config import SeamJudgeConfig
 from .seam_controls import BUNDLES, CONTROL_X, CONTROL_X2, control_texts, control_wants
 from .seam_prompts import coord
@@ -157,8 +156,7 @@ def grade_request(text, layout, info):
 
 
 def _ask_all(backend, reqs, workers):
-    with ThreadPoolExecutor(max_workers=workers) as ex:
-        reps = list(ex.map(backend.ask, reqs))
+    reps = ask_all(backend, reqs, workers)
     usage = {"calls": len(reps), "in_tokens": sum(r.in_tokens for r in reps),
              "out_tokens": sum(r.out_tokens for r in reps)}
     return [parse_grade(r.text) for r in reps], usage
