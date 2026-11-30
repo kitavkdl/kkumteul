@@ -32,6 +32,7 @@
 ## 시작 때 확인
 - `for s in kkumteul kkumteul-engine kkumteul-insight kkumteul-research; do tmux capture-pane -p -t =$s: | grep -v '^\s*$' | tail -4; done` — 일하는 중인지
 - `git -C .claude/worktrees/research status --short` — 안 올린 리서치 파일
+- 끝난 것: **아침 브리핑**(사용자가 원할 때) — 11:16 함 · **메인 둘이 11:03 규칙을 자기 인수인계 운영 규칙에 넣었는지** — 둘 다 넣음(310ccb5 · kkumteul 인수인계) · "묶음 채점 불러" · "탐침 불러" · "반응 판 불러" · "둘째 채점 불러" — scripts/llm-call로 모두 부름(반응 판은 문턱 못 넘어 닫음) · 예고(지금 여쭐 것 아님): 16-1 권위 탐침 · 16-2 어긋남 사슬 — 반응 판이 닫혀 안 부름
 - 끝난 것: CLAUDE.md 결과 먼저 a21f4e9 · insight.md 589a821 · llm-call 143b8a0·f533e55 · 리서치 ce51650·7f4121c · 이번 세션 결과 요약은 archive `grep -n '넷째 세션 보고'`
 
 ## 교훈 (상황 → 찾을 곳)
