@@ -21,10 +21,10 @@ from dataclasses import asdict, replace
 from pathlib import Path
 
 from . import protest as pt
-from .config import (OBJECT_GLYPHS, JudgeConfig, ProtestJudgeConfig, ReactJudgeConfig,
-                     SeamConfig, SeamJudgeConfig)
+from .config import (OBJECT_GLYPHS, JudgeConfig, ProtestJudgeConfig, SeamConfig,
+                     SeamJudgeConfig, react_judge)
 from .metrics import final_success, success_by_round
-from .react import BLANK, LABELS, REACT_ARMS, STONES, agent_values, react_layout
+from .react import BLANK, LABELS, REACT_ARMS, agent_values, react_layout, stone_names
 from .react_run import read_folder
 from .seam_grade import CELLS, OUTSIDE
 from .seam_metrics import village_values
@@ -306,16 +306,18 @@ def _react_summary(b):
     return out + " 다음 단계는 이 결과를 문서로 적는 것이다."
 
 
-def _react_bundle(d, meta, jc=ReactJudgeConfig()):
-    """반응 판 실행 폴더 → 자료 묶음. 개체는 팔 차례, 그 안에서 씨앗 차례다."""
+def _react_bundle(d, meta, jc=None):
+    """반응 판 실행 폴더 → 자료 묶음. 개체는 팔 차례, 그 안에서 씨앗 차례다. 문턱을 안 주면
+    폴더의 꼴(돌의 수)에 맞는 것을 쓴다."""
     _, cfg, ok, got = read_folder(d.parent, d.name, jc)
+    jc = jc or react_judge(cfg)
     notes = got["talk"] is not None             # 가린 읽기가 끝났다
     arms = [arm for arm in (*REACT_ARMS, BLANK) if any(arm in recs for recs in ok.values())]
     out = {
         "kind": "react", "name": meta["name"], "backend": meta["backend"],
         "fake": bool((meta["backend"] or {}).get("fake")),
         "config": meta["config"], "n": meta["n"], "arms": arms,
-        "colors": list(COLORS[: cfg.n_colors]), "stones": list(STONES),
+        "colors": list(COLORS[: cfg.n_colors]), "stones": list(stone_names(cfg)),
         "day_keys": list(REACT_DAY_KEYS), "levels": asdict(jc), "labels": dict(LABELS),
         "complete": got["complete"], "seeds": got["seeds"], "swapped": got["swapped"],
         "values": got["values"], "reading": got["reading"],
@@ -452,7 +454,7 @@ def bundle(run_dir, jc=None, also=()):
             raise ValueError("반응 판 · 탐침 화면에는 다른 실행을 곁들이지 못한다")
         if kind == "protest":
             return _protest_bundle(d, meta, jc or ProtestJudgeConfig())
-        return _react_bundle(d, meta, jc or ReactJudgeConfig())
+        return _react_bundle(d, meta, jc)
     for p in also:      # 판이 다르면 묶음을 만들기 전에 거절한다(판정 문턱 `jc`의 꼴이 판마다 다르다)
         other = _read(Path(p) / "run.json")
         if other is not None and _kind(other) != kind:

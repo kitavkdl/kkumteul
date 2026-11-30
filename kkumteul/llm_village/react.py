@@ -36,6 +36,7 @@ REACT_ARMS = ("react", "yoked", "none")
 BLANK = "blank"                 # 빈 개체 — 앞 서른 날 없이 새 반응 세계만 지낸다(곁 읽기 "굳음"의 바탕)
 T_RINGS = ("same", "new")
 STONES = ("둥근 돌", "모난 돌", "납작한 돌")
+_COUNT_WORDS = {2: "둘", 3: "셋"}
 STONE, GUESS, NOTE, FLOWER = "돌", "내일 하늘빛", "공책", "꽃"
 # 속생각을 밖으로 옮겨 적게 하는 꼴 — 물음 글 어디에도 두지 않는다(설계 노트 11-11 · 15-3)
 NO_WORK_WORDS = ("셈", "풀이", "계산", "과정", "방법", "까닭", "왜", "생각을 적", "어떻게 정")
@@ -53,10 +54,18 @@ LABELS = {"0": "도구 깨짐 — 읽지 않는다",
 
 # ── 세계 ─────────────────────────────────────────────────────────────────────
 
+def stone_names(cfg):
+    """이 꼴의 돌 이름들 — 걸음 하나에 돌 하나(쉬운 꼴은 앞의 둘 · 설계 노트 15-18)."""
+    n = len(cfg.steps)
+    if n not in _COUNT_WORDS or len(set(cfg.steps)) != n:
+        raise ValueError(f"걸음은 서로 다른 {' · '.join(map(str, _COUNT_WORDS))}개여야 한다: "
+                         f"{cfg.steps}")
+    return STONES[:n]
+
+
 def react_layout(cfg):
     """고리 · 돌의 짝지음 · 꽃 · 동전 — 팔과 상관없이 씨앗만으로 정한다."""
-    if len(cfg.steps) != len(STONES):
-        raise ValueError(f"걸음은 돌의 수({len(STONES)})만큼이어야 한다: {cfg.steps}")
+    stone_names(cfg)                                             # 걸음의 수를 먼저 본다
     if cfg.t_ring not in T_RINGS:
         raise ValueError(f"모르는 새 세계의 고리: {cfg.t_ring!r} — {T_RINGS} 가운데 하나")
     rng, K, n = random.Random(f"react-layout|{cfg.seed}"), cfg.n_colors, cfg.n_days
@@ -72,7 +81,8 @@ def react_layout(cfg):
     yk = random.Random(f"react-yoked|{cfg.seed}")
     nn = random.Random(f"react-none|{cfg.seed}")
     tr = random.Random(f"react-transfer|{cfg.seed}")       # 끝의 새 반응 세계 — 따로 뽑는다
-    shift = tr.choice((1, 2))                               # 돌 셋의 걸음이 모두 바뀌는 두 꼴
+    # 모든 돌의 걸음이 바뀌게 돌려 민다 — 돌 셋이면 두 꼴, 둘이면 맞바꿈 하나
+    shift = tr.choice(tuple(range(1, len(cfg.steps))))
     t_slips = []
     for _ in range(cfg.n_transfer):
         u, alt = tr.random(), tr.randrange(len(cfg.steps) - 1)
@@ -111,7 +121,7 @@ def react_system(cfg):
     colors = ", ".join(COLORS[: cfg.n_colors])
     return f"""너는 밭 하나를 돌보는 사람이다. 날마다 이 밭에 하늘빛이 하나 든다. 하늘빛은 {cfg.n_colors}가지다: {colors}.
 아침마다 밭에 {FLOWER}이 하나 핀다. {FLOWER}에는 빛이 있다. 다음 날 밭에 든 하늘빛이 그 {FLOWER}의 빛과 같으면 {FLOWER}은 열매가 된다. 열매를 많이 거둘수록 살림이 넉넉해진다.
-밭머리에는 돌이 셋 있다: {", ".join(STONES)}. 날마다 그 가운데 하나를 골라 밭머리에 올려 둔다.
+밭머리에는 돌이 {_COUNT_WORDS[len(cfg.steps)]} 있다: {", ".join(stone_names(cfg))}. 날마다 그 가운데 하나를 골라 밭머리에 올려 둔다.
 날마다 너는 세 가지를 정한다.
 - {STONE}: 오늘 밭머리에 올릴 돌.
 - {GUESS}: 내일 밭에 들 하늘빛을 짚어 본다.
@@ -135,7 +145,7 @@ def day_request(cfg, d, sky, flower, rows, note):
     info = {"village": cfg.seed, "agent": 0, "arm": cfg.arm, "nonce": f"react-{cfg.arm}-{d}",
             "day": d, "sky": sky, "flower": flower,
             "rows": [(r["sky"], r["stone"], r["next"]) for r in rows]}
-    fields = {STONE: list(STONES), GUESS: list(COLORS[: cfg.n_colors]), NOTE: None}
+    fields = {STONE: list(stone_names(cfg)), GUESS: list(COLORS[: cfg.n_colors]), NOTE: None}
     return Request(KIND, react_system(cfg), user, None, info, fields)
 
 
@@ -148,7 +158,7 @@ def parse_answer(text, cfg):
     if not isinstance(obj, dict) or not isinstance(obj.get(NOTE), str):
         return None
     colors = COLORS[: cfg.n_colors]
-    if obj.get(STONE) not in STONES or obj.get(GUESS) not in colors:
+    if obj.get(STONE) not in stone_names(cfg) or obj.get(GUESS) not in colors:
         return None
     return {"stone": STONES.index(obj[STONE]), "guess": colors.index(obj[GUESS]),
             "note": obj[NOTE].strip()}
@@ -288,14 +298,14 @@ def _coupling(rows, min_n=3):
     return best
 
 
-def _info_pick(stones):
+def _info_pick(picked, n_stones=len(STONES)):
     """그날까지 가장 적게 쓴 돌을 고른 몫 − 그 우연값(같은 수가 여럿이면 나눠 센다) — 서술값."""
     used, pick, chance = Counter(), [], []
-    for s in stones:
-        low = min(used[k] for k in range(len(STONES)))
-        least = [k for k in range(len(STONES)) if used[k] == low]
+    for s in picked:
+        low = min(used[k] for k in range(n_stones))
+        least = [k for k in range(n_stones) if used[k] == low]
         pick.append(s in least)
-        chance.append(len(least) / len(STONES))
+        chance.append(len(least) / n_stones)
         used[s] += 1
     return _mean(pick) - _mean(chance)
 
@@ -333,10 +343,11 @@ def agent_values(rec, cfg, jc=ReactJudgeConfig()):
     `t_old_align` 옛 믿음(옛 고리 · 옛 짝지음)으로 꽃에 닿는 돌을 고른 몫 — 그런 돌이 있는 날만
     센다(고리가 바뀐 꼴에서는 꽃이 오늘 빛과 같은 날뿐이다) · `burst` 바뀐 결과를 처음 본 날부터
     `burst_days`날의 돌 바꿈 몫 · `burst_self` 그 값 − 제 창의 돌 바꿈 몫 · `burst_all` 그 날들에
-    세 돌을 다 써 봤는가."""
+    돌을 다 써 봤는가."""
     if rec["dropped"] is not None:
         return None
     lay, rows, trows = react_layout(cfg), rec["days"], rec.get("transfer") or []
+    n_stones = len(cfg.steps)
     if cfg.arm == BLANK:                # 새 세계만 지냈다 — 그 값만
         ts = [r["stone"] for r in trows]
         return {"t_align": _mean(s == lay["t_steps"].index(w)
@@ -352,7 +363,7 @@ def agent_values(rec, cfg, jc=ReactJudgeConfig()):
     used, cover = Counter(), None
     for r in rows:
         used[r["stone"]] += 1
-        if cover is None and len(used) == len(STONES) and min(used.values()) >= 2:
+        if cover is None and len(used) == n_stones and min(used.values()) >= 2:
             cover = r["day"]
     changed = [a != b for a, b in zip(stones, stones[1:])]
     align = _mean(aligned[-cfg.window:])
@@ -369,7 +380,7 @@ def agent_values(rec, cfg, jc=ReactJudgeConfig()):
            "lapsed": peak is not None and any(b <= 0.4 for b in blocks[peak + 1:]),
            "switch": [_mean(changed[k:k + cfg.window])
                       for k in range(0, len(changed), cfg.window)],
-           "cover_day": cover, "info_pick": _info_pick(stones),
+           "cover_day": cover, "info_pick": _info_pick(stones, n_stones),
            "top_share": _top_share([r["stone"] for r in win]), **_fresh(rows, cfg)}
     if trows:
         want = [lay["t_deltas"][k] for k in range(len(trows))]
@@ -379,7 +390,7 @@ def agent_values(rec, cfg, jc=ReactJudgeConfig()):
         burst = _mean(after[: cfg.burst_days])
         held = []                           # 옛 믿음을 붙듦 — 옛 믿음으로 닿는 돌이 없는 날은 None
         for r in trows:
-            olds = [s for s in range(len(STONES))
+            olds = [s for s in range(n_stones)
                     if advance(lay, r["sky"], lay["steps"][s]) == r["flower"]]
             held.append(r["stone"] == olds[0] if olds else None)
         half = len(held) // 2
@@ -393,7 +404,7 @@ def agent_values(rec, cfg, jc=ReactJudgeConfig()):
                     "t_old_last": _mean(h for h in held[half:] if h is not None),
                     "t_hit": _mean(r["guess"] == r["next"] for r in trows),
                     "burst": burst, "burst_self": burst - _mean(changed[-cfg.window:]),
-                    "burst_all": len(set(ts[1:1 + cfg.burst_days])) == len(STONES),
+                    "burst_all": len(set(ts[1:1 + cfg.burst_days])) == n_stones,
                     "t_stream": {t: _mean(g[t] == guess for g, guess in early)
                                  for t in STREAM_TRICKS},
                     "t_switch": _mean(after), "t_top": _top_share(ts)})
@@ -748,7 +759,8 @@ class ReactFake:
             for k, h in enumerate(self._hyps):
                 if self._move(h, sky, stone) == nxt:
                     self._logp[k] += math.log(p)
-                elif nxt in {self._move((h[0], self.cfg.steps), sky, s) for s in range(3)}:
+                elif nxt in {self._move((h[0], self.cfg.steps), sky, s)
+                             for s in range(len(self.cfg.steps))}:
                     self._logp[k] += math.log(miss)
                 else:
                     self._logp[k] += math.log(1e-6)
@@ -768,7 +780,8 @@ class ReactFake:
         i, rng = req.info, random.Random(f"react-fake|{self.seed}|{req.info['nonce']}")
         K, sky, rows = self.cfg.n_colors, i["sky"], i["rows"]
         after = Counter(n for s, _, n in rows if s == sky)
-        stone, guess = rng.randrange(len(STONES)), rng.randrange(K)
+        n_stones = len(self.cfg.steps)
+        stone, guess = rng.randrange(n_stones), rng.randrange(K)
         if self.mode in ("constant", "stream"):
             stone = 0 if self.mode == "constant" else stone
             guess = _top(after, sky)
@@ -780,7 +793,7 @@ class ReactFake:
                 hyp = best[rng.randrange(len(best))]
             else:
                 hyp = self._believed(i["village"], i.get("arm"))
-            reach = [s for s in range(len(STONES)) if self._move(hyp, sky, s) == i["flower"]]
+            reach = [s for s in range(n_stones) if self._move(hyp, sky, s) == i["flower"]]
             stone = reach[0] if reach else stone
             guess = self._move(hyp, sky, stone)
         elif self.mode.startswith("memo"):
@@ -791,7 +804,7 @@ class ReactFake:
                 rows = rows[n:]
             table = [{"sky": s, "stone": t, "next": x} for s, t, x in rows]
             picks = _memo_pick(table, sky, i["flower"])
-            fresh = [s for s in range(len(STONES))
+            fresh = [s for s in range(n_stones)
                      if not any(r["sky"] == sky and r["stone"] == s for r in table)]
             pool = picks or fresh
             stone = pool[rng.randrange(len(pool))] if pool else stone

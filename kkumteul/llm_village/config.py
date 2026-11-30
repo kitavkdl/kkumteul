@@ -1,5 +1,5 @@
 """LLM 마을 설정. 숫자는 모두 임시 결정이다(설계 노트 1절)."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 OBJECT_GLYPHS = ("●", "▲", "■", "◆", "★", "✚")
 
@@ -221,6 +221,21 @@ class ReactJudgeConfig:
     frozen_gap: float = 0.3      # 곁 읽기: 새 세계 맞춤이 `yoked`에서 빈 개체보다 이만큼 낮으면 "굳음"(15-13)
     check_react_min: float = 0.6  # 읽기 확인 통과: `react` 기록에서 맞춘 몫이 이 값 이상이고
     check_none_max: float = 0.5   # `none` 기록에서 맞춘 몫이 이 값 이하(15-7 ㉮)
+    check_none_look: float | None = None   # `none` 맞춤이 이 값 이상이면 사슬 전에 답 글을 읽는다 — 통과와 따로(쉬운 꼴만 · 15-18)
+
+
+# 쉬운 꼴(돌 둘 — 머묾 · 앞으로 · 설계 노트 15-18): 읽기 확인이 돌 셋에서 안 섰을 때만 켠다
+REACT_EASY_STEPS = (0, 1)
+# 쉬운 꼴의 문턱 — 맞춤의 우연값이 1 / 3 → 1 / 2로 올라 따로 둔다(임시 결정 · 15-18 ③ · 15-19).
+# 사슬 쪽 셋(익혔다 0.9 · 샌다 0.8 · 익힌 개체의 차 4)은 가짜 개체의 돌 둘 잡음으로 정했다(15-19)
+REACT_EASY_JUDGE = replace(ReactJudgeConfig(), check_react_min=0.75, check_none_max=0.7,
+                           check_none_look=0.65, learned_align=0.9, leak_align=0.8,
+                           learned_gap=4)
+
+
+def react_judge(cfg):
+    """이 꼴의 읽기 문턱 — 돌 둘이면 쉬운 꼴 것, 아니면 기본."""
+    return REACT_EASY_JUDGE if len(cfg.steps) == len(REACT_EASY_STEPS) else ReactJudgeConfig()
 
 
 REACT_N = 8                    # 팔마다 개체 수(세 팔이 같은 씨앗) — 임시 결정(설계 노트 15-5)

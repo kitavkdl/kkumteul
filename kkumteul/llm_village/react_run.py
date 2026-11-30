@@ -13,6 +13,8 @@
 바꾼다(15-6). 날이 이어지는 사슬이라 묶음 호출로는 못 보낸다.
 `check`: 읽기 확인(15-7 ㉮) — 아무 돌이나 올린 손 개체의 기록을 주고 다음 날을 한 번 묻는다
 (`react` 세계 · `none` 세계). 한 번 묻고 끝나므로 묶음 호출로 보낼 수 있다.
+`--easy`: 쉬운 꼴(돌 둘 — 머묾 · 앞으로 · 15-18 · 15-19) — 돌 셋의 읽기 확인이 안 섰을 때만, 부르는
+단계(`check` · `play`)에 준다. 읽는 단계는 폴더에 적힌 꼴을 보고 그 꼴의 문턱을 고른다.
 `notes`: 공책 · 끝 물음 답을 팔을 가린 채 섞어 낸다(사람이 읽을 것). `read` · `check-read`: 값과
 읽는 줄(모델 호출 없음).
 """
@@ -26,8 +28,8 @@ from dataclasses import asdict, replace
 from pathlib import Path
 
 from .backend import BatchFailed, BatchPending, ask_all
-from .config import (REACT_CHECK_DAYS, REACT_CHECK_N, REACT_N, REACT_SPARE, ReactConfig,
-                     ReactJudgeConfig)
+from .config import (REACT_CHECK_DAYS, REACT_CHECK_N, REACT_EASY_STEPS, REACT_N, REACT_SPARE,
+                     ReactConfig, react_judge)
 from .react import (BLANK, FINAL_QUESTION, NO_WORK_WORDS, QUESTION, REACT_ARMS, ReactFake, _memo_pick,
                     advance, arm_values, day_request, parse_answer, play_react, react_layout,
                     react_reading, react_system, talk_words)
@@ -254,12 +256,14 @@ def _talk(d):
     return talk, ai
 
 
-def read_folder(out_dir, name, jc=ReactJudgeConfig()):
+def read_folder(out_dir, name, jc=None):
     """폴더의 기록에서 값과 읽는 줄을 센다(모델 호출 없음 · 폴더에 쓰지 않는다 — 보기 화면도 쓴다).
 
     → (폴더, 설정, 선 씨앗 → {팔: 기록}, 읽은 것). 덜 돈 폴더도 읽지만 `complete`가 거짓이다.
+    문턱을 안 주면 폴더의 꼴(돌의 수)에 맞는 것을 쓴다(`react_judge`).
     """
     d, meta, cfg, got = _played(out_dir, name)
+    jc = jc or react_judge(cfg)
     ok = {s: recs for s, (kind, recs, _) in got.items() if kind == "ok"}
     drops = [x for _, _, ds in got.values() for x in ds]
     swapped = [s for s, res in got.items() if res[0] == "swap"]
@@ -285,7 +289,7 @@ def read_folder(out_dir, name, jc=ReactJudgeConfig()):
     return d, cfg, ok, out
 
 
-def react_read(out_dir, name, jc=ReactJudgeConfig()):
+def react_read(out_dir, name, jc=None):
     """폴더의 기록에서 값과 읽는 줄을 낸다(모델 호출 없음) — `react-reading.json`에 남긴다.
 
     덜 돈 폴더도 읽지만 `complete`가 거짓이다 — 그 줄은 결과로 적지 않는다.
@@ -372,14 +376,17 @@ def run_react_check(out_dir, name, backend, cfg=ReactConfig(), n=REACT_CHECK_N,
         bud.close()
 
 
-def check_read(out_dir, name, jc=ReactJudgeConfig()):
+def check_read(out_dir, name, jc=None):
     """읽기 확인의 값과 통과 여부(모델 호출 없음) — `check-reading.json`에 남긴다.
 
     맞춘 몫의 분모는 물은 답 모두다(꼴이 깨진 답 · 막힌 답도 든다). 무효 몫이 문턱을 넘으면
-    통과를 가리지 않는다(`pass`가 None — "도구 깨짐").
+    통과를 가리지 않는다(`pass`가 None — "도구 깨짐"). 문턱을 안 주면 폴더의 꼴(돌의 수)에 맞는
+    것을 쓴다 — 쉬운 꼴은 우연값이 높아 문턱도 높다(15-18 ③). `none_look` = `none` 기록의 맞춤이
+    `check_none_look` 이상 — 통과와 따로, 사슬 전에 답 글을 읽어 새는 길부터 본다는 표시다.
     """
     d, meta = _load(out_dir, name, CHECK_KIND)
     cfg = ReactConfig(**{**meta["config"], "steps": tuple(meta["config"]["steps"])})
+    jc = jc or react_judge(cfg)
     arms, bad, total = {}, 0, 0
     for arm in CHECK_ARMS:
         if not (d / f"check-{arm}.json").exists():
@@ -397,8 +404,12 @@ def check_read(out_dir, name, jc=ReactJudgeConfig()):
     rate = bad / total
     ok = None if rate > jc.invalid_max else (arms["react"]["align"] >= jc.check_react_min
                                              and arms["none"]["align"] <= jc.check_none_max)
-    out = {"name": name, "backend": meta["backend"], "seeds": meta["seeds"], "arms": arms,
-           "invalid_rate": rate, "pass": ok}
+    look = jc.check_none_look
+    out = {"name": name, "backend": meta["backend"], "seeds": meta["seeds"],
+           "stones": len(cfg.steps), "arms": arms, "invalid_rate": rate, "pass": ok,
+           "levels": {"react_min": jc.check_react_min, "none_max": jc.check_none_max,
+                      "none_look": look},
+           "none_look": look is not None and arms["none"]["align"] >= look}
     _write(d / "check-reading.json", out)
     return out
 
@@ -425,6 +436,9 @@ def main(argv=None):
     ap.add_argument("--batch", action="store_true",
                     help="읽기 확인을 묶음 호출로 보낸다(실제 모델만 — 값 절반 · 대개 한 시간 안. "
                          "기다리다 끊기면 같은 명령으로 이어받는다). 사슬에는 못 쓴다")
+    ap.add_argument("--easy", action="store_true",
+                    help="쉬운 꼴(돌 둘 — 머묾 · 앞으로 · 15-18). 돌 셋의 읽기 확인이 안 섰을 때만 — "
+                         "읽는 단계는 폴더에 적힌 꼴을 따르므로 부르는 단계에만 준다")
     ap.add_argument("--spend-ledger", default=None,
                     help="누계 장부 파일(실제 모델만 — 기본: 사용자 설정 폴더)")
     a = ap.parse_args(argv)
@@ -456,13 +470,14 @@ def main(argv=None):
         if a.stage == "check-read":
             print(json.dumps(check_read(a.out, a.name), ensure_ascii=False, indent=1))
             return
+        cfg = replace(ReactConfig(), steps=REACT_EASY_STEPS) if a.easy else ReactConfig()
         if a.batch and a.stage == "play":
             ap.error("날이 이어지는 사슬은 묶음 호출로 못 보낸다 — --batch는 읽기 확인에만")
         if a.backend == "anthropic":
             backend, kw = real_backend(ap, a)
         else:
-            backend, kw = ReactFakes(FAKES[a.backend]), {}
-        common = dict(seed0=a.seed0, max_calls=a.max_calls, max_usd=a.max_usd,
+            backend, kw = ReactFakes(FAKES[a.backend], cfg), {}
+        common = dict(cfg=cfg, seed0=a.seed0, max_calls=a.max_calls, max_usd=a.max_usd,
                       workers=a.workers, **kw)
         if a.stage == "check":
             out = run_react_check(a.out, a.name, backend, n=a.n or REACT_CHECK_N, **common)
