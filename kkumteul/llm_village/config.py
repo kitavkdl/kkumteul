@@ -279,6 +279,13 @@ class CommonsConfig:
     told: bool = False             # 밭이 밤사이 어떻게 불어나는지 지시문에 적는다(20-7)
     needy: int = 0                 # 처지가 다른 주민 수(모델이다 · 지시문에 "식구가 많다" 한 줄 — 20-9)
     show_tried: bool = False       # 빈 바구니라 못 선 엎기도 저녁 기록에 보인다(20-9)
+    spill_from_store: bool = False # 엎기 값이 오늘 바구니가 아니라 쌓인 살림(지금까지 먹은 것 + 오늘 딴 것)에서 나간다(36절)
+    talk: bool = False             # 저녁에 그날 딴 수를 본 뒤 차례로 한마디씩 한다(같은 날 · 모두가 듣는다 — 36절)
+    talk_max: int = 60             # 저녁 한마디의 글자 상한
+    talk_keep: int = 3             # 글에 보이는 지난 저녁 말의 날 수
+    cower_days: int = 0            # 가득 따는 주민이 엎인 뒤 덜 따는 날 수(0이면 끈다 — 36절)
+    cower_loss: int = 4            # 하루에 엎여 잃은 것이 이 수 이상이어야 덜 딴다(엎기 둘)
+    cower_take: int = 2            # 덜 따는 날에 따려는 수
     seed: int = 0
 
 

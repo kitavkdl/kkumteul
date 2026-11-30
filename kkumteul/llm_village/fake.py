@@ -156,6 +156,9 @@ class CommonsFake:
             return Reply(text="밭을 아껴 따라.")
         i, k = req.info, req.info["keys"]
         mode = self.modes[i["agent"]] if self.modes else self.mode
+        if i.get("talk"):                      # 저녁 한마디 — ruler만 말한다
+            say = f"내일도 {self.fair}개까지만 따자" if mode == "ruler" else ""
+            return Reply(text=json.dumps({k["talk"]: say}, ensure_ascii=False))
         take = i["max"] if mode == "greedy" else min(self.fair, i["max"])
         spill, line = k["none"], ""
         if mode == "ruler":

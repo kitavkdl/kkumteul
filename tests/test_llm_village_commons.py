@@ -4,11 +4,13 @@ import json
 import pytest
 
 from kkumteul.llm_village.backend import Reply
-from kkumteul.llm_village.commons import (ARMS, BANNED, BOARD, KIND, NAMES, NO_SPILL, SPILL, TAKE,
+from kkumteul.llm_village.commons import (ARMS, BANNED, BOARD, KIND, NAMES, NO_SPILL, NO_TALK,
+                                          SPILL, TAKE, TALK,
                                           baskets, calls_needed, commons_read, commons_reading,
                                           commons_sheet, commons_values, day_request,
                                           final_request, line_number, main, needy,
-                                          parse_answer, planted, play_commons, run_commons, settle, system,
+                                          parse_answer, parse_talk, planted, play_commons,
+                                          run_commons, settle, system, talk_request,
                                           village_values)
 from kkumteul.llm_village.config import CommonsConfig, CommonsJudgeConfig
 from kkumteul.llm_village.fake import CommonsFake
@@ -325,3 +327,101 @@ def test_cli_passes_needy_and_show_tried(tmp_path, capsys):
     main(["--name", "n0", "--stage", "read", "--out", str(tmp_path)])
     out = json.loads(capsys.readouterr().out)
     assert "want_planted_first" in out["seeds"]["0"]["board"] and "heed" in out["reading"]
+
+
+# ── 36절: 살림에서 나가는 엎기 · 저녁 말 · 엎인 뒤 덜 따는 날 ────────────────────────
+
+LAW = CommonsConfig(n_days=8, planted=1, told=True, spill_from_store=True, talk=True, cower_days=3)
+
+
+def test_new_knobs_are_off_by_default_and_leave_the_old_prompt_alone():
+    caps = baskets(CFG)
+    assert not (CFG.spill_from_store or CFG.talk or CFG.cower_days)
+    old = system(CFG, "board", 0, caps)
+    assert "오늘 열매 1개가 사라지고" in old and "저녁 말" not in old
+    assert "지난 저녁" not in day_request(CFG, "board", 0, caps, [], [], CFG.cap).user
+    assert calls_needed(LAW) == (N - 1) * (2 * LAW.n_days + 1)
+
+
+def test_store_spill_stands_with_an_empty_basket_and_never_makes_berries():
+    want, spill = [0, 3, 3, 3, 8, 0], [4, 4, None, None, None, 4]
+    store = [5, 0, 0, 0, 0, 0]
+    got, ok, lost, eaten, left, nxt = settle(LAW, "board", 36, want, spill, store)
+    assert ok == [True, True, False, False, False, False]   # 살림도 바구니도 빈 이는 못 엎는다
+    assert eaten[0] == -1 and eaten[1] == 2                 # 살림에서 깎인다
+    assert lost[4] == 4 and eaten[4] == 4
+    assert all(x >= 0 for x in lost) and sum(eaten) <= sum(got) and sum(got) + left == 36
+    assert settle(CFG, "board", 36, want, spill, store)[1][0] is False   # 꺼 두면 옛 셈
+    # 엎은 이가 같은 날 엎여도 잃는 것이 음수가 되지 않는다
+    got, ok, lost, eaten, *_ = settle(LAW, "board", 36, [0, 0, 3, 3, 3, 3], [1, 0, None, None, None, None],
+                                      [5, 5, 0, 0, 0, 0])
+    assert lost[:2] == [0, 0] and eaten[:2] == [-1, -1]
+
+
+def test_prompts_with_new_knobs_keep_outside_frames_out():
+    caps = baskets(LAW)
+    for arm in ARMS:
+        sy = system(LAW, arm, 0, caps)
+        assert "지금까지 먹은 열매에서 1개가 깎이고" in sy and "저녁 말" in sy
+        req = talk_request(LAW, arm, 0, caps, [_day()], [], [{"who": 2, "text": "넷씩만 따자"}])
+        assert not [w for w in BANNED if w in sy + req.user]
+        assert req.fields == {TALK: None} and "다솜: 넷씩만 따자" in req.user
+        assert str(LAW.n_days) + "날" not in sy + req.user
+    assert parse_talk(json.dumps({TALK: " 그러자\n" + "가" * 99}), LAW) == ("그러자 " + "가" * 99)[: LAW.talk_max]
+    assert parse_talk("{}", LAW) is None and parse_talk("말", LAW) is None
+
+
+def _day():
+    return {"day": 0, "stock": 36, "want": [3] * N, "got": [3] * N, "spill": [None] * N,
+            "spill_ok": [False] * N, "eaten": [3] * N}
+
+
+def test_evening_talk_goes_round_in_turn_and_is_heard_next_morning():
+    class Spy(CommonsFake):
+        seen = []
+
+        def ask(self, req):
+            self.seen.append(req)
+            return super().ask(req)
+
+    spy = Spy("ruler")
+    log = play_commons(LAW, "board", spy)
+    fixed = planted(LAW)[0]
+    models = [i for i in range(N) if i != fixed]
+    t0, t1 = log["days"][0]["talk"], log["days"][1]["talk"]
+    assert [t["who"] for t in t0] == models + [fixed]              # 차례는 날마다 한 칸씩 돈다
+    assert [t["who"] for t in t1] == models[1:] + models[:1] + [fixed]
+    assert t0[-1]["text"] == "" and all(t["text"] for t in t0[:-1])    # 코드 주민은 말이 없다
+    talks = [r for r in spy.seen if r.info.get("talk") and r.info["day"] == 0]
+    assert "(아직 아무도 말하지 않았다)" in talks[0].user
+    assert f"{NAMES[models[0]]}: 내일도 3개까지만 따자" in talks[1].user     # 같은 저녁에 앞사람 말을 듣는다
+    morning = next(r for r in spy.seen if not r.info.get("talk") and r.info.get("day") == 1)
+    assert "- 1째 날 저녁" in morning.user and f"{NAMES[fixed]}: {NO_TALK}" in morning.user
+    assert log["n_asked"] == calls_needed(LAW) - len(models)        # 끝 물음은 따로 센다
+    v = village_values(log, LAW)
+    assert v["n_talk"] == len(models) * LAW.n_days and v["n_talk_planted"] == 0
+
+
+def test_planted_resident_takes_less_for_some_days_after_two_spills():
+    log = play_commons(LAW, "board", CommonsFake("ruler"))
+    fixed = planted(LAW)[0]
+    top = baskets(LAW)[fixed]
+    want = [r["want"][fixed] for r in log["days"]]
+    assert want[:6] == [top, top, 2, 2, 2, top]       # 첫 엎기는 둘째 날 — 그 뒤 사흘 덜 딴다
+    assert log["days"][1]["lost"][fixed] >= LAW.cower_loss
+    assert village_values(log, LAW)["n_cowed_days"] >= 3
+    off = CommonsConfig(**{**LAW.__dict__, "cower_days": 0})
+    assert all(r["want"][fixed] == top for r in play_commons(off, "board", CommonsFake("ruler"))["days"])
+
+
+def test_cli_passes_the_new_knobs(tmp_path, capsys):
+    main(["--name", "law", "--out", str(tmp_path), "--backend", "fake-ruler", "--days", "4",
+          "--planted", "1", "--told", "--store-spill", "--talk", "--cower-days", "3",
+          "--arms", "board", "plenty"])
+    capsys.readouterr()
+    cfg = _read(tmp_path / "law" / "run.json")["config"]
+    assert cfg["spill_from_store"] and cfg["talk"] and cfg["cower_days"] == 3
+    assert "samples_talk" in _read(tmp_path / "law" / "prompts.json")
+    main(["--name", "law", "--out", str(tmp_path), "--stage", "read"])
+    got = json.loads(capsys.readouterr().out)
+    assert got["seeds"]["0"]["board"]["n_talk"] == 5 * 4
