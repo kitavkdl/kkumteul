@@ -182,7 +182,7 @@ def test_arms_of_one_rep_share_the_burn_the_treated_and_the_base_rate(seedbed):
 def test_world_overrides_reach_the_engine_and_bad_inputs_are_refused(seedbed, tmp_path):
     r = mv.run_rep(seedbed, 0, "W4", "lab", burn=20, steps=20, r0_win=10)
     assert r["config"] == {"vision_range": 8.0, "patch_sigma": 9.0, "food_uniform_frac": 0.0, "smell_gain": 0.0,
-                           "thrust_cost": 0.006}
+                           "thrust_cost": 0.006, "energy_sense_noise": 0.0}
     with pytest.raises(ValueError):
         mv.run_rep(seedbed, 0, "W0", "fake-2", burn=5, steps=5, r0_win=5)
     with pytest.raises(ValueError):
@@ -337,3 +337,147 @@ def test_run_command_is_blind_and_judge_prints_only_what_it_read(seedbed, tmp_pa
     text = capsys.readouterr().out
     assert "word: 미완" in text
     assert json.loads((tmp_path / "v.json").read_text())["verdict"]["word"] == "미완"
+
+
+# ---------------------------------------------------------------- 둘째 관문(W6 · W6d · W0d — 다른 길을 막은 세계)
+BODY = ("x", "y", "energy", "horm", "mod", "act", "alive")
+
+
+def test_gate2_worlds_sit_beside_the_old_six_and_name_their_tamper():
+    assert mv.WORLD_ORDER == ("W0", "W1", "W2", "W3", "W4", "W5")           # 옛 묶음은 그대로
+    assert mv.GATE2 == ("W6", "W6d")
+    assert mv.world_overrides("W6") == mv.world_overrides("W6d") == ["energy_sense_noise=1.0"]
+    assert mv.world_overrides("W0d") == []
+    assert mv.TAMPER == {"W6d": "des_off", "W0d": "des_off"}
+    assert "energy_sense_noise" in mv.KNOBS
+    with pytest.raises(ValueError):
+        mv.tamper_world(None, "des_on")
+
+
+def _walk(seedbed, n, before):
+    w, _ = ckpt.load(seedbed, ckpt.read_config(seedbed).with_overrides(["seed=9711"]))
+    for _ in range(n):
+        before(w.s)
+        w.step()
+    return w
+
+
+def test_des_off_is_the_world_whose_energy_change_reward_weight_is_zero(seedbed):
+    """도구의 des 끔(e_prev 덮어쓰기)은 보상 식의 에너지 변화 항 가중치를 스텝마다 0으로 둔 세계와 몸 상태가 한 칸도 안 다르다."""
+    def zero_weight(s):
+        s.rw[:, 1] = 0.0
+
+    off = _walk(seedbed, 150, lambda s: mv.tamper_world(s, "des_off"))
+    ref = _walk(seedbed, 150, zero_weight)
+    plain = _walk(seedbed, 150, lambda s: mv.tamper_world(s, None))
+    assert int((np.abs(plain.s.rw[plain.s.alive, 1]) > 0).sum()) > 10       # 끌 것이 있는 세계다
+    assert int(off.s.alive.sum()) > 50
+    for key in BODY:
+        assert np.array_equal(getattr(off.s, key), getattr(ref.s, key)), key
+    assert not np.array_equal(off.s.mod, plain.s.mod)                        # 손 안 댄 세계와는 다르다
+    assert not np.array_equal(off.s.x, plain.s.x)
+    bal = off.energy_balance()
+    assert abs(bal["residual"]) / (bal["spawn"] + bal["inject"]) < 1e-7      # 에너지는 안 생긴다
+
+
+def test_des_off_world_is_tampered_through_the_burn_and_the_count(seedbed):
+    r = mv.run_rep(seedbed, 3, "W0d", "lab", seed=9700, burn=60, steps=100, r0_win=40)
+    hand, _ = ckpt.load(seedbed, ckpt.read_config(seedbed).with_overrides(["seed=9703"]))
+    for _ in range(60):
+        mv.tamper_world(hand.s, "des_off")
+        hand.step()
+    assert r["burn_hash"] == hand.state_hash()                               # 예열 첫 스텝부터 건다
+    hand.s.tag[:] = mv.split_half(np.random.default_rng(9703), hand.s.alive)
+    for _ in range(100):
+        mv.tamper_world(hand.s, "des_off")
+        hand.step()
+    assert r["state_hash"] == hand.state_hash()                              # 세는 동안에도 건다
+    assert r["tamper"] == "des_off" and r["ledger_rel"] < 1e-7
+    base = mv.run_rep(seedbed, 3, "W0", "lab", seed=9700, burn=60, steps=100, r0_win=40)
+    assert base["tamper"] is None and base["burn_hash"] != r["burn_hash"]
+    mute = mv.run_rep(seedbed, 3, "W0d", "mute", seed=9700, burn=60, steps=100, r0_win=40)
+    assert mute["burn_hash"] == r["burn_hash"] and mute["treated_hash"] == r["treated_hash"] and mute["r0"] == r["r0"]
+    assert mute["state_hash"] != r["state_hash"] and mute["ledger_rel"] < 1e-7
+
+
+def test_noise_worlds_carry_the_option_and_differ_from_the_plain_world(seedbed):
+    w6 = mv.run_rep(seedbed, 0, "W6", "lab", burn=40, steps=40, r0_win=20)
+    w6d = mv.run_rep(seedbed, 0, "W6d", "lab", burn=40, steps=40, r0_win=20)
+    w0 = mv.run_rep(seedbed, 0, "W0", "lab", burn=40, steps=40, r0_win=20)
+    assert w6["config"]["energy_sense_noise"] == 1.0 == w6d["config"]["energy_sense_noise"]
+    assert w0["config"]["energy_sense_noise"] == 0.0
+    assert w6["tamper"] is None and w6d["tamper"] == "des_off"
+    assert len({w0["burn_hash"], w6["burn_hash"], w6d["burn_hash"]}) == 3
+    assert max(w6["ledger_rel"], w6d["ledger_rel"]) < 1e-7
+
+
+def _gate2(mute=None, **kw):
+    mute = mute or {}
+    return {w: {"lab": _arm(w, "lab", 0.0, tamper=mv.TAMPER.get(w), **kw.get(w, {})),
+                "mute": _arm(w, "mute", mute.get(w, 0.0), tamper=mv.TAMPER.get(w))} for w in mv.GATE2}
+
+
+def test_gate2_folds_the_button_line_when_neither_world_stands():
+    vd = mv.verdict(_gate2({"W6": -0.01, "W6d": -0.04}), worlds=mv.GATE2)
+    assert vd["tool"] == "섬" and vd["first"] == vd["word"] == "버튼 줄을 접는다" and vd["w_star"] is None
+    assert vd["worlds"] == {"W6": "안 섬", "W6d": "안 섬"}
+    assert set(vd["values"]["first"]) == {"W6", "W6d"} and "second" not in vd["values"]
+    noisy = _gate2()
+    noisy["W6d"]["mute"] = _arm("W6d", "mute", -0.08, wig=0.4, tamper="des_off")
+    assert mv.verdict(noisy, worlds=mv.GATE2)["word"] == "버튼 줄을 접는다"   # 문턱은 넘어도 못 가르면 안 선다
+    half = _gate2({"W6d": -0.02}, W6={"pop1": [0, 100, 120]})                # 한 세계만 빠지면 남은 세계로 닫는다
+    vd = mv.verdict(half, worlds=mv.GATE2)
+    assert vd["worlds"] == {"W6": "무리가 못 버팀", "W6d": "안 섬"} and vd["word"] == "버튼 줄을 접는다"
+
+
+def test_gate2_says_it_could_not_measure_when_both_worlds_drop_out():
+    tree = _gate2({"W6": -0.08, "W6d": -0.10}, W6={"pop1": [0, 100, 120]}, W6d={"half_ratio": 0.7})
+    vd = mv.verdict(tree, worlds=mv.GATE2)
+    assert vd["worlds"] == {"W6": "무리가 못 버팀", "W6d": "아직 안 섬"}
+    assert vd["first"] == vd["word"] == "잴 수 없었다" and vd["w_star"] is None
+
+
+def test_gate2_picks_the_less_changed_world_and_needs_no_base_world():
+    vd = mv.verdict(_gate2({"W6d": -0.09}), worlds=mv.GATE2)
+    assert vd["first"] == "값이 선다" and vd["w_star"] == "W6d" and vd["word"] == "값이 선다(W6d) — 둘째 줄 미완"
+    assert not any("W0" in note for note in vd["notes"])                    # 묶음에 없는 W0은 둘째 줄 짝에서 그냥 뺀다
+    vd = mv.verdict(_gate2({"W6": -0.07, "W6d": -0.09}), worlds=mv.GATE2)
+    assert vd["w_star"] == "W6" and vd["word"] == "값이 선다(W6) — 둘째 줄 미완"
+
+
+def test_gate2_is_unfinished_or_broken_like_the_old_gate():
+    tree = _gate2({"W6d": -0.09})
+    del tree["W6"]
+    assert mv.verdict(tree, worlds=mv.GATE2)["word"] == "미완"
+    assert mv.verdict(_gate2({"W6d": -0.09}))["word"] == "미완"               # 옛 여섯을 묻는 기본 판정에는 모자란다
+    wrong = _gate2({"W6d": -0.09})
+    wrong["W6d"]["mute"][1]["tamper"] = None                                 # des 끔이 안 걸린 판이 섞였다
+    assert mv.verdict(wrong, worlds=mv.GATE2)["word"].startswith("도구 깨짐")
+    knob = _gate2({"W6d": -0.09})
+    knob["W6"]["lab"][0]["config"] = {"energy_sense_noise": 0.0}             # 세계 설정이 안 먹은 판
+    assert mv.verdict(knob, worlds=mv.GATE2)["word"].startswith("도구 깨짐")
+    with pytest.raises(ValueError):
+        mv.verdict(_gate2(), worlds=("W6", "W9"))
+
+
+def test_a_lone_follow_up_world_closes_with_a_plain_word():
+    tree = {"W0d": {"lab": _arm("W0d", "lab", 0.0, tamper="des_off"), "mute": _arm("W0d", "mute", -0.01, tamper="des_off")}}
+    assert mv.verdict(tree, worlds=("W0d",))["word"] == "안 섬"
+    tree["W0d"]["mute"] = _arm("W0d", "mute", -0.09, tamper="des_off")
+    assert mv.verdict(tree, worlds=("W0d",))["word"] == "값이 선다(W0d) — 둘째 줄 미완"
+
+
+def test_judge_command_takes_the_world_group(seedbed, tmp_path, capsys):
+    out = tmp_path / "g2"
+    assert mv.main(["run", str(seedbed), "--worlds", "W6,W6d", "--arms", "lab,mute", "--reps", "2", "--burn", "30",
+                    "--steps", "40", "--r0-win", "20", "--blind", "--json-dir", str(out)]) == 0
+    capsys.readouterr()
+    files = [str(f) for f in sorted(out.glob("*/*.json"))]
+    assert len(files) == 4
+    assert mv.main(["judge", *files, "--n", "2"]) == 0
+    assert "word: 미완" in capsys.readouterr().out                           # 묶음을 안 대면 옛 여섯을 찾는다
+    assert mv.main(["judge", *files, "--n", "2", "--worlds", "W6,W6d", "--json", str(tmp_path / "v.json")]) == 0
+    text = capsys.readouterr().out
+    vd = json.loads((tmp_path / "v.json").read_text())["verdict"]
+    assert vd["tool"] is not None and vd["word"] != "미완" and f"word: {vd['word']}" in text
+    assert set(vd["worlds"]) <= {"W6", "W6d"}
