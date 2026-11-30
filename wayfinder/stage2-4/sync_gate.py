@@ -265,8 +265,9 @@ def hear(world, ch: int, shift=None):
 class Hand:
     """스텝 사이에 불러 다음 스텝의 손 신호를 엔진 칸에 적는다. p는 칸마다의 박자(칸의 개체가 바뀌면 번호 해시로 다시)."""
 
-    def __init__(self, world, arm: str, seed: int = 0, thr: float = THR):
-        self.world, self.arm, self.spec, self.thr = world, arm, ARMS[arm], thr
+    def __init__(self, world, arm: str, seed: int = 0, thr: float = THR, spec: dict | None = None):
+        """spec을 주면 ARMS[arm] 대신 그 규칙을 쓴다(침입 시험 — b가 "clock"이면 B도 박자 0 · "shift"면 박자 1로 붙든다)."""
+        self.world, self.arm, self.spec, self.thr = world, arm, (ARMS[arm] if spec is None else spec), thr
         if self.spec["a"] is not None and not world.cfg.sig_hand_enabled:
             raise ValueError("손 팔은 sig_hand_enabled를 켠 세계여야 한다")
         n = world.s.x.shape[0]
@@ -341,6 +342,8 @@ class Hand:
             st_["fixes"] += int(fixed.sum())
             self.prev_saw[alive] = saw[alive]
             self.prev_ate[alive] = ate[alive]
+        if self.spec.get("b") in ("clock", "shift"):         # B도 시계(침입 시험): 박자 0이거나 반 칸 민 1
+            self.p[alive & (s.tag == B)] = 0 if self.spec["b"] == "clock" else 1
         s.hand_sig[:, ch] = np.nan                           # 죽은 칸 · 태그 0의 낡은 값은 스텝마다 다시 덮는다
         tagged = alive & ((s.tag == A) | (s.tag == B))
         s.hand_sig[tagged, ch] = emit_value(t, self.p[tagged])
@@ -365,6 +368,8 @@ class Tally:
         self.cross_same = self.cross_tot = 0
         self.lag_same, self.lag_tot = np.zeros(2, dtype=np.int64), np.zeros(2, dtype=np.int64)   # A 짝: 같은 비트 · 다른 비트
         self.bite_unmatched = 0.0
+        self.births = np.zeros(N_G, dtype=np.int64)          # 센 창 안에서 칸에 새로 든 개체(무리별)
+        self.pop_c0 = None                                   # 센 창 첫 스텝 앞의 무리별 수
         self.steps = self.body_cut_steps = 0
         self.prey_n, self.prey_body, self.prey_n_min = 0, 0.0, None
         self.f_alive, self.f_ids = s.alive.copy(), s.ids.copy()
@@ -408,6 +413,7 @@ class Tally:
         world, s, an = self.world, self.world.s, self.an
         if self.tot0 is None:
             self.tot0 = self.p_tot.copy()
+            self.pop_c0 = [int((self.p_alive & (self.p_tag == g)).sum()) for g in range(N_G)]
         sea = season_of(world.cfg, world.step_no - 1)
         alive, tag = s.alive, self._tag()
         same = alive & self.p_alive & (s.ids == self.p_ids)
@@ -424,6 +430,7 @@ class Tally:
         for g in range(N_G):
             m = alive & (tag == g)
             self.astep_s[sea, g] += m.sum()
+            self.births[g] += (new & (tag == g)).sum()
             self.astep_f_s[sea, g] += (m & f_now).sum()
             self.meal_s[sea, g] += float(dm[m].sum())
             self.meal_f_s[sea, g] += float(dm[m & f_now].sum())
@@ -483,22 +490,38 @@ def rep_values(t: dict) -> dict:
     return {"D": ratio(af, mf, bf), "D_all": ratio(a, m, b), "d": d, "bite_share": _ratio(b.sum(), m.sum())}
 
 
-def run_world(world, arm: str, seed: int, burn: int = 200, steps: int = 4000, log=None) -> dict:
-    """태그가 붙은 세계를 예열 burn + 센 스텝 steps만큼 굴리며 손 규칙을 적고 센다."""
+def run_world(world, arm: str, seed: int, burn: int = 200, steps: int = 4000, log=None, spec: dict | None = None,
+              trace_every: int = 0) -> dict:
+    """태그가 붙은 세계를 예열 burn + 센 스텝 steps만큼 굴리며 손 규칙을 적고 센다.
+    trace_every > 0이면 센 스텝 0 · trace_every · 2 × trace_every · …에서 [센 스텝, A 수, B 수]를 trace에 남긴다."""
     an = __import__("kkumteul.animals", fromlist=["animals"])
     s = world.s
-    hand = Hand(world, arm, seed)
+    hand = Hand(world, arm, seed, spec=spec)
     tally = Tally(world)
+    trace = []
+    if trace_every > 0 and burn == 0:
+        trace.append([0, tally.pop0[A], tally.pop0[B]])
     t0 = time.time()
     for i in range(burn + steps):
         hand.write()
         world.step()
         tally.update(count=i >= burn)
+        c = i + 1 - burn
+        if trace_every > 0 and c >= 0 and c % trace_every == 0:
+            pop = tally._pop()
+            trace.append([c, pop[A], pop[B]])
         if log is not None and (i + 1) % 1000 == 0:
             print(f"  {arm}: {i + 1}/{burn + steps} · 개체 {int(s.alive.sum())} · {time.time() - t0:.0f}s", file=log, flush=True)
     tot = s.sync_tot - (tally.tot0 if tally.tot0 is not None else s.sync_tot)
-    out = {"arm": arm, "shape": ARMS[arm]["shape"], "burn": burn, "steps": tally.steps, "pop0": tally.pop0,
+    out = {"arm": arm, "shape": hand.spec["shape"], "burn": burn, "steps": tally.steps, "pop0": tally.pop0,
            "pop1": tally._pop(), "n_prey": int(world.cfg.n_prey)}
+    if trace_every > 0:
+        out["trace"] = trace
+    if tally.pop_c0 is not None:
+        out["births"] = [int(x) for x in tally.births]
+        out["deaths"] = [int(c0 + b - p1) for c0, b, p1 in zip(tally.pop_c0, tally.births, out["pop1"])]
+        out["birth_rate"] = [_ratio(b, a) for b, a in zip(out["births"], tally.astep)]
+        out["death_rate"] = [_ratio(d, a) for d, a in zip(out["deaths"], tally.astep)]
     lists = {key: getattr(tally, key).tolist() for key in ("astep_f", "meal_f", "bite_f", "astep", "meal", "bite")}
     out.update(lists)
     out.update(rep_values(lists))
@@ -709,20 +732,20 @@ def _same(a, b) -> bool:
     return math.isclose(float(a), float(b), rel_tol=1e-9, abs_tol=EPS)
 
 
-def select(reps: list, n: int = 6) -> dict:
-    """세기 사다리의 판 목록(시계 팔만) → 세기별 조건 두 값 · 도구 확인 값과 고른 세기(둘 다 맞는 가장 큰 값).
-    A와 B의 차(D · d · A 몫 · M)는 읽지도 내지도 않는다. 눈금이나 판이 비면 고르지 않는다("미완")."""
+def select(reps: list, n: int = 6, arm: str = "clock", ladder=LADDER) -> dict:
+    """세기 사다리의 판 목록(시계 팔만 — 침입 시험은 arm · ladder를 준다) → 세기별 조건 두 값 · 도구 확인 값과 고른 세기
+    (둘 다 맞는 가장 큰 값). A와 B의 차(D · d · A 몫 · M)는 읽지도 내지도 않는다. 눈금이나 판이 비면 고르지 않는다("미완")."""
     out = {"rows": [], "chosen": None, "word": None, "notes": []}
     bad = []
-    if any(r.get("arm") != "clock" for r in reps):
-        bad.append("시계 팔이 아닌 판이 섞였다")
+    if any(r.get("arm") != arm for r in reps):
+        bad.append("시계 팔이 아닌 판이 섞였다" if arm == "clock" else f"{arm} 팔이 아닌 판이 섞였다")
     if any(r.get("sync_bite") is None or r.get("prey_killed") is None for r in reps):
         bad.append("세기 · 죽은 수가 안 적힌 판(옛 도구의 결과)")
     known = [r for r in reps if r.get("sync_bite") is not None]
-    if any(not any(_same(r["sync_bite"], b) for b in LADDER) for r in known):
+    if any(not any(_same(r["sync_bite"], b) for b in ladder) for r in known):
         bad.append("사다리에 없는 세기의 판")
     rep_sets = []
-    for bite in sorted(LADDER, reverse=True):
+    for bite in sorted(ladder, reverse=True):
         rr = [r for r in known if _same(r["sync_bite"], bite)]
         ids = {r.get("rep") for r in rr}
         if len(rr) != n or len(ids) != n:
