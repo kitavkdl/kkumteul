@@ -21,7 +21,7 @@ from .seam_game import play_seam_village
 from .seam_grade import grade_village, run_controls
 from .seam_judge import is_learned, measure, verdict
 from .seam_metrics import village_values
-from .seam_prompts import FINAL_QUESTIONS, REACHES
+from .seam_prompts import FINAL_QUESTIONS, PERSONAS, REACHES
 from .seam_trace import spread_values, trace_calls, trace_village
 from .seam_world import ARMS
 from .spend import SpendCapExceeded
@@ -113,7 +113,9 @@ def _stage0_summary(d, jc):
 
 def run_play(out_dir, name, stage, backend, cfg=SeamConfig(), jc=SeamJudgeConfig(),
              n_seeds=N_SEEDS, max_calls=None, max_usd=None, prices=(0.0, 0.0), workers=1,
-             describe=None, retries=0, spend=None):
+             describe=None, retries=0, spend=None, arms=None):
+    """`arms` = 이 폴더에서 놀 팔만(없으면 그 단계의 팔 모두). 배역 비교 칸은 `law-out` 하나만
+    논다(설계 노트 10-2) — 0단계 요약(`summary-0.json`)은 두 마을이 다 있을 때만 쓴다."""
     desc = describe or _describe(backend)
     d, _ = _open(out_dir, name, cfg, n_seeds, "backend", desc)
     keep_sheet(d / "prompts.json", seam_sheet(cfg, retries))
@@ -130,6 +132,8 @@ def run_play(out_dir, name, stage, backend, cfg=SeamConfig(), jc=SeamJudgeConfig
                 out["status"] = "stage0-below"
                 return out
         for arm, seed in _villages(stage, n_seeds):
+            if arms is not None and arm not in arms:
+                continue
             nm = _name(arm, seed)
             if (d / f"{nm}.json").exists():
                 out["skipped"].append(nm)
@@ -304,11 +308,15 @@ def main(argv=None):
                     help="바구니를 놓는 자리(설계 노트 9-1). 없으면 폴더에 적힌 것, 새 폴더는 own")
     ap.add_argument("--controls-from", default=None,
                     help="채점: 같은 채점자 · 같은 기준으로 양성 대조를 통과한 실행 폴더")
+    ap.add_argument("--persona", choices=list(PERSONAS), default=None,
+                    help="지시문의 배역(설계 노트 10-1). 없으면 폴더에 적힌 것, 새 폴더는 person")
+    ap.add_argument("--arms", nargs="+", choices=list(ARMS), default=None,
+                    help="놀이: 이 팔만 논다(없으면 그 단계의 팔 모두)")
     a = ap.parse_args(argv)
     meta_path = Path(a.out) / a.name / "run.json"
-    reach = a.basket_reach or (_read(meta_path)["config"].get("basket_reach", "own")
-                               if meta_path.exists() else "own")
-    cfg = SeamConfig(basket_reach=reach)
+    had = _read(meta_path)["config"] if meta_path.exists() else {}
+    cfg = SeamConfig(basket_reach=a.basket_reach or had.get("basket_reach", "own"),
+                     persona=a.persona or had.get("persona", "person"))
     if a.backend == "anthropic":
         backend, kw = real_backend(ap, a)
     else:
@@ -319,7 +327,7 @@ def main(argv=None):
         if a.stage == "grade":
             out = run_grade(a.out, a.name, backend, cfg, controls_from=a.controls_from, **kw)
         else:
-            out = run_play(a.out, a.name, a.stage, backend, cfg, **kw)
+            out = run_play(a.out, a.name, a.stage, backend, cfg, arms=a.arms, **kw)
     except SpendCapExceeded as exc:
         raise SystemExit(f"거절: {exc}") from None
     s = out["summary"] or {}

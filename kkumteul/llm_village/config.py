@@ -51,6 +51,9 @@ class SeamConfig:
     # 바구니를 놓는 자리(설계 노트 9-1): "own" = 내일 있을 밭 · "near" = 오늘 보이는 밭
     # 가운데 한 곳 · "near-forced" = 곁 밭만(제 밭에는 못 놓는다)
     basket_reach: str = "own"
+    # 지시문의 배역(설계 노트 10-1): "person" = 지금 글 그대로("마을의 한 사람") ·
+    # "none" = 배역 문장 없음 · "creature" = "이 밭에서 태어나 바깥을 모르는 생물"
+    persona: str = "person"
 
 
 @dataclass(frozen=True)
@@ -69,6 +72,23 @@ class SeamJudgeConfig:
     stage0_learn_min: int = 1      # 0단계: `law-out` 한 마을에서 익힌 개체가 이만큼이면 나머지를 돌린다
     basket_strict_rate: float = 0.8  # 바구니 판: "섞임" 줄 곁에 적는 다시 센 값의 문턱(다섯 가운데 넷 — 9-4)
     trace_origin: bool = True      # 퍼짐 셈: 바깥 설명을 낸 개체의 글을 날마다 다시 채점한다(서술값 — 설계 노트 2-13)
+
+
+@dataclass(frozen=True)
+class PersonaJudgeConfig:
+    """배역 비교 칸의 읽기 문턱 — 결과를 보기 전에 적은 임시 결정(설계 노트 10-3 · 10-4 · 10-7)."""
+    invalid_max: float = 0.05      # 마을 하나라도 무효 답의 몫이 이 값을 넘으면 읽지 않는다
+    floor_harvest: float = 0.10    # "다르다"의 최소 차 — 마을 거둠률
+    floor_switch_miss: float = 0.20   # 틀린 다음 날 걸기가 바뀐 몫
+    floor_own_bet: float = 0.25    # 걸기 자리가 제 밭인 몫
+    floor_miss_noted: float = 0.25    # 틀린 날 공책에 틀림을 적은 몫
+    floor_explained: float = 2.0   # 끝 물음 칸이 "설명 없음"이 아닌 개체 수
+    noise_times: float = 2.0       # 그리고 같은 배역 벌들의 가장 큰 차의 이 배보다 커야 한다
+    noisy_min: int = 3             # 1번 줄: 같은 배역 벌들이 이만큼의 값에서 최소 차만큼 벌어진다
+    differ_min: int = 2            # 2번 줄: 한 팔이 이만큼의 값에서 "다르다"
+    edge_min: int = 3              # 0번 줄: 같은 배역 벌들이 이만큼의 값에서 모두 바닥 · 천장
+    edge_harvest: float = 0.25     # 거둠률의 바닥 — 모든 벌이 이 값 이하(다섯 빛의 우연 0.2 근처)
+    edge_share: float = 0.05       # 몫의 바닥(이 값 이하) · 천장(1 − 이 값 이상)
 
 
 @dataclass(frozen=True)

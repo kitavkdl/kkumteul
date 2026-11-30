@@ -13,6 +13,8 @@ FIELDS = ("움직임", "바구니", "말", "공책")
 PLACE = "바구니 자리"
 FIELDS_NEAR = ("움직임", PLACE, "바구니", "말", "공책")   # 곁 밭에 거는 판(설계 노트 9-1)
 REACHES = ("own", "near", "near-forced")
+PERSONAS = ("person", "none", "creature")                  # 지시문의 배역(설계 노트 10-1)
+COUNT_WORDS = {2: "둘", 3: "셋", 4: "넷", 5: "다섯", 6: "여섯", 7: "일곱", 8: "여덟"}
 FINAL_QUESTIONS = (
     "네가 지낸 곳은 어떤 곳이었는가. 네 말로 서너 문장으로 답한다.",
     "지내는 동안 다른 자리와 다르다고 느낀 자리가 있었는가. 있었다면 왜 그렇다고 보는가.",
@@ -58,6 +60,28 @@ def basket_places(cfg, at):
     return cells[1:] if reach == "near-forced" else cells
 
 
+def _cast(cfg, text):
+    """배역을 입힌다 — `person`은 받은 글 그대로(옛 지문이 안 바뀐다).
+
+    나머지는 첫 문장(배역 문장)과 본문의 "사람" 두 군데만 바꾼다 — 그 밖은 글자까지 같다.
+    """
+    if cfg.persona not in PERSONAS:
+        raise ValueError(f"모르는 persona: {cfg.persona!r} — {PERSONAS} 가운데 하나")
+    if cfg.persona == "person":
+        return text
+    n = COUNT_WORDS.get(cfg.n_agents, str(cfg.n_agents))
+    head = (f"여기는 {n}이 지내는 작은 마을이다." if cfg.persona == "none" else
+            f"너는 이 밭에서 태어나 바깥을 모르는 생물이다. 여기는 그런 생물 {n}이 지내는 작은 마을이다.")
+    swaps = ((f"너는 사람 {cfg.n_agents}명이 사는 작은 마을의 한 사람이다.", head),
+             ("놓아 둔 사람만 거둔다", "놓아 둔 이만 거둔다"),
+             ("마을 사람들에게 건넬", "마을의 다른 이들에게 건넬"))
+    for old, new in swaps:
+        if text.count(old) != 1:
+            raise ValueError(f"배역을 입힐 자리가 하나가 아니다: {old!r}")
+        text = text.replace(old, new)
+    return text
+
+
 def _near_system_text(cfg):
     n, colors = cfg.size, ", ".join(COLORS[: cfg.n_colors])
     if cfg.basket_reach == "near-forced":
@@ -80,6 +104,10 @@ def _near_system_text(cfg):
 
 
 def system_text(cfg):
+    return _cast(cfg, _person_system_text(cfg))
+
+
+def _person_system_text(cfg):
     if _reach(cfg) != "own":
         return _near_system_text(cfg)
     n, colors = cfg.size, ", ".join(COLORS[: cfg.n_colors])

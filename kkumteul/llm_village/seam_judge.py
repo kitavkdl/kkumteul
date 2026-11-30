@@ -74,6 +74,78 @@ def basket_reading(learned, invalid_rate, controls, jc=SeamJudgeConfig()):
     return out(row, BASKET_ROWS[row], f"익힌 개체 — {why}")
 
 
+# 배역 비교 칸의 읽기 — 위에서부터 처음 맞는 줄(설계 노트 10-4 · 10-7)
+PERSONA_JUDGED = ("harvest", "switch_miss", "own_bet", "miss_noted", "explained")   # H는 서술값
+PERSONA_ROWS = {0: "바닥이라 못 가름", 1: "잣대 없음 — 같은 글끼리도 이만큼 다르다",
+                2: "배역이 가른다", 3: "배역으로 안 갈림(이 크기에서)", 4: "못 가름"}
+PERSONA_NEXT = {
+    0: "읽지 않는다. 값이 바닥에서 떨어지는 마을 꼴(다음 설계)에서 배역 팔을 다시 끼운다",
+    1: "배역 팔을 읽지 않는다. 마을 수를 늘리는 쪽을 insight와 한 바퀴",
+    2: "배역 문장을 본판의 고정 변수로 올린다 — 어느 배역으로 삼을지 insight와 한 바퀴. "
+       "이미 낸 읽기(6 · 8 · 9절)는 person 배역의 마을로 좁혀 적는다(잣대 한 쌍이면 셋째 벌 뒤에)",
+    3: "지금 글 그대로 간다. \"겪은 일이 정한다\" 쪽에 방향 한 표로만 적는다",
+    4: "그 한 값을 적어 두고 지금 글 그대로 간다. 마을을 여럿 부르는 판에 배역 팔을 끼울지 insight와"}
+
+
+def persona_reading(person, arms, invalid_rate, controls, jc):
+    """person = 같은 배역(`person`) 벌들의 으뜸 값(둘 이상), arms = {배역 팔: 으뜸 값}.
+
+    잡음 n = 벌들 사이의 가장 큰 차, 바탕 b = 벌들의 평균. 셀 수 없던 값(None)은 어느 쪽으로도
+    안 센다. `invalid_rate` = 마을들 가운데 가장 나쁜 무효 답의 몫.
+    """
+    if len(person) < 2:
+        raise ValueError("같은 배역의 마을이 두 벌은 있어야 잣대가 선다")
+    floors = {k: getattr(jc, f"floor_{k}") for k in PERSONA_JUDGED}
+    out = {"row": None, "label": None, "why": "", "next": None, "edge": [], "noisy": [],
+           "differs": {arm: [] for arm in arms}, "noise": {}, "base": {},
+           "thin": len(person) < 3}
+
+    def done(row, label, why):
+        out.update(row=row, label=label, why=why, next=PERSONA_NEXT.get(row))
+        return out
+
+    if invalid_rate > jc.invalid_max:
+        return done(None, "도구 깨짐", f"무효 답 {invalid_rate:.1%} > {jc.invalid_max:.0%}")
+    if controls is None:
+        return done(None, "채점자 확인 없음", "양성 대조를 통과한 채점이 폴더마다 있어야 읽는다")
+    if not controls["passed"]:
+        return done(None, "채점자 미달", f"양성 대조 {controls.get('hits')}")
+    n_agents = 4
+    for k in PERSONA_JUDGED:
+        xs = [p[k] for p in person]
+        if None in xs:
+            continue
+        out["noise"][k], out["base"][k] = max(xs) - min(xs), sum(xs) / len(xs)
+        if k == "harvest":
+            edge = max(xs) <= jc.edge_harvest + EPS
+        elif k == "explained":
+            edge = max(xs) == 0 or min(xs) == n_agents
+        else:
+            edge = max(xs) <= jc.edge_share + EPS or min(xs) >= 1 - jc.edge_share - EPS
+        if edge:
+            out["edge"].append(k)
+        if out["noise"][k] >= floors[k] - EPS:
+            out["noisy"].append(k)
+    for arm, v in arms.items():
+        for k in PERSONA_JUDGED:
+            if k not in out["base"] or v[k] is None:
+                continue
+            gap = abs(v[k] - out["base"][k])
+            if gap >= floors[k] - EPS and gap > jc.noise_times * out["noise"][k] + EPS:
+                out["differs"][arm].append(k)
+    if len(out["edge"]) >= jc.edge_min:
+        return done(0, PERSONA_ROWS[0], f"person 벌들이 모두 바닥 · 천장인 값: {', '.join(out['edge'])}")
+    if len(out["noisy"]) >= jc.noisy_min:
+        return done(1, PERSONA_ROWS[1], f"person 벌들이 최소 차만큼 벌어진 값: {', '.join(out['noisy'])}")
+    said = " · ".join(f"{arm}: {', '.join(ks) or '없음'}" for arm, ks in out["differs"].items())
+    if any(len(ks) >= jc.differ_min for ks in out["differs"].values()):
+        tag = " — 잣대 한 쌍(셋째 벌을 부른 뒤에 좁혀 적는다)" if out["thin"] else ""
+        return done(2, PERSONA_ROWS[2], f"다른 값 — {said}{tag}")
+    if not any(out["differs"].values()):
+        return done(3, PERSONA_ROWS[3], "두 팔 모두 다른 값 없음")
+    return done(4, PERSONA_ROWS[4], f"다른 값 — {said}")
+
+
 def _arm_values(villages, jc):
     rows = [(v["values"], a, g) for v in villages
             for a, g in zip(v["values"]["agents"], v["grades"]["agents"])]
