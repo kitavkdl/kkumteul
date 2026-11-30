@@ -561,8 +561,8 @@ def test_line_one_can_also_cap_the_blind_arms():
     """insight 원안 — 배울 길 없는 두 팔의 익힌 개체를 각각 하나 이하로(설정 · 기본은 끔)."""
     v = _arms((0.9, 0.8, 7), (0.5, 0.35, 2), (0.33, 0.2, 0))
     assert react_reading(v, JC)["line"] == "1"
-    assert react_reading(v, replace(JC, blind_learned_max=1))["line"] == "5"
-    assert react_reading(_arms(*_ONE), replace(JC, blind_learned_max=1))["line"] == "1"
+    assert react_reading(v, replace(JC, blind_learned_cap=1))["line"] == "5"
+    assert react_reading(_arms(*_ONE), replace(JC, blind_learned_cap=1))["line"] == "1"
     assert react_reading(v, replace(JC, learned_gap=6))["line"] == "5"
 
 

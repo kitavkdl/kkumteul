@@ -194,7 +194,7 @@ class ReactJudgeConfig:
     learned_align: float = 0.7   # 개체가 "익혔다" = 창의 맞춤 몫이 이 값 이상
     learned_share: float = 0.5   # 1번 줄: `react`에서 익힌 개체의 몫(여덟 가운데 넷)
     learned_gap: int = 3         # 1번 줄: `react`의 익힌 개체가 `yoked` · `none` 가운데 큰 쪽보다 이만큼 많다(15-14)
-    blind_learned_max: int | None = None   # 1번 줄: `yoked` · `none`의 익힌 개체가 각각 이 수 이하 — None이면 끈다(insight 원안은 1 · 15-14)
+    blind_learned_cap: int | None = None   # 1번 줄: `yoked` · `none`의 익힌 개체가 각각 이 수 이하 — None이면 끈다(insight 원안은 1 · 15-14)
     diff_big: float = 0.25       # 1번 줄의 꼬리표 "예측도 섬": 예측 차(짝 평균)의 하한 — 줄은 안 가른다(15-14)
     floor_margin: float = 0.2    # 그리고 `react`의 예측 적중이 흐름만 읽는 요령보다 이만큼 높다
     law_hit: float = 0.6         # 2번 줄: `react`의 예측 적중 하한

@@ -554,9 +554,9 @@ def _talk_tag(talk):
 
 def _stands(jc, learned, n, blind):
     """1번 줄의 조건 — `react`에서 익힌 개체가 넉넉하고, 배울 길 없는 두 팔(`blind` = 그 가운데 큰
-    쪽의 익힌 개체 수)보다 `learned_gap` 이상 많다. `blind_learned_max`를 두면 그 수 이하여야 한다."""
+    쪽의 익힌 개체 수)보다 `learned_gap` 이상 많다. `blind_learned_cap`을 두면 그 수 이하여야 한다."""
     return (learned >= math.ceil(jc.learned_share * n) and learned - blind >= jc.learned_gap
-            and (jc.blind_learned_max is None or blind <= jc.blind_learned_max))
+            and (jc.blind_learned_cap is None or blind <= jc.blind_learned_cap))
 
 
 def _body(v, jc, talk, learned, n):
