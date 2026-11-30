@@ -72,6 +72,8 @@ class Config:
     vision_fov: float = 2.094     # 시야각(rad), 120도
     vision_range: float = 16.0
     vision_noise: float = 0.0     # 시야 값에 더하는 잡음 표준편차(기본은 끔: 흐릿함은 낮은 해상도로 만든다)
+    energy_sense_noise: float = 0.0   # 제 에너지 감각 칸(에너지 ÷ e_repro, 0~2)에 더하는 잡음 표준편차. 기본은 끔(옛 동작).
+                                      # 끼니 한 번이 그 칸을 0.25 올린다. 감각만 흔들고 에너지는 안 건드린다. 임시 결정
     smell_length: float = 12.0    # 냄새가 줄어드는 거리 척도
     smell_gain: float = 0.25
     n_spare_in: int = 13          # 2~4단계 입력 자리: 호르몬 4, 듣기 4, 혈연 1, 이웃이 먹음 1, 흔적 3
@@ -412,7 +414,8 @@ class Config:
         if not (0.0 < self.child_frac < 1.0) or self.birth_cost < 0 or self.e_repro <= 0:
             raise ValueError("child_frac은 0과 1 사이, birth_cost는 0 이상, e_repro는 양수여야 한다")
         for name in ("basal_cost", "brain_cost", "synapse_cost", "brain_activity_cost", "thrust_cost",
-                     "turn_cost", "food_inflow", "food_energy", "e_start", "vision_noise"):
+                     "turn_cost", "food_inflow", "food_energy", "e_start", "vision_noise",
+                     "energy_sense_noise"):
             if getattr(self, name) < 0:
                 raise ValueError(f"{name}은 0 이상이어야 한다")
         if not (1 <= self.winter_len < self.season_period):
