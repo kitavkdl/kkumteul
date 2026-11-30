@@ -21,6 +21,10 @@
     고르는 v     맞은 스텝 앞 look(250)스텝에 공격 출력이 한 번이라도 0 위였던 v(대조 u도 같은 규칙).
     토막         되갚기 도구가 그 일화를 닫아 세는 토막(일화를 연 때부터 window스텝 뒤의 스냅숏) — 수를 그 json과 맞댄다.
 
+열 36개 중 뒤 넷(grp · kin · age_v · age_o)은 차례 10에서 덧붙였다 — 앞 32개의 값 · 순서는 그대로이고, 옛 npz(32열)도 읽는다.
+    grp = 손 규칙 도구(flee.py)가 준 v의 무리(없으면 −1) · kin = v–o 친족 분류(엔진 `_kin_class`와 같은 규칙) · age_v · age_o =
+    맞은 스텝 끝의 나이(엔진의 `s.age`).
+
 한계: 식별 감각이 없는 세계 · 칸은 무작위 배정이 아니다 · 자리 · 잠 · 출력은 스텝 끝 값 · 창 100스텝 하나 · 문턱은 손으로 정함.
 """
 from __future__ import annotations
@@ -44,9 +48,12 @@ RADII = (16.0, 32.0, 48.0)
 SEED = 20261132                     # 도구의 제 난수(대조 뽑기) — 세계 난수와 무관
 NEVER = -(1 << 60)
 K_IMP, K_BRAIN, K_CTRL = 0, 1, 2
-COLS = ("blk", "t0", "kind", "ekind", "has_c", "multi", "v", "o", "f16", "f32", "f48", "n16", "d0", "e_v", "e_o", "amt0",
-        "v_ch", "o_ch", "dead_v", "dead_o", "ret_b", "ret_i", "v_any", "fwd_n", "fwd_last", "fwd_amt", "o_other",
-        "meal_v", "meal_o", "d_end", "mv_v", "mv_o")
+COLS_OLD = ("blk", "t0", "kind", "ekind", "has_c", "multi", "v", "o", "f16", "f32", "f48", "n16", "d0", "e_v", "e_o", "amt0",
+            "v_ch", "o_ch", "dead_v", "dead_o", "ret_b", "ret_i", "v_any", "fwd_n", "fwd_last", "fwd_amt", "o_other",
+            "meal_v", "meal_o", "d_end", "mv_v", "mv_o")                      # r1까지의 줄 — 값 · 순서를 바꾸지 않는다
+COLS_NEW = ("grp", "kin", "age_v", "age_o")   # 뒤에 덧붙인 열: 무리(손 규칙 도구가 줌 · 없으면 -1) · v–o 친족 분류(0 남 · 1 o가 v의 부모 ·
+#                                               2 그 밖의 친족 · 모르면 -1) · 맞은 스텝 끝의 v · o 나이(모르면 nan)
+COLS = COLS_OLD + COLS_NEW
 C = {name: i for i, name in enumerate(COLS)}
 COUNTS = ("new", "clean", "awake", "quiet", "rows", "ctrl")
 RESP = ("맞섬", "v 죽음", "o 죽음", "v 떠남", "o 떠남", "참음")
@@ -70,13 +77,22 @@ def _tor(d, size: float):
 class Row:
     __slots__ = ("t0", "blk", "kind", "ekind", "has_c", "multi", "v", "o", "sv", "so", "xv", "yv", "xo", "yo", "f", "n16",
                  "d0", "e_v", "e_o", "amt0", "v_ch", "o_ch", "dead_v", "dead_o", "ret_b", "ret_i", "v_any", "fwd_n",
-                 "fwd_last", "fwd_amt", "o_other", "meal_v", "meal_o", "d_end", "mv_v", "mv_o")
+                 "fwd_last", "fwd_amt", "o_other", "meal_v", "meal_o", "d_end", "mv_v", "mv_o", "grp", "kin", "age_v", "age_o")
 
     def flat(self) -> list:
         return [self.blk, self.t0, self.kind, self.ekind, self.has_c, self.multi, self.v, self.o, *self.f, self.n16, self.d0,
                 self.e_v, self.e_o, self.amt0, self.v_ch, self.o_ch, self.dead_v, self.dead_o, self.ret_b, self.ret_i,
                 self.v_any, self.fwd_n, self.fwd_last, self.fwd_amt, self.o_other, self.meal_v, self.meal_o, self.d_end,
-                self.mv_v, self.mv_o]
+                self.mv_v, self.mv_o, self.grp, self.kin, self.age_v, self.age_o]
+
+
+def kin_class(parent, ids, i: int, j: int) -> int:
+    """i가 본 j의 친족 분류 — 엔진 `kernels._kin_class`와 같은 규칙(0 남 · 1 j가 i의 부모 · 2 그 밖의 친족)."""
+    if parent[i] == ids[j]:
+        return 1
+    if parent[j] == ids[i] or (parent[i] >= 0 and parent[i] == parent[j]):
+        return 2
+    return 0
 
 
 class Resp:
@@ -84,7 +100,9 @@ class Resp:
 
     def __init__(self, w: float, h: float, reach: float = 2.5, seg: int = 5000, n_seg: int = 6, burn: int = 3000,
                  every: int = 10, window: int = rt_.WINDOW, horizon: int | None = None, soon: int = rt_.SOON,
-                 span: int = SPAN, near: float = rt_.NEAR, look: int = LOOK, tries: int = TRIES, seed: int = SEED):
+                 span: int = SPAN, near: float = rt_.NEAR, look: int = LOOK, tries: int = TRIES, seed: int = SEED,
+                 group_of=None):
+        self.group_of = group_of                          # 개체 번호 → 무리(손 규칙 도구가 쥔다). 없으면 열 grp는 −1
         self.w, self.h, self.reach, self.near = float(w), float(h), float(reach), float(near)
         self.seg, self.n_seg, self.burn, self.every = int(seg), int(n_seg), int(burn), int(every)
         self.window, self.soon, self.span, self.look, self.tries = int(window), int(soon), int(span), int(look), int(tries)
@@ -247,6 +265,10 @@ class Resp:
         r.dead_v = r.dead_o = r.ret_b = -1
         r.ret_i = r.v_any = r.fwd_n = r.fwd_last = r.o_other = r.meal_v = r.meal_o = 0
         r.fwd_amt, r.d_end, r.mv_v, r.mv_o = 0.0, math.nan, math.nan, math.nan
+        r.grp = -1 if self.group_of is None else int(self.group_of(r.v))
+        parent, age = getattr(s, "parent", None), getattr(s, "age", None)
+        r.kin = -1 if parent is None else kin_class(parent, s.ids, r.sv, r.so)
+        r.age_v, r.age_o = (math.nan, math.nan) if age is None else (float(age[r.sv]), float(age[r.so]))
         self.open.append(r)
         self.as_v.setdefault(r.v, []).append(r)
         self.as_o.setdefault(r.o, []).append(r)
@@ -271,11 +293,14 @@ class Resp:
     def table(self) -> np.ndarray:
         return np.asarray(self.rows, dtype=np.float64).reshape(len(self.rows), len(COLS))
 
+    def arrays(self) -> dict:
+        return dict(table=self.table(), cols=np.array(COLS), counts=self.counts, count_cols=np.array(COUNTS),
+                    start=self.start if self.start is not None else -1, burn=self.burn, seg=self.seg,
+                    n_seg=self.n_seg, every=self.every, span=self.span, near=self.near, look=self.look,
+                    edges=np.asarray(self.edges, dtype=np.int64))
+
     def dump(self, path: Path) -> None:
-        np.savez_compressed(path, table=self.table(), cols=np.array(COLS), counts=self.counts, count_cols=np.array(COUNTS),
-                            start=self.start if self.start is not None else -1, burn=self.burn, seg=self.seg,
-                            n_seg=self.n_seg, every=self.every, span=self.span, near=self.near, look=self.look,
-                            edges=np.asarray(self.edges, dtype=np.int64))
+        np.savez_compressed(path, **self.arrays())
 
 
 def brain_of(hit: dict, ai: int) -> bool:
@@ -400,6 +425,49 @@ def sel_stats(tab: np.ndarray, resp: np.ndarray, n_seg: int, eks, dmg: float) ->
     return out
 
 
+def kin_age(tab: np.ndarray, n_seg: int) -> dict:
+    """곁 서술(판정 · 낱말 없음 — 차례 10의 곁 실행 r2가 읽는다): ① 충동만의 침 일화의 Δ(v 죽음)을 v 나이 사분위로 층을 맞춘 값과
+    안 맞춘 값으로(`sessions/develop/run7/pre_energy.py`가 에너지로 한 것과 같은 꼴 — 층마다 일화 수로 가중) ② 친족 몫(v–o 친족
+    분류 > 0 · 분류 1 · 2)의 일화 대 대조 짝 — 뇌가 고른 침 일화(주)와 충동만의 침 일화(충동의 침은 상대를 안 가린다). 줄이 없으면 빈 셈."""
+    col = lambda n: tab[:, C[n]]  # noqa: E731
+    kind, ekind, blk = col("kind"), col("ekind"), col("blk")
+    dead = classify(tab) == R_DEAD_V
+    out: dict = {}
+    ep, ct = kind == K_IMP, (kind == K_CTRL) & (ekind == K_IMP)
+    age = col("age_v")
+    both = (ep | ct) & np.isfinite(age)
+    if both.any():
+        q = np.quantile(age[both], [0.25, 0.5, 0.75])
+        lay = np.where(np.isfinite(age), np.digitize(age, q), -1)
+        mat, raw = [], []
+        for b in range(n_seg):
+            acc, wsum = 0.0, 0.0
+            for k in range(4):
+                me, mc = ep & (blk == b) & (lay == k), ct & (blk == b) & (lay == k)
+                if me.any() and mc.any():
+                    acc += me.sum() * (dead[me].mean() - dead[mc].mean())
+                    wsum += me.sum()
+            mat.append(acc / wsum if wsum else None)
+            e, c = ep & (blk == b), ct & (blk == b)
+            raw.append(float(dead[e].mean() - dead[c].mean()) if e.any() and c.any() else None)
+        out["age_q"] = [float(x) for x in q]
+        out["d_dead_matched"], out["d_dead_raw"] = _m(mat), _m(raw)
+    else:
+        out["age_q"], out["d_dead_matched"], out["d_dead_raw"] = None, {"n": 0}, {"n": 0}
+    kin = col("kin")
+    for name, ek in (("brain", K_BRAIN), ("imp", K_IMP)):
+        e, c = (kind == ek) & (kin >= 0), (kind == K_CTRL) & (ekind == ek) & (kin >= 0)
+        cell = {"n_ep": ps.msd([int((e & (blk == b)).sum()) for b in range(n_seg)]),
+                "n_ct": ps.msd([int((c & (blk == b)).sum()) for b in range(n_seg)])}
+        for tag, fn in (("any", lambda m: (kin[m] > 0).mean()), ("c1", lambda m: (kin[m] == 1).mean()),
+                        ("c2", lambda m: (kin[m] == 2).mean())):
+            cell[tag] = {"ep": ps.msd([float(fn(e & (blk == b))) if (e & (blk == b)).any() else None for b in range(n_seg)]),
+                         "ct": ps.msd([float(fn(c & (blk == b))) if (c & (blk == b)).any() else None for b in range(n_seg)]),
+                         "d": _m(_by_block(blk, n_seg, e, c, fn))}
+        out[name] = cell
+    return out
+
+
 def _stands(v: dict, n_seg: int, lo: float, sign: int = 1) -> bool:
     return v.get("n", 0) >= n_seg and bool(v.get("split")) and sign * v["mean"] >= lo
 
@@ -455,7 +523,7 @@ def analyze(npz_path: Path, ret_path: Path) -> dict:
     z = np.load(npz_path)
     ret = json.loads(Path(ret_path).read_text())
     tab, counts, n_seg = z["table"], z["counts"], int(z["n_seg"])
-    if list(z["cols"]) != list(COLS):
+    if list(z["cols"]) not in (list(COLS_OLD), list(COLS)):       # 옛 npz(r1 · 열 32)와 새 npz(열 36)를 다 읽는다
         raise ValueError(f"줄의 꼴이 다르다: {npz_path}")
     resp = classify(tab, float(z["near"]))
     if not ret.get("blocks"):
@@ -467,6 +535,7 @@ def analyze(npz_path: Path, ret_path: Path) -> dict:
            if (tab[:, C["kind"]] < K_CTRL).any() else None, "sel": {}}
     for name, eks, _ in SELS:
         out["sel"][name] = sel_stats(tab, resp, n_seg, eks, dmg)
+    out["kinage"] = kin_age(tab, n_seg) if tab.shape[1] == len(COLS) else None      # 옛 npz에는 친족 · 나이 열이 없다
     out["words"] = words(out["sel"]["imp"], n_seg)
     out["words_t"] = words(out["sel"]["imp"], n_seg, _stands_t)
     out["words_side"] = {f"{name}/F{fk}": words(out["sel"][name], n_seg, f_key=fk)
@@ -485,6 +554,13 @@ def _f(v: dict | None, nd: int = 4) -> str:
             s_ += f" · t {v['t']:+.2f} · 95% [{v['ci95'][0]:+.4f}, {v['ci95'][1]:+.4f}] · p {v['p']:.3f}"
         s_ += ")"
     return s_
+
+
+def _c(v: dict | None, nd: int = 3) -> str:
+    """평균 ± sd (양인 토막 수 / 토막 수) — 곁 서술용 짧은 꼴."""
+    if not v or v.get("mean") is None:
+        return "—"
+    return f"{v['mean']:+.{nd}f} ± {v.get('sd', 0.0):.{nd}f}" + (f"({v['pos']}/{v['n']} 양)" if "pos" in v else "")
 
 
 def _g(v: dict | None, nd: int = 3) -> str:
@@ -535,6 +611,15 @@ def print_world(d: dict, name: str, out=None) -> None:
                   f" {fl['span_median']:.0f}) · v가 잃은 에너지 {fl['lost']:.3f}", file=out)
         print("   맞은 스텝의 값(일화 / 대조 · 차): " + " · ".join(
             f"{k} {_x(b['ep'], 2)} / {_x(b['ct'], 2)} · {_f(b['d'], 2)}" for k, b in s["balance"].items()), file=out)
+    ka = d.get("kinage")
+    if ka:                                                # 곁 실행 r2의 서술(옛 npz에는 없다) — 판정 · 낱말 없음
+        q = ka["age_q"]
+        print(f"[곁 r2 · 나이] 충동만의 침 일화 Δ(v 죽음) 나이 사분위(금 {'/'.join(f'{x:.0f}' for x in q) if q else '—'})로 층을 맞춤 {_c(ka['d_dead_matched'])}"
+              f" · 안 맞춤 {_c(ka['d_dead_raw'])}", file=out)
+        for key, label in (("brain", "뇌가 고른 침"), ("imp", "충동만의 침")):
+            c = ka[key]
+            print(f"[곁 r2 · 친족] {label} 일화 대 대조 짝(토막당 {_g(c['n_ep'], 0)} / {_g(c['n_ct'], 0)}): 친족 몫 {_g(c['any']['ep'])} / {_g(c['any']['ct'])}"
+                  f" · 차 {_c(c['any']['d'])} · 분류 1 {_g(c['c1']['ep'])} / {_g(c['c1']['ct'])} · 분류 2 {_g(c['c2']['ep'])} / {_g(c['c2']['ct'])}", file=out)
     for tag, w in (("지금 잣대", d["words"]), ("고친 잣대 꼴", d["words_t"])):
         print(f"[낱말 · {tag}] 반응: {w['resp']} · 갈림: {w['split']}" + (f" · 덧: {' / '.join(w['notes'])}" if w["notes"] else ""),
               file=out)
