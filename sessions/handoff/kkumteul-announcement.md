@@ -26,7 +26,7 @@
 - `ls -l .claude/settings.local.json` — 사용자가 1번 `cp`를 넣었는지
 - `pgrep -af llm_village` · `tmux capture-pane -p -t =kkumteul: | tail -8` — 메인이 돌리는 유료 실행 · 메인이 멈춰 있지 않은지
 - `git -C .claude/worktrees/research status --short` — 안 올린 리서치 파일
-- 끝난 것: 기호 판 본판(Sonnet $10.90 · Haiku $0.67, 여섯 마을 모두 섬) · 천장 시험 $1.64 · 바구니 판 $7.24(Haiku 1개체만 익힘, "왜"는 0)
+- 끝난 것: **LLM 마을 본판 호출 승인** — 사용자 19:55 메인 창 직접 승인 · 기호 판 본판(Sonnet $10.90 · Haiku $0.67, 여섯 마을 모두 섬) · 천장 시험 $1.64 · 바구니 판 $7.24(Haiku 1개체만 익힘, "왜"는 0)
 - 끝난 것: CLAUDE.md 판정 기준 `2f59c84` · 교훈 `bf56198` · 리서치 raw `b6d54f0`~`0a770eb`(A8 · B3-9 · B5-6·7 · B6-12~14 · 때 맞춤 7절)
 
 ## 교훈 (상황 → 찾을 곳)  — 교훈 파일 `archive/kkumteul-announcement-history.md`
