@@ -110,6 +110,19 @@ def find_hits(ids, x, y, touch, atk_on, w: float, h: float, reach: float, hit_va
     return [(int(ids[a]), int(ids[b])) for a, b in zip(att[ok].tolist(), j[ok].tolist())]
 
 
+def attack_time_slots(idx0, ids0, alive, ids, deaths, present) -> tuple[np.ndarray, int]:
+    """공격 때 있던 개체의 칸. idx0 · ids0 = 스텝 앞에 산 개체의 칸과 번호, alive · ids = 스텝 끝의 배열, deaths = 이 스텝의 죽음 기록.
+    → (스텝 앞뒤로 같은 번호가 산 칸 + 이 스텝에 present 원인으로 죽었고 칸이 아직 빈 개체의 칸, 칸이 새 개체에게 넘어가 못 찾은 수).
+    이 스텝에 태어난 개체는 스텝 앞에 없었으므로 저절로 빠진다."""
+    idx0, ids0 = np.asarray(idx0), np.asarray(ids0)
+    same = np.asarray(ids)[idx0] == ids0
+    live = np.asarray(alive, bool)[idx0]
+    if not len(deaths):
+        return idx0[same & live], 0
+    was = np.isin(ids0, np.asarray(deaths["id"])[np.isin(np.asarray(deaths["cause"]), present)])
+    return idx0[same & (live | was)], int((was & ~same).sum())
+
+
 # ---------------------------------------------------------------- 셈
 def _empty_seg(deltas) -> dict:
     return {"snaps": 0, "pop": 0, "first": 0, "reunion": 0, "unknown_meet": 0,
@@ -461,32 +474,41 @@ def measure(world, burn: int | None = None, seg: int = 2000, n_seg: int = 6, eve
     world.drain_events()
     idx = np.flatnonzero(s.alive)
     tr.snapshot(start, s.ids[idx], s.x[idx], s.y[idx], s.asleep[idx] <= 0.0, count=False)
-    segs, found, engine = [], 0, 0
+    segs, found, engine, lost = [], 0, 0, 0
+    present = (int(k.DEATH_KILLED), int(k.DEATH_AGE))
     for i in range(burn + seg * n_seg):
         t = int(world.step_no)
         counting = i >= burn
         c0 = int(s.counters[k.C_ATTACKS]) if harm else 0
+        if harm:
+            idx0 = np.flatnonzero(s.alive)
+            ids0 = s.ids[idx0].copy()
         world.step()
-        b, _ = world.drain_events()
+        b, dd = world.drain_events()
         if len(b):
             lin.add(b["id"], b["parent"])
         idx = np.flatnonzero(s.alive)
         if harm:
             dc = int(s.counters[k.C_ATTACKS]) - c0
             if dc > 0:
-                ids = s.ids[idx]
-                on = np.asarray(s.act[idx, ACT_ATTACK]) > 0.0
+                # 공격 때 있던 개체로 되짚는다: 이 스텝에 태어난 개체는 빼고(출생은 공격 뒤다), 이 스텝에 맞아 죽었거나 늙어 죽은
+                # 개체는 넣는다(죽음도 공격 뒤다 — 칸이 새 개체에게 안 넘어갔으면 자리 · 출력 · 맞은 표시가 그대로 남아 있다).
+                # 굶어 죽은 개체는 공격 때 이미 에너지가 바닥이라 엔진도 건너뛴다
+                hidx, n_lost = attack_time_slots(idx0, ids0, s.alive, s.ids, dd, present)
+                ids = s.ids[hidx]
+                on = np.asarray(s.act[hidx, ACT_ATTACK]) > 0.0
                 if imp_p > 0.0:
-                    awake = np.flatnonzero(s.asleep[idx] <= 0.0)
+                    awake = np.flatnonzero(s.asleep[hidx] <= 0.0)
                     for q in awake.tolist():
                         if not on[q] and st._impulse_on(seed, t, int(ids[q]), imp_len, imp_p):
                             on[q] = True
-                hits = find_hits(ids, s.x[idx], s.y[idx], s.touch[idx], on, w, h, reach, float(k.TOUCH_HIT))
+                hits = find_hits(ids, s.x[hidx], s.y[hidx], s.touch[hidx], on, w, h, reach, float(k.TOUCH_HIT))
                 for a, v in hits:
                     tr.hit(t, a, v, count=counting)
                 if counting:
                     found += len(hits)
                     engine += dc
+                    lost += n_lost
         done = i + 1
         if done % every == 0:
             tr.snapshot(int(world.step_no), s.ids[idx], s.x[idx], s.y[idx], s.asleep[idx] <= 0.0, count=counting)
@@ -498,7 +520,7 @@ def measure(world, burn: int | None = None, seg: int = 2000, n_seg: int = 6, eve
                 print(f"토막 {len(segs)}/{n_seg}: 스텝 {world.step_no} · 개체 {sg['pop_mean']:.0f} · 만남 {sg['meets']}"
                       f" · {time.time() - t0:.0f}s", file=log, flush=True)
     return {"start_step": start, "end_step": int(world.step_no), "burn": burn, "seg": seg, "every": every,
-            "harm": harm, "hits_found": found, "hits_engine": engine,
+            "harm": harm, "hits_found": found, "hits_engine": engine, "dead_lost": lost,
             "hit_match": (found / engine if engine else None) if harm else None,
             "old_left": int(len(tr.old & tr.prev_alive)), "segments": segs, "individual": tr.individual_spread(),
             "t_total_s": time.time() - t0}
@@ -525,7 +547,8 @@ def print_summary(res: dict, sm: dict, vd: dict, out=None) -> None:
           f" → {vd['p44']}", file=out)
     print(f"[평생] " + " · ".join(f"{k_}: {_fmt(v, 3)}" for k_, v in sm["life"].items()), file=out)
     if res.get("harm"):
-        print(f"[해] 되짚기 비 {res['hit_match']} · 토막당 해 {_fmt(sm['hits'], 0)} · w_act " + " · ".join(
+        print(f"[해] 되짚기 비 {res['hit_match']}(엔진 {res['hits_engine']} · 되짚음 {res['hits_found']} · 칸이 넘어가 못 찾은 죽은 개체"
+              f" {res.get('dead_lost', 0)}) · 토막당 해 {_fmt(sm['hits'], 0)} · w_act " + " · ".join(
             f"{d}: {_fmt(v)}" for d, v in sm["w_act"].items()) + " · w_touch " + " · ".join(
             f"{d}: {_fmt(v)}" for d, v in sm["w_touch"].items()) + f" · ρ_act − c {_fmt(sm['rho_act_minus_c'])}"
             f" · ρ_act ÷ c {_fmt(sm['rho_act_over_c'], 2)} · ρ_act − w_touch {_fmt(sm['rho_act_minus_touch'])}", file=out)

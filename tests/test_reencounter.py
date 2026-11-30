@@ -134,7 +134,43 @@ def test_segment_counters_reset_but_history_stays():
     assert (a["first"], a["reunion"]) == (1, 0) and (b["first"], b["reunion"]) == (0, 1)
 
 
+def test_rho_is_reunions_over_meetings():
+    tr = _tr()
+    _snap(tr, 0, _apart(1, 2, 3), count=False)
+    tr.old = set()
+    for t in (10, 300, 600):                             # 첫 만남 하나 · 재회 둘
+        _snap(tr, t, _together(1, 2, rest=(3,)))
+        _snap(tr, t + 10, _apart(1, 2, 3))
+    sg = tr.close_segment()
+    assert (sg["first"], sg["reunion"]) == (1, 2)
+    assert re_.ratios(sg)["rho"] == pytest.approx(2 / 3)
+
+
 # ---------------------------------------------------------------- 낯섦
+def test_age_bin_upper_boundary_is_inclusive():
+    tr = _tr()
+    _snap(tr, 0, _apart(1, 2), count=False)
+    tr.old = set()
+    _snap(tr, 10, _together(1, 2), count=False)
+    _snap(tr, 1010, _together(1, 2))                     # 안 지 꼭 1,000 — 가운데 칸
+    _snap(tr, 1011, _together(1, 2))                     # 1,001 — 끝 칸
+    assert tr.close_segment()["age"] == {"lt100": 0, "100to1000": 2, "gt1000": 2}
+
+
+@pytest.mark.parametrize("last, n", [(10, 2), (9, 0)])
+def test_individual_spread_needs_ten_observations_in_each_of_three_blocks(last, n):
+    tr = _tr(block=100)
+    _snap(tr, 0, _apart(1, 2), count=False)
+    tr.old = set()
+    _snap(tr, 10, _together(1, 2), count=False)
+    t = 200
+    for n_obs in (10, 10, last):                         # 묶음 셋 — 마지막 묶음의 관측이 열이냐 아홉이냐
+        for q in range(10):
+            _snap(tr, t, _together(1, 2) if q < n_obs else _apart(1, 2))
+            t += 10
+    assert tr.individual_spread()["n"] == n
+
+
 def test_novelty_of_nearest_neighbour_and_age_bins():
     tr = _tr()
     _snap(tr, 0, _apart(1, 2, 3), count=False)
@@ -230,6 +266,7 @@ def test_w_delta_counts_pairs_still_near_among_pairs_both_alive():
     sg = tr.close_segment()
     assert sg["w"][100] == [1, 1]                        # 3-4는 분모에서 빠진다
     assert sg["w"][10] == [0, 0]                         # 스텝 190에는 곁 짝이 없었다
+    assert re_.ratios(sg)["w_big_over_c"] == pytest.approx(3.0)   # 가장 긴 Δ(100)의 w 1.0 ÷ c(곁 짝 1 / 가능한 짝 3)
 
 
 def test_w_delta_zero_when_pair_drifted_apart():
@@ -280,6 +317,16 @@ def test_dead_pairs_are_pruned_and_lifetime_faces_are_closed():
     assert re_.ratios(sg)["life"]["reface_share"] == pytest.approx(0.5)
 
 
+def test_a_face_met_three_times_is_one_reface():
+    tr = _tr(kappa_every=100)
+    _snap(tr, 0, _apart(1), count=False)
+    for t in (10, 300, 600):                             # 2-3: 첫 만남 뒤 재회 둘 — 다시 만난 얼굴은 하나다
+        _snap(tr, t, _together(2, 3, rest=(1,)))
+        _snap(tr, t + 10, _apart(1, 2, 3))
+    _snap(tr, 700, _apart(1, 3))                         # 2가 죽음
+    assert tr.close_segment()["life"] == {"n": 1, "faces": 1, "refaces": 1}
+
+
 def test_lifetime_of_individuals_alive_at_start_is_not_counted():
     tr = _tr()
     _snap(tr, 0, _apart(1, 2), count=False)
@@ -306,6 +353,20 @@ def test_find_hits_needs_mark_and_reach_and_attack():
     assert re_.find_hits(ids, x, y, np.array([0.0, 2.0]), np.array([False, False]), W, H, 2.5) == []     # 공격 안 함
     assert re_.find_hits(ids, np.array([10.0, 12.5]), y, np.array([0.0, 2.0]), np.array([True, False]), W, H, 2.5) == []
     assert re_.find_hits(ids, np.array([199.5, 1.0]), y, np.array([0.0, 2.0]), np.array([True, False]), W, H, 2.5) == [(1, 2)]
+
+
+def test_attack_time_slots_drop_newborns_and_keep_the_killed_and_the_old():
+    dt = np.dtype([("id", "<i8"), ("cause", "<i4")])
+    idx0 = np.array([0, 1, 2, 3, 4, 6])                  # 스텝 앞에 산 칸(5번 칸은 비어 있었다)
+    ids0 = np.array([10, 11, 12, 13, 14, 16])
+    # 스텝 끝: 11은 맞아 죽고(칸 그대로) · 12는 굶어 죽고 · 13은 늙어 죽고 · 14는 맞아 죽었는데 칸이 새 개체 20에게 넘어감 · 5번 칸에 새 개체 21
+    alive = np.array([True, False, False, False, True, True, True])
+    ids = np.array([10, 11, 12, 13, 20, 21, 16])
+    deaths = np.array([(11, 4), (12, 0), (13, 1), (14, 4)], dtype=dt)
+    slots, lost = re_.attack_time_slots(idx0, ids0, alive, ids, deaths, (4, 1))
+    assert slots.tolist() == [0, 1, 3, 6] and lost == 1  # 산 10 · 16 + 맞아 죽은 11 + 늙어 죽은 13. 새 개체 20 · 21과 굶은 12는 없다
+    slots, lost = re_.attack_time_slots(idx0, ids0, alive, ids, deaths[:0], (4, 1))
+    assert slots.tolist() == [0, 6] and lost == 0
 
 
 def test_w_act_and_touch_control():
@@ -358,6 +419,16 @@ def test_episode_rehit_and_retaliation_close_after_window():
     sg = tr.close_segment()
     assert sg["ep"] == {"n": 2, "rehit": 0, "retal": 1, "alive": 2, "alive_rehit": 0, "alive_retal": 1}
     assert not tr.eps and not tr.epq
+
+
+@pytest.mark.parametrize("again, rehit", [(50, 0), (110, 0), (111, 1)])
+def test_rehit_needs_more_than_the_gap_since_the_first_hit(again, rehit):
+    tr = _tr(episode=1000)
+    _snap(tr, 0, _apart(1, 2), count=False)
+    tr.hit(10, 1, 2)
+    tr.hit(again, 1, 2)                                  # 처음 친 때부터 100스텝까지는 같은 다툼
+    _snap(tr, 1010, _apart(1, 2))
+    assert tr.close_segment()["ep"]["rehit"] == rehit
 
 
 def test_hit_counts_only_when_counting_and_ignores_self():
@@ -451,6 +522,7 @@ def test_tool_does_not_perturb_the_world():
     assert a.step_no == b.step_no and a.state_hash() == b.state_hash()
     assert len(out["segments"]) == 3 and all(sg["snaps"] == 4 for sg in out["segments"])
     assert out["harm"] is False and out["hit_match"] is None
+    assert any((sg["kin_known"] or 0.0) > 0.0 for sg in out["segments"])   # 도구가 출생을 받아 계보를 쌓는다
     sm = re_.build_summary(out["segments"])
     re_.verdict(sm, 3, None)
     re_.print_summary(out, sm, re_.verdict(sm, 3, None), out=open("/dev/null", "w"))
@@ -468,3 +540,65 @@ def test_hit_reconstruction_matches_engine_counter_in_a_conflict_world():
     assert out["harm"] is True and out["hits_engine"] > 50
     assert 0.9 <= out["hit_match"] <= 1.1
     assert sum(sg["hits"] for sg in out["segments"]) == out["hits_found"]
+
+
+class _SaysPrey:
+    """설정의 prey_enabled만 켜진 것처럼 읽히는 세계 껍데기(세계는 그대로 돈다)."""
+
+    def __init__(self, world):
+        self.__dict__["_w"] = world
+
+    def __getattr__(self, name):
+        if name == "cfg":
+            cfg = self._w.cfg
+            return type("Cfg", (), {"__getattr__": lambda _, k: True if k == "prey_enabled" else getattr(cfg, k)})()
+        return getattr(self._w, name)
+
+
+def test_prey_world_is_not_read_as_a_harm_world():
+    """사냥감 세계의 맞은 표시는 사냥감의 반격이다 — 공격 설정이 켜져 있어도 해를 안 센다."""
+    a = _tiny(conflict_enabled=True)
+    a.s.bout[:, 8] = 2.0
+    a.run(50)
+    out = re_.measure(_SaysPrey(a), burn=10, seg=20, n_seg=1, every=10)
+    assert out["harm"] is False and out["hit_match"] is None and out["hits_found"] == 0
+
+
+def _impulse_world(length, p=0.2, bias=-5.0):
+    """해 세계(`n-w-…-meas-a`)의 꼴: 공격 물리 + 떨리는 손 + 규범은 계수기만. bias < 0이면 자발 공격이 거의 없다."""
+    w = _tiny(conflict_enabled=True, norm_measure=True, norm_impulse=p, norm_impulse_len=length)
+    w.s.bout[:, 8] = bias
+    w.run(200)
+    return w
+
+
+@pytest.mark.parametrize("length", [1, 5])
+def test_hit_reconstruction_follows_impulse_hits(length, monkeypatch):
+    """맞힘이 거의 다 떨리는 손(충동)에서 나오는 세계 — 도구가 충동 구간을 엔진과 같은 스텝 · 같은 번호로 되짚는가.
+    구간 길이 1은 스텝이 하나만 어긋나도 비가 무너지는 꼴이다."""
+    from kkumteul import stages as st
+    a, b = _impulse_world(length), _impulse_world(length)
+    out = re_.measure(a, burn=50, seg=100, n_seg=2, every=10)
+    b.run(250)
+    assert a.state_hash() == b.state_hash()
+    assert out["harm"] is True and out["hits_engine"] > 50
+    assert 0.97 <= out["hit_match"] <= 1.03              # 본 실행의 문턱(0.95~1.05)보다 좁게 — 죽은 개체 · 새 개체를 가린 뒤의 값
+    # 도구의 충동 조회를 끄면(자발 공격만 보면) 되짚기가 무너져야 한다 — 위의 비가 충동 길로 나온 값이라는 확인
+    c = _impulse_world(length)
+    monkeypatch.setattr(st, "_impulse_on", lambda *a_: False)
+    blind = re_.measure(c, burn=50, seg=100, n_seg=2, every=10)
+    assert blind["hits_engine"] == out["hits_engine"] and blind["hit_match"] < 0.5
+    # 스텝을 하나 밀어 조회해도 무너져야 한다(길이 1에서는 우연 수준, 5에서는 구간 경계만큼)
+    monkeypatch.undo()
+    real = st._impulse_on
+    d = _impulse_world(length)
+    monkeypatch.setattr(st, "_impulse_on", lambda seed, t, aid, L, p: real(seed, t + 1, aid, L, p))
+    shifted = re_.measure(d, burn=50, seg=100, n_seg=2, every=10)
+    assert shifted["hit_match"] < out["hit_match"] - (0.4 if length == 1 else 0.05)
+
+
+def test_hit_reconstruction_with_voluntary_and_impulse_attacks_mixed():
+    """자발 공격(뇌 출력)과 충동이 섞인 세계 — 실제 해 세계의 충동 세기(0.015 · 길이 5)."""
+    a = _impulse_world(5, p=0.015, bias=2.0)
+    out = re_.measure(a, burn=50, seg=100, n_seg=2, every=10)
+    assert out["hits_engine"] > 50 and 0.9 <= out["hit_match"] <= 1.1
