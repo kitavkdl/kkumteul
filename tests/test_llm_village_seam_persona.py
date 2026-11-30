@@ -232,7 +232,8 @@ def test_the_tool_reads_the_folders_and_refuses_a_folder_of_the_wrong_persona(tm
     for words in (*v["words"]["person"], v["words"]["none"], v["words"]["creature"]):
         assert set(words) == {"spont", "final"} and set(words["spont"]) == set(PERSONA_WORDS)
     assert set(v["extra"]["none"]) >= {"n_learned", "witness_x_bets", "moves", "said_share",
-                                       "order_noted", "H"}
+                                       "order_noted", "H", "stances_final"}
+    assert v["creature_h_followup"] is (v["six"]["creature"]["H"] >= 1)
     with pytest.raises(ValueError, match="배역"):
         persona_values(tmp_path, ["base", "again"], "creature", "none")
     _folder(tmp_path, "own", SeamConfig(persona="none"), SettlerFake())

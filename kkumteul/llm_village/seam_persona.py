@@ -13,7 +13,7 @@ from pathlib import Path
 
 from .config import PersonaJudgeConfig, SeamJudgeConfig
 from .run import _read
-from .seam_grade import CELLS, YES, is_world_tied
+from .seam_grade import CELLS, STANCES, YES, is_world_tied, stance_of
 from .seam_judge import is_learned, persona_reading
 from .seam_metrics import _bet_out, village_values
 
@@ -55,6 +55,9 @@ def _extra(log, grades, six):
                                for g in grades["agents"]),
             "cells_final": {c: sum(bool(g["final"]) and g["final"]["칸"] == c
                                    for g in grades["agents"]) for c in CELLS},
+            # 태도(단정 · 짐작 · 멈춤) — 끝 물음 답의 것(서술값, 10-3)
+            "stances_final": {t: sum(bool(g["final"]) and stance_of(g["final"]) == t
+                                     for g in grades["agents"]) for t in STANCES},
             "H": six["H"], "invalid_rate": v["invalid_rate"]}
 
 
@@ -95,6 +98,8 @@ def persona_values(out_dir, person, none, creature, jc=PersonaJudgeConfig()):
     return {"folders": names,
             "reading": persona_reading(six["person"], {k: six[k] for k in ("none", "creature")},
                                        worst, ctl, jc),
+            # creature에서 H에 든 개체가 나오면 글을 먼저 읽고 creature × none 하늘 한 마을(10-7 ⓓ)
+            "creature_h_followup": six["creature"]["H"] >= 1,
             "six": six, "extra": extra, "words": per(lambda log, _: _words(log)),
             "invalid_rate_worst": worst, "controls": ctl}
 
