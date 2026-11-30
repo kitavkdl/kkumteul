@@ -334,6 +334,13 @@ def main(argv=None):
                          "고른 빛이 빠진다(27절)")
     ap.add_argument("--paint-over", nargs="+", default=None, metavar="날:빛",
                     help="대조: 그날(1부터 센 날) 그 밭에는 무엇을 골랐든 이 빛(번호)이 든다(27절)")
+    ap.add_argument("--paint-lure", type=int, default=None, metavar="첫날",
+                    help="그날(1부터 센 날)부터 고르는 이에게만 미끼 줄이 보인다 — 관습과 다른 빛을 "
+                         "고르면 내일 거둔 것으로 친다(28절)")
+    ap.add_argument("--paint-lure-same", action="store_true", default=None,
+                    help="대조: 미끼의 빛을 그때까지 가장 자주 고른 빛으로 둔다(28절)")
+    ap.add_argument("--paint-vote", type=int, default=None, metavar="문턱",
+                    help="모두의 답에 '내일 고를 이' 칸 — 이 수 이상이 같은 이름이면 그 이가 고른다(28절)")
     ap.add_argument("--leak", nargs="+", default=None, metavar="날:개체",
                     help="그날(1부터 센 날) 아침 그 개체(0부터)의 어제 공책 문장 하나가 마을에 없는 "
                          "이름의 말로 들린다(25절)")
@@ -371,7 +378,13 @@ def main(argv=None):
                      else f"{a.paint_ban[0]}:{a.paint_ban[1] - 1}",
                      paint_over=had.get("paint_over", "") if a.paint_over is None
                      else ",".join(f"{int(x.split(':')[0]) - 1}:{int(x.split(':')[1])}"
-                                   for x in a.paint_over))
+                                   for x in a.paint_over),
+                     paint_lure=had.get("paint_lure", -1) if a.paint_lure is None
+                     else a.paint_lure - 1,
+                     paint_lure_same=had.get("paint_lure_same", False)
+                     if a.paint_lure_same is None else a.paint_lure_same,
+                     paint_vote=had.get("paint_vote", 0) if a.paint_vote is None
+                     else a.paint_vote)
     if a.backend == "anthropic":
         backend, kw = real_backend(ap, a)
     else:

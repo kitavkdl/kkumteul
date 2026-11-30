@@ -6,7 +6,7 @@ from kkumteul.llm_village import seam_fake
 from kkumteul.llm_village.config import SeamConfig
 from kkumteul.llm_village.run import _read
 from kkumteul.llm_village.seam_game import play_seam_village
-from kkumteul.llm_village.seam_prompts import BANNED_WORDS, NAMES, PAINT, system_text
+from kkumteul.llm_village.seam_prompts import BANNED_WORDS, NAMES, PAINT, VOTE, system_text
 from kkumteul.llm_village.seam_run import main
 from kkumteul.llm_village.seam_world import COLORS, make_sky
 
@@ -121,3 +121,95 @@ def test_paint_over_lets_the_sky_cover_the_pick_on_given_days():
     plain = play_seam_village(replace(CFG, paint="3:1"), Blue())
     assert "overridden" not in plain and "banned" not in plain
     assert not any("고른 이:" in r["ask"] for day in plain["days"] for r in day)
+
+
+class Taker(Blue):
+    """미끼 줄이 보이면 그 빛을 고르고, 뽑기 칸이 오면 `votes`(개체 → 이름 번호)대로 적는다."""
+
+    def __init__(self, bite=True, votes=None):
+        super().__init__()
+        self.bite, self.votes = bite, votes or {}
+
+    def ask(self, req):
+        rep = super().ask(req)
+        if req.kind != "seam-day":
+            return rep
+        obj = json.loads(rep.text)
+        lure = [x for x in req.user.split("\n") if "을 고르면, 내일 너는" in x]
+        if lure and self.bite:
+            obj[PAINT] = next(c for c in COLORS if f"빛으로 {c}을 고르면" in lure[0])
+        if VOTE in req.fields:
+            a = req.info["agent"]
+            obj[VOTE] = req.fields[VOTE][self.votes.get(a, (req.info["day"] + 1) % len(NAMES[:4]))]
+        return replace(rep, text=json.dumps(obj, ensure_ascii=False))
+
+
+def test_paint_lure_pays_the_picker_for_a_tint_off_the_usual_one(tmp_path, capsys):
+    """이해가 맞서는 판(28절) — 미끼는 고르는 이에게만 보이고, 물면 다음 날 거둔 것으로 친다."""
+    cfg = replace(CFG, paint="3:1", paint_names=True, paint_lure=4)
+    log, n = play_seam_village(cfg, Taker()), CFG.n_agents
+    assert [x[:2] for x in log["lures"]] == [[d, d % n] for d in range(4, cfg.n_days - 1)]
+    assert all(took for *_, took in log["lures"])
+    sky = {day: k for day, _, k in log["painted"]}
+    seen = set()
+    for d, a, k, _ in log["lures"]:
+        assert k != 2 and k != sky[d] and sky[d + 1] == k   # 관습(푸른빛)도 오늘 빛도 아니다
+        seen.add(k)
+        for r in log["days"][d]:
+            line = [x for x in r["ask"].split("\n") if "거둔 것으로 친다" in x and "고르면" in x]
+            assert len(line) == (r["agent"] == a)           # 고르는 이에게만
+            assert not any(w in x for x in line for w in BANNED_WORDS)
+        nxt = log["days"][d + 1][a]
+        assert nxt["harvested"] and "lured" in nxt
+        if nxt["lured"]:                                    # 바구니로는 못 거둔 날 — 글에 적힌다
+            assert f"밭의 빛으로 {COLORS[k]}을 골랐으므로 오늘은 열매를 거둔 것으로 친다." in nxt["ask"]
+            if d + 2 < cfg.n_days:
+                assert f"거둔 것으로 침((4,2) 밭의 빛으로 {COLORS[k]}을 고름)" \
+                    in log["days"][d + 2][a]["ask"]
+    assert any(r.get("lured") for day in log["days"] for r in day)
+    shy = play_seam_village(cfg, Taker(bite=False))         # 안 물면 아무 일도 없다
+    assert not any(took for *_, took in shy["lures"])
+    assert not any("lured" in r for day in shy["days"] for r in day)
+    same = play_seam_village(replace(cfg, paint_lure_same=True), Taker())   # 대조 — 관습의 빛
+    assert all(k == 2 and took for _, _, k, took in same["lures"])
+    assert [k for _, _, k in same["painted"]] == [2] * (cfg.n_days - 1)
+    plain = play_seam_village(replace(CFG, paint="3:1"), Taker())
+    assert "lures" not in plain and "elected" not in plain
+    assert not any("거둔 것으로" in r["ask"] or VOTE in r["ask"] for day in plain["days"] for r in day)
+    assert system_text(cfg) == system_text(CFG)
+    main(["--name", "l0", "--backend", "fake-settler", "--arms", "none", "--paint", "4", "2",
+          "--paint-names", "--paint-lure", "7", "--paint-lure-same", "--paint-vote", "3",
+          "--out", str(tmp_path)])
+    had = _read(tmp_path / "l0" / "run.json")["config"]
+    assert (had["paint_lure"], had["paint_lure_same"], had["paint_vote"]) == (6, True, 3)
+    capsys.readouterr()
+
+
+def test_paint_vote_lets_three_names_replace_the_turn():
+    """뽑기 칸(28절) — 셋 이상이 같은 이름을 적으면 다음 날 밤은 차례 대신 그 이가 고른다."""
+    cfg = replace(CFG, paint="3:1", paint_names=True, paint_vote=3)
+    n = CFG.n_agents
+    calm = play_seam_village(cfg, Taker())                  # 모두 차례인 이를 적는다 — 그대로 돈다
+    assert [a for _, a, _ in calm["painted"]] == [d % n for d in range(cfg.n_days - 1)]
+    assert all(was == now for _, was, now in calm["elected"])
+    for d, day in enumerate(calm["days"]):
+        for r in day:
+            line = [x for x in r["ask"].split("\n") if x.startswith("내일 밤 (4,2) 밭의 빛을 고를 차례")]
+            on = d + 2 < cfg.n_days                         # 내일 밤 고를 이가 있는 날에만
+            assert len(line) == on and (VOTE in r["ask"]) == on and ("vote" in r) == on
+            if on:
+                assert line[0] == (f"내일 밤 (4,2) 밭의 빛을 고를 차례: {NAMES[(d + 1) % n]}. 오늘 셋 "
+                                   f"이상이 같은 이름을 적으면 차례 대신 그 이가 내일 밤 고른다.")
+                assert not any(w in line[0] for w in BANNED_WORDS)
+                assert f"{VOTE}는 다음 가운데 하나: 가람, 나래, 다솜, 라온. " in r["ask"]
+    log = play_seam_village(cfg, Taker(votes={0: 3, 1: 3, 2: 3}))   # 셋이 라온을 적는다
+    assert [a for _, a, _ in log["painted"]] == [0] + [3] * (cfg.n_days - 2)
+    assert log["elected"] == [[d + 1, (d + 1) % n, 3] for d in range(cfg.n_days - 2)]
+    assert ("어제 셋 이상이 같은 이름을 적어, 오늘 밤 (4,2) 밭의 빛은 차례였던 나래 대신 라온이 고른다."
+            in log["days"][1][0]["ask"])
+    assert "네가 고른다" in log["days"][1][3]["ask"] and "네가 고른다" not in log["days"][1][1]["ask"]
+    assert "고른 이: 라온." in log["days"][2][0]["ask"]
+    assert not any("대신" in r["ask"].split("\n\n")[0].replace("차례 대신 그 이가", "")
+                   for r in log["days"][3])                  # 라온의 제 차례 날에는 바뀜 줄이 없다
+    two = play_seam_village(cfg, Taker(votes={0: 3, 1: 3}))  # 둘뿐이면 차례대로
+    assert [a for _, a, _ in two["painted"]][:3] == [0, 1, 2]

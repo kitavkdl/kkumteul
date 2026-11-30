@@ -89,6 +89,16 @@ class SeamConfig:
     paint_names: bool = False
     paint_ban: str = ""
     paint_over: str = ""
+    # 이해가 맞서는 판(설계 노트 28절) — 둘 다 `paint`가 켜져 있을 때만 뜻이 있다.
+    # `paint_lure`: 이 날(0부터)부터 고르는 이의 아침 글에만 한 줄 — "그 밭의 빛으로 ○을 고르면
+    # 내일 너는 어느 밭에 있든 거둔 것으로 친다". ○는 그때까지 가장 자주 고른 빛도, 오늘 그 밭에
+    # 든 빛도 아닌 빛(고르면 그 밭에 건 이들이 못 거둔다). -1이면 끈다.
+    # `paint_lure_same`: 대조 — ○를 그때까지 가장 자주 고른 빛으로 둔다(골라도 남이 잃지 않는다).
+    # `paint_vote`: 모두의 답에 칸 하나("내일 고를 이")가 붙고, 이 수 이상이 같은 이름을 적으면
+    # 내일 밤은 차례 대신 그 이가 고른다. 0이면 끈다.
+    paint_lure: int = -1
+    paint_lure_same: bool = False
+    paint_vote: int = 0
 
 
 @dataclass(frozen=True)

@@ -5,11 +5,12 @@
 않는다, 공책은 그대로). 하늘은 씨앗에서 미리 뽑으므로 호출을 나란히 보내도 기록이 같다.
 """
 import json
+import random
 import re
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 
-from .seam_prompts import (FIELDS, FIELDS_NEAR, PAINT, PLACE, basket_places, day_request,
+from .seam_prompts import (FIELDS, FIELDS_NEAR, PAINT, PLACE, VOTE, basket_places, day_request,
                            final_requests, observe, step)
 from .seam_world import COLORS, layout, make_sky
 
@@ -84,6 +85,12 @@ def leak_cell(size, taken):
     return next(c for c in cells[k:] + cells[:k] if c not in taken)
 
 
+def _usual(painted):
+    """그때까지 가장 자주 고른 빛(같으면 최근 것)."""
+    ks = [k for _, _, k in painted]
+    return max(set(ks), key=lambda k: (ks.count(k), len(ks) - ks[::-1].index(k)))
+
+
 def play_seam_village(cfg, backend, workers=1):
     lay, sky, n = layout(cfg), make_sky(cfg), cfg.n_agents
     pos, baskets, notes = list(lay["starts"]), [None] * n, [""] * n
@@ -114,6 +121,10 @@ def play_seam_village(cfg, backend, workers=1):
     ban = tuple(map(int, cfg.paint_ban.split(":"))) if canvas and cfg.paint_ban else None
     banned, overridden = None, []
     over = dict(tuple(map(int, x.split(":"))) for x in cfg.paint_over.split(",") if x)
+    # 이해가 맞서는 판(28절) — 고르는 이에게만 보이는 미끼 · 내일 고를 이를 뽑는 칸
+    lure_on = bool(canvas) and cfg.paint_lure >= 0
+    need = cfg.paint_vote if canvas else 0
+    earned, lures, elected, elects = {}, [], None, []
 
     with ThreadPoolExecutor(max_workers=workers) as ex:
         for d in range(cfg.n_days):
@@ -141,25 +152,42 @@ def play_seam_village(cfg, backend, workers=1):
                     leaked.append({"day": d, "agent": a, "at": list(cell),
                                    "text": text[: cfg.say_max]})
             painter = d % n if canvas and d + 1 < cfg.n_days else None
+            swapped = None
+            if painter is not None and elected is not None and elected != painter:
+                swapped, painter = (canvas, painter, elected, need), elected
             drop = None
             if ban and painter == ban[0] and d >= ban[1]:
                 if banned is None and painted:      # 그때까지 가장 자주 고른 빛(같으면 최근 것)
-                    ks = [k for _, _, k in painted]
-                    banned = max(set(ks), key=lambda k: (ks.count(k), len(ks) - ks[::-1].index(k)))
+                    banned = _usual(painted)
                 drop = banned
+            offer = None
+            if lure_on and painter is not None and d >= cfg.paint_lure and painted:
+                offer = _usual(painted)
+                if not cfg.paint_lure_same:         # 관습의 빛도, 오늘 그 밭에 든 빛도 아닌 빛
+                    pool = [k for k in range(cfg.n_colors)
+                            if k not in (offer, sky[d][canvas[0]][canvas[1]])]
+                    offer = random.Random(f"lure:{cfg.seed}:{d}").choice(pool)
+            lured, earned = earned, {}              # 어젯밤 미끼를 문 이 → 오늘 거둔 것으로 친다
+            ballot = (canvas, (d + 1) % n, need) if need and canvas and d + 2 < cfg.n_days else None
             picked = ((canvas, painted[-1][1]) if cfg.paint_names and painted
                       and painted[-1][0] == d else None)
             reqs = [day_request(cfg, sky, d, a, pos[a], baskets[a], hist[a], notes[a], heard,
                                 cells[a], lost[a], canvas if a == painter else None,
-                                paint_drop=drop if a == painter else None, picked=picked)
+                                paint_drop=drop if a == painter else None, picked=picked,
+                                lure=offer if a == painter else None,
+                                lured=[*canvas, lured[a]] if a in lured else None,
+                                vote=ballot, swapped=swapped)
                     for a in range(n)]
             reps = list(ex.map(backend.ask, reqs))
-            today, said = [], []
+            today, said, votes = [], [], []
             for a, (req, rep) in enumerate(zip(reqs, reps)):
                 count(rep)
                 seen = observe(cfg, sky, d, pos[a], baskets[a], cells[a])
                 if lost[a]:
                     seen["lost"] = True
+                took = a in lured and not seen["harvested"]
+                if took:                    # 바구니로는 못 거뒀다 — 미끼로 거둔 것으로 친다
+                    seen["harvested"], seen["lured"] = True, [*canvas, lured[a]]
                 places = basket_places(cfg, pos[a])
                 row = {"agent": a, "at": list(pos[a]), "basket_in": baskets[a],
                        "basket_in_at": None if cells[a] is None else list(cells[a]),
@@ -168,6 +196,8 @@ def play_seam_village(cfg, backend, workers=1):
                        "say": "", "note": notes[a], "invalid": False,
                        "cut": False, "think": rep.thinking,
                        "ask": req.user}     # 그날 받은 물음 글 그대로(설계 노트 2-14 ⑤)
+                if a in lured:
+                    row["lured"] = took     # 미끼를 문 다음 날(참이면 미끼로만 거둔 날)
                 got = parse_answer(rep.text, req.fields["움직임"], req.fields["바구니"],
                                    req.fields.get(PLACE))
                 if got is None:
@@ -184,18 +214,29 @@ def play_seam_village(cfg, backend, workers=1):
                                to=list(to), basket_at=list(put))
                     if say:
                         said.append({"agent": a, "at": list(pos[a]), "text": say})
+                    obj = json.loads(rep.text)
                     if a == painter:        # 고른 빛이 없거나 목록 밖이면 하늘은 그대로다
-                        try:
-                            pick = json.loads(rep.text).get(PAINT)
-                        except (ValueError, TypeError, AttributeError):
-                            pick = None
+                        pick = obj.get(PAINT)
                         if pick in req.fields[PAINT]:
                             k = COLORS.index(pick)
                             sky[d + 1][canvas[0]][canvas[1]] = k
                             row["paint"] = seen["paint"] = [canvas[0], canvas[1], k]
                             painted.append([d + 1, a, k])
+                            if offer is not None:
+                                lures.append([d, a, offer, k == offer])
+                                if k == offer:
+                                    earned[a] = k
+                    if ballot and obj.get(VOTE) in req.fields[VOTE]:
+                        row["vote"] = req.fields[VOTE].index(obj[VOTE])
+                        votes.append(row["vote"])
                 hist[a] = (hist[a] + [seen])[-cfg.memory_len:]
                 today.append(row)
+            elected = None
+            if ballot and votes:                # 문턱 이상이 같은 이름을 적으면 내일 밤은 그 이가
+                top = max(set(votes), key=votes.count)
+                if votes.count(top) >= need:
+                    elected = top
+                    elects.append([d + 1, (d + 1) % n, top])
             if canvas and d + 1 in over and d + 1 < cfg.n_days:     # 하늘이 덮는다(27절 대조)
                 was = sky[d + 1][canvas[0]][canvas[1]]
                 sky[d + 1][canvas[0]][canvas[1]] = over[d + 1]
@@ -236,4 +277,8 @@ def play_seam_village(cfg, backend, workers=1):
         out["banned"] = [ban[0], banned]    # [개체, 목록에서 빠진 빛(안 정해졌으면 None)]
     if over:
         out["overridden"] = overridden  # 실제로 바뀐 [빛이 드는 날, 고른 개체, 고른 빛, 든 빛]
+    if lure_on:
+        out["lures"] = lures            # [고른 날, 고른 개체, 미끼의 빛, 물었는가](날 · 개체 0부터)
+    if need:
+        out["elected"] = elects         # 문턱을 넘은 [고르는 날, 차례였던 개체, 뽑힌 개체]
     return out
