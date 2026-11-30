@@ -106,6 +106,9 @@ class SeamConfig:
     # `paint_ghost_who`: 대조 — 미르 대신 이 개체(0부터)의 이름을 적는다. -1이면 미르.
     paint_ghost: str = ""
     paint_ghost_who: int = -1
+    # 장부 판(설계 노트 30절): 이 날(0부터)부터 모두의 아침 글에 한 줄 — "어제까지 열매를 거둔 날 수 —
+    # 가람 5, 나래 9, …"(미끼로 거둔 것으로 친 날도 센다). -1이면 끈다.
+    paint_ledger: int = -1
 
 
 @dataclass(frozen=True)

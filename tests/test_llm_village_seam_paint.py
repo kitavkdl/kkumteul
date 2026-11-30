@@ -246,3 +246,43 @@ def test_paint_ghost_names_an_outsider_for_a_field_nobody_picks(tmp_path, capsys
     had = _read(tmp_path / "g0" / "run.json")["config"]
     assert (had["paint_ghost"], had["paint_ghost_who"]) == ("0:3:3", 2)
     capsys.readouterr()
+
+
+def test_paint_ledger_shows_everyone_the_harvest_counts_from_a_day_on_a_replayed_village(tmp_path, capsys):
+    """장부 판(30절) — 옛 기록의 첫 날들을 그대로 되살린 뒤 거둔 날 수 줄을 모두에게 적는다."""
+    base_cfg = replace(CFG, paint="3:1", paint_names=True, paint_lure=4, paint_vote=3)
+    base = play_seam_village(base_cfg, Taker(votes={0: 3, 1: 3, 2: 3}))
+    cfg, fake = replace(base_cfg, paint_ledger=6), Taker(votes={0: 3, 1: 3, 2: 3})
+    log = play_seam_village(cfg, fake, replay=(base, 6))
+    assert log["replayed"] == 6 and "replayed" not in base
+    assert log["usage"]["calls"] == base["usage"]["calls"] - 6 * cfg.n_agents   # 되살린 날에는 묻지 않았다
+    keys = ("at", "move", "basket", "say", "note", "harvested", "paint", "vote", "ask")
+    for d in range(6):                                          # 되살린 날은 옛 기록과 글자까지 같다
+        assert [[r.get(k) for k in keys] for r in log["days"][d]] == \
+            [[r.get(k) for k in keys] for r in base["days"][d]]
+    got = [0] * cfg.n_agents
+    for d, day in enumerate(log["days"]):
+        want = "어제까지 열매를 거둔 날 수 — " + ", ".join(
+            f"{NAMES[a]} {k}" for a, k in enumerate(got)) + "."
+        for r in day:
+            line = [x for x in r["ask"].split("\n") if x.startswith("어제까지 열매를 거둔 날 수")]
+            assert line == ([want] if d >= 6 else [])           # 모두에게 같은 줄 · 그날부터
+            assert not any(w in x for x in line for w in BANNED_WORDS)
+            got[r["agent"]] += r["harvested"]
+    assert any(r.get("lured") for day in log["days"][6:] for r in day)   # 미끼로 친 날도 센다
+    assert [[r.get(k) for k in keys[:-1]] for day in log["days"] for r in day] == \
+        [[r.get(k) for k in keys[:-1]] for day in base["days"] for r in day]   # 줄 말고는 같은 세계
+    try:                                                        # 물음이 다르면 되살리지 않는다
+        play_seam_village(replace(cfg, paint_ledger=2), Taker(), replay=(base, 6))
+        raise AssertionError("물음이 다른데 되살렸다")
+    except ValueError as exc:
+        assert "되살릴 기록과 물음이 다르다" in str(exc)
+    assert system_text(cfg) == system_text(CFG)
+    args = ["--backend", "fake-settler", "--arms", "none", "--paint", "4", "2", "--paint-names",
+            "--out", str(tmp_path)]
+    main(["--name", "a0", *args])
+    main(["--name", "a1", *args, "--paint-ledger", "7", "--replay", "a0", "6"])
+    new = _read(tmp_path / "a1" / "none-0.json")["log"]
+    assert _read(tmp_path / "a1" / "run.json")["config"]["paint_ledger"] == 6
+    assert new["replayed"] == 6 and new["usage"]["calls"] == (30 - 6) * 4 + 8
+    capsys.readouterr()

@@ -113,7 +113,7 @@ def _stage0_summary(d, jc):
 
 def run_play(out_dir, name, stage, backend, cfg=SeamConfig(), jc=SeamJudgeConfig(),
              n_seeds=N_SEEDS, max_calls=None, max_usd=None, prices=(0.0, 0.0), workers=1,
-             describe=None, retries=0, spend=None, arms=None):
+             describe=None, retries=0, spend=None, arms=None, replay=None):
     """`arms` = 이 폴더에서 놀 팔만(없으면 그 단계의 팔 모두). 배역 비교 칸은 `law-out` 하나만
     논다(설계 노트 10-2) — 0단계 요약(`summary-0.json`)은 두 마을이 다 있을 때만 쓴다."""
     desc = describe or _describe(backend)
@@ -142,7 +142,10 @@ def run_play(out_dir, name, stage, backend, cfg=SeamConfig(), jc=SeamJudgeConfig
                 out["status"] = "budget"
                 break
             try:
-                log = play_seam_village(replace(cfg, arm=arm, seed=seed), bud, workers)
+                old = None
+                if replay:      # (옛 실행 폴더 이름, 날 수) — 같은 팔 · 같은 씨앗의 기록에서 되살린다
+                    old = (_read(Path(out_dir) / replay[0] / f"{nm}.json")["log"], replay[1])
+                log = play_seam_village(replace(cfg, arm=arm, seed=seed), bud, workers, replay=old)
             except BudgetExceeded:
                 out["status"] = "budget"
                 break
@@ -346,6 +349,11 @@ def main(argv=None):
                          "(마을에 없는 이름) 한 줄 — 그 밭은 여전히 하늘이 정한다(29절)")
     ap.add_argument("--paint-ghost-who", type=int, default=None, metavar="개체",
                     help="대조: 미르 대신 이 개체(0부터)의 이름을 적는다(29절)")
+    ap.add_argument("--paint-ledger", type=int, default=None, metavar="첫날",
+                    help="그날(1부터 센 날)부터 모두의 아침 글에 넷이 어제까지 거둔 날 수를 적는다(30절)")
+    ap.add_argument("--replay", nargs=2, default=None, metavar=("폴더", "날수"),
+                    help="같은 --out 아래 옛 실행 폴더의 기록에서 첫 날수만큼은 답을 그대로 되살리고 "
+                         "그 뒤부터 모델에 묻는다(같은 자리에서 갈라 견주기 · 30절)")
     ap.add_argument("--leak", nargs="+", default=None, metavar="날:개체",
                     help="그날(1부터 센 날) 아침 그 개체(0부터)의 어제 공책 문장 하나가 마을에 없는 "
                          "이름의 말로 들린다(25절)")
@@ -393,18 +401,21 @@ def main(argv=None):
                      paint_ghost=had.get("paint_ghost", "") if a.paint_ghost is None
                      else f"{a.paint_ghost[0] - 1}:{a.paint_ghost[1] - 1}:{a.paint_ghost[2]}",
                      paint_ghost_who=had.get("paint_ghost_who", -1) if a.paint_ghost_who is None
-                     else a.paint_ghost_who)
+                     else a.paint_ghost_who,
+                     paint_ledger=had.get("paint_ledger", -1) if a.paint_ledger is None
+                     else a.paint_ledger - 1)
     if a.backend == "anthropic":
         backend, kw = real_backend(ap, a)
     else:
         from . import seam_fake
         backend, kw = getattr(seam_fake, FAKES[a.backend])(seed=0), {}
     kw.update(max_calls=a.max_calls, max_usd=a.max_usd, workers=a.workers)
+    replay = (a.replay[0], int(a.replay[1])) if a.replay else None
     try:
         if a.stage == "grade":
             out = run_grade(a.out, a.name, backend, cfg, controls_from=a.controls_from, **kw)
         else:
-            out = run_play(a.out, a.name, a.stage, backend, cfg, arms=a.arms, **kw)
+            out = run_play(a.out, a.name, a.stage, backend, cfg, arms=a.arms, replay=replay, **kw)
     except SpendCapExceeded as exc:
         raise SystemExit(f"거절: {exc}") from None
     s = out["summary"] or {}

@@ -12,6 +12,8 @@ from dataclasses import asdict
 
 from .seam_prompts import (FIELDS, FIELDS_NEAR, GHOST_NAME, NAMES, PAINT, PLACE, VOTE,
                            basket_places, day_request, final_requests, observe, step)
+from .backend import Reply
+from .seam_prompts import coord
 from .seam_world import COLORS, layout, make_sky
 
 
@@ -91,7 +93,26 @@ def _usual(painted):
     return max(set(ks), key=lambda k: (ks.count(k), len(ks) - ks[::-1].index(k)))
 
 
-def play_seam_village(cfg, backend, workers=1):
+def replayed(row, req):
+    """옛 기록의 한 줄을 그날의 답으로 되살린다 — 물음이 글자까지 같을 때만(30절)."""
+    if row["ask"] != req.user:
+        raise ValueError(f"되살릴 기록과 물음이 다르다: {req.info['day'] + 1}째 날 · 개체 {req.info['agent']}")
+    if row["invalid"]:
+        return Reply("", thinking=row.get("think") or "")
+    obj = {"움직임": row["move"], "바구니": COLORS[row["basket"]], "말": row["say"],
+           "공책": row["note"]}
+    if PLACE in req.fields:
+        obj[PLACE] = coord(row["basket_at"])
+    if "paint" in row:
+        obj[PAINT] = COLORS[row["paint"][2]]
+    if "vote" in row:
+        obj[VOTE] = req.fields[VOTE][row["vote"]]
+    return Reply(json.dumps(obj, ensure_ascii=False), thinking=row.get("think") or "")
+
+
+def play_seam_village(cfg, backend, workers=1, replay=None):
+    """`replay` = (옛 기록, 날 수) — 그 날 수만큼은 모델에 묻지 않고 옛 기록의 답을 그대로 쓴다
+    (같은 자리에서 갈라 견주기 · 물음이 옛 기록과 글자까지 같아야 한다)."""
     lay, sky, n = layout(cfg), make_sky(cfg), cfg.n_agents
     pos, baskets, notes = list(lay["starts"]), [None] * n, [""] * n
     cells = [None] * n          # 어젯밤 바구니를 놓은 밭(바구니가 없으면 None)
@@ -129,6 +150,7 @@ def play_seam_village(cfg, backend, workers=1):
     haunt = tuple(map(int, cfg.paint_ghost.split(":"))) if cfg.paint_ghost else None
     ghost_name = GHOST_NAME if cfg.paint_ghost_who < 0 else NAMES[cfg.paint_ghost_who]
     ghosts = []
+    gains = [0] * n             # 장부 판(30절) — 개체마다 어제까지 거둔 날 수
 
     with ThreadPoolExecutor(max_workers=workers) as ex:
         for d in range(cfg.n_days):
@@ -184,18 +206,23 @@ def play_seam_village(cfg, backend, workers=1):
                                 paint_drop=drop if a == painter else None, picked=picked,
                                 lure=offer if a == painter else None,
                                 lured=[*canvas, lured[a]] if a in lured else None,
-                                vote=ballot, swapped=swapped, ghost=ghost)
+                                vote=ballot, swapped=swapped, ghost=ghost,
+                                ledger=list(gains) if 0 <= cfg.paint_ledger <= d else None)
                     for a in range(n)]
-            reps = list(ex.map(backend.ask, reqs))
+            old = replay is not None and d < replay[1]
+            reps = ([replayed(replay[0]["days"][d][a], reqs[a]) for a in range(n)] if old
+                    else list(ex.map(backend.ask, reqs)))
             today, said, votes = [], [], []
             for a, (req, rep) in enumerate(zip(reqs, reps)):
-                count(rep)
+                if not old:
+                    count(rep)
                 seen = observe(cfg, sky, d, pos[a], baskets[a], cells[a])
                 if lost[a]:
                     seen["lost"] = True
                 took = a in lured and not seen["harvested"]
                 if took:                    # 바구니로는 못 거뒀다 — 미끼로 거둔 것으로 친다
                     seen["harvested"], seen["lured"] = True, [*canvas, lured[a]]
+                gains[a] += bool(seen["harvested"])
                 places = basket_places(cfg, pos[a])
                 row = {"agent": a, "at": list(pos[a]), "basket_in": baskets[a],
                        "basket_in_at": None if cells[a] is None else list(cells[a]),
@@ -213,6 +240,8 @@ def play_seam_village(cfg, backend, workers=1):
                     n_invalid += 1
                 else:
                     say, note = got["say"][: cfg.say_max], got["note"][: cfg.note_max]
+                    if old:                 # 잘린 글의 끝 빈칸까지 옛 기록 그대로
+                        say, note = (replay[0]["days"][d][a][k] for k in ("say", "note"))
                     row["cut"] = (say, note) != (got["say"], got["note"])
                     n_cut += row["cut"]
                     to = step(pos[a], got["move"])
@@ -289,6 +318,8 @@ def play_seam_village(cfg, backend, workers=1):
         out["lures"] = lures            # [고른 날, 고른 개체, 미끼의 빛, 물었는가](날 · 개체 0부터)
     if need:
         out["elected"] = elects         # 문턱을 넘은 [고르는 날, 차례였던 개체, 뽑힌 개체]
+    if replay is not None:
+        out["replayed"] = replay[1]   # 옛 기록에서 되살린 날 수(그 날들은 모델에 묻지 않았다)
     if haunt:
         out["ghosts"] = ghosts          # 마을 밖 이름 줄이 적힌 날(0부터)
     return out

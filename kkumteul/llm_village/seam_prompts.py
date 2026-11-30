@@ -185,7 +185,8 @@ def observe(cfg, sky, day, at, basket, basket_at=None):
 
 def day_request(cfg, sky, day, agent, at, basket, history, note, heard, basket_at=None,
                 lost=False, paint=None, paint_drop=None, picked=None,
-                lure=None, lured=None, vote=None, swapped=None, ghost=None):
+                lure=None, lured=None, vote=None, swapped=None, ghost=None,
+                ledger=None):
     """`lure`(빛 번호) · `lured`([줄, 칸, 빛]) · `vote`((밭, 내일 차례, 문턱)) ·
     `swapped`((밭, 차례였던 이, 뽑힌 이, 문턱))는 이해가 맞서는 판(28절)의 줄이다."""
     today = observe(cfg, sky, day, at, basket, basket_at)
@@ -222,6 +223,9 @@ def day_request(cfg, sky, day, agent, at, basket, history, note, heard, basket_a
                                      f"{NAMES[picked[1]]}.")
     if ghost is not None:                   # 마을 밖 이름(29절) — (밭, 적을 이름)
         who += f"\n어제 {coord(ghost[0])} 밭의 오늘 하늘빛을 고른 이: {ghost[1]}."
+    if ledger is not None:                  # 장부 판(30절) — 개체마다 어제까지 거둔 날 수
+        who += ("\n어제까지 열매를 거둔 날 수 — "
+                + ", ".join(f"{NAMES[a]} {k}" for a, k in enumerate(ledger)) + ".")
     # 이해가 맞서는 판(28절) — 고르는 이에게만 보이는 미끼 줄 · 모두에게 보이는 뽑기 줄
     if paint is not None and lure is not None:
         turn += (f" 오늘 밤 그 밭의 빛으로 {COLORS[lure]}을 고르면, 내일 너는 어느 밭에 있든 "
