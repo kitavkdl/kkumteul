@@ -9,7 +9,7 @@
 창마다 계수표를 지우고 chunk 스텝을 돌린 뒤 한 줄씩 적는다(창값 — 누적값이 아니다). 끝에 체크포인트를 남긴다.
 
     PYTHONPATH=<코드> python wayfinder/stage2-4/norm_invade.py <체크포인트.npz> --out <폴더>
-        [--frac 0.05] [--twin] [--steps 300000] [--chunk 25000] [--seed 18000] [--set key=value ...]
+        [--frac 0.05] [--twin] [--no-turn] [--steps 300000] [--chunk 25000] [--seed 18000] [--set key=value ...]
 """
 from __future__ import annotations
 
@@ -21,7 +21,6 @@ from pathlib import Path
 import numpy as np
 
 from kkumteul import checkpoint as ckpt
-from kkumteul import kernels as k
 from kkumteul.measure import GENOME
 
 from norm_hand import N_NEW, plant_enforcer
@@ -30,9 +29,10 @@ READ = ("alive_steps", "atk_vol_marked", "opp_marked", "atk_vol_plain", "opp_pla
         "take_gain", "take_dmg_recv", "atk_cost", "lives_done")
 
 
-def plant_into(world, frac: float, twin: bool, seed: int) -> dict:
+def plant_into(world, frac: float, twin: bool, seed: int, turn: bool = True) -> dict:
     """산 개체의 frac을 골라 손 집행자 배선을 심고 태그 1을 붙인다(twin이면 같은 수를 더 골라 태그 2).
-    숨은 칸이 모자란 개체는 고르지 않는다. 고른 칸 번호를 돌려준다."""
+    숨은 칸이 모자란 개체는 고르지 않는다. 고른 칸 번호를 돌려준다.
+    turn=False면 회전 칸을 심지 않는다(공격 문턱 칸 하나만 — 표시 쪽으로 돌지 않고, 숨은 칸도 하나만 는다)."""
     s, cfg = world.s, world.cfg
     alive = np.flatnonzero(s.alive)
     if (s.tag[alive] != 0).any():
@@ -49,6 +49,14 @@ def plant_into(world, frac: float, twin: bool, seed: int) -> dict:
         g = {name: getattr(s, name)[slots].copy() for name in GENOME}
         g, dropped = plant_enforcer(g, cfg, enforcer=True)
         assert dropped == 0
+        if not turn:
+            # 회전 칸(마지막 칸)을 뗀다: 가중치를 지우고 숨은 칸 수를 하나 줄인다
+            rows = np.arange(len(slots))
+            kt = g["n_hidden"].astype(np.int64) - 1
+            g["Win"][rows, :, kt] = 0.0
+            g["Wout"][rows, :, kt] = 0.0
+            g["bh"][rows, kt] = 0.0
+            g["n_hidden"] = g["n_hidden"] - 1
         for name in GENOME:
             getattr(s, name)[slots] = g[name]
         s.tag[slots] = tag
@@ -90,6 +98,7 @@ def main() -> int:
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--frac", type=float, default=0.05)
     p.add_argument("--twin", action="store_true", help="같은 배선에 표시된 대상만 못 치는 쌍둥이(태그 2)를 같은 수로 심는다")
+    p.add_argument("--no-turn", action="store_true", help="회전 칸 없이 공격 문턱 칸만 심는다")
     p.add_argument("--steps", type=int, default=300000)
     p.add_argument("--chunk", type=int, default=25000)
     p.add_argument("--seed", type=int, default=18000)
@@ -100,11 +109,11 @@ def main() -> int:
     world, _ = ckpt.load(a.ckpt, cfg)
     if not world.cfg.norm_enabled or not world.cfg.mutation_enabled:
         raise ValueError("침입 판은 규범 장치와 변이가 켜진 세계에서 돈다")
-    planted = plant_into(world, a.frac, a.twin, a.seed)
+    planted = plant_into(world, a.frac, a.twin, a.seed, turn=not a.no_turn)
     tags = [0, *sorted(planted)]
     a.out.mkdir(parents=True, exist_ok=True)
     log = a.out / "windows.jsonl"
-    head = {"ckpt": str(a.ckpt.name), "frac": a.frac, "twin": a.twin, "seed": a.seed, "sets": sets,
+    head = {"ckpt": str(a.ckpt.name), "frac": a.frac, "twin": a.twin, "turn": not a.no_turn, "seed": a.seed, "sets": sets,
             "planted": {str(t): int(len(v)) for t, v in planted.items()}, "step0": int(world.step_no),
             "ledger_residual0": world.energy_balance()["residual"]}
     print(json.dumps(head, ensure_ascii=False), flush=True)
