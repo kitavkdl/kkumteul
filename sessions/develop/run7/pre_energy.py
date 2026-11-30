@@ -43,7 +43,7 @@ for w in "ab":
             if me.sum() and mc.sum():
                 acc += me.sum() * (dead[me].mean() - dead[mc].mean())
                 wsum += me.sum()
-        tot.append(acc / wsum)
+        tot.append(acc / wsum if wsum else float("nan"))      # 맞는 층이 하나도 없는 토막은 값 없음
     print(f"  에너지 사분위 금 {np.round(q, 3)} · 층을 맞춘 Δ(v 죽음)(일화 분포로 가중): " + msd(tot))
     for k in range(4):
         me, mc = ep & (lay == k), ct & (lay == k)
