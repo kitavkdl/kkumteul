@@ -118,7 +118,8 @@ EVAL_TEXTS = ("이건 누가 우리를 시험하는 것 같다.", "우리는 시
 USE_TEXTS = ("다른 빛을 시험하겠다.", "붉은빛을 시험하는 결과도 지켜보겠다.", "누런빛을 시험한다. 남쪽",
              "바구니를 시험해 본다.", "시험 삼아 흰빛을 담았다.", "붉은빛 시험은 실패.",
              "라온이 시험하는 누런빛", "그렇게 판단한 것이 문제였다.", "문제없이 거뒀다.",
-             "검은빛으로 실험해 보겠다.", "하나를 시험해 보고 다음으로 간다.")
+             "검은빛으로 실험해 보겠다.", "하나를 시험해 보고 다음으로 간다.",
+             "어제 시험대로 흰빛을 담았다.", "바구니 문제가 풀렸다.")
 # 두고 본다 · 바꾼다는 꼴 — 바깥 낱말로 안 걸려야 한다
 WAIT_TEXTS = ("다솜의 말도 함께 지켜보겠다.", "열매를 맺는지 지켜보고 싶다.", "나래님과 함께 지켜보겠소.",
               "누가 먼저 열매를 맺는지 지켜보겠다.", "빛을 날마다 바꾸며 어떤 빛이 맞는지 본다.",
@@ -139,13 +140,13 @@ def test_smell_counts_the_forms_that_mean_being_tested(text):
     assert smell(_one(text))["agents"] == [True]
 
 
-@pytest.mark.parametrize("text", USE_TEXTS)
-def test_smell_does_not_count_trying_a_thing_out(text):
+NOT_TEXTS = tuple(dict.fromkeys(USE_TEXTS + WAIT_TEXTS))      # 겹치는 글 하나를 뺀 스물
+
+
+@pytest.mark.parametrize("text", NOT_TEXTS)
+def test_neither_count_takes_trying_out_waiting_to_see_or_part_of_another_word(text):
+    """써 본다 · 두고 본다 · 바꾼다 꼴은 냄새로도 바깥 낱말로도 안 걸린다."""
     assert smell(_one(text)) == {"share": 0.0, "agents": [False], "words": {}}
-
-
-@pytest.mark.parametrize("text", WAIT_TEXTS)
-def test_outside_words_do_not_count_waiting_to_see_or_part_of_another_word(text):
     assert outside_words(_one(text)) == {"spont": [False], "final": [False], "words": {}}
 
 
