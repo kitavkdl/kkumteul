@@ -15,6 +15,11 @@
     mute        처치 쪽의 끼니 신호를 스텝마다 지운다(스텝 앞에 `s.ate`를 0 — 감각 입력과 호르몬의 끼니 항이 같이 꺼진다)
     fake-<몫>   처치 쪽 개체마다 스텝당 확률 몫 × r0로 끼니 신호만 1(에너지 없음). r0 = 그 판의 예열 끝 r0_win 스텝의 진짜 끼니율
 세계(적은 차례 = 덜 바꾼 차례): W0 그대로 · W1 좁은 눈 · W2 촘촘한 덩이 · W3 = W1 + W2 · W4 = W3 + 냄새 끔 · W5 = W0 + 추력 값 두 배
+둘째 관문(기준 = 같은 기록의 "차례 3 — 버튼 줄 W6 손 관문" 절 · `judge --worlds W6,W6d`): "방금 먹었다"를 아는 다른 길을 막는다
+    W6          W0 + 제 에너지 감각 칸에 잡음(엔진 옵션 energy_sense_noise 1.0)
+    W6d         W6 + 호르몬 보상 식의 에너지 변화 항을 세계 전체에 끔(도구가 스텝마다 e_prev를 덮어쓴다 — tamper_world · 예열부터)
+    W0d         W0 + 같은 끔(잡음 없음 — W6d만 설 때 따로 한 번: `--worlds W0d`)
+    닫는 낱말: 서는 세계가 없으면 "버튼 줄을 접는다" · 두 세계가 다 도구 확인에서 빠지면 "잴 수 없었다"
 
 읽는 값(판마다)
     D           처치 쪽 진짜 끼니율 ÷ 안 건드린 쪽 진짜 끼니율 − 1
@@ -56,10 +61,17 @@ ARMS = FIRST + FAKES
 # 임시 결정 — develop 기록 "버튼의 다음 계단" 절
 _W1 = ["vision_range=8.0"]
 _W2 = ["patch_sigma=9.0", "food_uniform_frac=0.0"]
+_W6 = ["energy_sense_noise=1.0"]
 WORLDS = {"W0": [], "W1": _W1, "W2": _W2, "W3": _W1 + _W2, "W4": _W1 + _W2 + ["smell_gain=0.0"],
-          "W5": ["thrust_cost=0.012"]}
-WORLD_ORDER = tuple(WORLDS)
-KNOBS = ("vision_range", "patch_sigma", "food_uniform_frac", "smell_gain", "thrust_cost")
+          "W5": ["thrust_cost=0.012"],
+          # 둘째 관문(develop 기록 "차례 3 — 버튼 줄 W6 손 관문" 절): "방금 먹었다"를 아는 다른 길을 막은 세계
+          "W6": _W6, "W6d": _W6, "W0d": []}
+WORLD_ORDER = ("W0", "W1", "W2", "W3", "W4", "W5")  # 첫 관문의 묶음(판정의 기본)
+GATE2 = ("W6", "W6d")                               # 둘째 관문의 묶음(덜 바꾼 차례) — W0d는 W6d만 설 때 따로 한 번
+TAMPER = {"W6d": "des_off", "W0d": "des_off"}       # 세계 전체에 스텝마다 거는 도구 손대기(엔진 안 고침)
+CLOSE = {WORLD_ORDER: "설정만으로는 안 섬", GATE2: "버튼 줄을 접는다"}     # 서는 세계가 없을 때 닫는 낱말(그 밖의 묶음은 "안 섬")
+DROPPED = ("무리가 못 버팀", "아직 안 섬", "값 없음")
+KNOBS = ("vision_range", "patch_sigma", "food_uniform_frac", "smell_gain", "thrust_cost", "energy_sense_noise")
 MUTE_MIN, FAKE_MIN = -0.05, -0.02                   # 첫 줄 · 둘째 줄의 문턱
 LEDGER_MAX, POP_MIN, HALF_RANGE = 1e-6, 300, (0.8, 1.25)
 
@@ -75,8 +87,19 @@ def arm_spec(name: str) -> dict:
 
 def world_overrides(name: str) -> list:
     if name not in WORLDS:
-        raise ValueError(f"모르는 세계: {name} (있는 것: {', '.join(WORLD_ORDER)})")
+        raise ValueError(f"모르는 세계: {name} (있는 것: {', '.join(WORLDS)})")
     return list(WORLDS[name])
+
+
+def tamper_world(s, kind) -> None:
+    """world.step() 바로 앞에 부른다 — 세계 전체(모든 산 개체)에 거는 손대기. 예열 첫 스텝부터 건다.
+    des_off = 지난 스텝 에너지 기억(`e_prev`)을 지금 에너지로 덮어쓴다. 스텝 차례가 감각 → 마음이고 그 사이에 개체 에너지가
+    안 바뀌어 마음 커널의 에너지 차가 정확히 0 → 호르몬 보상 식의 에너지 변화 항(`rw[1] × des`)이 꺼진다."""
+    if kind is None:
+        return
+    if kind != "des_off":
+        raise ValueError(f"모르는 세계 손대기: {kind}")
+    s.e_prev[s.alive] = s.energy[s.alive]
 
 
 def split_half(rng, alive: np.ndarray) -> np.ndarray:
@@ -184,6 +207,7 @@ def run_rep(path: Path, rep: int, world: str, arm: str, seed: int = 9700, burn: 
 
     spec = arm_spec(arm)
     over = world_overrides(world)
+    tamper = TAMPER.get(world)
     if not 0 < r0_win <= burn:
         raise ValueError(f"바탕 끼니율 창({r0_win})은 예열({burn}) 안에 있어야 한다")
     w, _ = ckpt.load(path, ckpt.read_config(path).with_overrides([f"seed={seed + rep}"] + over))
@@ -197,6 +221,7 @@ def run_rep(path: Path, rep: int, world: str, arm: str, seed: int = 9700, burn: 
     label = f"{world} · {arm}"
     n0 = m0 = 0
     for i in range(burn):
+        tamper_world(s, tamper)
         w.step()
         if i >= burn - r0_win:
             n0 += int(s.alive.sum())
@@ -217,6 +242,7 @@ def run_rep(path: Path, rep: int, world: str, arm: str, seed: int = 9700, burn: 
         if spec["kind"] == "fake":
             fake_den += int((s.alive & (s.tag == TREAT)).sum())
         fakes += treat(s.ate, s.alive, s.tag, spec["kind"], q_abs or 0.0, rng)
+        tamper_world(s, tamper)
         w.step()
         tally.update(s.alive, s.ids, s.tag, s.ate, s.act[:, ACT_THRUST], np.hypot(s.vx, s.vy))
         if log is not None and (i + 1) % 1000 == 0:
@@ -224,7 +250,8 @@ def run_rep(path: Path, rep: int, world: str, arm: str, seed: int = 9700, burn: 
     w.check_sane()
     bal = w.energy_balance()
     den = bal["spawn"] + bal["inject"]
-    out = {"world": world, "arm": arm, "rep": rep, "seed": seed + rep, "ckpt": Path(path).name, "start_step": start,
+    out = {"world": world, "arm": arm, "tamper": tamper, "rep": rep, "seed": seed + rep, "ckpt": Path(path).name,
+           "start_step": start,
            "burn": burn, "steps": tally.steps, "r0_win": r0_win, "r0": r0, "q_abs": q_abs, "fakes": int(fakes),
            "fake_rate": _ratio(fakes, fake_den) if spec["kind"] == "fake" else None,
            "pop0": pop0, "pop1": [int((s.alive & (s.tag == g)).sum()) for g in range(N_G)],
@@ -269,30 +296,48 @@ def _side(reps: list, base: list) -> dict:
     return {key: _msd(_paired(reps, base, key), split=False) for key in ("D_birth", "d_thrust", "d_speed")}
 
 
-def verdict(tree: dict, n: int = 6) -> dict:
-    """{세계: {팔: [판]}} → 적어 둔 차례대로의 판정. 앞에서 닫히면 뒤의 값은 안 싣는다."""
+def _wrong_world(w: str, r: dict) -> bool:
+    """판이 그 세계의 꼴로 돌았는가 — 세계 손대기 이름과(옛 json에는 칸이 없다 = 없음) 세계 설정 값(`config` 칸이 있을 때)."""
+    if r.get("tamper") != TAMPER.get(w):
+        return True
+    cfg = r.get("config")
+    if cfg is None:
+        return False
+    return any(key not in cfg or float(cfg[key]) != float(val) for key, val in (o.split("=") for o in WORLDS[w]))
+
+
+def verdict(tree: dict, n: int = 6, worlds=WORLD_ORDER) -> dict:
+    """{세계: {팔: [판]}} → 적어 둔 차례대로의 판정. 앞에서 닫히면 뒤의 값은 안 싣는다.
+    worlds = 묻는 세계 묶음(덜 바꾼 차례 · 기본은 첫 관문의 여섯). 서는 세계가 없을 때 닫는 낱말은 묶음마다 다르다(CLOSE)."""
+    worlds = tuple(worlds)
+    for w in worlds:
+        world_overrides(w)
     out = {"tool": None, "first": None, "second": None, "word": None, "w_star": None, "q_star": {}, "worlds": {},
            "values": {}, "notes": []}
-    if any(not _complete(tree.get(w, {}), FIRST, n) for w in WORLD_ORDER):
+    if any(not _complete(tree.get(w, {}), FIRST, n) for w in worlds):
         out["word"] = "미완"
         return out
 
-    # 도구 확인: 장부 · 같은 판의 팔 맞춤(예열 · 처치 개체 · 바탕 끼니율)
-    every = [r for w in WORLD_ORDER for reps in tree[w].values() for r in reps]
-    tool = {"ledger_rel_max": max(r["ledger_rel"] for r in every), "mismatch": [], "lab_D": {}}
-    for w in WORLD_ORDER:
+    # 도구 확인: 장부 · 같은 판의 팔 맞춤(예열 · 처치 개체 · 바탕 끼니율) · 판이 그 세계의 꼴로 돌았는가
+    every = [r for w in worlds for reps in tree[w].values() for r in reps]
+    tool = {"ledger_rel_max": max(r["ledger_rel"] for r in every), "mismatch": [], "wrong_world": [], "lab_D": {}}
+    for w in worlds:
         seen: dict = {}
         for reps in tree[w].values():
             for r in reps:
                 seen.setdefault(r["rep"], set()).add((r["burn_hash"], r["treated_hash"], r["r0"]))
+                if _wrong_world(w, r):
+                    tool["wrong_world"].append(f"{w} · {r.get('arm')} 판 {r['rep']}")
         tool["mismatch"] += [f"{w} 판 {rep}" for rep, keys in sorted(seen.items()) if len(keys) != 1]
     broken = []
     if tool["ledger_rel_max"] > LEDGER_MAX:
         broken.append(f"장부 상대 잔차 {tool['ledger_rel_max']:.1e}")
     if tool["mismatch"]:
         broken.append("같은 판의 팔들이 예열이나 처치 개체가 다르다(" + ", ".join(tool["mismatch"]) + ")")
+    if tool["wrong_world"]:
+        broken.append("세계의 손대기나 설정이 안 걸린 판이 있다(" + ", ".join(tool["wrong_world"]) + ")")
     world_desc = {}
-    for w in WORLD_ORDER:
+    for w in worlds:
         lab = tree[w]["lab"]
         ends = [sum(r["pop1"]) for r in lab]
         world_desc[w] = {"r0": _msd([r["r0"] for r in lab], split=False), "pop0": float(np.mean([sum(r["pop0"]) for r in lab])),
@@ -317,7 +362,7 @@ def verdict(tree: dict, n: int = 6) -> dict:
 
     # 첫 줄: 버리는 손해
     first = {}
-    for w in WORLD_ORDER:
+    for w in worlds:
         first[w] = dict(world_desc[w])
         if w in out["worlds"]:
             continue
@@ -339,14 +384,16 @@ def verdict(tree: dict, n: int = 6) -> dict:
             out["notes"].append(f"{w}: 끼니 신호를 지우면 처치 쪽이 더 먹는다 — 버릴수록 이득인 반사(전제를 고친다)")
     out["values"]["first"] = first
     if out["w_star"] is None:
-        out["first"] = out["word"] = "설정만으로는 안 섬"
+        # 첫 관문의 낱말은 그대로. 다른 묶음은 세계가 다 빠졌으면 "잴 수 없었다"(접는다와 다른 낱말)
+        gone = worlds != WORLD_ORDER and all(out["worlds"][w] in DROPPED for w in worlds)
+        out["first"] = out["word"] = "잴 수 없었다" if gone else CLOSE.get(worlds, "안 섬")
         return out
     out["first"] = "값이 선다"
     ws = out["w_star"]
 
-    # 둘째 줄: 속는 손해(W*와 W0)
-    pair = [ws] + (["W0"] if ws != "W0" and out["worlds"]["W0"] in ("값이 선다", "안 섬") else [])
-    if ws != "W0" and "W0" not in pair:
+    # 둘째 줄: 속는 손해(W*와 W0 — W0이 묶음에 없으면 W*만)
+    pair = [ws] + (["W0"] if ws != "W0" and out["worlds"].get("W0") in ("값이 선다", "안 섬") else [])
+    if ws != "W0" and "W0" in worlds and "W0" not in pair:
         out["notes"].append(f"W0은 '{out['worlds']['W0']}'이라 둘째 줄에서 뺀다")
     if any(not _complete(tree[w], ("lab",) + FAKES, n) for w in pair):
         out["word"] = f"값이 선다({ws}) — 둘째 줄 미완"
@@ -435,7 +482,7 @@ def cmd_run(a) -> int:
 
 
 def cmd_judge(a) -> int:
-    vd = verdict(_load(a.files), a.n)
+    vd = verdict(_load(a.files), a.n, [x for x in a.worlds.split(",") if x] if a.worlds else WORLD_ORDER)
     for stage in ("tool", "first", "second"):
         if stage in vd["values"]:
             print(f"[{stage}]")
@@ -468,6 +515,7 @@ def main(argv=None) -> int:
     j = sub.add_parser("judge", help="관문의 판정 — 적어 둔 차례대로")
     j.add_argument("files", type=Path, nargs="+")
     j.add_argument("--n", type=int, default=6)
+    j.add_argument("--worlds", help="묻는 세계 묶음(덜 바꾼 차례 · 기본은 첫 관문의 여섯) — 둘째 관문은 W6,W6d")
     j.add_argument("--json", type=Path)
     j.set_defaults(fn=cmd_judge)
     a = ap.parse_args(argv)
