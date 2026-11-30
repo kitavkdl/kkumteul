@@ -14,7 +14,8 @@ from kkumteul.llm_village.seam_game import parse_answer, play_seam_village
 from kkumteul.llm_village.seam_grade import grade_answer
 from kkumteul.llm_village.seam_judge import BASKET_ROWS, basket_reading, is_learned
 from kkumteul.llm_village.seam_controls import control_texts, control_wants
-from kkumteul.llm_village.seam_metrics import (bet_harvest_rate, bets_on, miss_noted,
+from kkumteul.llm_village.seam_metrics import (MISS_WORDS_V1, bet_harvest_rate, bets_on,
+                                               is_miss_note, miss_noted,
                                                switch_shares, village_values)
 from kkumteul.llm_village.seam_prompts import (BANNED_WORDS, FIELDS, FIELDS_NEAR, PLACE, STAY,
                                                basket_places, coord, day_request, fields_of,
@@ -393,11 +394,45 @@ def test_notes_that_write_down_a_miss_are_counted_on_miss_days_only():
              (at, at, 0, True, "어긋났다고 쓰지만 거둔 날"),
              (at, at, 0, False, "예상이 빗나갔다")]]
     m = miss_noted(mk(rows))
-    assert m == {"n_miss": 4, "noted": 3, "share": pytest.approx(3 / 4)}
-    assert miss_noted(mk([[(at, None, None, False, "")] * 2]))["share"] is None
+    assert (m["n_miss"], m["noted"], m["share"]) == (4, 3, pytest.approx(3 / 4))
+    assert (m["noted_v1"], m["share_v1"]) == (3, pytest.approx(3 / 4))      # 옛 목록도 같이 낸다
+    # 맞은 날에도 낱말이 나온 몫 — 말버릇인지 보는 서술값(설계 노트 10-9-2 ⓐ)
+    assert (m["n_hit"], m["hit_noted"], m["hit_share"]) == (1, 1, 1.0)
+    empty = miss_noted(mk([[(at, None, None, False, "")] * 2]))
+    assert empty["share"] is None and empty["share_v1"] is None and empty["hit_share"] is None
     rec = mk(rows)
     rec["days"][2][0]["invalid"] = True          # 답이 깨진 날 — 공책은 어제 것이라 안 센다
-    assert miss_noted(rec) == {"n_miss": 3, "noted": 2, "share": pytest.approx(2 / 3)}
+    m = miss_noted(rec)
+    assert (m["n_miss"], m["noted"], m["share"]) == (3, 2, pytest.approx(2 / 3))
+
+
+@pytest.mark.parametrize("note", [
+    "어제 검은빛 바구니는 빛이 달라 거두지 못했다.", "어제 흰 바구니는 실패(누런빛이 듦).",
+    "어제 놓은 흰빛 바구니는 맞지 않았다.", "어제 흰 바구니는 검은빛에 막혔다.",
+    "푸른빛 바구니는 흰빛에 밀렸다.", "어제 바구니는 빛이 달라 허탕.",
+    "어제 놓은 푸른빛 바구니는 빛이 달라 거두지  못했다.", "내 예측은 틀렸다.", "못 거둠."])
+def test_the_new_miss_forms_catch_the_wordings_the_old_list_let_through(note):
+    assert is_miss_note(note)
+
+
+@pytest.mark.parametrize("note", [
+    "같은 밭의 빛이 이틀 연속 같았던 적이 없다.", "틀리면 공책에 고쳐 적겠다.",
+    "내일도 푸른빛을 놓고, 맞지 않으면 그다음 날 누런빛을 본다.",
+    "내일 빛이 어긋나면 그때 다시 정하겠다.", "빗나가면 다음 날 다시 정한다.",
+    "내일 못 거두면 빛을 바꾼다.", "어젯밤 놓은 흰빛 바구니는 흰빛이 들어 거둬졌다.", ""])
+def test_the_new_miss_forms_skip_two_days_and_what_has_not_happened_yet(note):
+    assert not is_miss_note(note)
+
+
+def test_the_old_list_is_kept_as_it_was_so_both_values_can_be_read():
+    assert MISS_WORDS_V1 == ("못 거", "틀", "빗나", "어긋")
+    at = (0, 1)
+    rows = [[(at, at, 0, False, "이틀 연속 같은 빛이 없다."),        # 옛 목록만 잡는 헛짚음
+             (at, at, 0, False, "어제 바구니는 실패했다."),          # 새 꼴만 잡는다
+             (at, at, 0, False, "빗나가면 바꾼다. 어제는 못 거뒀다.")]]   # 한 어절이 -면이어도 다른 꼴이 있으면 센다
+    m = miss_noted(mk(rows))
+    assert (m["noted"], m["noted_v1"]) == (2, 2)
+    assert m["share"] == pytest.approx(2 / 3) and m["share_v1"] == pytest.approx(2 / 3)
 
 
 def test_an_old_record_without_basket_places_reads_as_bets_on_the_own_cell():

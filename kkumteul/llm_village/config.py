@@ -89,6 +89,7 @@ class PersonaJudgeConfig:
     edge_min: int = 3              # 0번 줄: 같은 배역 벌들이 이만큼의 값에서 모두 바닥 · 천장
     edge_harvest: float = 0.25     # 거둠률의 바닥 — 모든 벌이 이 값 이하(다섯 빛의 우연 0.2 근처)
     edge_share: float = 0.05       # 몫의 바닥(이 값 이하) · 천장(1 − 이 값 이상)
+    demote_miss_noted: float = 0.90   # `person` 벌들의 "틀림 적음"이 모두 이 값 이상이면 서술값으로 내린다(10-9 (b))
 
 
 @dataclass(frozen=True)

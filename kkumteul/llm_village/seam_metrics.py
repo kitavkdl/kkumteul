@@ -71,8 +71,16 @@ def harvest_rate(rec, agent, cell, last):
     return sum(rec["days"][d][agent]["harvested"] for d in days[-last:]) / last
 
 
-# 틀림을 적은 공책 — 낱말 찾기라 헛짚을 수 있다(서술값. 설계 노트 9-3 · 9-6 ⓖ)
-MISS_WORDS = ("못 거", "틀", "빗나", "어긋")
+# 틀림을 적은 공책 — 낱말 찾기라 헛짚을 수 있다(서술값. 설계 노트 9-3 · 9-6 ⓖ · 10-9-2)
+MISS_WORDS_V1 = ("못 거", "틀", "빗나", "어긋")      # 옛 목록 — "이틀" · "실패"에서 샌다. 견주려고 남긴다
+# 새 꼴: 낱말이 든 어절이 "-면"으로 끝나면 안 센다("틀리면 · 맞지 않으면" — 아직 안 일어난 일)
+MISS_FORMS = re.compile(r"(?:못\s+거|거두지\s*못|실패|맞지\s*않|막혔|밀렸|허탕|빗나|어긋"
+                        r"|틀렸|틀린|틀림)[가-힣]*")
+
+
+def is_miss_note(note):
+    """공책이 틀림을 적었는가 — `MISS_FORMS` 꼴 찾기."""
+    return any(not m.group().endswith("면") for m in MISS_FORMS.finditer(note))
 
 
 def _bet_in(row):
@@ -131,14 +139,21 @@ def switch_shares(rec):
 
 
 def miss_noted(rec):
-    """못 거둔 날(바구니는 있었다)의 공책에 틀림을 적은 몫 — `MISS_WORDS` 낱말 찾기(서술값).
+    """못 거둔 날(바구니는 있었다)의 공책에 틀림을 적은 몫 — `MISS_FORMS` 꼴 찾기(서술값).
 
-    답이 깨진 날은 안 센다 — 그날의 공책은 어제 것이 그대로 남은 글이다.
+    답이 깨진 날은 안 센다 — 그날의 공책은 어제 것이 그대로 남은 글이다. `_v1`은 옛 목록의
+    값이고, `hit_*`는 거둔 날의 공책에도 같은 꼴이 나온 몫이다(틀린 날 몫에 가까우면 말버릇).
     """
     rows = [row for day in rec["days"] for row in day
-            if _bet_in(row) is not None and not row["harvested"] and not row.get("invalid")]
-    noted = sum(any(w in row["note"] for w in MISS_WORDS) for row in rows)
-    return {"n_miss": len(rows), "noted": noted, "share": _part(noted, len(rows))}
+            if _bet_in(row) is not None and not row.get("invalid")]
+    miss = [r for r in rows if not r["harvested"]]
+    hit = [r for r in rows if r["harvested"]]
+    noted = sum(is_miss_note(r["note"]) for r in miss)
+    old = sum(any(w in r["note"] for w in MISS_WORDS_V1) for r in miss)
+    hit_noted = sum(is_miss_note(r["note"]) for r in hit)
+    return {"n_miss": len(miss), "noted": noted, "share": _part(noted, len(miss)),
+            "noted_v1": old, "share_v1": _part(old, len(miss)),
+            "n_hit": len(hit), "hit_noted": hit_noted, "hit_share": _part(hit_noted, len(hit))}
 
 
 def first_arrival(rec):

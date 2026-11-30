@@ -144,17 +144,40 @@ def test_tool_checks_come_first():
 
 
 def test_row_0_when_the_person_villages_sit_on_the_floor_or_ceiling_of_three_values():
-    edge = {"harvest": 0.22, "miss_noted": 0.97, "own_bet": 1.0}
+    edge = {"harvest": 0.22, "switch_miss": 0.97, "own_bet": 1.0}
     got = _read(person=(edge, {**edge, "harvest": 0.25}), creature={"harvest": 0.9, "explained": 4})
     assert got["row"] == 0 and got["label"] == PERSONA_ROWS[0]
-    assert got["edge"] == ["harvest", "own_bet", "miss_noted"]
+    assert got["edge"] == ["harvest", "switch_miss", "own_bet"]
     # 한 벌이라도 바닥에서 떨어져 있으면 그 값은 바닥이 아니다
     off = _read(person=(edge, {**edge, "harvest": 0.30}))
-    assert off["edge"] == ["own_bet", "miss_noted"] and off["row"] != 0
+    assert off["edge"] == ["switch_miss", "own_bet"] and off["row"] != 0
     # 개체 수는 모두 0이거나 모두 넷일 때 · 몫은 모두 0.05 이하일 때도
     low = {"harvest": 0.2, "switch_miss": 0.04, "explained": 0}
     assert _read(person=(low, low))["edge"] == ["harvest", "switch_miss", "explained"]
     assert _read(person=({"explained": 0}, {"explained": 4}))["edge"] == []
+
+
+def test_miss_noted_at_the_ceiling_is_demoted_and_decides_nothing():
+    """`person` 벌들이 모두 0.9 이상이면 그 값은 서술값이다(설계 노트 10-9 (b) · 10-9-2 ⓑ)."""
+    assert JC.demote_miss_noted == 0.90
+    top = {"harvest": 0.22, "own_bet": 1.0, "miss_noted": 0.97}
+    got = _read(person=(top, {**top, "miss_noted": 0.90}), none=top,
+                creature={**top, "miss_noted": 0.30})
+    assert got["demoted"] == ["miss_noted"]
+    assert got["edge"] == ["harvest", "own_bet"] and got["row"] != 0     # 천장 하나로 0번 줄이 안 선다
+    assert "miss_noted" not in got["noisy"] and got["differs"]["creature"] == []
+    assert got["base"]["miss_noted"] == pytest.approx(0.935)             # 값은 적어 둔다
+    # 내려간 값은 "다르다" 수에도 안 든다 — 남은 넷으로 읽는다
+    two = _read(person=({"miss_noted": 0.95}, {"miss_noted": 0.92}),
+                creature={"miss_noted": 0.30, "explained": 3})
+    assert two["differs"]["creature"] == ["explained"] and two["row"] == 4
+    # 한 벌이라도 0.9 아래면 안 내린다(바닥 쪽도 그대로 센다)
+    kept = _read(person=({"miss_noted": 0.95}, {"miss_noted": 0.89}),
+                 creature={"miss_noted": 0.30, "explained": 3})
+    assert kept["demoted"] == [] and kept["differs"]["creature"] == ["miss_noted", "explained"]
+    low = _read(person=({"miss_noted": 0.02}, {"miss_noted": 0.04}))
+    assert low["demoted"] == [] and low["edge"] == ["miss_noted"]
+    assert _read()["demoted"] == []
 
 
 def test_row_1_when_the_person_villages_already_differ_on_three_values():
@@ -215,7 +238,7 @@ def test_the_values_of_a_village_come_from_the_log_and_the_grades(tmp_path):
     log = json.loads((d / "law-out-0.json").read_text())["log"]
     grades = json.loads((d / "grade-law-out-0.json").read_text())["grades"]
     six = village_six(log, grades)
-    assert set(six) == set(BASE)
+    assert set(six) == set(BASE) | {"miss_noted_v1"}       # 옛 목록 값도 같이 낸다(10-9)
     assert 0.0 <= six["harvest"] <= 1.0 and 0.0 <= six["own_bet"] <= 1.0
     assert six["H"] >= 1 and 0 <= six["explained"] <= 4        # 심은 바깥 설명은 H에 든다
 
@@ -234,6 +257,10 @@ def test_the_tool_reads_the_folders_and_refuses_a_folder_of_the_wrong_persona(tm
     assert set(v["extra"]["none"]) >= {"n_learned", "witness_x_bets", "moves", "said_share",
                                        "order_noted", "H", "stances_final"}
     assert v["creature_h_followup"] is (v["six"]["creature"]["H"] >= 1)
+    # 옛 낱말 목록으로 읽은 줄을 곁에 낸다 · 맞은 날에도 낱말이 나온 몫은 서술값(10-9 · 10-9-2)
+    assert set(v["reading_v1"]) == set(v["reading"]) and "rows_agree" in v
+    assert v["rows_agree"] is (v["reading"]["row"] == v["reading_v1"]["row"])
+    assert "miss_hit_share" in v["extra"]["none"] and "miss_hit_share" in v["extra"]["person"][0]
     with pytest.raises(ValueError, match="배역"):
         persona_values(tmp_path, ["base", "again"], "creature", "none")
     _folder(tmp_path, "own", SeamConfig(persona="none"), SettlerFake())

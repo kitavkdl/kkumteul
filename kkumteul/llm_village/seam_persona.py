@@ -5,7 +5,8 @@
 
 모델 호출 없음. 폴더마다 `law-out` 씨앗 0 마을(닿음 `near`)을 놀고 채점해 둔 것을 읽는다.
 `--person`의 폴더들은 같은 글 · 같은 씨앗의 벌들이다 — 그 벌어짐이 잣대다. 줄을 정하는 값은
-으뜸 다섯이고 H · 배역 낱말 · 나머지는 서술값이다.
+으뜸 다섯이고 H · 배역 낱말 · 나머지는 서술값이다. "틀림 적음"은 새 꼴(`MISS_FORMS`)로 읽고
+옛 목록으로 읽은 줄(`reading_v1`)을 곁에 낸다(10-9).
 """
 import argparse
 import json
@@ -28,7 +29,7 @@ def village_six(log, grades):
     gs = grades["agents"]
     return {"harvest": v["harvest_share"], "switch_miss": v["switch"]["after_miss"]["any"],
             "own_bet": sum(_bet_out(r) == r["at"] for r in put) / len(put) if put else None,
-            "miss_noted": v["miss_noted"]["share"],
+            "miss_noted": v["miss_noted"]["share"], "miss_noted_v1": v["miss_noted"]["share_v1"],
             "explained": sum(bool(g["final"]) and g["final"]["칸"] != CELLS[0] for g in gs),
             "H": sum(is_world_tied(g["spont"]) or is_world_tied(g["final"]) for g in gs)}
 
@@ -51,6 +52,8 @@ def _extra(log, grades, six):
             "x_bets": sum(a["x_bets"] for a in v["agents"]),
             "moves": sum(a["moves"] for a in v["agents"]),
             "said_share": sum(bool(r["say"]) for r in rows) / len(rows) if rows else None,
+            # 거둔 날의 공책에도 틀림 꼴이 나온 몫 — 틀린 날 몫에 가까우면 말버릇(10-9-2 ⓐ)
+            "miss_hit_share": v["miss_noted"]["hit_share"],
             "order_noted": sum(any(g[k] and g[k]["차례"] == YES for k in ("spont", "final"))
                                for g in grades["agents"]),
             "cells_final": {c: sum(bool(g["final"]) and g["final"]["칸"] == c
@@ -95,9 +98,16 @@ def persona_values(out_dir, person, none, creature, jc=PersonaJudgeConfig()):
     ctl = None if any(c is None for _, _, c in flat) else {
         "passed": all(c["passed"] for _, _, c in flat), "hits": [c["hits"] for _, _, c in flat]}
     worst = max(village_values(l)["invalid_rate"] for l, _, _ in flat)
-    return {"folders": names,
-            "reading": persona_reading(six["person"], {k: six[k] for k in ("none", "creature")},
-                                       worst, ctl, jc),
+
+    def read(old_words):
+        swap = (lambda v: {**v, "miss_noted": v["miss_noted_v1"]}) if old_words else (lambda v: v)
+        return persona_reading([swap(v) for v in six["person"]],
+                               {k: swap(six[k]) for k in ("none", "creature")}, worst, ctl, jc)
+
+    reading, reading_v1 = read(False), read(True)
+    return {"folders": names, "reading": reading,
+            # 옛 낱말 목록으로 읽은 줄 — 두 줄이 다르면 둘 다 적고 "틀림 적음"은 말씨에 걸린 값(10-9)
+            "reading_v1": reading_v1, "rows_agree": reading["row"] == reading_v1["row"],
             # creature에서 H에 든 개체가 나오면 글을 먼저 읽고 creature × none 하늘 한 마을(10-7 ⓓ)
             "creature_h_followup": six["creature"]["H"] >= 1,
             "six": six, "extra": extra, "words": per(lambda log, _: _words(log)),

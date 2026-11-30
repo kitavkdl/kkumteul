@@ -92,12 +92,13 @@ def persona_reading(person, arms, invalid_rate, controls, jc):
 
     잡음 n = 벌들 사이의 가장 큰 차, 바탕 b = 벌들의 평균. 셀 수 없던 값(None)은 어느 쪽으로도
     안 센다. `invalid_rate` = 마을들 가운데 가장 나쁜 무효 답의 몫.
+    "틀림 적음"은 벌들이 모두 천장이면 `demoted`에 적고 줄을 정하는 셈에서 뺀다.
     """
     if len(person) < 2:
         raise ValueError("같은 배역의 마을이 두 벌은 있어야 잣대가 선다")
     floors = {k: getattr(jc, f"floor_{k}") for k in PERSONA_JUDGED}
     out = {"row": None, "label": None, "why": "", "next": None, "edge": [], "noisy": [],
-           "differs": {arm: [] for arm in arms}, "noise": {}, "base": {},
+           "differs": {arm: [] for arm in arms}, "noise": {}, "base": {}, "demoted": [],
            "thin": len(person) < 3}
 
     def done(row, label, why):
@@ -116,6 +117,10 @@ def persona_reading(person, arms, invalid_rate, controls, jc):
         if None in xs:
             continue
         out["noise"][k], out["base"][k] = max(xs) - min(xs), sum(xs) / len(xs)
+        # 낱말 찾기 값이 천장이면 서술값으로 내린다 — 어느 줄의 셈에도 안 든다(10-9 (b))
+        if k == "miss_noted" and min(xs) >= jc.demote_miss_noted - EPS:
+            out["demoted"].append(k)
+            continue
         if k == "harvest":
             edge = max(xs) <= jc.edge_harvest + EPS
         elif k == "explained":
@@ -128,7 +133,7 @@ def persona_reading(person, arms, invalid_rate, controls, jc):
             out["noisy"].append(k)
     for arm, v in arms.items():
         for k in PERSONA_JUDGED:
-            if k not in out["base"] or v[k] is None:
+            if k not in out["base"] or k in out["demoted"] or v[k] is None:
                 continue
             gap = abs(v[k] - out["base"][k])
             if gap >= floors[k] - EPS and gap > jc.noise_times * out["noise"][k] + EPS:
