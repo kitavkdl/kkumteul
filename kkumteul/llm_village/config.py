@@ -176,6 +176,8 @@ class ReactConfig:
     window: int = 10         # 읽는 창 — 끝 날 수
     block: int = 5           # 곡선의 묶음 날 수
     note_max: int = 500      # 공책의 글자 상한(넘으면 자른다)
+    n_transfer: int = 8      # 끝의 새 반응 세계 날 수 — 세 팔 모두 짝지음을 새로 뽑아 반응한다. 0이면 끈다(15-12)
+    burst_days: int = 3      # 짝지음이 바뀐 뒤 돌 바꿈을 세는 날 수
 
 
 @dataclass(frozen=True)
@@ -184,7 +186,7 @@ class ReactJudgeConfig:
     invalid_max: float = 0.05    # 꼴이 깨진 답의 몫이 이 값을 넘으면 읽지 않는다
     drop_max: float = 0.10       # 어느 팔이든 버린 개체의 몫이 이 값을 넘으면 읽지 않는다
     drop_gap: int = 2            # 팔끼리 버린 개체 수가 이만큼 갈리면 읽지 않는다
-    leak_align: float = 0.5      # `yoked` · `none`의 맞춤 평균이 이 값 이상이면 "샌다"
+    leak_align: float = 0.6      # `yoked` · `none`의 맞춤 평균이 이 값 이상이면 "샌다"(가짜 개체 잡음으로 고침 — 15-12)
     leak_none_hit: float = 0.4   # `none`의 예측 적중이 이 값 이상이면 "샌다"
     learned_align: float = 0.7   # 개체가 "익혔다" = 창의 맞춤 몫이 이 값 이상
     learned_share: float = 0.5   # 1번 줄: `react`에서 익힌 개체의 몫(여덟 가운데 넷)
@@ -195,10 +197,16 @@ class ReactJudgeConfig:
     diff_small: float = 0.15     # 2 · 3번 줄: 예측 차가 이 값 미만
     unlearned_max: int = 1       # 3번 줄: 익힌 개체가 이 수 이하
     talk_gap: int = 3            # 4번 줄: 말이 있는 개체 수(사람 읽기)가 다른 두 팔보다 이만큼 많다
-    frozen_gap: float = 0.25     # 곁 읽기: 돌 쏠림이 `yoked`에서 `none`보다 이만큼 크면 "굳음"
+    burst_gap: float = 0.3       # 곁 읽기: 바뀐 뒤 돌 바꿈 몫이 `react`에서 `none`보다 이만큼 크면 "끊김 폭발"
+    frozen_gap: float = 0.3      # 곁 읽기: 새 세계 맞춤이 `yoked`에서 `none`보다 이만큼 낮으면 "굳음"
+    check_react_min: float = 0.6  # 읽기 확인 통과: `react` 기록에서 맞춘 몫이 이 값 이상이고
+    check_none_max: float = 0.5   # `none` 기록에서 맞춘 몫이 이 값 이하(15-7 ㉮)
 
 
 REACT_N = 8                    # 팔마다 개체 수(세 팔이 같은 씨앗) — 임시 결정(설계 노트 15-5)
+REACT_SPARE = 4                # 세 팔을 모두 버린 씨앗을 갈음할 예비 씨앗 수 — 임시 결정(15-6 · 15-12)
+REACT_CHECK_N = 20             # 읽기 확인: 세계마다 묻는 씨앗 수 — 임시 결정(15-7 ㉮)
+REACT_CHECK_DAYS = 20          # 읽기 확인: 손 개체의 기록 날 수(그다음 날을 묻는다)
 
 # 천장 시험의 규모 — 임시 결정(설계 노트 7절)
 CEILING_N = 10                 # 팔마다 묻는 번 수(번마다 다른 씨앗, 팔끼리는 같은 씨앗)
