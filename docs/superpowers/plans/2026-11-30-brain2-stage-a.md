@@ -1,0 +1,375 @@
+# 뇌 2.0 "가" 단계 구현 계획 — 틀 · 뇌간/시상하부 · 조절물질 · 시상 · 기저핵
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** 설계 14절의 "가"를 짓는다 — 뇌만 떼어 돌리는 시험 틀 위에서 뇌간 · 시상하부, 조절물질 핵, 시상, 기저핵(비평가 · Go/NoGo 문)이 시험 1 · 4 · 5 · 10 · 11 · 12 · 14 · 21 · 22를 통과하고, `brain2_enabled`가 꺼진 세계는 한 비트도 달라지지 않는다.
+
+**Architecture:** 개체마다의 뇌 상태를 **한 줄짜리 벡터 둘**(평생 상태 `b2` · 유전자 `b2g`)에 두고 칸 자리는 배치표 `L`이 정한다. 부위마다 "한 개체의 줄만 만지는" numba 함수 하나씩이고, 세계 갈고리(`brain2_pre` · `brain2_post` · `brain2_inherit`)와 시험 틀(`Lab`)이 **같은 함수**를 부른다. 겉질은 이 단계에서 지금의 평생 배움 신경망 그대로이고, 그 출력이 기저핵의 문을 지난다.
+
+**Tech Stack:** Python 3 · numpy · numba(`@njit(cache=True)`, fastmath 없음) · pytest.
+
+**Spec:** `docs/superpowers/specs/2026-11-30-brain-design.md`(아래 "설계") — 식은 설계의 절 번호로 가리킨다. 식의 본보기 구현과 합격 수치는 `docs/superpowers/specs/2026-11-30-brain-proto.py`(아래 "시제품")와 설계 16절의 표 둘. 조각을 맡은 사람은 제 조각이 가리키는 절과 시제품의 해당 클래스를 읽는다(설계를 통째로 읽지 않는다 — 7만 자).
+
+**다음 계획:** "나"(상구 · 펼침 층 · 편도체 · 소뇌 · 해마 · 되돌려 틀기)와 "다"(겉질 보강 · 사회 예측)는 이 단계가 끝난 뒤 따로 쓴다. 시제품으로 먼저 정할 것 셋 가운데 ②(되돌려 틀기의 번짐) · ③(맥락 층 평균 빼기)은 "나" 계획의 첫 조각이다. 설계 4.2의 "감각 → 근육 반사"(아픔이 온 쪽의 반대로 돌기 · 굳기)는 아픔의 방위가 몸에서 온 뒤라야 뜻이 있어 "나"에서 상구와 함께 짓는다 — 이 단계의 반사는 몸 물결 1의 "감각 → 분비샘" 그대로다.
+
+## Global Constraints
+
+- `brain2_enabled`가 꺼진 세계의 상태 해시는 지금과 같다(고정 300스텝 해시 시험 · `tests/test_core.py`와 `tests/test_body.py`의 해시 시험이 그대로 통과).
+- `kernels.py`의 `P_*` · `Q_*`, `stages.py`의 `F_*` · `I_*` 칸은 늘리지 않는다. 뇌 2.0의 설정은 제 묶음(`b2_p` · `b2_l`)에 둔다.
+- 새 저장 필드는 `AGENT_FIELDS` **맨 뒤**에 덧붙이고 `HASH_DEFAULTS`에 넣는다.
+- 난수는 `rng.py`의 상태 없는 해시(`u01` · `normal`)만. 새 용도 번호는 맨 뒤에 장치마다 따로: `S_B2_GENE = 42`(유전자 변이 · 처음 값) · `S_B2_EXPLORE = 43`(탐색 잡음) · `S_B2_CLOCK = 44`(사건 시계 잡음). 있던 번호와 호출 차례는 안 건드린다.
+- 유전 가중치 배열(`Win` · `Wrec` · `Wout`)의 모양과 변이 차례는 안 건드린다.
+- 병렬 커널(`prange`)은 상태 묶음 `s`를 거치지 않고 배열을 직접 받는다. numba는 범위 검사가 없다 — 줄의 길이를 넘겨 쓰지 않는다.
+- 에너지가 생기는 길을 만들지 않는다. 뇌 값은 `s.energy`에서 빼는 동시에 장부의 뇌 칸(`L_BRAIN`)에 더한다.
+- 나누는 값에는 하한을 둔다. 수치마다 범위를 묶는다: ρ ∈ (−1, 1) · 샘과 문 ∈ [0, 1] · γ ≤ 0.98 · 선조체 입력 ≥ 0 · Go/NoGo ∈ [0.05, 10].
+- 한 스텝 안에서 뒤에 도는 부위의 값(조절물질 터짐 · 문 · 작업 기억)은 **앞 스텝의 것**을 읽는다. 배움은 "앞 스텝까지의 흔적으로 배우고 → 이번 스텝의 것을 흔적에 더한다".
+- 프롬프트 · 입력에 범주를 건네지 않는다(설계의 ✱): 어느 감각 칸이 "먹이" · "위험"인지를 코드에 적지 않는다. 감각 묶음은 배열의 이웃으로만 나눈다.
+- 숫자는 모두 임시 결정이다 — `config.py`에 `brain2_` 머리로 두고 주석에 근거(설계 절 · 시제품)를 한 줄.
+- 공개 레포: 절대 경로 · 서버 구성 · 다른 프로젝트 이야기를 적지 않는다. 주석과 문서는 한국어, "사용자"라고 쓴다.
+- 시험은 `nice .venv/bin/python -m pytest -q <고친 시험 파일>`(전체 묶음은 서버 부하가 높으면 100분이 넘는다 — 조각마다 제 파일과 `tests/test_body.py` · `tests/test_core.py`만).
+- 커밋은 조각마다 한 번, 고친 파일만 `git add`. push는 메인 세션이 한다.
+
+## Review Focus
+
+1. **모두 0인 입력과 터무니없이 큰 입력**(감각 1e6 · 에너지 0): 어느 칸도 NaN · inf가 되지 않고 문은 [0, 1]에 머문다 → 조각 4 · 5 · 6의 `test_*_extreme_inputs`.
+2. **죽은 자리에 새 개체가 태어남**: 앞 개체의 평생 상태(Go/NoGo · 비평가 · 수면 압력)가 한 칸도 남지 않는다 → 조각 7의 `test_reused_slot_is_fresh`.
+3. **`n_hidden`이 `h_max`보다 작은 개체**: 안 쓰는 은닉 칸이 x̂ · 작업 기억에 새지 않는다(0으로 읽힘) → 조각 5의 `test_small_hidden_no_leak`.
+4. **꺼진 체크포인트를 켜서 읽기 · 켠 체크포인트를 꺼서 읽기**: 앞은 "넘어온 꼴" 기본값으로 채워지고, 뒤는 뇌 상태가 지워져 꺼진 세계와 같은 해시로 돈다 → 조각 7의 `test_switch_on_from_old_checkpoint` · `test_switch_off_clears`.
+5. **벌만 오래 받는 개체**: NoGo가 위 끝(10)에서 멈추고, 보상이 돌아오면 다시 열린다(문이 영영 닫힌 채 굳지 않는다) → 조각 6의 `test_nogo_ceiling_recovers`.
+
+---
+
+## 파일 구조
+
+| 파일 | 맡는 일 |
+|---|---|
+| `kkumteul/brain2.py`(새로) | 배치표(`STATE_BLOCKS` · `GENE_BLOCKS` · `brain_layout`) · 설정 묶음(`pack_brain_params` · `BQ_*`) · 몸 신호 묶음의 칸(`BI_*`) · 개체 한 스텝(`agent_pre` · `agent_post`) · 세계 갈고리(`brain2_pre` · `brain2_post` · `brain2_inherit`) · 출생/넘어오기(`init_agent` · `gene_defaults`) |
+| `kkumteul/brain2_core.py`(새로) | "가"의 부위 함수: `stem_step` · `nm_step` · `thal_step` · `bg_step` · `motor_step` · `brain_cost`. 모두 한 개체의 줄만 만진다 |
+| `kkumteul/brain2_lab.py`(새로) | 세계 없이 뇌만 돌리는 시험 틀 `Lab`(각본 · 닫힌 고리 공용) |
+| `kkumteul/config.py` | `brain2_*` 설정 · 입력 "뇌 블록" 40칸 · `preset=brain2_size` · `preset=brain2` |
+| `kkumteul/kernels.py` | `AGENT_FIELDS` 끝에 `b2` · `b2g` · `HASH_DEFAULTS` · `alloc_state`의 차원 `"B2"` · `"B2G"`와 `b2_p` · `b2_l` · `b2_tot` |
+| `kkumteul/rng.py` | 용도 번호 셋(42 ~ 44) |
+| `kkumteul/world.py` | 갈고리 셋 · 켜고 끌 때의 `init_brain2` · `clear_brain2` · 통계 몇 줄 |
+| `kkumteul/knockout.py` · `kkumteul/measure.py` · `kkumteul/pack.py` | `brain2_enabled`인 세계를 받으면 "뇌 2.0은 아직 못 읽는다"는 예외(옮기기는 "다" 단계) |
+| `tests/test_brain2_frame.py` · `test_brain2_stem.py` · `test_brain2_nm.py` · `test_brain2_thal.py` · `test_brain2_critic.py` · `test_brain2_gate.py` · `test_brain2_world.py` | 조각마다 하나 |
+
+### 정해 둔 꼴 (모든 조각이 따른다)
+
+**상태**: `b2`는 `float32 (max_agents, NB)`, `b2g`는 `float32 (max_agents, NG)`. 꺼진 세계에서는 둘 다 `(max_agents, 1)`의 0이라 해시에 안 든다. 블록은 이름과 길이의 차례 있는 목록이고, 조각이 제 블록을 **목록 뒤에 덧붙인다**.
+
+```python
+# brain2.py
+B2_VERSION = 1                       # 배치가 바뀌면 올린다. b2_l[0]에 실리고, 체크포인트의 것과 다르면 읽기를 거부한다
+STATE_BLOCKS: list[tuple[str, str]]  # (이름, 길이 식) — 길이 식은 dims의 열쇠나 정수 문자열의 곱("NC*NX")
+GENE_BLOCKS: list[tuple[str, str, float, float, float, float, float]]
+#            (이름, 길이 식, 새 개체 기본값, 넘어온 개체 기본값, 변이 σ, 아래 끝, 위 끝)
+
+def brain_dims(cfg) -> dict[str, int]
+#   H = cfg.h_max · NC = 통로 수 16 · NWM = 4 · NM = 7 · NK = 충동 넷 · NS = 감각 묶음 수 · NCLK = 72 · NX = 2*H + 2*NWM + 2 + NCLK
+def brain_layout(cfg) -> tuple[np.ndarray, int, int]
+#   (L, NB, NG). L은 int64: L[0] = B2_VERSION, 이어서 dims, 스위치, 블록마다 시작 칸.
+#   블록의 시작 칸은 상수 K_<이름>(상태) · G_<이름>(유전자)로 읽는다: b[L[K_GO] : L[K_GO] + NC*NX]
+def pack_brain_params(cfg) -> np.ndarray          # float64, 칸은 BQ_* 상수
+def gene_defaults(cfg, fresh: bool) -> np.ndarray # float32 (NG,)
+```
+
+**통로 16개와 고리**(설계 6.2 · 지금 출력과의 짝): `CH_FWD, CH_BACK`(앞뒤) / `CH_LEFT, CH_RIGHT`(돌기) / `CH_STRIKE, CH_GRIP, CH_GIVE, CH_DEPOSIT`(손) / `CH_JAW, CH_VOICE0, CH_VOICE1`(입) / `CH_REPRO`(번식) / `CH_WM0 … CH_WM3`(앞이마). 고리 번호는 `LOOP_OF[ch]`(0 ~ 5). 추력 u는 u⁺가 앞 · u⁻가 뒤 통로, 회전도 같다. 잠 출력과 분비 출력은 문을 안 지난다. 주의 고리(감각 묶음마다 하나)는 이 단계에서 통로로 두지 않고 시상 문의 편향 + 아세틸콜린만으로 돈다.
+
+**몸 신호 묶음**(`float64 (N_BI,)` — 세계 갈고리는 `s.*`에서, `Lab`은 각본에서 채운다): `BI_ENERGY`(에너지 ÷ 번식 문턱) · `BI_FATIGUE`(근육 지친 몫 평균) · `BI_TEMP`(적응 기준과의 온도 차) · `BI_HURT`(상처) · `BI_PAIN`(통증) · `BI_ATE`(지난 스텝에 먹어 얻은 에너지 ÷ 번식 문턱) · `BI_TOUCH`(닿음) · `BI_LOST`(든 것 · 에너지의 까닭 모를 줄어듦 — 이 단계에서는 0) · `BI_NM0 … BI_NM0 + 4`(몸의 호르몬 수치 다섯: 도파민 · 세로토닌 · 노르아드레날린 · 옥시토신 · 코르티솔) · `BI_AGE` · `N_BI`.
+
+**조절물질의 주인**: 깔린 수치 가운데 몸에 있는 다섯은 **몸의 것을 읽기만** 한다(`BI_NM0 …`). 뇌가 따로 갖는 것은 터짐 일곱과 깔린 수치 둘(아세틸콜린 · 아편계)이다. 뇌 안 신호가 몸의 깔린 수치를 움직이는 길은 `motor_step`이 분비 출력 칸에 더하는 기울임 하나다(`body.py`는 안 고친다).
+
+**개체 한 스텝**(둘 다 `@njit(cache=True)`):
+
+```python
+def agent_pre(b, g, L, P, obs, body, groups, key_id, step) -> None
+#   ① stem_step → ② thal_step(obs를 제자리에서 덮음) → 뇌 블록 입력 칸 쓰기
+def agent_post(b, g, L, P, h, n_hidden, act, out_map, body, key_id, step) -> float
+#   ⑦ bg_step → ⑧ nm_step → ⑩ motor_step(act를 문 지난 명령으로 덮음). 돌려주는 값 = 이번 스텝의 뇌 값(에너지)
+```
+
+**한 스텝의 자리**(`world.step`): 감각들 → `body_sense` → `mind_update` → **`brain2_pre`**(`body_gate` 자리 — `brain2`가 켜지면 `body_gate`는 안 부른다. 학습 조절 신호 `mod` 칸을 앞 스텝의 도파민 터짐으로 덮는다) → `think_plastic`(겉질) → **`brain2_post`** → `body_act` → … → `body_inherit` → **`brain2_inherit`**.
+
+**스위치**(`config.py` · 병변 실험용 · `brain2_enabled`일 때만 뜻이 있다): `brain2_stem` · `brain2_nm` · `brain2_thal` · `brain2_critic` · `brain2_gate` · `brain2_stn` · `brain2_clock` · `brain2_wm` · `brain2_sleep`. 모두 꺼져 있으면 `brain2_enabled`가 켜져 있어도 행동이 `body` 세계와 같다(조각 7의 시험).
+
+**켜는 조건**: `brain2_enabled`는 `mind_enabled`와 `body_enabled`가 함께 켜져 있어야 한다(아니면 설정 검증에서 오류).
+
+**기본값 표**(임시 결정 — `config.py`의 `brain2_<이름>`. 유전자인 것은 ✦, 넘어온 개체의 기본값이 다르면 "새/넘"):
+
+| 묶음 | 값 |
+|---|---|
+| 충동(4.1) | n 4 · m 3 · 설정점 ✦ 에너지 1.0, 나머지 0 · 무게 ✦ 에너지 1.0 · 피로 0.3 · 체온 0.3 · 상처 0.5 |
+| 보상(4.1) | ✦ w_pain 1.0 · w_tonic 0.1 · w_like 1.0 · w_nov 0(해마가 없어 이 단계에서는 안 쓰임) |
+| 잠(4.3) | ✦ τ_w 200 · τ_s 40 · θ_on 0.7 · θ_off 0.2 · a_c 0 · a_n 0.5 · a_p 1.0 · a_h 0.5 · 일주기 T 400 · T_u 10 |
+| 지속 상태(4.5) | ✦ τ_A 50 · k_A 0.5 · 기준 0. 이 단계의 도발 = 통증의 오름분(소뇌가 "남이 만든 아픔"을 가르기 전의 임시) |
+| 시상(5.1) | ✦ 묶음마다 ρ_m 0.1 · κ_m 새 0.7/넘 0 · 정규화 섞는 몫 새 1/넘 0(σ_m 0.5) · 문 편향 새 2.2/넘 6 · 바닥 0.2 · NA 터짐이 κ를 낮추는 세기 1.0 · 이득 행렬 0(허기 × 맛 · 냄새 묶음만 새 0.5) |
+| 입력(6.0) | σ_x 0.5 · 가우스 바탕 6 · 폭 0.12 · ✦ 빠르기: 작업 기억 칸 0.7 · 0.8 · 0.9 · 0.95, 보상 통로 넷 0.8 · 시계 잡음 0.05 |
+| 비평가(6.1) | ✦ α_v 0.1 · γ₀ 0.9 · γ_max 0.98 · λ 0.5 · κ_neg 0.5 · 보상 눈금의 시간 상수 2000스텝 · 눈금 하한 0.05 |
+| 문(6.2) | ✦ G · N의 처음 값 1 · α_G 0.1 · α_N 0.1 · 기울기 k 4 · τ_ch 2 · κ 0.5 · k_ρ 2 · k_stn 0.5 · τ_stn 1.5 · 폭 0.5 · k_w 1.0 · k_h(조각 0이 정함) · θ_c 새 0.21(g ≈ 0.3)/넘 −0.55(g ≈ 0.9) · 앞이마 θ 0.74(g ≈ 0.05) · 터짐이 앞이마 문턱을 내리는 세기 1.5 · 탐색 잡음 0.03 + 0.3 × 깔린 노르아드레날린 |
+| 작업 기억(7.3) | ✦ W(칸 4 × 은닉 — 개체마다 N(0, 0.5)로 뽑음) · d₀ 0.02 · k 1.0 · DA_opt 0.5 |
+| 값(10절) | c_rest 0 · c_act 0 · c_plast 0(넘어오는 순간 값이 같게 — 생물 비율 팔은 설정으로 올린다) |
+
+시제품에 같은 수치가 있으면 시제품의 것이 우선이다(이 표가 틀렸으면 표를 고친다).
+
+---
+
+### Task 0: 시제품 — 값이 같은 두 선택이 갈리게 하는 되먹임(k_h)
+
+**Files:**
+- Modify: `docs/superpowers/specs/2026-11-30-brain-proto.py`(`Gate.act` · `test12`)
+- Modify: `docs/superpowers/specs/2026-11-30-brain-design.md`(6.2의 "아직 덜 됨" 문단 · 16절 둘째 표의 시험 12 줄)
+- Modify: `sessions/develop/brain2.md`(끝에 세 줄)
+
+**Interfaces:**
+- Produces: `k_h`의 기본값 하나(조각 6의 `brain2_k_h`).
+
+- [ ] **Step 1**: `Gate.act`의 문턱에 `− k_h · (2 · g_앞 − 1)`을 더한다(`g_앞` = 앞 스텝의 제 문 값 · 처음에는 0.5). `test12`에 `k_h` 인자를 더하고 `k_h ∈ {0, 0.1, 0.2, 0.4}` × 씨앗 5개를 돌려 표로 찍는다: 먼 값 · 가까운 값 · 같은 값의 갈린 스텝(30스텝 안에 안 갈리면 "안 갈림").
+- [ ] **Step 2**: 합격선을 모두 채우는 가장 작은 `k_h`를 고른다 — 같은 값: 잡음 0.03에서 5/5 씨앗이 30스텝 안에 갈림 · 먼 값: 1스텝 이하 · 가까운 값: 1 ~ 5스텝이고 먼 값보다 늦음 · `test5` 두 팔이 여전히 5/5 · 5/5 · 통로 하나짜리 고리는 NoGo가 3배가 되면 g < 0.2.
+- [ ] **Step 3**: 어느 값도 못 채우면 되먹임을 문턱이 아니라 활성에 준다(`A_c += k_h · (2 · g_앞 − 1)`)를 같은 표로 한 번 더 재고, 그래도 안 되면 표와 함께 "덜 됨"으로 적고 멈춘다(세 번째 꼴을 짓지 않는다 — 메인 세션이 정한다).
+- [ ] **Step 4**: 설계 6.2 · 16절과 `sessions/develop/brain2.md`에 고른 값과 잰 수치를 적는다. Run: `.venv/bin/python docs/superpowers/specs/2026-11-30-brain-proto.py | grep -n '12\|망설임'` → 고른 값의 줄이 찍힌다.
+- [ ] **Step 5**: 커밋 `설계: 뇌 2.0 문에 제 문 되먹임(k_h) — 같은 값의 두 선택이 갈린다`.
+
+### Task 1: 틀 — 설정 · 배치표 · 상태 필드 · 시험 틀
+
+**Files:**
+- Create: `kkumteul/brain2.py` · `kkumteul/brain2_core.py`(빈 부위 함수 여섯 — 아무것도 안 함) · `kkumteul/brain2_lab.py` · `tests/test_brain2_frame.py`
+- Modify: `kkumteul/config.py`(몸 2.0 묶음 뒤) · `kkumteul/kernels.py`(`AGENT_FIELDS` 끝 · `HASH_DEFAULTS` · `alloc_state`) · `kkumteul/rng.py`(끝)
+
+**Interfaces:**
+- Produces: 위 "정해 둔 꼴"의 모든 이름 + 아래.
+
+```python
+# brain2_lab.py
+class Lab:
+    def __init__(self, n: int = 1, seed: int = 0, fresh: bool = True, n_hidden: int | None = None, **cfg_overrides)
+    cfg; L; P; b; g; obs; h; act; body        # 배열: b (n, NB) · g (n, NG) · obs (n, n_in) · h (n, H) · act (n, n_out) · body (n, N_BI)
+    u_fixed: np.ndarray | None                 # 주면 겉질의 운동 제안을 이 값으로 덮는다 (n, n_out)
+    def step(self, obs: np.ndarray | None = None, body: np.ndarray | None = None) -> np.ndarray
+    #   agent_pre → 대역 겉질(씨앗으로 뽑은 고정 Win · Wout의 tanh 한 층: h = tanh(Win @ obs), u = tanh(Wout @ h)) → agent_post.
+    #   돌려주는 값 = 문을 지난 act (n, n_out). 스텝 번호는 안에서 센다
+    def block(self, name: str) -> np.ndarray   # 상태 블록의 보기(view) (n, 길이)
+    def gene(self, name: str) -> np.ndarray    # 유전자 블록의 보기
+    def lesion(self, part: str) -> None        # 스위치 이름("stem" · "nm" · "thal" · "critic" · "gate" · "stn" · "clock" · "wm" · "sleep")을 끈다
+    cost_total: float                          # 지금까지의 뇌 값 합
+```
+
+`Lab`의 대역 겉질은 "다" 단계에서 진짜 겉질 커널로 바뀐다 — 그때까지 `Lab`의 시험은 겉질을 시험하지 않는다.
+
+- [ ] **Step 1: 실패하는 시험을 쓴다** — `tests/test_brain2_frame.py`
+
+```python
+def test_layout_blocks_do_not_overlap():      # brain_layout(cfg): 블록 시작 칸이 단조 증가 · 마지막 블록 끝 == NB · L[0] == B2_VERSION
+def test_off_world_has_tiny_fields():         # brain2_enabled=False: s.b2.shape == (max_agents, 1) · s.b2g.shape == (max_agents, 1) · 둘 다 0
+def test_off_world_hash_unchanged():          # tests/test_core.py의 고정 300스텝 해시 시험과 같은 설정 → 같은 해시(그 시험의 상수를 불러 쓴다)
+def test_enable_requires_mind_and_body():     # body_enabled=False · brain2_enabled=True → 설정 검증 오류
+def test_gene_defaults_fresh_vs_migrated():   # gene_defaults(cfg, True) != gene_defaults(cfg, False) · 모든 값이 GENE_BLOCKS의 [아래 끝, 위 끝] 안
+def test_lab_runs_with_all_parts_off():       # 스위치를 모두 끈 Lab(n=3): step() 50번 → act == u(대역 겉질의 제안 그대로) · b는 처음 그대로 · cost_total == 0
+def test_rng_uses_appended():                 # rng.S_B2_GENE == 42 · S_B2_EXPLORE == 43 · S_B2_CLOCK == 44 · S_BODY_GENE == 41 그대로
+```
+
+- [ ] **Step 2**: Run `nice .venv/bin/python -m pytest -q tests/test_brain2_frame.py` → FAIL(`No module named 'kkumteul.brain2'`).
+- [ ] **Step 3**: 구현. `config.py`에 `brain2_enabled: bool = False` · 스위치 아홉 · 기본값 표의 숫자 · 입력 "뇌 블록" 40칸(`brain_in0` — 몸 블록 뒤 · 꺼져 있으면 0칸) · `preset=brain2_size`(= `body_size` + 뇌 블록) · `preset=brain2`(= `body` + `brain2_enabled`). `alloc_state`의 차원에 `"B2": NB if cfg.brain2_enabled else 1` · `"B2G"` 같은 꼴, `d["b2_p"]` · `d["b2_l"]` · `d["b2_tot"]`(뇌 값 누계 `BT2_REST, BT2_ACT, BT2_PLAST, N_BT2`)는 `body_p`와 같은 자리에서 지연 import로. 옛 체크포인트를 큰 입력으로 읽을 때 `Win`을 0으로 늘리는 길은 `body_size`가 쓰는 것을 그대로 쓴다.
+- [ ] **Step 4**: Run 같은 명령 + `tests/test_body.py tests/test_core.py` → PASS.
+- [ ] **Step 5**: 커밋 `뇌 2.0 틀: 설정 · 배치표 · 상태 필드 · 시험 틀(Lab) — 꺼진 세계는 그대로`.
+
+### Task 2: 뇌간 · 시상하부 — 충동 · 타고난 보상 · 지속 상태 · 잠 스위치
+
+**읽을 것:** 설계 4.1 · 4.3 · 4.5 · 시제품 `test10`.
+
+**Files:**
+- Modify: `kkumteul/brain2_core.py`(`stem_step`) · `kkumteul/brain2.py`(블록 · 유전자 덧붙임)
+- Test: `tests/test_brain2_stem.py`
+
+**Interfaces:**
+- Produces: `stem_step(b, g, L, P, body) -> None`. 상태 블록 `K_DRIVE`(길이 2: D 지금 · D 앞) · `K_REW`(4: r · r_h · r_p · r_l) · `K_PAIN_PREV`(1) · `K_PERSIST`(2: 공격 각성 A · 두려움 — 두려움은 이 단계에서 0) · `K_SLEEP`(5: 압력 S · 위상 ψ · 잠들었는가 0/1 · 잠든 뒤 스텝 수 · 단계 0 깸/1 느린파/2 REM). 유전자 블록 `G_SETPOINT`(NK) · `G_DRIVE_W`(NK) · `G_REW_W`(4) · `G_SLEEP`(10) · `G_PERSIST`(3).
+- Consumes: r_l에 쓸 아편계 오름분은 `K_NM_BURST`(조각 3)의 **앞 스텝** 값 — 조각 3 전에는 0으로 읽힌다.
+
+- [ ] **Step 1: 실패하는 시험**
+
+```python
+def test_drive_formula():                 # 에너지 0.2 · 설정점 1.0 · 무게 1 · 나머지 0 → D == (0.8**4) ** (1/3) (오차 1e-5)
+def test_satiety_reward_ratio():          # 시험 10: 같은 한 입(BI_ENERGY +0.05)의 r_h — 모자람 0.8에서의 값 ÷ 모자람 0.15에서의 값 > 1.5 (시제품 0.121 대 0.061)
+def test_overeating_is_punished():        # 시험 22 앞 절반: 설정점 위에서 한 입 더 → r_h < 0
+def test_pain_reward():                   # 통증 0 → 0.5: r_p == −(w_pain × 0.5 + w_tonic × 0.5) · 통증이 0.5에 머무는 다음 스텝: r_p == −w_tonic × 0.5
+def test_sleep_pressure_and_switch():     # 깬 채 600스텝: S가 단조로 오르고 θ_on을 넘은 스텝에 잠듦 · 잠든 뒤 S가 내리고 θ_off 아래에서 깸 · 잠든 길이 > 5스텝
+def test_pain_wakes_immediately():        # 잠든 개체에 통증 0.8 → 그 스텝에 깸
+def test_sleep_stages_cycle():            # 잠든 동안 T_u = 10 주기: 주기마다 앞 8스텝 단계 1 · 끝 2스텝 단계 2
+def test_arousal_integrates_and_leaks():  # 통증 오름 한 번 → A가 k_A만큼 오르고 τ_A = 50으로 샘(50스텝 뒤 처음의 0.30 ~ 0.42)
+def test_stem_lesion():                   # lesion("stem"): r == 0 · D == 0 · A == 0 / lesion("sleep"): 잠들었는가가 늘 0
+```
+
+- [ ] **Step 2**: Run `… pytest -q tests/test_brain2_stem.py` → FAIL.
+- [ ] **Step 3**: `stem_step`을 설계 4.1 · 4.3 · 4.5의 식 그대로. 졸림 Z의 "겉질의 잠 출력"은 `K_SLEEP_BIAS`(1칸 — 조각 6의 `motor_step`이 앞 스텝에 적어 둔 값)에서 읽는다. 일주기 잡음은 이 단계에서 넣지 않는다(a_c 기본 0).
+- [ ] **Step 4**: Run → PASS.
+- [ ] **Step 5**: 커밋 `뇌 2.0 뇌간 · 시상하부: 충동 · 타고난 보상 · 공격 각성 · 잠 스위치`.
+
+### Task 3: 조절물질 핵 — 터짐 일곱 · 깔린 수치
+
+**읽을 것:** 설계 4.4 · 6.1의 "도파민 터짐" 줄.
+
+**Files:**
+- Modify: `kkumteul/brain2_core.py`(`nm_step`) · `kkumteul/brain2.py`
+- Test: `tests/test_brain2_nm.py`
+
+**Interfaces:**
+- Produces: `nm_step(b, g, L, P, body) -> None`. 상수 `NM_DA, NM_5HT, NM_NA, NM_OXT, NM_CORT, NM_ACH, NM_OPI`(앞 다섯은 `config.py`의 것과 같은 번호). 블록 `K_NM_BURST`(7 — 이번 스텝의 터짐. 다음 스텝의 다른 부위가 읽는다) · `K_NM_TONIC`(7 — 앞 다섯은 `BI_NM0 …`의 사본, 뒤 둘은 뇌의 것) · `K_NM_PREV`(7 — 터짐의 앞 스텝 값: r_l의 오름분 셈) · `K_RBAR`(2: 보상 빠르기의 느린 평균 · 그 평생 평균) · `K_NM_DRIVE`(5 — 몸의 분비샘에 더할 기울임: `motor_step`이 읽는다). 유전자 `G_NM_BIAS`(7) · `G_NM_GAIN`(7 — 효과의 세기).
+- Consumes: `K_DELTA`(조각 5 — 그 전에는 0) · `K_REW` · `K_PAIN_PREV`.
+
+- [ ] **Step 1: 실패하는 시험**
+
+```python
+def test_da_burst_is_squashed_delta():    # K_DELTA에 δ를 손으로 넣음: 터짐 == tanh(δ/눈금) (δ > 0) · δ < 0이면 κ_neg배(음수 폭 0.5)
+def test_na_burst_on_pain_rise():         # 통증 0 → 0.6: NA 터짐 > 0.3 · 통증이 머무는 다음 스텝: 터짐이 앞의 절반 이하
+def test_opioid_on_eating_and_touch():    # BI_ATE > 0 또는 BI_TOUCH > 0 → 아편계 터짐 > 0 · 둘 다 0이면 0
+def test_tonic_copies_body_levels():      # K_NM_TONIC[:5] == body[BI_NM0:BI_NM0+5] · 아세틸콜린 깔림은 깨어 있을 때 > 느린파 잠일 때
+def test_rbar_tracks_reward_rate():       # r = 0.1을 500스텝: K_RBAR[0] → 0.1(오차 0.02) · r = 0으로 바꾸면 내려감 · 평생 평균은 더 느리게 따라감
+def test_nm_lesion():                     # lesion("nm"): 터짐 일곱 == 0 · 깔림 뒤 둘 == 0
+def test_wanting_vs_liking():             # 시험 11의 좋아함 절반: G_NM_GAIN[NM_DA] = 0(도파민 뺌)인 개체와 멀쩡한 개체에 같은 먹이 줄 → K_REW의 r_l 줄이 서로 같다(오차 1e-6)
+```
+
+- [ ] **Step 2**: Run → FAIL.
+- [ ] **Step 3**: `nm_step`을 4.4의 표대로. 이 단계에 없는 부위가 내는 신호(소뇌 오차 · 편도체 · 해마의 낯섦)는 0으로 두고, 그 자리를 `# "나" 단계: …` 주석 한 줄로 남긴다. 세로토닌 · 옥시토신 · 코르티솔의 "뇌 안 신호"는 `K_NM_DRIVE`에 적는다(배부름 · 안전 → 세로토닌 / 닿음 → 옥시토신 / 통증 · 굶주림의 느린 적분 → 코르티솔 / 보상 빠르기 → 도파민).
+- [ ] **Step 4**: Run → PASS.
+- [ ] **Step 5**: 커밋 `뇌 2.0 조절물질 핵: 터짐 일곱과 깔린 수치`.
+
+### Task 4: 시상 — 적응 · 몸 상태의 이득 · 나눗셈 정규화 · 문
+
+**읽을 것:** 설계 5.1.
+
+**Files:**
+- Modify: `kkumteul/brain2_core.py`(`thal_step`) · `kkumteul/brain2.py`(`sense_groups`)
+- Test: `tests/test_brain2_thal.py`
+
+**Interfaces:**
+- Produces: `sense_groups(cfg) -> np.ndarray`(int64 `(NS, 3)`: 시작 칸 · 길이 · 종류 0 보통/1 통증/2 큰 소리). 묶음은 `config.py`의 입력 블록 경계에서 만든다: 시야는 채널마다 하나(방위 칸 여덟이 한 묶음) · 듣기 · 맛(보이는 맛 · 입안의 맛 따로) · 닿음 · 몸 블록의 통증 · 온도 · 평형 · 고유감각 각각. 내부 상태 · 옛 호르몬 칸 · 친족 · 흔적 · 규범 블록 · 뇌 블록은 **시상을 안 거친다**(옛 `Win`이 보던 뜻을 그대로).
+  `thal_step(b, g, L, P, obs, groups) -> None`. 블록 `K_ADAPT`(시상을 거치는 칸 수) · `K_THAL_GATE`(NS). 유전자 `G_THAL`(NS × 5: ρ · κ · 정규화 몫 · 문 편향 · 바닥) · `G_THAL_GAIN`(NS × (NK + 7)).
+
+- [ ] **Step 1: 실패하는 시험**(모두 `fresh=True`인 `Lab`에서 `thal_step`을 지난 `obs`를 읽는다)
+
+```python
+def test_habituation_and_recovery():       # 시험 4: 한 칸에 1.0을 20스텝 → 나가는 값이 첫 스텝의 50% 아래 · 100스텝 쉰 뒤 80% 위
+def test_habituation_is_column_specific(): # 그동안 같은 묶음의 딴 칸에 처음 준 자극은 길들지 않은 개체의 값과 5% 안
+def test_dishabituation_by_na_burst():     # 길든 뒤 K_NM_BURST[NM_NA] = 0.8 → 다음 스텝 나가는 값이 길든 값의 1.3배 위
+def test_divisive_normalisation():         # 한 묶음에 [1, 2, 1]과 [10, 20, 10] → 나가는 무늬(합으로 나눈 것)의 차 < 0.05
+def test_sleep_closes_all_but_pain():      # 잠든 개체: 보통 묶음의 나가는 값 ≤ 바닥 × 들어온 값 · 통증 묶음은 깬 때와 같음
+def test_opioid_closes_pain_gate():        # K_NM_BURST[NM_OPI] = 0.8 → 통증 묶음의 나가는 값이 줄어듦
+def test_migrated_agent_is_identity():     # fresh=False: thal_step 앞뒤의 obs가 1e-3 안에서 같다(문 편향 6 → σ ≈ 0.9975)
+def test_thal_lesion():                    # lesion("thal"): obs 그대로 · 20번 되풀이해도 안 줆
+def test_thal_extreme_inputs():            # obs 모두 0 · 모두 1e6 · NaN 없는지 · 문 ∈ [0, 1]
+```
+
+- [ ] **Step 2**: Run → FAIL.
+- [ ] **Step 3**: `thal_step`을 5.1의 차례(적응 → 이득 → 정규화 → 문)대로. 정규화는 "섞는 몫" n으로: 나가는 값 = (1 − n) · v + n · v/(σ_m + Σ|v|).
+- [ ] **Step 4**: Run → PASS.
+- [ ] **Step 5**: 커밋 `뇌 2.0 시상: 적응 · 이득 · 정규화 · 문`.
+
+### Task 5: 기저핵 입력 x̂ · 작업 기억 칸 · 사건 시계 · 비평가
+
+**읽을 것:** 설계 6.0 · 6.1 · 7.3 · 시제품의 `Critic`(v1) · `microstim` · `test1` · `test1_gap`.
+
+**Files:**
+- Modify: `kkumteul/brain2_core.py`(`bg_step`의 앞 절반: `_build_x` · `_wm_update` · `_critic`) · `kkumteul/brain2.py`
+- Test: `tests/test_brain2_critic.py`
+
+**Interfaces:**
+- Produces: `bg_step(b, g, L, P, h, n_hidden, key_id, step) -> None`(이 조각에서는 x̂ · 작업 기억 · 시계 · 비평가까지 — 문은 조각 6이 같은 함수 뒤에 붙인다). 블록 `K_X`(NX — 이번 스텝의 x̂) · `K_X_PREV`(NX) · `K_WM`(NWM) · `K_CLK`(NWM + 4 — 사건 흔적 y: 작업 기억 칸 넷 · 보상 통로 넷[먹이 · 아픔 · 뺏김 · 닿음]) · `K_V_W`(NX + NK — 비평가 가중치) · `K_V_E`(NX + NK — 적격 흔적) · `K_V_PREV`(1) · `K_DELTA`(2: δ · δ̃ = δ ÷ 눈금) · `K_REW_SCALE`(1). 유전자 `G_WM_W`(NWM × H) · `G_WM`(3: d₀ · k · DA_opt) · `G_CLK_D`(NWM + 4) · `G_CRITIC`(5: α_v · γ₀ · λ · κ_neg · 눈금 시간 상수).
+- x의 차례: `[h⁺(H) · h⁻(H) · 작업 기억⁺(NWM) · 작업 기억⁻(NWM) · A · 두려움 · 시계(작업 기억 칸 4 × 양/음 2 × 바탕 6 = 48, 보상 통로 4 × 6 = 24)]`. `n_hidden`을 넘는 은닉 칸은 0으로 읽는다.
+- 작업 기억 칸의 문은 이 조각에서 `K_GATE`(조각 6)의 **앞 스텝** 앞이마 값 — 조각 6 전에는 타고난 꼴을 `_wm_update` 안에서 바로 셈한다: `g = σ(k · (−θ_앞이마 + 세기 × (NA 터짐 + |DA 터짐|)))`(앞 스텝의 터짐).
+
+- [ ] **Step 1: 실패하는 시험**(각본은 시제품 `test1` · `test1_gap`을 `Lab`으로 옮긴 것 — 씨앗 0 · 1 · 2 모두 통과해야 한다. 단서 = 한 시야 칸에 1.0 + 그 스텝에 `K_NM_BURST[NM_NA] = 0.5`(두드러진 일 — 소뇌가 놀람을 내기 전의 대역), 먹이 = `BI_ATE`와 `BI_ENERGY`의 오름. 단서 사이 간격은 6 ~ 30스텝으로 흩는다)
+
+```python
+def test_dopamine_moves_to_cue_gap0():     # 시험 1 · 틈 0: 300번 뒤 단서 때 δ > 0.3 · 먹이 때 δ < 처음의 50% · 먹이를 뺀 스텝의 δ < −0.2
+def test_dopamine_moves_to_cue_gap4():     # 틈 4 · 800번: 단서 때 δ > 0.6 × 이론 위 끝(시제품의 ceil 식) · 먹이 때 δ < 0.25 · 빠진 시각의 내림 < −0.15 · 내린 자리가 먹이 자리 ±2
+def test_long_gaps_are_bridged():          # 틈 8 · 12: 먹이 때 δ < 0.25
+def test_clock_lesion_breaks_gap4():       # lesion("clock") · 틈 4: 먹이 때 δ > 0.5(예측 못 함)
+def test_critic_stable_at_fast_rates():    # α_v 0.02 · 0.1 · 0.3 모두에서 |V| < 5로 머묾(발산 없음 — 걸음을 ‖입력‖²로 나눔)
+def test_wm_holds_until_next_salient():    # 두드러진 일에 칸이 쓰이고, 10스텝 뒤 |m|이 쓴 직후의 70% 위 · 다음 두드러진 일에 새 값으로 바뀜 / lesion("wm"): 칸이 늘 0
+def test_gamma_capped():                   # 세로토닌 깔림 1.0에서도 쓰이는 γ ≤ 0.98
+def test_small_hidden_no_leak():           # n_hidden = 16 · h의 16번 칸부터 쓰레기 값(7.0)을 넣음 → K_X의 그 자리와 K_WM이 쓰레기 없는 판과 같다
+def test_critic_extreme_inputs():          # h 모두 0 · r = 1e6 한 번: NaN 없음 · V와 가중치가 유한
+```
+
+- [ ] **Step 2**: Run → FAIL.
+- [ ] **Step 3**: 구현. 차례(6.0 끝 줄): ㉠ 앞 스텝의 x̂ · 흔적과 지금의 r로 δ를 내고 비평가를 배운다 → ㉡ 작업 기억 칸 · 사건 시계를 고친다(사건이 일어난 스텝에 y = 1 · 아니면 d배로 샘 · 잡음은 `S_B2_CLOCK`) → ㉢ 이번 스텝의 x̂를 짓고 흔적에 더한다. 보상 통로의 "사건" = 그 값의 오름분이 문턱(0.05)을 넘은 스텝.
+- [ ] **Step 4**: Run → PASS(틈 4의 수치를 시제품 둘째 바퀴 표 — 단서 0.31 · 먹이 0.03 · 내림 −0.27 — 와 나란히 커밋 글에 적는다. 20% 넘게 어긋나면 식을 시제품과 줄마다 대조한다).
+- [ ] **Step 5**: 커밋 `뇌 2.0 비평가: x̂ · 작업 기억 칸 · 사건 시계(미세 자극) · δ`.
+
+### Task 6: 행위자 — Go/NoGo 문 · 시상밑핵 · 버팀 · 운동핵
+
+**읽을 것:** 설계 6.2 · 시제품의 `Gate`(v1) · `test5` · `test12` · 조각 0이 고친 6.2 문단.
+
+**Files:**
+- Modify: `kkumteul/brain2_core.py`(`bg_step`의 뒤 절반 `_gate` · `motor_step` · `brain_cost`) · `kkumteul/brain2.py`
+- Test: `tests/test_brain2_gate.py`
+
+**Interfaces:**
+- Produces: 블록 `K_GO`(NC × NX) · `K_NOGO`(NC × NX) · `K_CH_A`(NC — 새는 적분기) · `K_GATE`(NC — 이번 스텝의 문) · `K_GATE_PREV`(NC) · `K_STN`(6 — 고리마다 s) · `K_SLEEP_BIAS`(1). 유전자 `G_GO0`(NC) · `G_NOGO0`(NC) · `G_THETA`(NC) · `G_GATE`(10: α_G · α_N · k · τ_ch · κ · k_ρ · k_stn · τ_stn · k_w · k_h).
+  `motor_step(b, g, L, P, act, out_map) -> None` — `out_map`은 int64 `(NC, 2)`: 통로마다 (act의 칸 · 부호 +1/−1/0 = 그 통로가 지금 출력에 없음). `act`의 추력 칸은 `g_앞 · u⁺ − g_뒤 · u⁻`로, 나머지는 `g_c × u_c`로 덮고, 잠 출력 칸은 읽어서 `K_SLEEP_BIAS`에 적은 뒤 잠 스위치의 상태(잠 +1 · 깸 −1)로 덮는다. 분비 출력 칸에 `K_NM_DRIVE`를 더한다.
+  `brain_cost(b, g, L, P) -> float` — 10절의 쉬는 값 + 활동비(Σ|문 × 제안| + Σ|작업 기억|) + 배움 값(이번 스텝 Σ|ΔG| + |ΔN| + |Δv|를 `K_DW`(1칸)에 모아 둔 것).
+- 적격 흔적은 따로 두지 않는다 — 앞 스텝의 `K_X_PREV`와 `K_GATE_PREV`에서 그때그때 셈한다(흔적 한 스텝 · 설계 15절의 칸 어림).
+
+- [ ] **Step 1: 실패하는 시험**(닫힌 고리 작은 방은 시험 파일 안의 함수 몇 줄이다 — `Lab.step`이 낸 문 값으로 다음 `body` · `obs`를 정한다. 씨앗 다섯 모두)
+
+```python
+def test_choose_and_switch():              # 시험 5: 왼 · 오른 통로 가운데 보상 주는 쪽의 문이 더 열린 시행 > 80%(400번의 끝 100번) · 보상을 바꾸면 다시 400번 안에 > 80%
+def test_punished_action_grows_nogo():     # 시험 5 벌: 벌 받은 통로의 ‖N‖ ÷ 안 받은 통로의 ‖N‖ > 1.3(시제품 1.6)
+def test_gate_learning_lesion():           # lesion("gate"): 문이 늘 1 · G/N 안 바뀜 / α_G = α_N = 0: 시험 5가 우연 수준(45 ~ 55%)
+def test_go_nogo_start_at_one_and_floor(): # 새 개체의 G · N == 유전자 처음 값(1) · δ̃ = −1을 1,000번 줘도 G ≥ 0.05
+def test_nogo_ceiling_recovers():          # δ̃ = −1 × 2,000번: N ≤ 10 · 그 뒤 δ̃ = +1 × 400번이면 문 > 0.5로 돌아옴
+def test_hesitation():                     # 시험 12(θ = 0): 먼 값 ≤ 1스텝 · 가까운 값 1 ~ 5스텝이고 먼 값보다 늦음 · 같은 값도 30스텝 안에 한쪽으로(잡음 0.03 · 5/5)
+def test_single_channel_loop_closes():     # 번식 통로: N을 3배로 키우면 문 < 0.2
+def test_stn_lesion_removes_hesitation():  # lesion("stn"): 가까운 값의 갈린 스텝 == 먼 값의 것
+def test_waiting_needs_value_and_5ht():    # 시험 21: 기대 값 V⁺ 높음에서 세로토닌 0.8 대 0.1 → 열린 문이 이어지는 스텝 수의 비 > 1.3 · V⁺ ≈ 0에서는 비가 0.9 ~ 1.1
+def test_overeating_closes_jaw():          # 시험 22 뒤 절반: 설정점을 넘겨 먹이는 닫힌 고리 300스텝 → 턱 통로의 ‖N‖이 처음의 1.2배 위 · 턱 문의 평균이 처음보다 낮음
+def test_wanting_needs_dopamine():         # 시험 11의 원함 절반: G_NM_GAIN[NM_DA] = 0 → 배운 뒤의 앞 통로 문이 멀쩡한 개체보다 30% 넘게 낮음
+def test_motor_signed_thrust():            # u = +0.8 · g_앞 0.5 · g_뒤 1 → act 추력 0.4 / u = −0.8 → −0.8
+def test_sleep_output_is_only_a_bias():    # 잠 출력 +1을 계속 내도 S가 θ_on − 기울임 아래면 안 잠듦 · 잠 출력 칸은 스위치의 상태로 덮임
+def test_gate_extreme_inputs():            # x̂ 모두 0 · δ̃ = ±1e6: NaN 없음 · 문 ∈ [0, 1] · G, N ∈ [0.05, 10]
+def test_cost_nonnegative_and_zero_default(): # 기본 계수: brain_cost == 0 / c_rest · c_act · c_plast를 0.001로: 값 > 0이고 유한
+```
+
+- [ ] **Step 2**: Run → FAIL.
+- [ ] **Step 3**: 구현. 차례(6.2의 "배움" 줄): 앞 스텝의 `K_X_PREV` · `K_GATE_PREV`와 이번 δ̃로 G · N을 배운다 → 순간 활성 → 새는 적분기 → 시상밑핵(s는 쓰고 나서 지친다) → 문 → `K_GATE_PREV` ← `K_GATE`. θ_c에 더해지는 것: 두려움(앞뒤 · 돌기) · 공격 각성(치기 — 내림) · 버팀 · 제 문 되먹임(k_h). 탐색 잡음은 `normal(seed, S_B2_EXPLORE, key_id, step × NC + c)`.
+- [ ] **Step 4**: Run → PASS. 시험 5 · 12의 수치를 16절의 표와 나란히 커밋 글에.
+- [ ] **Step 5**: 커밋 `뇌 2.0 행위자: Go/NoGo 문 · 시상밑핵 · 버팀 · 운동핵`.
+
+### Task 7: 세계에 끼우기 — 갈고리 · 출생과 변이 · 넘어오기 · 장부 · 끊고 잇기
+
+**읽을 것:** 설계 10절 · 15절 "지을 때 지킬 것" · `kkumteul/body.py`의 `body_inherit` · `kkumteul/world.py`의 `init_body` · `clear_body` · `tests/test_body.py`의 해시 · 장부 · 끊고 잇기 시험(같은 꼴로 쓴다).
+
+**Files:**
+- Modify: `kkumteul/brain2.py`(`brain2_pre` · `brain2_post` · `brain2_inherit` · `init_agent` · `_fill_body`) · `kkumteul/world.py`(`step`의 갈고리 셋 · `init_brain2` · `clear_brain2` · `stats`에 `b2_*` 몇 줄) · `kkumteul/knockout.py` · `kkumteul/measure.py` · `kkumteul/pack.py`(첫 줄에서 예외) · `kkumteul/bench.py`(`brain2` 팔)
+- Test: `tests/test_brain2_world.py`
+
+**Interfaces:**
+- Consumes: `agent_pre` · `agent_post` · `gene_defaults` · `brain_layout`.
+- Produces: `brain2_pre(step, s, fp, ip)` · `brain2_post(step, s, fp, ip, basal_mult)` · `brain2_inherit(step, s, fp, ip)` — `body.py`의 갈고리와 같은 서명. 안쪽은 "배열을 직접 받는 `prange` 커널(개체마다 `agent_pre`/`agent_post`) + 값 빼기 · 장부 더하기를 하는 순차 꼬리"의 두 토막이다. `World.init_brain2()`(산 개체를 넘어온 꼴 기본값으로) · `World.clear_brain2()`.
+- 통계: `b2_da_burst_mean` · `b2_gate_mean` · `b2_asleep_frac` · `b2_nogo_mean` · `b2_cost`.
+
+- [ ] **Step 1: 실패하는 시험**(작은 세계: `tests/test_body.py`가 쓰는 크기)
+
+```python
+def test_all_parts_off_equals_body_world(): # preset=brain2 + 스위치 아홉을 모두 끔 대 preset=body(입력 크기는 둘 다 brain2_size) · 300스텝: b2 · b2g 말고 모든 저장 필드가 같다
+def test_ledger_residual_zero():            # 시험 14: preset=brain2 · c_rest = c_act = c_plast = 0.001 · 300스텝: 에너지 장부 잔차 == 0(있는 장부 시험의 식)
+def test_resume_equals_uninterrupted():     # 150스텝에 저장 → 읽어 150스텝 더 == 안 끊은 300스텝(상태 해시)
+def test_switch_on_from_old_checkpoint():   # 꺼진 세계의 체크포인트를 brain2로 읽음: 산 개체의 문이 0.85 ~ 0.95(g ≈ 0.9) · G == N == 1 · 비평가 0 · 시상을 지난 obs가 안 지난 것과 1e-3 안
+def test_switch_off_clears():               # 켠 체크포인트를 꺼서 읽음: s.b2.shape == (max_agents, 1) · 그 뒤 스텝이 오류 없이 돎
+def test_reused_slot_is_fresh():            # 개체를 죽이고 같은 자리에 태어나게 함: 새 개체의 평생 상태 == init_agent가 주는 값(부모 · 앞 개체의 G · N · 비평가 · S가 안 남음) · 유전자는 부모의 것 ± 변이
+def test_gene_mutation_bounded():           # 200세대 흉내(brain2_inherit만 되풀이): 모든 유전자가 GENE_BLOCKS의 범위 안 · 변이 σ가 0인 유전자는 그대로
+def test_population_survives_5000():        # preset=brain2 · 작은 세계 5,000스텝: 끝 개체 수 ≥ 같은 씨앗 preset=body의 50%(@pytest.mark.slow)
+def test_tools_refuse_brain2():             # knockout · measure · pack에 brain2 세계를 주면 NotImplementedError("뇌 2.0")
+```
+
+- [ ] **Step 2**: Run → FAIL.
+- [ ] **Step 3**: 구현. `brain2_pre`는 `world.step`에서 `body_gate`가 있던 자리(`mind_update` 뒤 · `think_plastic` 앞)에, `brain2_post`는 `think_plastic` 뒤 · `body_act` 앞에, `brain2_inherit`는 `body_inherit` 뒤에. `brain2`가 켜지면 `body_gate`는 부르지 않고 `mod` 칸을 `K_NM_BURST[NM_DA]`(앞 스텝)로 덮는다. `_fill_body`가 `s.energy` · `s.musc_f` · `s.temp_ref` · `s.hurt` · `s.pain` · `s.ate` · `s.touch` · `s.nm` · `s.age`에서 `BI_*`를 채운다. 새 유전자의 변이는 `normal(seed, S_B2_GENE, 개체 id, 유전자 칸 번호)`.
+- [ ] **Step 4**: Run `… pytest -q tests/test_brain2_world.py tests/test_body.py tests/test_core.py` → PASS. 이어서 `.venv/bin/python -m kkumteul.bench`의 `body` 팔 대 `brain2` 팔 스텝 시간을 재어 커밋 글에(어림 1.6 ~ 2.2배 — 3배를 넘으면 `agent_post`에서 0인 입력 칸을 건너뛰게 한다).
+- [ ] **Step 5**: 커밋 `뇌 2.0을 세계에 끼움: 갈고리 셋 · 출생과 변이 · 넘어오기 · 장부 — 임시 도파민 문(body_gate)을 갈아 끼움`.
+
+---
+
+## "가"가 끝난 뒤 (메인 세션)
+
+- `docs/status.md`의 엔진 판 칸과 `sessions/develop/brain2.md`에 조각마다 잰 수치를 적는다(시험 번호 · 씨앗 수 · 값).
+- 세계 연기: 같은 체크포인트에서 `preset=body` 대 `preset=brain2` · 5,000스텝 · 메모리 상한 3G(띄우기 전에 사용자께 보고). 개체 수가 안 무너지면 "나" 계획을 쓴다.
+- "나" 계획의 첫 조각: 시제품으로 되돌려 틀기의 번짐(조각 12 대 24칸 · 배움 빠르기)과 맥락 층 입력의 평균 빼기를 정한다.
