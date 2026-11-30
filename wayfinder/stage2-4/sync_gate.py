@@ -764,7 +764,7 @@ def _paired(reps: list, base: list, key: str = "a_share_end") -> dict:
     return ps.msd([None if r.get(key) is None or b.get(r["rep"]) is None else r[key] - b[r["rep"]] for r in reps], True)
 
 
-def verdict2(by_arm: dict, base_reason: str | None = None, n: int = 6) -> dict:
+def verdict2(by_arm: dict, base_reason: str | None = None, n: int = 6, first_rep: int = 6) -> dict:
     """팔별 판 목록 → 둘째 관문의 판정. 차례: 바탕 → 세기 확인 → 짝 1 → 짝 2 → 음성 대조.
     앞에서 닫히면 뒤의 칸은 None이고 values에도 그 단계의 값이 없다(읽지 않는다).
     base_reason: 바탕이 벗어났을 때 이어 읽는 근거(없으면 "바탕 벗어남"으로 멈춘다)."""
@@ -783,6 +783,8 @@ def verdict2(by_arm: dict, base_reason: str | None = None, n: int = 6) -> dict:
     base_ids = sorted(r.get("rep", -1) for r in by_arm["base"])
     if len(set(base_ids)) != len(base_ids):
         bad.append("바탕 팔에 같은 판이 두 번")
+    if base_ids and base_ids[0] < first_rep:
+        bad.append(f"판 번호가 {first_rep}보다 작다 — 세기를 고를 때 쓴 판은 판정에 안 쓴다")
     for arm, reps in by_arm.items():
         if sorted(r.get("rep", -1) for r in reps) != base_ids:
             bad.append(f"{arm}의 판 번호가 바탕과 다르다")
@@ -899,7 +901,7 @@ def verdict2(by_arm: dict, base_reason: str | None = None, n: int = 6) -> dict:
     r_lag, r_li = lag.get("ring_n", {}).get("mean"), li.get("ring_n", {}).get("mean")
     if r_lag is not None and r_li and r_lag < 0.5 * r_li:
         v["control"] = "무효 — 곁에서 울린 개체 수가 짝 2의 절반 아래"
-    elif (lag.get("M_A", {}).get("mean") or 1.0) >= M_DOWN:
+    elif lag.get("M_A", {}).get("mean") is None or lag["M_A"]["mean"] >= M_DOWN:
         v["control"] = "안 내려옴"
     else:
         v["control"] = "내려옴 — 지문까지 섬" if _fingerprint(lag) else "내려옴, 지문 없음"

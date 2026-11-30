@@ -841,6 +841,8 @@ def test_verdict2_is_unfinished_on_mixed_strengths_missing_arms_or_unmatched_rep
     arms["clock"] = arms["clock"][:5]
     v = sg.verdict2(arms)
     assert v["word"].startswith("미완") and v["pair1"] is None
+    used = {arm: [dict(r, rep=r["rep"] - 6) for r in reps] for arm, reps in _gate2().items()}   # 고를 때 쓴 판 0~5
+    assert sg.verdict2(used)["word"].startswith("미완") and sg.verdict2(used, first_rep=0)["word"] == "통과"
     old = _gate2(base=[{k_: x for k_, x in r.items() if k_ != "prey_killed"} for r in _reps2("base", dA=0.0)])
     assert sg.verdict2(old)["word"].startswith("미완")
 
