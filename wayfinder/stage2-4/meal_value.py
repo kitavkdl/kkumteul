@@ -302,8 +302,12 @@ def verdict(tree: dict, n: int = 6) -> dict:
         if world_desc[w]["pop1"] < POP_MIN:
             out["worlds"][w] = "무리가 못 버팀"
             continue
-        tool["lab_D"][w] = _msd([r["D"] for r in lab])
-        if tool["lab_D"][w].get("split") or tool["lab_D"][w]["n"] != n:
+        d_lab = _msd([r["D"] for r in lab])
+        if d_lab["n"] != n:                          # D가 안 나오는 판(한쪽이 0)이 있는 세계는 뺀다
+            out["worlds"][w] = "값 없음"
+            continue
+        tool["lab_D"][w] = d_lab
+        if d_lab.get("split"):
             broken.append(f"{w}의 이름표뿐인 팔에서 끼니율이 갈린다")
     out["values"]["tool"] = tool
     if broken:

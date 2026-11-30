@@ -290,6 +290,11 @@ def test_verdict_skips_worlds_that_cannot_hold_or_have_not_settled():
     vd = mv.verdict(tree)
     assert vd["worlds"]["W3"] == "아직 안 섬" and vd["w_star"] == "W4"
     assert "d_mute" not in vd["values"]["first"]["W3"]          # 건너뛴 세계의 차는 안 읽는다
+    for arm in ("lab", "mute"):                                 # D가 안 나오는 판이 있는 세계는 도구 탓이 아니라 "값 없음"
+        tree = _first_line({"W3": -0.08, "W4": -0.10})
+        tree["W3"][arm][2]["D"] = None
+        vd = mv.verdict(tree)
+        assert vd["tool"] == "섬" and vd["worlds"]["W3"] == "값 없음" and vd["w_star"] == "W4"
 
 
 def test_verdict_is_unfinished_on_missing_worlds_or_reps():
