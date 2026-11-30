@@ -71,6 +71,8 @@ class _Grader(ElderGraderFake):
         if req.kind == SAY_KIND and text in self.enough_for:
             return Reply(enough_answer(self.enough_for[text]))
         if req.kind != SAY_KIND and text in self.grade_for:
+            if self.grade_for[text] is None:
+                return Reply("꼴이 깨진 답")
             return Reply(grade_answer(self.grade_for[text]))
         return super().ask(req)
 
@@ -264,6 +266,12 @@ def test_open_bundle_must_pass_the_rubric_path_on_every_line(tmp_path):
                           ejc=ElderJudgeConfig(say_open_grade_need=2))
     sc = out["summary"]["say_controls"]
     assert out["status"] == "done" and sc["need_open_grade"] == 2 and sc["open_grade_world"] == 1
+    # 문턱을 낮춰 통과한 대조를 기본 문턱에서 끌어 쓰지 않는다 — 제 설명 글이 늘면 대조부터 다시 돌린다
+    _hand(tmp_path / "g" / "e", {("EL", 1), ("WL", 0)})
+    again = _Grader(grade={one: "세계 밖"})
+    out = run_elder_grade(tmp_path / "g", "e", again)
+    assert out["status"] == "say-controls-failed"
+    assert [r.info["what"] for r in again.asked] == ["say-control"] * N_SAYC
 
 
 def test_say_controls_are_run_again_when_their_text_changes(tmp_path, monkeypatch):
@@ -337,6 +345,13 @@ def test_extra_question_answers_must_keep_their_shape(tmp_path):
     out = run_elder_grade(tmp_path, "e", _Grader(enough={VAGUE: "글쎄"}))    # 꼴이 깨진 덧물음 답 — 무효로 센다
     ex = out["summary"]["explain"]
     assert ex["rows"][0]["가름"] is None and ex["n_enough_invalid"] == 1 and ex["n_open"] == 0
+    assert ex["n_grade_invalid"] == 0
+    # 본 기준의 답이 깨진 글도 따로 센다 — "세계 밖이 아님"과 섞이지 않게
+    _played(tmp_path / "b")
+    _hand(tmp_path / "b" / "e", {("EL", 1)})
+    ex = run_elder_grade(tmp_path / "b", "e", _Grader(grade={VAGUE: None}))["summary"]["explain"]
+    assert ex["rows"][0]["칸"] is None and ex["n_grade_invalid"] == 1 and ex["n_world"] == 0
+    assert ex["n_enough_invalid"] == 0 and not ex["rows"][0]["clash"]
 
 
 def test_explanations_graded_under_another_extra_question_are_refused(tmp_path):

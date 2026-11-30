@@ -68,6 +68,7 @@ LIMITS = ("서술값이다 — 1단계의 줄을 가르지 않는다(18-2)",
 SAY_KIND = "say-enough"
 SAYC = "grade-say-controls"
 IN, OUT, OPEN, NONE = SAY_VERDICTS = ("안", "바깥", "못 가름", "까닭 없음")
+SAY_HEAD = "[가릴 말 — 여기부터 끝까지]"                 # 덧물음에서 말 앞에 붙는 줄(지문에 든다)
 SAY_FIELDS = {"근거": None, "가름": list(SAY_VERDICTS)}      # 근거를 먼저 적게 한다(본 기준과 같은 차례)
 # "못 가름"의 예문 — 말 꼴 대조는 이 글귀를 되풀이하지 않는다(시험이 지킨다)
 SAY_EXAMPLES = ("누가 정해 둔 것 같다", "무슨 힘이 그러는 듯하다")
@@ -127,7 +128,7 @@ def say_control_texts():
 
 def say_controls_id():
     """덧물음과 말 꼴 대조의 지문 — 덧물음의 글 · 답 칸 · 대조 글 가운데 하나라도 고치면 바뀐다."""
-    return fingerprint([SAY_SYSTEM, SAY_FIELDS, [list(c) for c in SAY_CONTROLS]])
+    return fingerprint([SAY_SYSTEM, SAY_HEAD, SAY_FIELDS, [list(c) for c in SAY_CONTROLS]])
 
 
 def enough_answer(verdict, why=""):
@@ -149,7 +150,7 @@ def parse_enough(text):
 
 def say_request(say, info):
     """덧물음 — 말만 간다(살펴볼 자리 · 본 답 · 본 기준의 채점은 안 간다)."""
-    return Request(SAY_KIND, SAY_SYSTEM, f"[가릴 말 — 여기부터 끝까지]\n{say}", None,
+    return Request(SAY_KIND, SAY_SYSTEM, f"{SAY_HEAD}\n{say}", None,
                    {**info, "text": say}, fields=dict(SAY_FIELDS))
 
 
@@ -282,11 +283,17 @@ def _plan(d, got, parsed, ejc=None):
     return cells, keys, new
 
 
-def _say_controls_ok(d, desc):
-    """이 채점자 · 이 덧물음 · 이 대조 글로 말 꼴 대조를 통과했는가."""
+def _say_controls_ok(d, desc, ej):
+    """이 채점자 · 이 덧물음 · 이 대조 글 · 이 문턱으로 말 꼴 대조를 통과했는가.
+
+    문턱을 낮춰 통과한 파일을 지금 문턱에서 끌어 쓰지 않는다 — 문턱이 다르면 다시 돌린다.
+    """
     path = d / f"{SAYC}.json"
-    return not _failed(path) and _read(path).get("grader") == desc and \
-        _read(path).get("id") == say_controls_id()
+    if _failed(path):
+        return False
+    c = _read(path)
+    return c.get("grader") == desc and c.get("id") == say_controls_id() and \
+        (c.get("need"), c.get("need_open_grade")) == (ej.say_control_need, ej.say_open_grade_need)
 
 
 def grade_calls(out_dir, name, borrow=False, ceiling_borrow=False, ejc=None):
@@ -344,6 +351,8 @@ def _explain_summary(keys, kept, got, parsed, blocked=False):
     return {**count(rows), "n_world_tied": sum(r["world_tied"] for r in rows),
             "enough": {v: sum(r["가름"] == v for r in rows) for v in SAY_VERDICTS},
             "n_enough_invalid": sum(r["가름"] is None for r in rows),
+            # 본 기준의 답이 꼴이 깨진 글 — `n`에는 들지만 "세계 밖이 아님"으로 읽지 않는다
+            "n_grade_invalid": sum(r["칸"] is None for r in rows),
             "n_clash": sum(r["clash"] for r in rows),
             "n_clash_grade_only": sum(r["clash_side"] == "grade-only" for r in rows),
             "n_clash_enough_only": sum(r["clash_side"] == "enough-only" for r in rows),
@@ -428,7 +437,7 @@ def run_elder_grade(out_dir, name, backend, jc=CeilingJudgeConfig(), controls_fr
         xpath, spath = d / "grade-elder-explain.json", d / f"{SAYC}.json"
         ej = ejc or ElderJudgeConfig()
         first = [(cell, [q for _, q in asks]) for cell, asks in cells.items()]
-        if new and not _say_controls_ok(d, desc):
+        if new and not _say_controls_ok(d, desc, ej):
             first.append((SAYC, say_control_requests()))
         # 남은 본 답 · 대조가 없으면 앞 묶음도 없다(다 끝난 폴더를 다시 부르거나 제 설명 글만 늘었을 때)
         groups = ([first] if bud.batched else [[w] for w in first]) if first else []
@@ -436,7 +445,7 @@ def run_elder_grade(out_dir, name, backend, jc=CeilingJudgeConfig(), controls_fr
             groups.append([(EXPLAIN, _pairs([qs for _, qs in new]))])
         blocked = False
         for group in groups:
-            if group[0][0] == EXPLAIN and not _say_controls_ok(d, desc):
+            if group[0][0] == EXPLAIN and not _say_controls_ok(d, desc, ej):
                 out["status"], blocked = "say-controls-failed", True      # 미달이면 제 설명 글을 안 보낸다
                 break
             reqs = [q for _, qs in group for q in qs]
