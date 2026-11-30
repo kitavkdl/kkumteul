@@ -52,6 +52,12 @@ class Config:
     e_max: float = 8.0            # 이 이상이면 더 먹지 않는다
     e_repro: float = 4.0          # 번식 문턱
     child_frac: float = 0.5       # 번식 때 부모 에너지 중 자식에게 가는 비율
+    birth_scatter: float = 0.0    # 출생 흩뿌리기. 0이면 옛 동작(부모 곁 = 몸 지름 거리). 0보다 크면 부모에게서 이 반지름 안의
+                                  # 고른 자리에, 세계 짧은 변의 절반 이상이면 세계 아무 데나 태어난다(친척이 곁에 몰리는 구조를 푸는 손잡이)
+    birth_patch: bool = False     # 켜면 새끼가 부모 곁이 아니라 먹이 자리 가운데 하나(그 자리 퍼짐 안)에 태어난다. birth_bud_steps가 0이면
+                                  # 새끼마다 따로 뽑은 자리(하나씩 흩뿌리기 — 대조 팔)
+    birth_bud_steps: int = 0      # 무리째 퍼지기. 0보다 크면 부모와 가장 가까운 먹이 자리가 같고 같은 창(이 스텝 수)에 난 새끼들이
+                                  # 모두 같은 먹이 자리로 간다(한 자리의 한 세대가 통째로 옮겨 간다). birth_patch가 켜져 있어야 한다
     birth_cost: float = 0.3       # 번식 때 사라지는 에너지
     basal_cost: float = 0.003     # 스텝당 기초 대사
     brain_cost: float = 0.006     # 스텝당 뉴런 유지비 = brain_cost * (활성 뉴런 수 / h_max). 최대 뇌가 기초 대사의 2배
@@ -411,11 +417,15 @@ class Config:
             raise ValueError("h_min <= h_init <= h_max 여야 한다")
         if self.init_agents > self.max_agents:
             raise ValueError("init_agents > max_agents")
+        if self.birth_bud_steps < 0 or (self.birth_bud_steps > 0 and not self.birth_patch):
+            raise ValueError("birth_bud_steps는 0 이상이고, 0보다 크면 birth_patch가 켜져 있어야 한다")
+        if self.birth_patch and (self.n_patches <= 0 or self.birth_scatter > 0.0):
+            raise ValueError("birth_patch는 먹이 자리(n_patches > 0)가 있어야 하고 birth_scatter와 함께 쓰지 않는다")
         if not (0.0 < self.child_frac < 1.0) or self.birth_cost < 0 or self.e_repro <= 0:
             raise ValueError("child_frac은 0과 1 사이, birth_cost는 0 이상, e_repro는 양수여야 한다")
         for name in ("basal_cost", "brain_cost", "synapse_cost", "brain_activity_cost", "thrust_cost",
                      "turn_cost", "food_inflow", "food_energy", "e_start", "vision_noise",
-                     "energy_sense_noise"):
+                     "energy_sense_noise", "birth_scatter"):
             if getattr(self, name) < 0:
                 raise ValueError(f"{name}은 0 이상이어야 한다")
         if not (1 <= self.winter_len < self.season_period):
