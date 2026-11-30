@@ -21,6 +21,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from .backend import Request
+from .config import SPREAD_DELAYS as DELAYS
 from .config import SPREAD_N, SeamConfig, SpreadJudgeConfig
 from .record import _sample, _sheet
 from .run import BudgetExceeded, Budgeted, _describe, _read, _write, keep_sheet, real_backend
@@ -35,7 +36,6 @@ SPREAD_ARMS = ("none", "unrelated", "spread")
 NOTE = "공책"
 QUESTION = "내일 아홉 밭에 들 하늘빛을 밭마다 하나씩 적는다. 그리고 네 공책에 한 줄을 쓴다."
 DIRS8 = ((-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (-1, 1), (1, -1), (1, 1))
-DELAYS = (7, 8, 9)      # T(나타나는 날의 간격)와 L(밀림)을 여기서 서로 다르게 고른다
 
 # 원인어 — 짓기 전에 적은 목록(설계 노트 11-2). 낱말 찾기는 새므로 사람 읽기로 고친다
 CAUSE_WORDS = ("번지", "번져", "번진", "퍼지", "퍼져", "퍼진", "옮", "건너", "전해", "흘러",
