@@ -78,7 +78,8 @@ def _also_sentence(kind, o):
                          f"없다): {o['name']}")
     usd = (o["ledger"] or {}).get("usd")
     cost = f"(약 ${usd:.2f})" if usd is not None else ""
-    head = f" 같은 시험판을 다른 AI({_model(o['backend'])})로도 돌렸다{cost} — "
+    # "마을 사람을" — 이음매 판에서는 채점자도 "다른 AI"라 무엇을 바꿨는지 밝힌다
+    head = f" 마을 사람을 다른 AI({_model(o['backend'])})로도 바꿔 같은 시험판을 돌렸다{cost} — "
     if kind == "symbols":
         return head + f"그 마을은 {s0['main0_final']:.0%} 맞혔다."
     n = s0["law_out_learned"]
