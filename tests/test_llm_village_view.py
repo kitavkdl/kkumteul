@@ -208,6 +208,24 @@ def test_the_summary_adds_one_sentence_for_the_same_stage_run_with_another_model
     assert bundle(tmp_path / "a", also=[])["summary"] == plain["summary"]
 
 
+def test_the_summary_keeps_the_other_model_sentence_after_the_verdict(tmp_path):
+    """본판까지 끝나 판정이 난 뒤에도 곁들인 실행의 문장이 남는다 — 그쪽의 판정을 적는다."""
+    for name, desc in (("a", REAL), ("b", REAL_B)):
+        run_stage(tmp_path, name, "0", LearnerFake(seed=0), CFG, describe=desc)
+        run_stage(tmp_path, name, "main", LearnerFake(seed=0), CFG, describe=desc)
+    plain = bundle(tmp_path / "a")
+    s = bundle(tmp_path / "a", also=[tmp_path / "b"])["summary"]
+    assert "claude-sonnet-5-5" not in plain["summary"]
+    assert "다른 AI(claude-sonnet-5-5)로도" in s and "끝까지" in s
+    tail = s[s.index("claude-sonnet-5-5"):]
+    assert "마을마다 다른 약속" in tail and "맞혔다" not in tail      # 0단계 값이 아니라 판정
+    assert s.index("claude-sonnet-5-5") < s.index("다음 단계")
+    # 곁들인 쪽이 0단계까지만 돌았으면 0단계 문장 그대로다
+    run_stage(tmp_path, "c", "0", LearnerFake(seed=0), CFG, describe=REAL_B)
+    s = bundle(tmp_path / "a", also=[tmp_path / "c"])["summary"]
+    assert "같은 시험판을 돌렸다" in s and "맞혔다" in s
+
+
 def test_also_refuses_a_fake_run_and_a_run_with_no_stage0(tmp_path, stage0_dir):
     run_stage(tmp_path, "a", "0", LearnerFake(seed=0), CFG, describe=REAL)
     with pytest.raises(ValueError):                                 # 흉내 자료를 진짜 곁에 안 적는다

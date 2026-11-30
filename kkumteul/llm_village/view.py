@@ -79,6 +79,9 @@ def _also_sentence(kind, o):
     usd = (o["ledger"] or {}).get("usd")
     cost = f"(약 ${usd:.2f})" if usd is not None else ""
     # "마을 사람을" — 이음매 판에서는 채점자도 "다른 AI"라 무엇을 바꿨는지 밝힌다
+    if kind == "symbols" and o["verdict"]:      # 곁들인 쪽도 본판까지 끝났다 — 0단계 값이 아니라 판정을 적는다
+        return (f" 마을 사람을 다른 AI({_model(o['backend'])})로도 바꿔 같은 실험을 끝까지 "
+                f"돌렸다{cost} — 그쪽 판정은 \"{o['verdict']['label']}\"이다.")
     head = f" 마을 사람을 다른 AI({_model(o['backend'])})로도 바꿔 같은 시험판을 돌렸다{cost} — "
     if kind == "symbols":
         return head + f"그 마을은 {s0['main0_final']:.0%} 맞혔다."
@@ -104,7 +107,7 @@ def _symbol_summary(b, also=""):
     model, spent = _model(b["backend"]), _spent(b["ledger"])
     if b["verdict"]:
         return out + (f"지금 화면은 진짜 AI({model})로 마을 {n_all}곳을 모두 돌린 결과이고, 판정은 "
-                      f"\"{b['verdict']['label']}\"이다.{spent} 다음 단계는 이 결과를 문서로 "
+                      f"\"{b['verdict']['label']}\"이다.{spent}{also} 다음 단계는 이 결과를 문서로 "
                       "적고 다음 계단(약속을 어긴 이를 나무라는가)을 고르는 것이다.")
     if not s0:
         return out + (f"진짜 AI({model})로 0단계를 돌리는 중이다 — 아직 끝난 마을이 없다.{spent} "
