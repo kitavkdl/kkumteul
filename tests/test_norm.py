@@ -29,6 +29,7 @@ NORM_DEFAULTS = {
     "norm_aim": "marked", "norm_inhibit": 0.8, "norm_mem_tau": 50, "norm_mem_rate": 1.0, "norm_mem_obs": 0.2,
     "norm_mem_obs_mode": "outcome", "norm_mem_inherit": 0.0, "norm_impulse": 0.0, "norm_impulse_len": 5,
     "norm_mix_period": 0, "norm_mix_frac": 0.2, "norm_block_tag": -1, "norm_block3_tag": -1,
+    "norm_loot_steps": 0,
 }
 
 
@@ -40,7 +41,7 @@ def norm_cfg(*presets, **kw) -> Config:
 # ======================= 과제 1: 설정·검사·상수·preset =======================
 def test_norm_config_defaults():
     keys = {f for f in Config().to_dict() if f.startswith("norm_")}
-    assert keys == set(NORM_DEFAULTS) and len(keys) == 21
+    assert keys == set(NORM_DEFAULTS) and len(keys) == 22
     c = Config()
     for name, v in NORM_DEFAULTS.items():
         got = getattr(c, name)
@@ -170,7 +171,7 @@ def test_norm_fields_registered():
     names = [f[0] for f in k.AGENT_FIELDS]
     info = {f[0]: f for f in k.AGENT_FIELDS}
     saved = [f[0] for f in k.AGENT_FIELDS if f[3]]
-    assert saved[-3:] == ["mark_t", "pun_t", "mem"]
+    assert saved[-5:] == ["mark_t", "pun_t", "mem", "loot", "loot_t"]     # 노획물 털이 칸은 그 뒤에 덧붙였다
     assert names.index("mark_t") == names.index("feed_g") + 1
     for name, (dt, dflt) in NORM_SAVED.items():
         assert info[name][1] is dt and info[name][2] == () and info[name][3] is True, name
@@ -198,7 +199,7 @@ def test_norm_scratch_arrays():
              "MARK_EPIS0", "MARK_EPIS1", "MARK_EPIS2", "MARK_EPIS_PUN0", "MARK_EPIS_PUN1", "MARK_EPIS_PUN2",
              "ALIVE_STEPS", "MARKED_STEPS", "SAW_PUN", "TAKE_DMG_RECV", "PUN_DMG_RECV", "VIOL_DMG_RECV",
              "TAKE_GAIN", "PUN_FINE", "PUN_COST", "ATK_COST", "EATEN_DEAD", "LIVES_DONE",
-             "HIT", "MUTUAL", "RET1", "RET5", "RET20", "HIT_HAWK", "HIT_HAWK5")
+             "HIT", "MUTUAL", "RET1", "RET5", "RET20", "HIT_HAWK", "HIT_HAWK5", "ROB", "ROB_AMT", "ROB_PUN")
     assert k.N_NT == len(order)
     for idx, name in enumerate(order):
         assert getattr(k, "NT_" + name) == idx, name
@@ -338,7 +339,7 @@ def test_norm_stage_params_packed():
     new_i = (st.I_NORM_MEASURE, st.I_NORM_ON, st.I_NORM_MODE, st.I_NORM_SRC, st.I_NORM_AIM, st.I_NORM_OBS_MODE,
              st.I_NORM_IMP_LEN, st.I_NORM_BLOCK, st.I_NORM_BLOCK3, st.I_NORM_MIX_PERIOD, st.I_NORM_IN0,
              st.I_NORM_VIS0)
-    assert new_i == tuple(range(14, 26)) and st.I_FIGHT_RULE == 26 and st.N_IS == 29 == len(isp0)   # 맞공격 규칙은 그 뒤
+    assert new_i == tuple(range(14, 26)) and st.I_FIGHT_RULE == 26 and st.I_NORM_LOOT == 29 and st.N_IS == 30 == len(isp0)   # 맞공격 규칙은 그 뒤
     assert (st.I_SYNC_CH, st.I_SIG_HAND) == (27, 28)                 # 때 맞춤 채널·손 신호 칸은 그 뒤(2026-11-29)
     assert isp0[st.I_FIGHT_RULE] == cfgmod.FIGHT_MUTUAL
 
@@ -2833,6 +2834,6 @@ def test_fight_rule_hawk_world_ledger_hash_and_checks():
     assert st.pack_stage_params(hawk_cfg)[1][st.I_FIGHT_RULE] == cfgmod.FIGHT_HAWK
     with pytest.raises(ValueError):
         small("stage3", "conflict", fight_rule="hawk")        # fight_extra 0이면 규칙이 조용히 무동작 → 막는다
-    assert cfgmod.FIGHT_RULES == {"mutual": 0, "hawk": 1} and st.I_FIGHT_RULE == 26 and st.N_IS == 29
+    assert cfgmod.FIGHT_RULES == {"mutual": 0, "hawk": 1} and st.I_FIGHT_RULE == 26 and st.N_IS == 30
     with pytest.raises(ValueError):
         small("stage3", "conflict", fight_rule="dove")

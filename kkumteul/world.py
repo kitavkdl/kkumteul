@@ -464,6 +464,8 @@ class World:
         s.mark_t[a] = -1
         s.pun_t[a] = -1
         s.mem[a] = 0.0
+        s.loot[a] = 0.0
+        s.loot_t[a] = -1
         s.mark_vslot[a] = -2
         s.mark_vid[a] = -2
         s.mark_pun[a] = 0
@@ -587,6 +589,11 @@ class World:
                 out[f"norm_ret{kk}"] = float(tot[col])
             out["norm_hit_hawk"] = float(tot[k.NT_HIT_HAWK])      # 맞은 대상의 뇌 공격 출력 > 0(매-비둘기 정의 후보)
             out["norm_hit_hawk5"] = float(tot[k.NT_HIT_HAWK5])    # > 0.5
+            if self.cfg.norm_loot_steps > 0:
+                # 노획물 털이(누적): 턴 공격 수·그 가운데 벌·턴 에너지
+                out["norm_rob"] = float(tot[k.NT_ROB])
+                out["norm_rob_pun"] = float(tot[k.NT_ROB_PUN])
+                out["norm_rob_amt"] = float(tot[k.NT_ROB_AMT])
             if self.cfg.norm_enabled:
                 # p2 = 2자 벌 ÷ 내가 피해자인 표시된 이웃이 닿은 기회, p3 = 3자 벌 ÷ 산 남이 피해자인 기회(분모가 없으면 안 낸다)
                 if tot[k.NT_OPP_SELF] > 0:
