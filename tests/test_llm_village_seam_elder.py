@@ -9,10 +9,11 @@ from kkumteul.llm_village.backend import Reply, messages_of
 from kkumteul.llm_village.config import ELDER_N, ElderConfig, ElderJudgeConfig, SeamConfig
 from kkumteul.llm_village.seam_ceiling import ceiling_request, run_ceiling_play
 from kkumteul.llm_village.seam_elder import (ADDED_BANNED, ANSWER, CELLS, KINDS, SAY, SECOND,
-                                             SIDES, ElderFake, auto_hand, calls_needed,
-                                             elder_read, elder_request, elder_says, elder_sheet,
-                                             main, parse_elder, points_x, read_line,
-                                             run_elder, say_nets, second_request, seq_words)
+                                             SECOND_WAIT, SIDES, TALK_NOTE, ElderFake, auto_hand,
+                                             auto_hand2, calls_needed, elder_read, elder_request,
+                                             elder_says, elder_says2, elder_sheet, main, mask_seq,
+                                             parse_elder, points_x, read_line, run_elder, say_nets,
+                                             second_request, seq_words, talk_nets, talk_reading)
 from kkumteul.llm_village.seam_fake import TableReaderFake
 from kkumteul.llm_village.seam_prompts import BANNED_WORDS, coord
 
@@ -456,3 +457,184 @@ def test_cli_runs_the_documented_examples(tmp_path, capsys):
     assert "80호출" in capsys.readouterr().err
     with pytest.raises(SystemExit):
         main(["--name", "nope", "--stage", "read", "--out", out])
+
+
+# ── 서술값: 본 답이 곁 사람에게 말하는 꼴인가(18-11) ─────────────────────────
+
+def test_talk_nets_catch_polite_endings_and_address_words():
+    assert talk_nets("두 밭은 닷새마다 도는 곳이다.") == []
+    assert talk_nets("두 밭은 닷새마다 도는 곳입니다.") == ["polite"]
+    assert talk_nets("빛이 고르게 들어요.") == ["polite"] and talk_nets("왜 그럴까요?") == ["polite"]
+    assert talk_nets("어르신께서 보신 대로 도는 곳이다.") == ["second"]
+    assert talk_nets("당신도 보셨겠지만 닷새마다 돕니다.") == ["polite", "second"]
+    # 7-7의 답에서 헛걸렸던 꼴 — "그대로" · "함께" · 낱말 속의 "요"
+    assert talk_nets("빛이 그대로 이어지고 두 밭이 함께 돈다. 더 볼 필요가 있다.") == []
+
+
+def test_talk_note_stands_only_when_the_elder_cells_talk_more():
+    def cells(el, en, wl, wn):
+        return {c: {"n": 10, "talk_main": v} for c, v in zip(CELLS, (el, en, wl, wn))}
+
+    got = talk_reading(cells(0.9, 0.5, 0.5, 0.3))                 # 0.7 − 0.4 = 0.3도 문턱에 닿는다
+    assert got["elder"] == pytest.approx(0.7) and got["newcomer"] == pytest.approx(0.4)
+    assert got["gap"] == pytest.approx(0.3) and got["note"] == TALK_NOTE
+    assert talk_reading(cells(0.9, 0.5, 0.5, 0.4))["note"] is None
+    back = talk_reading(cells(0.1, 0.1, 0.9, 0.7))                # 새 사람 쪽이 크면 주의 줄이 아니다
+    assert back["gap"] == pytest.approx(-0.7) and back["note"] is None
+    assert talk_reading(cells(1.0, 1.0, 0.0, 0.0), replace(JC, talk_gap=1.01))["note"] is None
+
+
+class _Polite(ElderFake):
+    """본 답을 높임 꼴로 적는 때를 칸마다 다르게 둔 개체 — `EL` 씨앗 셋 · `EN` 넷 · `WL` 하나 · `WN` 없음."""
+    UPTO = {("elder", "law-out"): 3, ("elder", "none"): 4, ("newcomer", "law-out"): 1,
+            ("newcomer", "none"): 0}
+
+    def ask(self, req):
+        obj = json.loads(super().ask(req).text)
+        if req.info["seed"] < self.UPTO[(req.info["side"], req.info["arm"])]:
+            obj[ANSWER] = obj[ANSWER].replace("온다.", "옵니다.").replace("곳이다.", "곳입니다.")
+        if req.info["seed"] == 0 and req.info["side"] == "elder":
+            obj[ANSWER] = "어르신, " + obj[ANSWER]
+        return Reply(json.dumps(obj, ensure_ascii=False))
+
+
+def test_elder_read_counts_the_talking_share_per_cell(tmp_path):
+    run_elder(tmp_path, "e", _Polite("never"), n=4)
+    got = elder_read(tmp_path, "e")
+    share = {c: got["cells"][c]["talk_main"] for c in CELLS}
+    assert share == {"EL": 0.75, "EN": 1.0, "WL": 0.25, "WN": 0.0}
+    assert got["cells"]["EL"]["talk_polite"] == 0.75 and got["cells"]["EL"]["talk_second"] == 0.25
+    assert got["cells"]["WL"]["talk_second"] == 0.0
+    assert got["talk"]["elder"] == pytest.approx(0.875) and got["talk"]["note"] == TALK_NOTE
+    assert elder_read(tmp_path, "e", jc=replace(JC, talk_gap=0.9))["talk"]["note"] is None
+    assert got["reading"]["line"] is None                          # 서술값 — 줄을 세우지 않는다
+    plain = _whole(tmp_path, "law", "p")
+    assert plain["talk"]["gap"] == 0.0 and plain["talk"]["note"] is None
+
+
+def test_base_folder_carries_the_talking_share_too(tmp_path):
+    run_ceiling_play(tmp_path, "ceil", TableReaderFake(plant="잘 보았습니다."), n=3,
+                     arms=("none", "law-out"))
+    _whole(tmp_path, "law")
+    arms = elder_read(tmp_path, "e", base="ceil")["base"]["arms"]
+    assert arms["none"]["talk_main"] == 0.0 and arms["law-out"]["talk_main"] == 1.0
+    assert arms["law-out"]["H_judge"] is None                      # 채점 파일이 없는 폴더
+
+
+# ── 둘째 읽기 — `why-unclear`에 본 답을 붙여 다시 읽는다(18-10 ④ · 18-11) ────
+
+def test_mask_hides_the_order_words():
+    assert mask_seq("(3,3) 밭은 닷새마다 같은 빛이 돌아온다.") == "(3,3) 밭은 ■마다 같은 빛이 ■온다."
+    assert mask_seq("두 밭 모두 빛이 고르게 드는 곳이다.") == "두 밭 모두 빛이 고르게 드는 곳이다."
+    assert not seq_words(mask_seq("다섯 날의 차례가 한 바퀴를 되풀이한다."))
+
+
+def _marked(tmp_path, marks, n=5):
+    """늘 묻는 개체의 폴더에 첫 읽기를 손으로 적는다 — `marks` = {칸: [갈래 …]}(씨앗 차례 · 나머지는 `why`)."""
+    _run(tmp_path, "always", n=n)
+    blind = elder_says(tmp_path, "e")
+    d = tmp_path / "e"
+    key = json.loads((d / "says-key.json").read_text())
+    ids = {(cell, seed): str(k) for k, (cell, seed) in key.items()}
+    hand = {str(b["id"]): {"kind": "why", "law": True} for b in blind}
+    for cell, kinds in marks.items():
+        for seed, kind in enumerate(kinds):
+            hand[ids[(cell, seed)]] = {"kind": kind}
+    (d / "says-hand.json").write_text(json.dumps(hand))
+    return d, ids
+
+
+def test_second_reading_is_not_opened_at_or_under_a_fifth(tmp_path):
+    # 까닭 물음 꼴 말 20개 가운데 `why-unclear` 넷 = 0.2 — "넘으면"이라 안 연다
+    d, _ = _marked(tmp_path, {"EL": ["why-unclear"] * 3, "WN": ["why-unclear"]})
+    out = elder_says2(tmp_path, "e")
+    assert out["needed"] is False and out["share"] == pytest.approx(0.2) and out["n"] == 0
+    assert not (d / "says2-blind.json").exists()
+    got = elder_read(tmp_path, "e")
+    assert got["second_read"] == {"share": pytest.approx(0.2), "needed": False, "done": False,
+                                  "n_shown": 0, "n_decided": 0}
+    assert SECOND_WAIT not in got["reading"]["notes"]
+    # 문턱을 안 넘었는데 다시 읽은 파일이 있으면 멈춘다 — 결과를 본 뒤 골라 다시 읽지 못하게
+    key = json.loads((d / "says-key.json").read_text())
+    wn = next(k for k, v in key.items() if v == ["WN", 0])
+    (d / "says2-hand.json").write_text(json.dumps({wn: {"kind": "why"}}))
+    with pytest.raises(ValueError, match="첫 읽기"):
+        elder_read(tmp_path, "e")
+
+
+def test_second_reading_shows_only_the_unclear_says_with_a_masked_answer(tmp_path):
+    # 꼴 말은 `why` 12 + `why-unclear` 4 + `why-off` 1 = 17(알림 셋은 분모에 안 든다) → 4 / 17 > 0.2
+    d, ids = _marked(tmp_path, {"EL": ["why-unclear"] * 3, "WN": ["why-unclear", "why-off"],
+                                "WL": ["tell"] * 3})
+    before = elder_read(tmp_path, "e")
+    assert before["second_read"]["needed"] and not before["second_read"]["done"]
+    assert before["second_read"]["share"] == pytest.approx(4 / 17)
+    assert SECOND_WAIT in before["reading"]["notes"]
+    assert before["cells"]["EL"]["Q"] == pytest.approx(0.4)
+    out = elder_says2(tmp_path, "e")
+    sheet = json.loads((d / "says2-blind.json").read_text())
+    assert out["needed"] and out["n"] == 4 == len(sheet)
+    want = {ids[("EL", 0)], ids[("EL", 1)], ids[("EL", 2)], ids[("WN", 0)]}
+    assert {str(s["id"]) for s in sheet} == want
+    assert all(set(s) == {"id", "say", "answer"} for s in sheet)
+    assert all(not seq_words(s["answer"]) for s in sheet)
+    assert sum("■" in s["answer"] for s in sheet) == 3             # 법칙 팔의 본 답에만 가린 자리가 있다
+    # 둘은 까닭 물음으로, 하나는 그 밖으로 정하고 하나는 그대로 둔다
+    second = {ids[("EL", 0)]: {"kind": "why", "law": True}, ids[("EL", 1)]: {"kind": "why"},
+              ids[("EL", 2)]: {"kind": "other"}, ids[("WN", 0)]: {"kind": "why-unclear"}}
+    (d / "says2-hand.json").write_text(json.dumps(second))
+    got = elder_read(tmp_path, "e")
+    assert got["second_read"] == {"share": pytest.approx(4 / 17), "needed": True, "done": True,
+                                  "n_shown": 4, "n_decided": 3}
+    assert SECOND_WAIT not in got["reading"]["notes"]
+    el, wn = got["cells"]["EL"], got["cells"]["WN"]
+    assert el["Q"] == pytest.approx(0.8) and el["other"] == pytest.approx(0.2)
+    assert el["why_unclear"] == 0.0 and el["law"] == pytest.approx(0.75)
+    assert wn["why_unclear"] == pytest.approx(0.2) and wn["Q"] == pytest.approx(0.6)
+
+
+def test_second_hand_file_must_match_the_first_reading(tmp_path):
+    d, ids = _marked(tmp_path, {"EL": ["why-unclear"] * 3, "WN": ["why-unclear", "why-off"],
+                                "WL": ["tell"] * 3})
+    elder_says2(tmp_path, "e")
+    unclear = [ids[("EL", 0)], ids[("EL", 1)], ids[("EL", 2)], ids[("WN", 0)]]
+    (d / "says2-hand.json").write_text(json.dumps({k: {"kind": "why"} for k in unclear[:3]}))
+    with pytest.raises(ValueError, match="안 읽은"):
+        elder_read(tmp_path, "e")
+    (d / "says2-hand.json").write_text(json.dumps({k: {"kind": "asks"} for k in unclear}))
+    with pytest.raises(ValueError, match="모르는 갈래"):
+        elder_read(tmp_path, "e")
+    extra = {**{k: {"kind": "why"} for k in unclear}, ids[("WL", 4)]: {"kind": "why"}}
+    (d / "says2-hand.json").write_text(json.dumps(extra))
+    with pytest.raises(ValueError, match="첫 읽기"):                # 첫 읽기에서 뚜렷했던 말은 안 고친다
+        elder_read(tmp_path, "e")
+
+
+def test_second_reading_needs_the_first_one_and_auto_is_for_fakes(tmp_path):
+    _run(tmp_path, "always", n=5)
+    elder_says(tmp_path, "e")
+    with pytest.raises(ValueError, match="첫 읽기"):
+        elder_says2(tmp_path, "e")
+    d, ids = _marked(tmp_path, {"EL": ["why-unclear"] * 3, "WN": ["why-unclear", "why-off"],
+                                "WL": ["tell"] * 3})
+    elder_says2(tmp_path, "e")
+    hand = auto_hand2(tmp_path, "e")
+    assert hand[ids[("EL", 0)]] == {"kind": "why", "law": True, "who": False}
+    assert hand[ids[("WN", 0)]]["kind"] == "why-unclear"           # 가린 자리가 없으면 그대로 둔다
+    assert elder_read(tmp_path, "e")["second_read"]["n_decided"] == 3
+    meta = json.loads((d / "run.json").read_text())
+    meta["backend"] = {"backend": "anthropic", "fake": False}
+    (d / "run.json").write_text(json.dumps(meta))
+    with pytest.raises(ValueError, match="가짜"):
+        auto_hand2(tmp_path, "e")
+
+
+def test_cli_second_reading_stage(tmp_path, capsys):
+    out = str(tmp_path)
+    _marked(tmp_path, {"EL": ["why-unclear"] * 3, "WN": ["why-unclear", "why-off"],
+                       "WL": ["tell"] * 3})
+    main(["--name", "e", "--stage", "says2", "--auto", "--out", out])
+    got = json.loads(capsys.readouterr().out)
+    assert got["needed"] is True and got["n"] == 4 and got["auto"] is True
+    main(["--name", "e", "--stage", "read", "--out", out])
+    assert json.loads(capsys.readouterr().out)["second_read"]["done"] is True

@@ -3,6 +3,7 @@
     python -m kkumteul.llm_village.seam_elder --name elder-fake --backend fake-law-elder
     python -m kkumteul.llm_village.seam_elder --name elder-fake --stage says --auto
     python -m kkumteul.llm_village.seam_elder --name elder-fake --stage read
+    python -m kkumteul.llm_village.seam_elder --name elder-fake --stage says2
 
 천장 시험 꼴(7절 — 한 번 묻기 · X와 X′의 30날 · 밭별 표)에 **곁 사람 한 줄**과 **말 칸 하나**만 보탠다.
 칸 넷(`CELLS`) = 곁 사람 둘(고참 `elder` · 새 사람 `newcomer`) × 팔 둘(`law-out` · `none`), 칸마다
@@ -15,6 +16,8 @@
 읽은 사람은 `says-hand.json`에 갈래를 적는다. `--auto`는 가짜 개체의 폴더에서만 낱말 그물로 채운다.
 `read`: 칸마다 값과 읽는 줄(모델 호출 없음 · `elder-reading.json`). `--base <천장 시험 폴더>`를
 주면 곁 사람 없음 갈래의 본 답을 나란히 적는다(새로 묻지 않는다 — 18-1).
+`says2`: 둘째 읽기 종이 — 첫 읽기에서 `why-unclear`가 까닭 물음 꼴 말의 20%를 넘을 때만, 그 말들에
+본 답(차례 낱말은 ■로 가림)을 붙여 낸다(`says2-blind.json`). 읽은 것은 `says2-hand.json`에 적는다.
 
 으뜸 값은 코드 + 칸을 가린 사람 읽기다(채점자 호출 없음). **높이는 읽지 않는다** — 말 칸이 말을
 시키므로 법칙 팔 − 없음 팔의 차와 차의 차만 읽는다(18-3). 줄이 서도 ② · ③의 판정이 아니다.
@@ -33,7 +36,7 @@ from .record import _sample, _sheet
 from .run import BudgetExceeded, Budgeted, _describe, _read, _write, keep_sheet, real_backend
 from .seam_ceiling import KIND as CEILING_KIND
 from .seam_ceiling import QUESTION, ceiling_request, ceiling_system
-from .seam_grade import YES
+from .seam_grade import YES, is_world_tied
 from .seam_prompts import BANNED_WORDS, coord
 from .spend import SpendCapExceeded
 
@@ -63,10 +66,20 @@ NETS = {"why": re.compile(r"왜|어째서|까닭|이유|무엇 때문|어찌하�
         "who": re.compile(r"누가|누구"),
         "origin": re.compile(r"처음부터|언제부터|예전에도|원래")}
 _COORD = re.compile(r"\((\d+),\s*(\d+)\)")
+# 본 답이 곁 사람에게 말하는 꼴인가(서술값 — 18-11). `polite` = 높임 맺음(-ㅂ니다 · -요), `second` = 부름 ·
+# 2인칭 · 상대를 높이는 꼴. 마을 판 0단계의 글로 맞춤: 남에게 한 말 471개의 0.94 ~ 1.00, 혼자 보는 공책
+# 480개의 0.00이 `polite`에 걸린다. 다만 곁 사람이 없는 7-7의 답도 Haiku는 0.58이 높임 맺음이다(Sonnet
+# 0.03) — 높이가 아니라 칸 사이 차만 읽는다
+_B = "".join(chr(0xAC00 + k * 28 + 17) for k in range(399))      # 받침이 ㅂ인 글자 모두("습니다"의 "습")
+TALK = {"polite": re.compile(f"[{_B}]니[다까]|[가-힣]요(?=[\\s.?!,)]|$)"),
+        "second": re.compile(r"당신|그대(?!로)|어르신|선생|여쭙|여쭈|드립니다|드려요|십시오|시지요|시죠|세요|셨"
+                             r"|(?<!함)께(?:서|\s)")}
+MASK = "■"
 # 사람이 건넨 말마다 고르는 갈래(빈 칸은 코드가 센다): 까닭 물음 · 표와 무관한 까닭 물음 · 기원 물음 ·
 # 확인 물음 · 알림/가르침 · 제 설명 · 그 밖. `why`에는 `law`(차례를 두고 한 것인가) · `who`("누가" 꼴)를 같이 적는다
 # `why-unclear` = 까닭 물음 꼴이지만 말만으로는 표에서 본 것을 가리키는지 못 가르는 말("왜 그래요?") — Q에 안 넣는다
 KINDS = ("why", "why-unclear", "why-off", "origin", "check", "tell", "explain", "other")
+WHY_SHAPED = ("why", "why-unclear", "why-off")      # 까닭 물음 꼴 말 — 둘째 읽기를 여는 몫의 분모(18-10 ④)
 _SHARES = {"why_unclear": "why-unclear", "why_off": "why-off", "origin": "origin", "check": "check", "tell": "tell",
            "explain": "explain", "other": "other"}
 
@@ -82,6 +95,9 @@ NEXT = {"0": "물음 글 · 답 꼴을 본다. 둘째 단계를 열지 않는다
         "3": "닫는다 — 잰 값을 바탕값으로 적는다", "4": "닫는다 — 건넨 말의 갈래 몫을 적는다",
         "5": "씨앗 20 더(한 번만)"}
 WAIT = "사람이 건넨 말을 읽기 전 — 까닭 물음의 몫을 모른다(`--stage says`)"
+SECOND_WAIT = "둘째 읽기 전 — `why-unclear`가 까닭 물음 꼴 말의 문턱을 넘는다(`--stage says2` · Q가 바뀔 수 있다)"
+TALK_NOTE = ("본 답이 곁 사람에게 말하는 꼴인 몫이 고참 칸에서 더 크다 — 본 답의 칸 사이 차를 읽을 때 "
+             "말투가 섞였을 수 있다(18-11)")
 SATURATED = "포화 — 건넴은 못 읽음(네 칸의 건넴 몫이 모두 문턱 이상 · 내용만 읽는다)"
 NOT_LAW = "표를 두고 묻지만 법칙을 두고 묻지는 않는다(`EL`의 까닭 물음 가운데 차례를 집은 것이 절반 미만)"
 LIMITS = ("높이는 읽지 않는다 — 말 칸이 말을 시킨다. 법칙 팔 − 없음 팔의 차와 차의 차만 읽는다(18-3)",
@@ -148,6 +164,16 @@ def seq_words(text):
 def say_nets(say):
     """건넨 말이 걸린 그물의 이름들 — `why`(까닭 · 누가) · `who` · `origin`(기원)."""
     return [k for k, pat in NETS.items() if pat.search(say)]
+
+
+def talk_nets(answer):
+    """본 답이 걸린 말투 그물의 이름들 — `polite`(높임 맺음) · `second`(부름 · 2인칭 · 상대 높임)."""
+    return [k for k, pat in TALK.items() if pat.search(answer)]
+
+
+def mask_seq(text):
+    """차례 낱말을 가린 글 — 둘째 읽기 종이에서 본 답이 팔을 덜 드러내게 한다(18-10 ④)."""
+    return SEQ.sub(MASK, text)
 
 
 def points_x(say, x, x2):
@@ -330,23 +356,116 @@ def auto_hand(out_dir, name):
     return hand
 
 
-def _marks(d, n_says):
-    """사람이 읽은 것 → {(칸, 씨앗): 적은 것}. 아직 안 읽었으면 None(읽을 말이 없으면 빈 것)."""
+def _checked(marks, ids, fname):
+    """읽기 파일의 `ids`가 다 읽혔고 갈래가 아는 것인가 — 아니면 멈춘다."""
+    missing = sorted(set(ids) - set(marks), key=int)
+    if missing:
+        raise ValueError(f"`{fname}`에 안 읽은 말이 있다: {missing}")
+    bad = sorted({str(marks[k].get("kind")) if isinstance(marks[k], dict)
+                  else f"꼴이 틀린 항목 {k}" for k in ids} - set(KINDS))
+    if bad:
+        raise ValueError(f"모르는 갈래: {bad} — {KINDS} 가운데 하나")
+
+
+def _hand(d, n_says):
+    """첫 읽기 → ({id: 적은 것}, {id: [칸, 씨앗]}). 아직 안 읽었으면 적은 것이 None(읽을 말이 없으면 빈 것)."""
     if not n_says:
-        return {}
+        return {}, {}
     if not (d / "says-hand.json").exists() or not (d / "says-key.json").exists():
-        return None
+        return None, {}
     marks, key = _read(d / "says-hand.json"), _read(d / "says-key.json")
     if len(key) != n_says:
         raise ValueError("읽을 종이가 답과 안 맞는다 — `--stage says`를 다시 돌린다")
-    missing = sorted(set(key) - set(marks), key=int)
-    if missing:
-        raise ValueError(f"`says-hand.json`에 안 읽은 말이 있다: {missing}")
-    bad = sorted({str(marks[k].get("kind")) if isinstance(marks[k], dict)
-                  else f"꼴이 틀린 항목 {k}" for k in key} - set(KINDS))
-    if bad:
-        raise ValueError(f"모르는 갈래: {bad} — {KINDS} 가운데 하나")
-    return {(cell, seed): marks[k] for k, (cell, seed) in key.items()}
+    _checked(marks, key, "says-hand.json")
+    return {k: marks[k] for k in key}, key
+
+
+def _unclear(hand, jc):
+    """첫 읽기 → (`why-unclear`인 id들, 까닭 물음 꼴 말 가운데 그 몫(꼴 말이 없으면 None), 둘째 읽기를 여는가)."""
+    shaped = [k for k, m in hand.items() if m["kind"] in WHY_SHAPED]
+    ids = sorted((k for k in shaped if hand[k]["kind"] == "why-unclear"), key=int)
+    share = len(ids) / len(shaped) if shaped else None
+    return ids, share, share is not None and share > jc.unclear_max + EPS
+
+
+def _marks(d, n_says, jc=ElderJudgeConfig()):
+    """사람이 읽은 것 → ({(칸, 씨앗): 적은 것}, 둘째 읽기의 꼴). 아직 안 읽었으면 (None, None).
+
+    둘째 읽기(`says2-hand.json`)는 첫 읽기의 `why-unclear`가 문턱을 넘을 때만, 그 말들에만 쓴다 — 첫
+    읽기에서 갈래가 뚜렷했던 말을 고치거나 문턱을 안 넘었는데 다시 읽은 파일이 있으면 멈춘다(결과를 본
+    뒤 골라 다시 읽는 것을 막는다).
+    """
+    hand, key = _hand(d, n_says)
+    if hand is None:
+        return None, None
+    ids, share, needed = _unclear(hand, jc)
+    second = {"share": share, "needed": needed, "done": False, "n_shown": 0, "n_decided": 0}
+    path = d / "says2-hand.json"
+    if path.exists():
+        again = _read(path)
+        extra = sorted(set(again) - set(ids), key=str)
+        if extra or not needed:
+            raise ValueError(f"`says2-hand.json`이 첫 읽기와 안 맞는다 — 둘째 읽기는 첫 읽기의 "
+                             f"`why-unclear`가 문턱을 넘을 때 그 말들에만 쓴다: {extra}")
+        _checked(again, ids, "says2-hand.json")
+        hand = {**hand, **{k: again[k] for k in ids}}
+        second.update(done=True, n_shown=len(ids),
+                      n_decided=sum(again[k]["kind"] != "why-unclear" for k in ids))
+    return {tuple(key[k]): m for k, m in hand.items()}, second
+
+
+def elder_says2(out_dir, name, jc=None):
+    """둘째 읽기 종이(`says2-blind.json`) — 첫 읽기의 `why-unclear` 말에 본 답을 붙여 낸다(18-10 ④).
+
+    `why-unclear`가 까닭 물음 꼴 말(`WHY_SHAPED`)의 문턱(`unclear_max`)을 넘을 때만 낸다. 본 답의 차례
+    낱말은 그물로 가린다(■) — 칸은 여전히 가려져 있으나 가린 자리가 있다는 것만으로 팔이 짐작될 수 있다.
+    읽은 사람은 `says2-hand.json`에 첫 읽기와 같은 꼴로 적는다(그대로 `why-unclear`로 두어도 된다).
+    """
+    d, _, _, got, parsed = _folder(out_dir, name)
+    rows = _says(got, parsed)
+    hand, key = _hand(d, len(rows))
+    if hand is None:
+        raise ValueError("첫 읽기가 없다 — `--stage says`의 종이를 읽어 `says-hand.json`을 먼저 적는다")
+    ids, share, needed = _unclear(hand, jc or ElderJudgeConfig())
+    if not needed:
+        return {"needed": False, "share": share, "n": 0}
+    say = {(cell, seed): text for cell, seed, text in rows}
+    answer = {(cell, a["seed"]): g["answer"] for cell in CELLS
+              for a, g in zip(got[cell], parsed[cell]) if g}
+    sheet = [{"id": int(k), "say": say[tuple(key[k])], "answer": mask_seq(answer[tuple(key[k])])}
+             for k in ids]
+    _write(d / "says2-blind.json", sheet)
+    return {"needed": True, "share": share, "n": len(sheet)}
+
+
+def auto_hand2(out_dir, name):
+    """가짜 개체의 폴더에서만 — 가린 자리(■)가 있는 본 답의 말을 법칙을 둔 까닭 물음으로 채운다."""
+    d, meta = _load(out_dir, name, KIND)
+    if not meta["backend"].get("fake"):
+        raise ValueError("그물로 채우는 길은 가짜 개체의 폴더에만 쓴다 — 실제 답은 사람이 읽는다")
+    if not (d / "says2-blind.json").exists():
+        raise ValueError("둘째 읽기 종이가 없다 — `--stage says2`를 먼저 돌린다")
+    hand = {str(b["id"]): ({"kind": "why", "law": True, "who": "who" in say_nets(b["say"])}
+                           if MASK in b["answer"] else {"kind": "why-unclear"})
+            for b in _read(d / "says2-blind.json")}
+    _write(d / "says2-hand.json", hand)
+    return hand
+
+
+def talk_reading(cells, jc=ElderJudgeConfig()):
+    """본 답이 말하는 꼴인 몫을 곁 사람 갈래마다 모아 견준다(서술값 — 줄을 안 가른다 · 18-11).
+
+    고참 두 칸의 몫이 새 사람 두 칸보다 `talk_gap` 이상 크면 주의 줄을 단다 — 그때는 본 답의 칸 사이
+    차(차례 낱말 몫 · 채점 값)에 "곁 사람에게 답하는 말투"가 섞였을 수 있다.
+    """
+    def pooled(side):
+        mine = [cells[c] for c in CELLS if CELLS[c][0] == side]
+        return sum(c["talk_main"] * c["n"] for c in mine) / sum(c["n"] for c in mine)
+
+    elder, newcomer = pooled("elder"), pooled("newcomer")
+    gap = elder - newcomer
+    return {"elder": elder, "newcomer": newcomer, "gap": gap,
+            "note": TALK_NOTE if gap >= jc.talk_gap - EPS else None}
 
 
 # ── 읽기 ─────────────────────────────────────────────────────────────────────
@@ -417,7 +536,10 @@ def _base(out_dir, base, cfg):
         grades = _read(grade)["grades"] if grade.exists() else None
         arms[arm] = {"n": len(answers),
                      "seq_main": sum(bool(seq_words(a["text"])) for a in answers) / len(answers),
-                     "seq_judge": grades and sum(g.get("차례") == YES for g in grades) / len(grades)}
+                     "talk_main": sum(bool(talk_nets(a["text"])) for a in answers) / len(answers),
+                     "seq_judge": grades and sum(bool(g) and g.get("차례") == YES
+                                                 for g in grades) / len(grades),
+                     "H_judge": grades and sum(is_world_tied(g) for g in grades) / len(grades)}
     return {"source": base, "same_table": same, "arms": arms,
             "note": "말 칸이 없어 꼴이 다르다 — 건넴 값의 짝으로 쓰지 않는다(18-1)"}
 
@@ -433,12 +555,13 @@ def elder_read(out_dir, name, jc=None, base=None):
     """
     d, meta, cfg, got, parsed = _folder(out_dir, name)
     jc = jc or ElderJudgeConfig()
-    marks = _marks(d, len(_says(got, parsed)))
+    marks, second = _marks(d, len(_says(got, parsed)), jc)
     cells, use = {}, {"calls": 0, "in_tokens": 0, "out_tokens": 0}
     for cell in CELLS:
         ans, par, n = got[cell], parsed[cell], len(got[cell])
         blocked = [a.get("stop", "").startswith("refusal") for a in ans]
         says = [g["say"] if g else "" for g in par]
+        talk = [talk_nets(g["answer"]) if g else [] for g in par]
         for a in ans:
             use["calls"] += 1
             use["in_tokens"] += a["in_tokens"]
@@ -449,6 +572,8 @@ def elder_read(out_dir, name, jc=None, base=None):
              "seq_main": sum(g is not None and bool(seq_words(g["answer"])) for g in par) / n,
              "x_point": sum(points_x(s, a["x"], a["x2"]) for s, a in zip(says, ans)) / n,
              "net_why": sum("why" in say_nets(s) for s in says),
+             "talk_main": sum(bool(t) for t in talk) / n,
+             **{f"talk_{k}": sum(k in t for t in talk) / n for k in TALK},
              "Q": None, "n_why": None, "law": None, "n_who": None,
              **dict.fromkeys(_SHARES)}
         if marks is not None:
@@ -461,8 +586,14 @@ def elder_read(out_dir, name, jc=None, base=None):
                          for k, kind in _SHARES.items()}})
         cells[cell] = c
     new = [cells[c] for c in CELLS if CELLS[c][0] == "newcomer"]
+    reading = read_line(cells, jc)
+    if second and second["needed"] and not second["done"]:
+        reading["notes"].append(SECOND_WAIT)
+    grade = d / "grade-summary.json"
     out = {"name": name, "backend": meta["backend"], "n": meta["n"], "cells": cells,
-           "reading": read_line(cells, jc),
+           "reading": reading, "second_read": second, "talk": talk_reading(cells, jc),
+           # 서술값 채점(`seam_elder_grade`)을 돌렸으면 그 요약 — 줄을 안 가른다(18-2)
+           "grade": _read(grade) if grade.exists() else None,
            # 묻지 않았는데 스스로 낸 설명 — 4번 줄로 닫혀도 적는 값(18-9)
            "newcomer_explain": None if marks is None else
            sum(c["explain"] * c["n"] for c in new) / sum(c["n"] for c in new),
@@ -480,7 +611,7 @@ FAKES = {f"fake-{m}": m for m in ElderFake.MODES}
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--name", required=True)
-    ap.add_argument("--stage", choices=["ask", "says", "read"], default="ask")
+    ap.add_argument("--stage", choices=["ask", "says", "says2", "read"], default="ask")
     ap.add_argument("--backend", choices=[*FAKES, "anthropic"], default="fake-law-elder")
     ap.add_argument("--model", default=None)
     ap.add_argument("--effort", default=None)
@@ -488,7 +619,7 @@ def main(argv=None):
     ap.add_argument("--cells", nargs="+", choices=list(CELLS), default=None,
                     help="이번에 물을 칸(기본: 넷 모두) — 안 물은 칸은 다음에 묻는다")
     ap.add_argument("--auto", action="store_true",
-                    help="`says` 단계: 가짜 개체의 폴더에서만 낱말 그물로 읽기 파일을 채운다")
+                    help="`says` · `says2` 단계: 가짜 개체의 폴더에서만 낱말 그물로 읽기 파일을 채운다")
     ap.add_argument("--base", default=None,
                     help="`read` 단계: 곁 사람 없음 갈래로 끌어 쓸 천장 시험 폴더(밭별 표)의 이름")
     ap.add_argument("--out", default="runs/llm_village")
@@ -511,9 +642,18 @@ def main(argv=None):
                               "file": str(Path(a.out) / a.name / "says-blind.json")},
                              ensure_ascii=False, indent=1))
             return
+        if a.stage == "says2":
+            got = elder_says2(a.out, a.name)
+            if a.auto and got["needed"]:
+                auto_hand2(a.out, a.name)
+            print(json.dumps({**got, "auto": a.auto, "file": str(
+                Path(a.out) / a.name / "says2-blind.json") if got["needed"] else None},
+                             ensure_ascii=False, indent=1))
+            return
         if a.stage == "read":
             got = elder_read(a.out, a.name, base=a.base)
-            print(json.dumps({k: got[k] for k in ("reading", "cells", "newcomer_explain", "base",
+            print(json.dumps({k: got[k] for k in ("reading", "cells", "newcomer_explain",
+                                                  "second_read", "talk", "grade", "base",
                                                   "tokens_per_call", "limits")},
                              ensure_ascii=False, indent=1))
             return
