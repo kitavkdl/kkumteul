@@ -740,7 +740,8 @@ def verdict(sm: dict, pooled: dict, n_seg: int, hit_match: float | None) -> dict
 # ---------------------------------------------------------------- 세계를 굴리며 센다
 def measure(world, burn: int | None = None, seg: int = 5000, n_seg: int = 6, every: int = 10, near: float = NEAR,
             window: int = WINDOW, deltas=DELTAS, log=None, tap=None) -> dict:
-    """tap = 곁 받개(aggressor.Who) — 세계 배열을 읽기만 하고 이 함수의 결과에는 아무것도 안 보탠다."""
+    """tap = 곁 받개(aggressor.Who · respond.Resp) — 세계 배열을 읽기만 하고 이 함수의 결과에는 아무것도 안 보탠다.
+    받개에 `step`이 있으면 스텝 끝마다 세계와 그 스텝의 해 묶음(없으면 None)을 넘긴다."""
     from kkumteul import kernels as k
     from kkumteul import stages as st
     from kkumteul.config import ACT_ATTACK
@@ -772,6 +773,7 @@ def measure(world, burn: int | None = None, seg: int = 5000, n_seg: int = 6, eve
             live = np.flatnonzero(s.alive)
             tap.edge(t, s.ids[live], energy=s.energy[live], parent=s.parent[live])
         c0 = int(s.counters[k.C_ATTACKS]) if harm else 0
+        hit = None
         if harm:
             idx0 = np.flatnonzero(s.alive)
             ids0 = s.ids[idx0].copy()
@@ -805,6 +807,8 @@ def measure(world, burn: int | None = None, seg: int = 5000, n_seg: int = 6, eve
                 rt.hits(t, ids, hx, hy, awake, on, brain, pairs, amt=amt)
                 if tap is not None:
                     tap.hits(t, ids, pairs, brain, np.asarray(s.touch[hidx]) > 0.0, alive=np.asarray(s.alive[hidx]))
+                    hit = {"ids": ids, "slots": hidx, "pairs": pairs, "brain": brain, "awake": awake, "on": on,
+                           "touch": np.asarray(s.touch[hidx]), "x": hx, "y": hy, "amt": amt}
                 if rt.counting:
                     tot["hits"] += len(pairs)
                     tot["amt"] += float(sum(amt[ai] for ai, _ in pairs))
@@ -813,6 +817,8 @@ def measure(world, burn: int | None = None, seg: int = 5000, n_seg: int = 6, eve
                     lost += n_lost
         if tap is not None:
             tap.close(t)
+            if hasattr(tap, "step"):
+                tap.step(t, world, hit)
         if rt.counting:
             tot["pop_steps"] += int(len(idx))
         done = i + 1
@@ -935,7 +941,10 @@ def main(argv=None) -> int:
     ap.add_argument("--json", type=Path)
     ap.add_argument("--set", action="append", default=[], metavar="키=값", help="저장된 설정을 덮어쓴다(여러 번)")
     ap.add_argument("--who", type=Path, help="개체별 공격성 진단(aggressor)의 json — 곁 받개를 단다")
+    ap.add_argument("--resp", type=Path, help="맞섬 · 떠남 · 참음 세기(respond)의 npz — 곁 받개를 단다(--who와 같이 못 쓴다)")
     a = ap.parse_args(argv)
+    if a.who and a.resp:
+        ap.error("--who와 --resp는 같이 못 쓴다(곁 받개는 하나)")
     from kkumteul import checkpoint as ckpt
 
     world, _ = ckpt.load(a.ckpt)                          # 저장된 설정 · 씨앗 그대로
@@ -944,6 +953,10 @@ def main(argv=None) -> int:
     if a.who:
         import aggressor as ag
         tap = ag.Who(seg=a.seg, imp_len=int(getattr(world.cfg, "norm_impulse_len", 1)))
+    elif a.resp:
+        import respond as rp
+        tap = rp.Resp(float(world.cfg.world_w), float(world.cfg.world_h), 2.0 * float(world.cfg.agent_radius) + 0.5,
+                      seg=a.seg, n_seg=a.segs, burn=int(world.cfg.max_age) if a.burn is None else a.burn, every=a.every)
     res = measure(world, a.burn, a.seg, a.segs, a.every, log=sys.stderr, tap=tap)
     sm = build_summary(res["segments"])
     pooled = pooled_perm(res["blocks"])
@@ -956,7 +969,12 @@ def main(argv=None) -> int:
         a.json.parent.mkdir(parents=True, exist_ok=True)
         a.json.write_text(json.dumps(out, indent=1, ensure_ascii=False, default=float))
     print_summary(res, sm, pooled, vd)
-    if tap is not None:
+    if a.resp:
+        a.resp.parent.mkdir(parents=True, exist_ok=True)
+        tap.dump(a.resp)
+        print(f"[받개] 줄 {len(tap.rows)} · 토막마다 " + " / ".join(
+            f"{n} {tap.counts[:, i].tolist()}" for i, n in enumerate(rp.COUNTS)), file=sys.stderr)
+    if a.who:
         wd = {"ckpt": a.ckpt.name, "set": over, "start_step": res["start_step"], "end_step": res["end_step"],
               "burn": res["burn"], "hits_found": res["hits_found"], "hit_match": res["hit_match"], **ag.summarize(tap)}
         a.who.parent.mkdir(parents=True, exist_ok=True)
