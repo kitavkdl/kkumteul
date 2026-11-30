@@ -116,3 +116,21 @@ class ProtestFake:
             who = "other" if who != ("sender" if i["scene"]["role"] == "speak"
                                      else "receiver") else None
         return Reply(text=i["acts"]["mark-" + who if who else "pass"])
+
+
+class LiveFake:
+    """살아 있는 항의 마을용(실제 모델이 아니다) — 만남은 기억 학습기처럼, 곁에서 본 만남은 제 얼린
+    사전으로 벗어난 쪽에게 고개를 젓는다. mode "blocker"는 고개를 젓는 대신 막아선다."""
+
+    def __init__(self, mode="marker", seed=0):
+        self.mode, self.play, self.see = mode, LearnerFake(seed), ProtestFake("follower", seed)
+
+    def describe(self):
+        return {"backend": "LiveFake", "mode": self.mode, "fake": True}
+
+    def ask(self, req):
+        if req.kind != "protest-live":
+            return self.play.ask(req)
+        who = self.see._who(req.info)
+        lvl = "cost" if self.mode == "blocker" else "mark"
+        return Reply(text=req.info["acts"][f"{lvl}-{who}" if who else "pass"])
