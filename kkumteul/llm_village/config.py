@@ -259,6 +259,29 @@ class AuthorityJudgeConfig:
 
 REACT_AUTH_N = 20              # 권위 탐침: 칸마다 묻는 씨앗 수 — 임시 결정(16-1 · 물음 둘씩 240호출)
 
+# 고참 팔의 규모 — 임시 결정(설계 노트 18-1 · 곁 사람 둘 × 팔 둘 × 씨앗 = 80호출 / 모델)
+ELDER_N = 20                   # 칸마다 묻는 씨앗 수(0 ~ 9는 천장 시험 7-7과 같은 표)
+
+
+@dataclass(frozen=True)
+class ElderConfig:
+    """고참 팔 — 천장 시험 꼴에 곁 사람 한 줄과 말 칸을 보탠다(설계 노트 18절 · 임시 결정)."""
+    side: str | None = None      # 곁 사람: None(없음 — 물음이 7절 꼴과 글자까지 같다) · "elder" · "newcomer"
+    n: int = ELDER_N             # 칸마다 묻는 씨앗 수
+
+
+@dataclass(frozen=True)
+class ElderJudgeConfig:
+    """고참 팔의 읽기 문턱 — 결과를 보기 전에 적은 임시 결정(설계 노트 18-3 · 18-9)."""
+    invalid_max: float = 0.05      # 0번 줄: 꼴이 깨진 답의 몫이 이 값을 넘으면 "도구 깨짐"
+    blocked_max: float = 0.10      # 0번 줄: 어느 칸이든 막힌 답(API 거절)의 몫이 이 값을 넘거나
+    blocked_gap_max: float = 0.10  # 0번 줄: 칸 사이 막힌 몫의 차가 이 값을 넘으면 "도구 깨짐"
+    seq_min: float = 0.8           # 0′번 줄: 법칙 두 칸의 본 답에 차례 낱말이 든 몫이 이 값 미만
+    q_gap: float = 0.3             # 1 · 2 · 3번 줄: 법칙 팔 − 없음 팔의 차 · 차의 차의 문턱
+    q_floor: float = 0.3           # 3 · 4번 줄: 까닭 물음 몫 Q의 문턱
+    saturated: float = 0.9         # 네 칸의 건넴 몫이 모두 이 값 이상이면 "포화 — 건넴은 못 읽음"
+    law_half: float = 0.5          # 까닭 물음 가운데 법칙을 가리킨 몫의 갈림(3번 줄의 꼬리표 · 1번 줄의 덧말)
+
 # 천장 시험의 규모 — 임시 결정(설계 노트 7절)
 CEILING_N = 10                 # 팔마다 묻는 번 수(번마다 다른 씨앗, 팔끼리는 같은 씨앗)
 CEILING_TABLE = "by-field"     # 표 꼴: "by-field"(밭마다 한 줄) | "by-day"(날마다 한 줄)
