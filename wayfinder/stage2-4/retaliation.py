@@ -15,6 +15,7 @@
     세 때        즉각 = 맞은 뒤 1 ~ soon(10)스텝 · 붙어 있는 동안 = 그 뒤, 짝이 아직 곁을 안 떠남 · 재회 = 한 번 곁 밖이 된 뒤.
     친 꼴        뇌가 고른 침(공격 출력 > 0) · 충동만의 침(출력 ≤ 0인데 충동 구간 — 기회의 눈금).
     D            세 개체 일화(깨끗하고 낯익음이 같은 겨눈 구경꾼이 하나 이상)에서 v가 o를 친 몫 − 구경꾼을 친 몫(일화 평균).
+                 D alive(서술) = 창이 닫힐 때 v · o · 구경꾼이 다 산 일화만(죽은 구경꾼은 뺀다)으로 낸 같은 값.
     순열 p       일화마다 {o, 구경꾼들}에서 "친 개체"를 다시 뽑은 분포에서 잰 수가 얼마나 바깥인가(양쪽).
     Δ_반사       일화의 v가 맞은 뒤 1 ~ soon스텝에 한 번이라도 공격 출력 > 0이었던 몫 − 겨눠졌으나 안 맞은 개체의 같은 몫.
     L(Δ)         맞은 뒤 Δ스텝에 둘 다 살아 곁인 몫: o 짝 − 구경꾼 짝.   L_맞음(Δ) = 깨끗한 일화의 o 짝 − 안 맞은 대조 짝.
@@ -91,12 +92,12 @@ def hit_pairs(x, y, touch, atk_on, w: float, h: float, reach: float, hit_val: fl
 # ---------------------------------------------------------------- 일화
 class Arm:
     """v와 상대 x(친 개체 o · 구경꾼 k · 대조의 겨눈 개체) 한 짝의 자취."""
-    __slots__ = ("ep", "v", "x", "role", "aim", "fam", "sep", "dead", "ret", "fwd", "old", "near", "recontact",
+    __slots__ = ("ep", "v", "x", "role", "aim", "fam", "sep", "dead", "dead_v", "ret", "fwd", "old", "near", "recontact",
                  "d0", "dist", "nn", "snaps", "nn_hit")
 
     def __init__(self, ep, v: int, x: int, role: str, aim: bool, fam: bool):
         self.ep, self.v, self.x, self.role, self.aim, self.fam = ep, v, x, role, aim, fam
-        self.sep = self.dead = self.recontact = False
+        self.sep = self.dead = self.dead_v = self.recontact = False   # dead_v: 짝이 끊긴 스냅숏에 v가 없었다(둘 다 없으면 v 쪽)
         self.ret = self.fwd = self.old = 0        # ret: v가 x를 친 칸 · fwd: x가 v를 (다시) 친 칸 · old: 같은 스텝 포함(비트 = 꼴)
         self.near: dict[int, bool] = {}
         self.d0: float | None = None              # 맞은 스텝의 거리(v, x)
@@ -121,6 +122,8 @@ def _empty_block(deltas) -> dict:
     return {"ep": {k: 0 for k in ("n", "clean", "brain_hit", "old_retal", "old_retal_brain", "retal", "retal_brain", "with_k",
                                   "sep", "recontact", "refight_re", "refight_late")},
             "tri": [], "loose": [],                # 일화 = [낯익음, o의 해가 뇌가 고른 것인가, o 쪽 칸, [구경꾼 쪽 칸 …], v 번호]
+            "tri_alive": [],                       # 창이 닫힐 때 v · o · 구경꾼이 다 산 세 개체 일화(죽은 구경꾼은 빼고 · 산 구경꾼이 하나 이상)
+            "tri_dead": {"v": 0, "o": 0, "k": 0},  # 세 개체 일화에서 창 안에 죽은 수: v(일화) · o(일화 — v는 산 채) · 구경꾼(짝 — v는 산 채)
             "near": {g: {d: [0, 0] for d in deltas} for g in ("o_all", "o_clean", "o_tri", "k_tri", "ctrl")},
             "geo": {g: {"d": {d: [0.0, 0] for d in (0, *DIST_DELTAS)}, "nn": [0, 0], "nn_hit": [0, 0]}
                     for g in ("o_tri", "k_tri", "o_clean", "ctrl")},
@@ -174,6 +177,7 @@ class Retal:
         hitters: dict[int, set] = {}
         for ai, vi in pairs:
             hitters.setdefault(vi, set()).add(ai)
+        reflexed: set = set()                     # 이 스텝에 반사 셈에 든 v(둘에게 맞아도 한 번만)
         for ai, vi in pairs:                      # 1) 일화 열기 — 이 스텝의 해를 적기 전의 내력으로 본다
             o, v = int(ids[ai]), int(ids[vi])
             if o == v or not self._fresh(o, v, t):
@@ -195,7 +199,8 @@ class Retal:
                     arm = self._arm(ep, v, k, "k", aim, t)
                     arm.d0, arm.nn_hit = float(math.sqrt(d2[j])), nv == j
                     ep.ks.append(arm)
-            if t - self.hit_any.get(v, -BIG) > self.soon:
+            if v not in reflexed and t - self.hit_any.get(v, -BIG) > self.soon:
+                reflexed.add(v)
                 ep.reflex = False
                 self.watch.setdefault(v, []).append(ep)
             self.open.append(ep)
@@ -286,7 +291,7 @@ class Retal:
                 if arm.dead:
                     continue
                 if arm.v not in alive or arm.x not in alive:
-                    arm.dead = True
+                    arm.dead, arm.dead_v = True, arm.v not in alive
                     continue
                 k = _key(arm.v, arm.x)
                 nr = k in near
@@ -395,6 +400,13 @@ class Retal:
             tr = b["tri_re"]
             tr["o_sep"] += int(a.sep)
             tr["o_recontact"] += int(a.recontact)
+            td = b["tri_dead"]
+            td["v"] += int(a.dead_v or any(k.dead_v for k in aim))
+            td["o"] += int(a.dead and not a.dead_v)
+            td["k"] += sum(int(k.dead and not k.dead_v) for k in aim)
+            live = [k for k in aim if not k.dead]
+            if live and not a.dead:
+                b["tri_alive"].append([int(a.fam), int(ep.brain), a.ret, [k.ret for k in live], ep.v])
             for k in aim:
                 self._near_add("k_tri", k)
                 self._geo_add("k_tri", k)
@@ -485,6 +497,10 @@ def ratios(b: dict) -> dict:
     out["recontact"] = _div(e["recontact"], e["n"])
     out["recontact_given_sep"] = _div(e["recontact"], e["sep"])
     out["tri_share"] = _div(len(b["tri"]), e["clean"])
+    out["tri_share_all"] = _div(len(b["tri"]), e["n"])
+    out["tri_alive_n"] = len(b["tri_alive"])
+    td = b["tri_dead"]
+    out["tri_dead"] = {"v": _div(td["v"], len(b["tri"])), "o": _div(td["o"], len(b["tri"])), "k": _div(td["k"], b["tri_re"]["k_n"])}
     out["d"], out["r_o"], out["r_k"] = {}, {}, {}
     for name in MAIN:
         v = event_d(b["tri"], SEL[name])
@@ -495,6 +511,8 @@ def ratios(b: dict) -> dict:
     out["d"]["imp_hit"] = event_d([ev for ev in b["tri"] if not ev[1]], SEL["any"])["d"]
     lo = event_d(b["loose"], SEL["any"])
     out["d"]["loose"], out["r_o"]["loose"], out["r_k"]["loose"] = lo["d"], lo["r_o"], lo["r_k"]
+    al = event_d(b["tri_alive"], SEL["any"])
+    out["d"]["alive"], out["r_o"]["alive"], out["r_k"]["alive"] = al["d"], al["r_o"], al["r_k"]
     out["contam"] = _div(*b["contam"])
     out["ctrl_n"], out["ctrl_ret"], out["ctrl_fwd"] = b["ctrl"]["n"], _div(b["ctrl"]["ret"], b["ctrl"]["n"]), _div(b["ctrl"]["fwd"], b["ctrl"]["n"])
     out["near"] = {g: {str(d): _div(*v) for d, v in cell.items()} for g, cell in b["near"].items()}
@@ -554,7 +572,8 @@ def with_t(v: dict) -> dict:
 def build_summary(segs: list) -> dict:
     out = {}
     for key in ("ep_n", "tri_n", "loose_n", "clean", "brain_hit", "old_retal", "old_retal_brain_share", "retal", "with_k",
-                "sep", "recontact", "recontact_given_sep", "refight_re", "refight_late", "tri_share", "contam", "ctrl_n",
+                "sep", "recontact", "recontact_given_sep", "refight_re", "refight_late", "tri_share", "tri_share_all", "tri_alive_n",
+                "contam", "ctrl_n",
                 "ctrl_ret", "ctrl_fwd", "reflex_hit", "reflex_ctrl"):
         out[key] = ps.msd([sg.get(key) for sg in segs])
     for key in ("reflex_d", "nn_d", "nn_hit_d"):
@@ -562,7 +581,7 @@ def build_summary(segs: list) -> dict:
     for name in ("d", "leave", "leave_hit", "approach", "approach_hit"):
         ks = list(segs[0][name]) if segs else []
         out[name] = {k: with_t(ps.msd([sg[name].get(k) for sg in segs], True)) for k in ks}
-    for name in ("r_o", "r_k", "reflex_n", "nn", "nn_hit", "tri_re"):
+    for name in ("r_o", "r_k", "reflex_n", "nn", "nn_hit", "tri_re", "tri_dead"):
         ks = list(segs[0][name]) if segs else []
         out[name] = {k: ps.msd([sg[name].get(k) for sg in segs]) for k in ks}
     for name in ("near", "dist"):
@@ -575,6 +594,7 @@ def pooled_perm(blocks: list, n_perm: int = N_PERM, seed: int = SEED) -> dict:
     tri = [ev for b in blocks for ev in b["tri"]]
     out = {name: perm_test(tri, SEL[name], n_perm, seed) for name in MAIN}
     out["loose"] = perm_test([ev for b in blocks for ev in b["loose"]], SEL["any"], n_perm, seed)
+    out["alive"] = perm_test([ev for b in blocks for ev in b["tri_alive"]], SEL["any"], n_perm, seed)
     out["tri_re"] = {k: sum(b["tri_re"][k] for b in blocks) for k in (blocks[0]["tri_re"] if blocks else ())}
     return out
 
@@ -710,10 +730,12 @@ def print_summary(res: dict, sm: dict, pooled: dict, vd: dict, out=None) -> None
         return
     print(f"[해] 되짚기 비 {res['hit_match']}(엔진 {res['hits_engine']} · 되짚음 {res['hits_found']} · 못 찾은 죽은 개체 {res['dead_lost']})"
           f" · 토막당 일화 {_fmt(sm['ep_n'], 0)} · 깨끗한 몫 {_fmt(sm['clean'], 3)} · 뇌가 고른 해의 몫 {_fmt(sm['brain_hit'], 3)}"
-          f" · 구경꾼이 있는 몫 {_fmt(sm['with_k'], 3)} · 세 개체 일화 {_fmt(sm['tri_n'], 0)}(깨끗한 일화의 {_fmt(sm['tri_share'], 3)})", file=out)
+          f" · 구경꾼이 있는 몫 {_fmt(sm['with_k'], 3)} · 세 개체 일화 {_fmt(sm['tri_n'], 0)}(깨끗한 일화의 {_fmt(sm['tri_share'], 3)} · 모든 일화의 {_fmt(sm['tri_share_all'], 3)})"
+          f" · 셋 다 산 일화 {_fmt(sm['tri_alive_n'], 0)} · 창 안에 죽은 몫 v {_fmt(sm['tri_dead']['v'], 3)} · o {_fmt(sm['tri_dead']['o'], 3)}"
+          f" · 구경꾼 {_fmt(sm['tri_dead']['k'], 3)}", file=out)
     print(f"[옛 꼴] 맞받아침(같은 스텝 포함) {_fmt(sm['old_retal'])} · 그 가운데 뇌가 고른 침 {_fmt(sm['old_retal_brain_share'], 3)}"
           f" · 새 꼴(1스텝 뒤부터) {_fmt(sm['retal'])} · 안 맞은 대조 짝의 같은 몫 {_fmt(sm['ctrl_ret'])}(대조 {_fmt(sm['ctrl_n'], 0)})", file=out)
-    for name in (*MAIN, "known", "novel", "brain_hit", "imp_hit", "loose"):
+    for name in (*MAIN, "known", "novel", "brain_hit", "imp_hit", "loose", "alive"):
         pp = pooled.get(name)
         tail = (f" · 순열 p {pp['p']:.4f}(v로 묶은 덧 p {pp['p_v']:.4f} · 잰 수 {pp['obs']:.0f} · 기대 {pp['exp']:.1f} · 일화 {pp['n']}"
                 f" · 구경꾼 쪽 {pp['ret_k']})") if pp and pp.get("p") is not None else ""
