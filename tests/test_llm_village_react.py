@@ -543,18 +543,36 @@ def test_reading_lines(vals, line):
     assert got["line"] == line and got["label"] == LABELS[line]
 
 
-def test_line_one_says_whether_prediction_stands_too():
-    """예측 차는 1번 줄의 꼬리표다(15-14) — 말 꼬리표(`tag`)와 따로 적는다."""
-    assert react_reading(_arms(*_ONE), JC)["predict"] == "예측도 섬"
-    assert react_reading(_arms(*_ONE, floor=0.7), JC)["predict"] == "다루기만"       # 바닥에 못 미침
-    flat = _arms((0.75, 0.35, 4), (0.33, 0.35, 1), (0.33, 0.2, 1))
-    assert react_reading(flat, JC)["predict"] == "다루기만"                          # 예측 차 없음
-    edge = _arms((0.9, 0.75, 4), (0.33, 0.5, 0), (0.33, 0.2, 0), floor=0.5)          # 두 문턱에 꼭 닿음
-    got = react_reading(edge, JC, {"react": 0, "yoked": 0, "none": 0})
-    assert got["line"] == "1" and got["predict"] == "예측도 섬" and got["tag"] == "말 없는 다루기"
-    for v in (_arms(*_NOT), _arms(*_LAW, floor=0.7),
-              _arms((0.75, 0.6, 4), (0.5, 0.35, 2), (0.33, 0.2, 0))):
-        assert react_reading(v, JC)["predict"] is None
+def _own(hdl=0.4, fh=0.8, nf=24, mate=0.33):
+    """익힌 개체의 값 넷 — 예측 차 · 처음 칸 적중 · 처음 칸 수 · 같은 날 짝의 적중."""
+    return {"hit_diff_learned": hdl, "fresh_hit_learned": fh, "n_fresh_learned": nf,
+            "fresh_mate_learned": mate}
+
+
+def test_line_one_says_how_far_prediction_goes():
+    """1번 줄의 꼬리표 셋(15-15) — 익힌 개체만 본다. 말 꼬리표(`tag`)와 따로 적는다."""
+    def one(**k):
+        return react_reading(_arms(*_ONE, **k), JC)["predict"]
+    assert one(**_own()) == "고리까지 그림"
+    assert one(floor=0.7, **_own()) == "고리까지 그림"             # 팔 평균의 바닥은 꼬리표도 안 가른다
+    assert one(**_own(fh=0.49)) == "제 돌로 짚음"                  # 처음 칸에서는 못 맞힌다 — 표 수준
+    assert one(**_own(fh=0.5, mate=0.25)) == "고리까지 그림"
+    assert one(**_own(fh=0.75, mate=0.5)) == "고리까지 그림"       # 차 문턱 가까이
+    assert one(**_own(fh=0.6, mate=0.45)) == "제 돌로 짚음"        # 짝도 그만큼 맞힌다 — 흐름이 읽히는 것
+    assert one(**_own(nf=JC.fresh_min_n - 1)) == "제 돌로 짚음 — 처음 칸 셈 모자람"
+    assert one(**_own(nf=JC.fresh_min_n)) == "고리까지 그림"
+    assert one(**_own(nf=0, fh=None, mate=None)) == "제 돌로 짚음 — 처음 칸 셈 모자람"
+    assert one(**_own(hdl=0.19)) == "다루기만"
+    assert one(**_own(hdl=0.19, nf=0, fh=None, mate=None)) == "다루기만"
+    assert one(**_own(hdl=0.2, fh=0.2)) == "제 돌로 짚음"          # 문턱에 꼭 닿음
+    assert one() is None                                           # 익힌 개체의 짝이 없어 못 잰다
+    got = react_reading(_arms((0.9, 0.75, 4), (0.33, 0.5, 0), (0.33, 0.2, 0), **_own()), JC,
+                        {"react": 0, "yoked": 0, "none": 0})
+    assert got["line"] == "1" and got["predict"] == "고리까지 그림" and got["tag"] == "말 없는 다루기"
+    assert "처음 칸" in got["why"]
+    for v in (_arms(*_NOT, **_own()), _arms(*_LAW, floor=0.7, **_own()),
+              _arms((0.75, 0.6, 4), (0.5, 0.35, 2), (0.33, 0.2, 0), **_own())):
+        assert react_reading(v, JC)["predict"] is None             # 1번 줄이 아니면 안 단다
 
 
 def test_line_one_can_also_cap_the_blind_arms():
@@ -660,7 +678,14 @@ def test_noise_table_the_table_learner_stands_on_line_one():
     """표를 외우는 학습기는 꽃으로 가는 돌을 고른다 — 예측이 바닥에 못 미쳐도 1번 줄이다(15-14)."""
     t = noise_table(n_sims=20, n=8, modes=("memo",))["memo"]
     assert t["lines"].get("1", 0) >= 18
-    assert set(t["predict"]) <= {"예측도 섬", "다루기만"}
+    assert set(t["predict"]) <= {"제 돌로 짚음", "다루기만", "제 돌로 짚음 — 처음 칸 셈 모자람"}
+    assert t["predict"].get("제 돌로 짚음", 0) >= 12            # 표는 처음 칸을 못 맞힌다(15-15)
+
+
+def test_noise_table_the_ring_drawer_gets_the_top_tag():
+    t = noise_table(n_sims=20, n=8, modes=("ideal",))["ideal"]
+    assert t["predict"].get("고리까지 그림", 0) >= 18
+    assert t["fresh_hit_learned_mean"] >= 0.65 and t["n_fresh_learned_min"] >= 12
 
 
 # ── 새 세계 첫 이틀의 흐름 요령(서술값 — 15-14 ③) ────────────────────────────
@@ -694,3 +719,53 @@ def test_t_stream_per_arm_and_not_for_the_blank_agent():
     assert "t_stream" not in v["arms"][BLANK]
     w = arm_values([_trio(s, "random") for s in range(3)], cfgs)
     assert w["arms"]["yoked"]["t_stream"]["next"] < 1.0
+
+
+# ── 처음 가 본 칸(15-15) ─────────────────────────────────────────────────────
+
+def _walk(cfg, guess_of):
+    """꽃으로 가는 돌만 올린 기록 — 짚는 빛은 `guess_of(가 본 칸인가, 실제 다음 빛, 오늘 빛)`."""
+    lay = react_layout(cfg)
+    want = [lay["steps"].index(d) for d in lay["deltas"]]
+    days, sky, seen = [], lay["ring"][lay["start"]], set()
+    for d in range(cfg.n_days):
+        nxt = advance(lay, sky, lay["steps"][want[d]])
+        days.append({"day": d, "sky": sky, "flower": nxt, "stone": want[d],
+                     "guess": guess_of((sky, want[d]) in seen, nxt, sky), "next": nxt,
+                     "fruit": True, "note": ""})
+        seen.add((sky, want[d]))
+        sky = nxt
+    return days
+
+
+def test_fresh_cells_are_first_visits_of_a_sky_and_stone_after_the_start_day():
+    """처음 가 본 (오늘 빛, 올린 돌) 칸에서 맞힌 수 — 표는 가 본 칸만 채운다(15-15)."""
+    cfg = replace(CFG, seed=3)
+    days = _walk(cfg, lambda seen, nxt, sky: nxt)
+    seen, n = set(), 0
+    for r in days:
+        n += r["day"] >= cfg.fresh_from and (r["sky"], r["stone"]) not in seen
+        seen.add((r["sky"], r["stone"]))
+    assert n >= 1
+    v = agent_values({"days": days, "dropped": None}, cfg)
+    assert v["fresh"] == {"hit": n, "n": n}
+    table = _walk(cfg, lambda seen, nxt, sky: nxt if seen else (sky if sky != nxt else -1))
+    v = agent_values({"days": table, "dropped": None}, cfg)
+    assert v["fresh"] == {"hit": 0, "n": n} and v["hit"] > 0.5      # 가 본 칸에서는 맞힌다
+    late = agent_values({"days": days, "dropped": None}, replace(cfg, fresh_from=cfg.n_days))
+    assert late["fresh"] == {"hit": 0, "n": 0}
+
+
+def test_fresh_hit_tells_the_ring_drawer_from_the_table_learner():
+    """익힌 개체만 모아 센다 — 고리를 그린 개체는 처음 칸도 맞히고, 표를 외운 개체는 못 맞힌다."""
+    seeds = range(24)
+    ring = arm_values([_trio(s, "ideal") for s in seeds], [replace(CFG, seed=s) for s in seeds])
+    memo = arm_values([_trio(s, "memo") for s in seeds], [replace(CFG, seed=s) for s in seeds])
+    assert ring["n_fresh_learned"] >= 40 and memo["n_fresh_learned"] >= 40
+    assert ring["fresh_hit_learned"] >= 0.65 and memo["fresh_hit_learned"] <= 0.35
+    got = [p["fresh"] for p in memo["pairs"] if p["learned"]]
+    assert memo["n_fresh_learned"] == sum(f["n"] for f in got)
+    assert memo["fresh_hit_learned"] == pytest.approx(sum(f["hit"] for f in got) / sum(f["n"] for f in got))
+    assert 0 <= memo["arms"]["yoked"]["fresh_hit"] <= 1 and memo["arms"]["react"]["n_fresh"] > 0
+    blind = arm_values([_trio(9, "constant")], [replace(CFG, seed=9)])
+    assert blind["fresh_hit_learned"] is None and blind["n_fresh_learned"] == 0

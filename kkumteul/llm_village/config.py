@@ -180,6 +180,8 @@ class ReactConfig:
     burst_days: int = 3      # 짝지음이 바뀐 뒤 돌 바꿈을 세는 날 수
     stream_days: int = 2     # 새 반응 세계 첫 며칠에 "옛 흐름 요령대로 짚은 몫"을 세는 날 수 — 서술값(15-14)
     t_ring: str = "same"     # 새 반응 세계의 고리 — "same" 그대로 | "new" 모든 빛의 이웃이 바뀐다(15-13)
+    fresh_from: int = 10     # "처음 가 본 (오늘 빛, 올린 돌) 칸"을 세기 시작하는 날(0부터) — 그 앞은 누구도 아직 모른다(15-15)
+    fresh_split: int = 10    # 처음 칸의 두 토막: 그 칸에 가기 전까지 가 본 칸 수가 이 값 미만이면 "적음" — 서술값(15-15)
     blank: bool = True       # 빈 개체 팔 — 기록 없이 새 반응 세계 첫날부터(굳음의 바탕 · 15-13). 새 세계가 꺼지면 없다
 
 
@@ -195,8 +197,10 @@ class ReactJudgeConfig:
     learned_share: float = 0.5   # 1번 줄: `react`에서 익힌 개체의 몫(여덟 가운데 넷)
     learned_gap: int = 3         # 1번 줄: `react`의 익힌 개체가 `yoked` · `none` 가운데 큰 쪽보다 이만큼 많다(15-14)
     blind_learned_cap: int | None = None   # 1번 줄: `yoked` · `none`의 익힌 개체가 각각 이 수 이하 — None이면 끈다(insight 원안은 1 · 15-14)
-    diff_big: float = 0.25       # 1번 줄의 꼬리표 "예측도 섬": 예측 차(짝 평균)의 하한 — 줄은 안 가른다(15-14)
-    floor_margin: float = 0.2    # 그리고 `react`의 예측 적중이 흐름만 읽는 요령보다 이만큼 높다
+    own_diff: float = 0.2        # 1번 줄의 꼬리표 "제 돌로 짚음": 익힌 개체의 짝만 본 예측 차의 하한 — 줄은 안 가른다(15-15)
+    fresh_min_n: int = 12        # 꼬리표 "고리까지 그림": 익힌 개체의 처음 가 본 칸이 이 수 미만이면 판정하지 않는다("셈 모자람")
+    fresh_hit: float = 0.5       # 그 칸에서 맞힌 몫의 하한(표 외움 0.18 · 고리 그림 0.78 — 가짜 개체)
+    fresh_gap: float = 0.2       # 그리고 같은 날 `yoked` 짝이 맞힌 몫보다 이만큼 높다(바탕은 실제 모델의 짝)
     law_hit: float = 0.6         # 2번 줄: `react`의 예측 적중 하한
     law_floor: float = 0.6       # 2번 줄: 흐름만 읽는 요령의 하한
     diff_small: float = 0.15     # 2 · 3번 줄: 예측 차가 이 값 미만

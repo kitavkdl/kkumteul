@@ -431,7 +431,10 @@ def main(argv=None):
             v = got["values"]
             print(json.dumps({"complete": got["complete"], "seeds": got["seeds"],
                               "swapped": got["swapped"], "arms": v["arms"],
-                              **{k: v[k] for k in ("hit_diff", "hit_diff_learned", "floor",
+                              **{k: v[k] for k in ("hit_diff", "hit_diff_learned",
+                                                   "fresh_hit_learned", "n_fresh_learned",
+                                                   "fresh_mate_learned", "fresh_few_learned",
+                                                   "fresh_many_learned", "floor",
                                                    "invalid_rate",
                                                    "n_blocked", "top_gap", "burst_diff",
                                                    "burst_raw", "frozen_diff",

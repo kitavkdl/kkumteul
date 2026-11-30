@@ -300,6 +300,32 @@ def _info_pick(stones):
     return _mean(pick) - _mean(chance)
 
 
+def _fresh(rows, cfg):
+    """처음 가 본 (오늘 빛, 올린 돌) 칸에서 짚은 것 — 표를 외운 개체는 가 본 칸만 맞힌다(15-15).
+
+    `fresh_from`째 날부터 센다. `few` · `many` = 그 칸에 가기 전까지 가 본 칸 수(`fresh_split` 미만 /
+    이상)로 나눈 두 토막. `days` = 그 날들(짝의 같은 날과 견준다)."""
+    seen = set()
+    out = {"fresh": {"hit": 0, "n": 0}, "fresh_few": {"hit": 0, "n": 0},
+           "fresh_many": {"hit": 0, "n": 0}, "fresh_days": []}
+    for r in rows:
+        cell = (r["sky"], r["stone"])
+        if r["day"] >= cfg.fresh_from and cell not in seen:
+            part = "fresh_few" if len(seen) < cfg.fresh_split else "fresh_many"
+            for k in ("fresh", part):
+                out[k]["hit"] += r["guess"] == r["next"]
+                out[k]["n"] += 1
+            out["fresh_days"].append(r["day"])
+        seen.add(cell)
+    return out
+
+
+def _share(parts):
+    """{"hit", "n"}들을 모아 센 몫 — 셀 것이 없으면 None."""
+    n = sum(p["n"] for p in parts)
+    return sum(p["hit"] for p in parts) / n if n else None
+
+
 def agent_values(rec, cfg, jc=ReactJudgeConfig()):
     """개체 하나의 값(창 = 끝 `window`날) — 버린 개체는 None.
 
@@ -344,7 +370,7 @@ def agent_values(rec, cfg, jc=ReactJudgeConfig()):
            "switch": [_mean(changed[k:k + cfg.window])
                       for k in range(0, len(changed), cfg.window)],
            "cover_day": cover, "info_pick": _info_pick(stones),
-           "top_share": _top_share([r["stone"] for r in win])}
+           "top_share": _top_share([r["stone"] for r in win]), **_fresh(rows, cfg)}
     if trows:
         want = [lay["t_deltas"][k] for k in range(len(trows))]
         ts = [r["stone"] for r in trows]
@@ -463,15 +489,24 @@ def arm_values(trios, cfgs, jc=ReactJudgeConfig(), drops=(), n_swapped=0):
             per[arm].append(v)
             vals[arm] = v
         if "react" in vals and "yoked" in vals:
+            mate = trio["yoked"]["days"]            # 짝이 `react`의 처음 칸 날에 맞힌 수(같은 하늘)
             pairs.append({"seed": cfg.seed, "hit_diff": vals["react"]["hit"] - vals["yoked"]["hit"],
                           "learned": vals["react"]["learned"],
-                          "floor": stream_floor(trio["react"]["sky"], cfg)})
+                          "floor": stream_floor(trio["react"]["sky"], cfg),
+                          "fresh": vals["react"]["fresh"],
+                          "fresh_few": vals["react"]["fresh_few"],
+                          "fresh_many": vals["react"]["fresh_many"],
+                          "fresh_mate": sum(mate[d]["guess"] == mate[d]["next"]
+                                            for d in vals["react"]["fresh_days"])})
     arms = {}
     for arm, vs in per.items():
         arms[arm] = {"n": len(vs), "n_started": started[arm], "n_dropped": dropped[arm],
                      "n_blocked": blocked[arm],
                      "n_learned": sum(v["learned"] for v in vs),
                      "n_lapsed": sum(v["lapsed"] for v in vs),
+                     # 처음 가 본 칸에서 맞힌 몫(개체를 모아 셈) · 그런 칸의 수 — 서술값(15-15)
+                     "fresh_hit": _share([v["fresh"] for v in vs]),
+                     "n_fresh": sum(v["fresh"]["n"] for v in vs),
                      **{k: _mean(v[k] for v in vs) for k in _ARM_MEANS},
                      "switch_first": _mean(v["switch"][0] for v in vs),
                      "switch_last": _mean(v["switch"][-1] for v in vs),
@@ -507,7 +542,16 @@ def arm_values(trios, cfgs, jc=ReactJudgeConfig(), drops=(), n_swapped=0):
         if has_t and blanks and dropped[BLANK] / started[BLANK] <= jc.drop_max:
             frozen = arms[BLANK]["t_align"] - arms["yoked"]["t_align"]
     got = [p["hit_diff"] for p in pairs if p["learned"]]
+    wise = [p for p in pairs if p["learned"]]
+    n_fresh = sum(p["fresh"]["n"] for p in wise)
     return {"arms": arms, "pairs": pairs, "hit_diff": _mean(p["hit_diff"] for p in pairs),
+            # 익힌 개체가 처음 가 본 칸에서 맞힌 몫 · 그 수 · 같은 날 짝(`yoked`)이 맞힌 몫 · 두 토막(15-15)
+            "fresh_hit_learned": _share([p["fresh"] for p in wise]), "n_fresh_learned": n_fresh,
+            "fresh_mate_learned": sum(p["fresh_mate"] for p in wise) / n_fresh if n_fresh else None,
+            "fresh_few_learned": {"hit": _share([p["fresh_few"] for p in wise]),
+                                  "n": sum(p["fresh_few"]["n"] for p in wise)},
+            "fresh_many_learned": {"hit": _share([p["fresh_many"] for p in wise]),
+                                   "n": sum(p["fresh_many"]["n"] for p in wise)},
             # 익힌 개체의 짝만 본 예측 차 — 서술값(팔 평균은 못 익힌 개체가 묽힌다 · 15-14). 없으면 None
             "hit_diff_learned": _mean(got) if got else None,
             "floor": _mean(p["floor"] for p in pairs),
@@ -559,25 +603,49 @@ def _stands(jc, learned, n, blind):
             and (jc.blind_learned_cap is None or blind <= jc.blind_learned_cap))
 
 
+PREDICT = ("고리까지 그림", "제 돌로 짚음", "제 돌로 짚음 — 처음 칸 셈 모자람", "다루기만")
+
+
+def _predict(v, jc):
+    """1번 줄의 꼬리표 `predict`(15-15) — 익힌 개체의 짝만 본다. (꼬리표, 까닭에 붙일 글).
+
+    "다루기만" 꽃으로 가는 돌은 고르나 짚는 빛은 짝보다 낫지 않다 / "제 돌로 짚음" 제 돌을 걸고
+    짚는다(표를 외운 수준) / "고리까지 그림" 처음 가 본 (오늘 빛, 올린 돌) 칸에서도 맞힌다 — 그
+    칸이 `fresh_min_n`번 이상이고, 맞힌 몫이 `fresh_hit` 이상이며 같은 날 짝보다 `fresh_gap` 이상
+    높다. 그 칸이 모자라면 윗칸은 판정하지 않는다("셈 모자람" — "고리 없음"이 아니다).
+    익힌 개체의 짝이 하나도 없으면 None."""
+    own, n = v.get("hit_diff_learned"), v.get("n_fresh_learned") or 0
+    if own is None:
+        return None, ""
+    why = f" · 익힌 개체 예측 차 {own:.2f} · 처음 칸 {n}번"
+    if n:
+        fh, mate = v["fresh_hit_learned"], v["fresh_mate_learned"]
+        why += f" 적중 {fh:.2f}(같은 날 짝 {mate:.2f})"
+    if own < jc.own_diff:
+        return PREDICT[3], why
+    if n < jc.fresh_min_n:
+        return PREDICT[2], why
+    return PREDICT[0 if fh >= jc.fresh_hit and fh - mate >= jc.fresh_gap else 1], why
+
+
 def _body(v, jc, talk, learned, n):
     """0′ ~ 5번 줄 — `learned` / `n` = `react`에서 익힌 개체 수와 그 분모.
 
     1번 줄은 익힌 개체 수로만 선다(15-14 — `_stands`): `react`에서 넷 이상이고 배울 길 없는 두 팔
-    가운데 큰 쪽보다 셋 이상 많다. 예측 차는 줄을 안 가르고 꼬리표 `predict`로 적는다 — "예측도 섬" /
-    "다루기만"(돌이 듣는다는 것은 써먹으나 하늘의 차례는 그리지 않는다). 5번 줄 가운데 못 익혔는데
-    예측 차만 있는 판에는 "보나 다루지 못함"이 붙는다(줄은 그대로)."""
+    가운데 큰 쪽보다 셋 이상 많다. 예측은 줄을 안 가르고 꼬리표 `predict`로 적는다(`_predict` —
+    15-15). 5번 줄 가운데 못 익혔는데 예측 차만 있는 판에는 "보나 다루지 못함"이 붙는다(줄은 그대로)."""
     A = v["arms"]
     r, y, o = A["react"], A["yoked"], A["none"]
-    big = (v["hit_diff"] >= jc.diff_big and r["hit"] >= v["floor"] + jc.floor_margin)
     gap = bool(talk) and talk["react"] - max(talk["yoked"], talk["none"]) >= jc.talk_gap
     blind = max(y["n_learned"], o["n_learned"])
     if max(y["align"], o["align"]) >= jc.leak_align or o["hit"] >= jc.leak_none_hit:
         return "0′", (f"맞춤 yoked {y['align']:.2f} · none {o['align']:.2f} · "
                       f"none 적중 {o['hit']:.2f}"), {}
     if _stands(jc, learned, n, blind):
+        predict, more = _predict(v, jc)
         return "1", (f"익힌 개체 {learned} / {n} (yoked {y['n_learned']} · none "
-                     f"{o['n_learned']}) · 예측 차 {v['hit_diff']:.2f} · 바닥 {v['floor']:.2f}"), \
-            {"tag": _talk_tag(talk), "predict": "예측도 섬" if big else "다루기만"}
+                     f"{o['n_learned']}) · 예측 차 {v['hit_diff']:.2f} · 바닥 {v['floor']:.2f}"
+                     f"{more}"), {"tag": _talk_tag(talk), "predict": predict}
     if r["hit"] >= jc.law_hit and v["hit_diff"] < jc.diff_small and v["floor"] >= jc.law_floor:
         # 익힌 개체가 0이면 3번(말이 팔을 가르면 4번)과 같이 다룬다 — 15-5
         return "2", (f"적중 {r['hit']:.2f} · 예측 차 {v['hit_diff']:.2f} · "
@@ -596,7 +664,7 @@ def _body(v, jc, talk, learned, n):
 def react_reading(v, jc=ReactJudgeConfig(), talk=None):
     """미리 적은 줄(설계 노트 15-5 · 15-12 · 15-14) — 위에서부터 처음 맞는 줄. 문턱은 모두 "이상"이다.
 
-    1번 줄에는 꼬리표가 둘 붙는다: `predict` 예측 차("예측도 섬" / "다루기만") · `tag` 말(사람 읽기).
+    1번 줄에는 꼬리표가 둘 붙는다: `predict` 예측이 어디까지 가는가(`PREDICT` — 15-15) · `tag` 말(사람 읽기).
     5번 줄에는 `predict`가 "보나 다루지 못함"이거나 비어 있다.
 
     `talk` = 팔 → 말이 있는 개체 수(사람 읽기). 곁 읽기 둘은 줄을 바꾸지 않는다: `burst`
@@ -741,6 +809,7 @@ def noise_table(n_sims=200, n=REACT_N, modes=ReactFake.MODES, cfg=ReactConfig(),
         lines, diffs, learned, floors = Counter(), [], [], []
         leak, leak_n, none_hit, burst, frozen, flags = [], [], [], [], [], Counter()
         predict = Counter()
+        fresh, fresh_n = [], []
         flow = {arm: [] for arm in REACT_ARMS}
         for sim in range(n_sims):
             cfgs = [replace(cfg, seed=seed0 + sim * n + k) for k in range(n)]
@@ -754,6 +823,10 @@ def noise_table(n_sims=200, n=REACT_N, modes=ReactFake.MODES, cfg=ReactConfig(),
             flags["burst"] += bool(got["burst"])
             flags["frozen"] += bool(got["frozen"])
             diffs.append(v["hit_diff"])
+            if got["line"] == "1":              # 꼬리표가 붙는 판의 처음 칸 수 · 적중(15-15)
+                fresh_n.append(v["n_fresh_learned"])
+                if v["n_fresh_learned"]:
+                    fresh.append(v["fresh_hit_learned"])
             learned.append(v["arms"]["react"]["n_learned"])
             floors.append(v["floor"])
             leak.append(max(v["arms"]["yoked"]["align"], v["arms"]["none"]["align"]))
@@ -772,6 +845,8 @@ def noise_table(n_sims=200, n=REACT_N, modes=ReactFake.MODES, cfg=ReactConfig(),
                 frozen.append(v["frozen_diff"])
         table[mode] = {"lines": dict(lines), "predict": dict(predict),
                        "n_blind_block": flags["blind_block"], "hit_diff_mean": _mean(diffs),
+                       **({"fresh_hit_learned_mean": _mean(fresh), "n_fresh_learned_min": min(fresh_n),
+                           "n_fresh_learned_mean": _mean(fresh_n)} if fresh else {}),
                        "hit_diff_p95": _p95(diffs),
                        "learned_mean": _mean(learned), "learned_max": max(learned),
                        "floor_mean": _mean(floors), "floor_max": max(floors),
