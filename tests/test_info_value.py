@@ -42,6 +42,43 @@ def test_assign_tags_are_disjoint_and_seeded():
     assert (a[~alive] == 0).all()
 
 
+def test_assign_tags_with_shares_fills_the_given_groups_only():
+    alive = np.zeros(1000, dtype=bool)
+    alive[:803] = True
+    a = iv.assign_tags(np.random.default_rng(5), alive, 0.05, shares=[0.0, 0.02, 0.0, 0.98])
+    assert [(a[alive] == g).sum() for g in range(5)] == [0, 0, 16, 0, 787]      # 합이 1이면 남는 개체가 없다
+    assert (a[~alive] == 0).all()
+    b = iv.assign_tags(np.random.default_rng(5), alive, 0.05, shares=[0.0, 0.5, 0.0, 0.25])
+    assert [(b[alive] == g).sum() for g in range(5)] == [200, 0, 402, 0, 201]   # 합이 1 아래면 나머지는 손 안 댄 쪽
+    # 몫을 안 주면 옛 동작 그대로(같은 씨앗 · 같은 개체)
+    assert np.array_equal(iv.assign_tags(np.random.default_rng(5), alive, 0.05),
+                          iv.assign_tags(np.random.default_rng(5), alive, 0.05, shares=None))
+    for bad in ([0.5, 0.6, 0.0, 0.0], [0.1, 0.1, 0.1], [-0.1, 0.5, 0.0, 0.0]):
+        try:
+            iv.assign_tags(np.random.default_rng(5), alive, 0.05, shares=bad)
+        except ValueError:
+            continue
+        raise AssertionError(bad)
+    few = np.ones(5, dtype=bool)                      # 반올림 합(2 + 2 + 2 + 0)이 다섯 마리를 넘는다
+    try:
+        iv.assign_tags(np.random.default_rng(5), few, 0.05, shares=[0.3, 0.3, 0.3, 0.09])
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("머릿수를 넘는 몫이 조용히 지나갔다")
+
+
+def test_contrasts_leave_empty_groups_as_none():
+    r = {"pop0": [0, 0, 20, 0, 980], "pop1": [0, 0, 30, 0, 970], "meal_rate": [0.0, 0.0, 0.008, 0.0, 0.007],
+         "intake_rate": [0.0, 0.0, 0.008, 0.0, 0.007], "intake_rate_f": [0.0, 0.0, 0.0081, 0.0, 0.0072],
+         "founder_surv": [0.0, 0.0, 0.1, 0.0, 0.1]}
+    c = iv.contrasts(r)
+    assert abs(c["intake_rate_f_g2_vs4"] - (0.0081 / 0.0072 - 1.0)) < 1e-12
+    assert c["intake_rate_g2_vs0"] is None and c["intake_rate_g1_vs3"] is None
+    sm = iv.summarize([dict(r, **c), dict(r, **c)])
+    assert sm["intake_rate_g2_vs0"] == {"n": 0} and sm["intake_rate_f_g2_vs4"]["n"] == 2
+
+
 def test_tally_counts_meals_intake_births_and_deaths_by_group():
     s = SimpleNamespace(alive=np.array([True, True, True, False]), ids=np.array([1, 2, 3, 0]),
                         eaten=np.array([1.0, 2.0, 0.0, 0.0]), tag=np.array([0, 1, 1, 0]),

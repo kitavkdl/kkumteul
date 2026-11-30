@@ -32,6 +32,8 @@ reseed=True는 그 "모든 자리가 방금 옮겨진" 상태를 일부러 잰�
         [--reps 6 --seed 7600 --steps 3000 --burn 200 --gap 3000 --frac 0.05 --go 0.0 --food-reach R --reseed] [--json <출력.json>]
         [--set 키=값 ...]
 
+--shares a,b,c,d: 태그 1~4의 몫을 따로 준다(--frac 대신 — 아는 쪽 몫 곡선: `--shares 0,0.5,0,0.5`는 먹이 아는 쪽 절반 ·
+가기만 하는 쪽 절반 · 손 안 댄 쪽 없음). 몫이 0인 무리의 대비는 None으로 남는다.
 --set: 저장된 설정을 덮어쓴 세계에서 잰다(예: `--set food_energy=2` — 먹이 알갱이 굵기 사다리). 그 계통이 맞춰지지 않은
 설정이므로 --burn을 넉넉히 준다. 덧 눈금: `meal_gap_mean`·`meal_gap_cv`(같은 개체의 이어진 두 끼 사이 스텝 수의 평균과
 sd ÷ 평균 — 무리별), `meal_size`(끼니당 섭취), `food_alive_mean`(스텝 평균 먹이 알 수).
@@ -83,13 +85,29 @@ def patch_centers(cfg, step: int):
     return c[:, 0], c[:, 1]
 
 
-def assign_tags(rng, alive: np.ndarray, frac: float) -> np.ndarray:
-    """산 개체의 frac씩을 태그 1~4로(겹치지 않게), 나머지는 0. 죽은 칸은 0. 태그 1~3은 태그 4가 없던 때와 같은 개체다."""
+def assign_tags(rng, alive: np.ndarray, frac: float, shares=None) -> np.ndarray:
+    """산 개체의 frac씩을 태그 1~4로(겹치지 않게), 나머지는 0. 죽은 칸은 0. 태그 1~3은 태그 4가 없던 때와 같은 개체다.
+    shares(태그 1~4의 몫 넷)를 주면 frac 대신 그 몫대로 나눈다 — 합이 1이면 마지막으로 몫이 0보다 큰 태그가 남은 개체를 다 받는다."""
     tag = np.zeros(alive.shape[0], dtype=np.int64)
     idx = rng.permutation(np.flatnonzero(alive))
-    m = int(round(frac * len(idx)))
+    if shares is None:
+        m = int(round(frac * len(idx)))
+        for g in range(1, N_TAG):
+            tag[idx[(g - 1) * m:g * m]] = g
+        return tag
+    sh = [float(x) for x in shares]
+    if len(sh) != N_TAG - 1 or min(sh) < 0.0 or sum(sh) > 1.0 + 1e-9:
+        raise ValueError("shares는 태그 1~4의 몫 넷(0 이상 · 합 1 이하)이어야 한다")
+    sizes = [int(round(x * len(idx))) for x in sh]
+    if abs(sum(sh) - 1.0) < 1e-9:
+        last = max(g for g in range(N_TAG - 1) if sh[g] > 0.0)
+        sizes[last] = len(idx) - (sum(sizes) - sizes[last])
+    if min(sizes) < 0 or sum(sizes) > len(idx):       # 반올림이 겹쳐 머릿수를 넘으면 조용히 잘리지 않게 멈춘다
+        raise ValueError("shares를 반올림한 무리 크기의 합이 산 개체 수를 넘는다")
+    start = 0
     for g in range(1, N_TAG):
-        tag[idx[(g - 1) * m:g * m]] = g
+        tag[idx[start:start + sizes[g - 1]]] = g
+        start += sizes[g - 1]
     return tag
 
 
@@ -253,7 +271,7 @@ class Tally:
 
 def run_rep(path: Path, rep: int, seed: int, design: str = "info", when: str = "nosense", steps: int = 3000,
             burn: int = 200, gap: int = 3000, frac: float = 0.05, go: float = 0.0, reseed: bool = False,
-            food_reach: float = np.inf, sets=()) -> dict:
+            food_reach: float = np.inf, sets=(), shares=None) -> dict:
     from kkumteul import checkpoint as ckpt
 
     saved = ckpt.read_config(path)
@@ -266,7 +284,7 @@ def run_rep(path: Path, rep: int, seed: int, design: str = "info", when: str = "
     world.run(burn + (0 if reseed else rep * gap))
     if int(np.abs(s.tag[s.alive]).max(initial=0)) != 0:
         raise ValueError("체크포인트에 이미 태그가 붙어 있다")
-    s.tag[:] = assign_tags(np.random.default_rng(seed + rep), s.alive, frac).astype(s.tag.dtype)
+    s.tag[:] = assign_tags(np.random.default_rng(seed + rep), s.alive, frac, shares).astype(s.tag.dtype)
     pop0 = np.array([int((s.alive & (s.tag == g)).sum()) for g in range(N_TAG)])
     hand = Hand(world, design, when, go, food_reach)
     tally = Tally(s)
@@ -376,6 +394,8 @@ def main(argv=None) -> int:
     ap.add_argument("--gap", type=int, default=3000)
     ap.add_argument("--frac", type=float, default=0.05)
     ap.add_argument("--go", type=float, default=0.0)
+    ap.add_argument("--shares", type=lambda t: [float(x) for x in t.split(",")], default=None, metavar="a,b,c,d",
+                    help="태그 1~4의 몫 넷(--frac 대신 — 예: 0,0.02,0,0.98 = 먹이 아는 쪽 0.02 · 나머지는 가기만 하는 쪽)")
     ap.add_argument("--food-reach", type=float, default=float("inf"), help="먹이 아는 쪽이 아는 거리(기본: 제한 없음)")
     ap.add_argument("--reseed", action="store_true")
     ap.add_argument("--set", action="append", default=[], metavar="키=값", help="저장된 설정을 덮어쓴다(여러 번 — 예: food_energy=2)")
@@ -384,7 +404,7 @@ def main(argv=None) -> int:
     reps = []
     for r in range(a.reps):
         rep = run_rep(a.ckpt, r, a.seed, a.design, a.when, a.steps, a.burn, a.gap, a.frac, a.go, a.reseed, a.food_reach,
-                      a.set)
+                      a.set, a.shares)
         reps.append(rep)
         print(f"판 {r}: 끼니율 {['%.4f' % v for v in rep['meal_rate']]} 걸림 {['%.3f' % v for v in rep['fired_frac']]} "
               f"머릿수 {rep['pop0']} → {rep['pop1']}", file=sys.stderr, flush=True)
