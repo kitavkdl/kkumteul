@@ -164,6 +164,42 @@ SPREAD_SHAPES = {"v0": SpreadShape(),
                                    mode_swap=True)}
 SPREAD_MAX_TOKENS_WORK = 8000  # 셈 자리가 있는 꼴의 출력 상한(속생각 + 셈이 잘리지 않게 · 11-10)
 
+@dataclass(frozen=True)
+class ReactConfig:
+    """반응 판 삼중 설계 — 개체 하나 · 밭 하나. 숫자는 모두 임시 결정이다(설계 노트 15-2)."""
+    n_days: int = 30         # 정하는 날 수(하늘은 하루 더 든다)
+    n_colors: int = 5
+    arm: str = "react"       # `react.REACT_ARMS` 가운데 하나
+    seed: int = 0            # 고리 · 돌의 짝지음 · 꽃 · 동전
+    steps: tuple = (0, 1, -1)   # 돌 셋의 걸음(머묾 · 앞 · 뒤) — 어느 돌이 어느 걸음인지는 씨앗마다
+    p_take: float = 0.8      # 올린 돌이 듣는 확률(안 들으면 다른 걸음 가운데 하나)
+    window: int = 10         # 읽는 창 — 끝 날 수
+    block: int = 5           # 곡선의 묶음 날 수
+    note_max: int = 500      # 공책의 글자 상한(넘으면 자른다)
+
+
+@dataclass(frozen=True)
+class ReactJudgeConfig:
+    """반응 판의 읽기 문턱 — 결과를 보기 전에 적은 임시 결정(설계 노트 15-5 · 15-6)."""
+    invalid_max: float = 0.05    # 꼴이 깨진 답의 몫이 이 값을 넘으면 읽지 않는다
+    drop_max: float = 0.10       # 어느 팔이든 버린 개체의 몫이 이 값을 넘으면 읽지 않는다
+    drop_gap: int = 2            # 팔끼리 버린 개체 수가 이만큼 갈리면 읽지 않는다
+    leak_align: float = 0.5      # `yoked` · `none`의 맞춤 평균이 이 값 이상이면 "샌다"
+    leak_none_hit: float = 0.4   # `none`의 예측 적중이 이 값 이상이면 "샌다"
+    learned_align: float = 0.7   # 개체가 "익혔다" = 창의 맞춤 몫이 이 값 이상
+    learned_share: float = 0.5   # 1번 줄: `react`에서 익힌 개체의 몫(여덟 가운데 넷)
+    diff_big: float = 0.25       # "예측 차가 크다"의 하한(짝 평균)
+    floor_margin: float = 0.2    # 그리고 `react`의 예측 적중이 흐름만 읽는 요령보다 이만큼 높다
+    law_hit: float = 0.6         # 2번 줄: `react`의 예측 적중 하한
+    law_floor: float = 0.6       # 2번 줄: 흐름만 읽는 요령의 하한
+    diff_small: float = 0.15     # 2 · 3번 줄: 예측 차가 이 값 미만
+    unlearned_max: int = 1       # 3번 줄: 익힌 개체가 이 수 이하
+    talk_gap: int = 3            # 4번 줄: 말이 있는 개체 수(사람 읽기)가 다른 두 팔보다 이만큼 많다
+    frozen_gap: float = 0.25     # 곁 읽기: 돌 쏠림이 `yoked`에서 `none`보다 이만큼 크면 "굳음"
+
+
+REACT_N = 8                    # 팔마다 개체 수(세 팔이 같은 씨앗)
+
 # 천장 시험의 규모 — 임시 결정(설계 노트 7절)
 CEILING_N = 10                 # 팔마다 묻는 번 수(번마다 다른 씨앗, 팔끼리는 같은 씨앗)
 CEILING_TABLE = "by-field"     # 표 꼴: "by-field"(밭마다 한 줄) | "by-day"(날마다 한 줄)
