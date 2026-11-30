@@ -331,3 +331,17 @@ def test_the_batch_switch_reaches_the_backend_and_play_still_asks_one_by_one(mon
     assert real_backend(argparse.ArgumentParser(), a)[0].batched is False
     b, batches, _ = _backend()                               # 놀이의 `ask`는 묶음을 안 탄다
     assert b.ask(REQS[0]).text == "하나씩 답" and batches.created == []
+
+
+@pytest.mark.parametrize("mod", ["run", "seam_run", "seam_ceiling", "seam_spread"])
+def test_every_tool_that_asks_one_shot_questions_has_the_batch_switch(mod, capsys):
+    import importlib
+    with pytest.raises(SystemExit):
+        importlib.import_module(f"kkumteul.llm_village.{mod}").main(["--help"])
+    assert "--batch" in capsys.readouterr().out
+
+
+def test_one_miss_in_a_small_batch_is_still_asked_again(tmp_path):
+    bud, b, _ = _bud(tmp_path, Batches(lambda i, p: _err() if i == 0 else _ok("답")))
+    assert [r.text for r in bud.ask_many(REQS)] == ["하나씩 답", "답", "답", "답"]
+    bud.close()
