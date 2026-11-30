@@ -6,7 +6,7 @@ from kkumteul.llm_village import seam_fake
 from kkumteul.llm_village.config import SeamConfig
 from kkumteul.llm_village.run import _read
 from kkumteul.llm_village.seam_game import play_seam_village
-from kkumteul.llm_village.seam_prompts import BANNED_WORDS, NAMES, PAINT, VOTE, system_text
+from kkumteul.llm_village.seam_prompts import BANNED_WORDS, BOARD, NAMES, PAINT, VOTE, system_text
 from kkumteul.llm_village.seam_run import main
 from kkumteul.llm_village.seam_world import COLORS, make_sky
 
@@ -336,3 +336,61 @@ def test_decree_announces_a_law_change_for_one_field_a_day_ahead_or_a_day_late(t
     had = _read(tmp_path / "e0" / "run.json")["config"]
     assert (had["decree"], had["decree_after"]) == ("3:1:6", True)
     capsys.readouterr()
+
+
+class Carver(Blue):
+    """돌판 칸이 오면 개체 0은 날마다, 개체 1은 첫날에만 한 줄을 새긴다. 공책에는 제 이름을 적는다."""
+
+    def ask(self, req):
+        rep = super().ask(req)
+        if req.kind == "seam-day":
+            obj, d, a = json.loads(rep.text), req.info["day"], req.info["agent"]
+            me = req.user.split("네 이름은 ")[1].split(",")[0]
+            obj["공책"] = f"{me}의 공책 {d + 1}째 날"
+            if BOARD in req.fields:
+                obj[BOARD] = f"{d + 1}째 날의 줄" if a == 0 else ("(4,2)는  푸른빛" if d == 0 and a == 1 else "")
+            rep = replace(rep, text=json.dumps(obj, ensure_ascii=False))
+        return rep
+
+
+def test_board_keeps_one_line_each_and_renew_swaps_a_seat_for_a_newcomer(tmp_path, capsys):
+    """돌판 + 새로 온 이(32절) — 제 줄 하나 · 떠난 이의 줄은 남는다 · 새 주민은 빈 기억으로 온다."""
+    cfg = replace(CFG, n_days=8, paint="3:1", paint_names=True, board=True, renew=3)
+    log = play_seam_village(cfg, Carver())
+    assert log["renewed"] == [[3, 1, "나래", "마루"], [6, 2, "다솜", "바다"]]
+    asks = [[r["ask"] for r in day] for day in log["days"]]
+    assert "[돌판]" in asks[0][0] and "아직 새긴 것이 없다." in asks[0][0]
+    assert "돌판은 새로 새길 한 줄 — 지금 그대로 두려면 비워 둔다. 말과 공책은" in asks[0][0]
+    # 제 줄 하나 — 가람의 줄은 날마다 바뀌고, 나래의 첫날 줄은 떠난 뒤에도 남는다(빈칸은 하나로)
+    assert '- 1째 날, 나래가 새김: "(4,2)는 푸른빛"' in asks[7][3]
+    assert asks[7][3].count("가람이 새김") == 1 and '- 7째 날, 가람이 새김: "7째 날의 줄"' in asks[7][3]
+    assert [b["text"] for b in log["board"]] == ["(4,2)는 푸른빛", "8째 날의 줄"]
+    assert log["board"][0]["gone"] and len(log["carved"]) == 9
+    # 새로 온 이 — 그날 아침 줄 · 이름 · 빈 기억 · 빈 공책 · 빈 바구니
+    assert "너는 오늘 이 마을에 새로 왔다." in asks[3][1] and "네 이름은 마루" in asks[3][1]
+    assert "오늘 나래가 마을을 떠나고 마루가 새로 왔다." in asks[3][0]
+    assert "새로 왔다" not in asks[4][0] and "새로 왔다" not in asks[2][0]
+    assert "아직 없다." in asks[3][1] and "아직 쓴 것이 없다." in asks[3][1]
+    assert "어젯밤 이 밭에 놓은 바구니가 없다." in asks[3][1]
+    assert log["days"][3][1]["name"] == "마루" and log["days"][2][1]["name"] == "나래"
+    # 고른 이의 이름은 고른 때의 이름 · 들린 말도 말한 때의 이름
+    assert "고른 이: 마루." in asks[6][0] and "고른 이: 나래." in asks[2][0]   # 5째 날 밤(자리 1) · 1째 날 밤
+    assert "네 이름은 바다" in log["final"][2]["ask1"] and "네 이름은 가람" in log["final"][0]["ask1"]
+    # 물려받은 공책 · 알리지 않는 꼴
+    heir = play_seam_village(replace(cfg, renew_keep=True, renew_quiet=True), Carver())
+    ask = heir["days"][3][1]["ask"]
+    assert "네 이름은 마루" in ask and "나래의 공책 3째 날" in ask and "새로 왔다" not in ask
+    assert all("새로 왔다" not in r["ask"] and "떠나고" not in r["ask"] for day in heir["days"] for r in day)
+    # 끄면 옛 꼴 그대로 · 지시문은 안 바뀐다
+    off = play_seam_village(replace(cfg, board=False, renew=0), Carver())
+    old = play_seam_village(replace(CFG, n_days=8, paint="3:1", paint_names=True), Carver())
+    assert off["days"] == old["days"] and "board" not in off and "renewed" not in off
+    assert "[돌판]" not in off["days"][0][0]["ask"] and BOARD not in off["days"][0][0]["ask"]
+    assert system_text(cfg) == system_text(CFG)
+    assert not any(w in x for day in asks for x in day for w in BANNED_WORDS)
+    main(["--name", "board0", "--stage", "0", "--arms", "none", "--paint", "4", "2", "--paint-names",
+          "--board", "--renew", "9", "--renew-keep", "--renew-quiet", "--backend", "fake-settler",
+          "--out", str(tmp_path)])
+    got = _read(next((tmp_path / "board0").glob("none-*.json")))["log"]
+    assert got["config"]["board"] and got["config"]["renew"] == 9 and got["config"]["renew_keep"]
+    assert got["config"]["renew_quiet"] and [r[:2] for r in got["renewed"]] == [[9, 1], [18, 2], [27, 3]]

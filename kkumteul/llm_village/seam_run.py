@@ -356,6 +356,14 @@ def main(argv=None):
                          "바뀐다 — 바뀌기 전날 모두의 아침 글에 '내일부터 …' 한 줄(31절)")
     ap.add_argument("--decree-after", action="store_true", default=None,
                     help="대조: 같은 변화를 겪되 그 줄이 바뀐 다음 날 '어제부터 …'로 나온다(31절)")
+    ap.add_argument("--board", action="store_true", default=None,
+                    help="돌판: 모두의 아침 글에 [돌판] 칸이 나오고 답에 '돌판' 칸이 붙는다 — 누구나 제 줄 하나(32절)")
+    ap.add_argument("--renew", type=int, default=None, metavar="간격",
+                    help="새로 온 이: 간격 날마다 한 자리를 공책 · 기억이 빈 새 주민으로 바꾼다(32절)")
+    ap.add_argument("--renew-keep", action="store_true", default=None,
+                    help="새로 온 이가 떠난 이의 공책을 제 공책으로 그대로 받는다(32절)")
+    ap.add_argument("--renew-quiet", action="store_true", default=None,
+                    help="떠남 · 새로 옴을 아무에게도 알리지 않는다(32절)")
     ap.add_argument("--replay", nargs=2, default=None, metavar=("폴더", "날수"),
                     help="같은 --out 아래 옛 실행 폴더의 기록에서 첫 날수만큼은 답을 그대로 되살리고 "
                          "그 뒤부터 모델에 묻는다(같은 자리에서 갈라 견주기 · 30절)")
@@ -412,7 +420,13 @@ def main(argv=None):
                      decree=had.get("decree", "") if a.decree is None
                      else f"{a.decree[0] - 1}:{a.decree[1] - 1}:{a.decree[2]}",
                      decree_after=had.get("decree_after", False) if a.decree_after is None
-                     else a.decree_after)
+                     else a.decree_after,
+                     board=had.get("board", False) if a.board is None else a.board,
+                     renew=had.get("renew", 0) if a.renew is None else a.renew,
+                     renew_keep=had.get("renew_keep", False) if a.renew_keep is None
+                     else a.renew_keep,
+                     renew_quiet=had.get("renew_quiet", False) if a.renew_quiet is None
+                     else a.renew_quiet)
     if a.backend == "anthropic":
         backend, kw = real_backend(ap, a)
     else:

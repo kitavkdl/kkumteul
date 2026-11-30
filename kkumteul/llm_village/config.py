@@ -117,6 +117,20 @@ class SeamConfig:
     # `decree_after`: 대조 — 같은 변화를 겪되 그 줄이 바뀐 다음 날 "어제부터 …"로 나온다.
     decree: str = ""
     decree_after: bool = False
+    # 돌판 + 새로 온 이(설계 노트 32절) — `paint`와 따로 켜고 끈다.
+    # `board`: 모두의 아침 글에 "[돌판]" 칸이 늘 나오고 답에 칸 하나("돌판")가 붙는다. 누구나 제 줄
+    # 하나를 가지고(`board_max`자 안), 새로 새기면 앞서 새긴 제 줄이 지워진다. 줄 앞에는 세계가 새긴
+    # 날과 새긴 이의 이름을 붙인다. 떠난 이의 줄은 그대로 남는다.
+    # `renew`: 간격 날 수 — 간격 날마다(0부터 센 날 d가 간격의 배수일 때) 자리 `(d // 간격) % n_agents`의
+    # 이를 새 이름의 새 주민으로 바꾼다(기억 줄 · 바구니가 비고 공책도 빈다). 모두의 아침 글에 한 줄
+    # ("오늘 ○이 마을을 떠나고 ○이 새로 왔다" · 새로 온 이에게는 "너는 오늘 이 마을에 새로 왔다"). 0이면 끈다.
+    # `renew_keep`: 새로 온 이가 떠난 이의 공책을 제 공책으로 그대로 받는다(누가 썼는지는 안 적는다).
+    # `renew_quiet`: 떠남 · 새로 옴을 아무에게도 알리지 않는다(이름만 바뀐다).
+    board: bool = False
+    board_max: int = 60
+    renew: int = 0
+    renew_keep: bool = False
+    renew_quiet: bool = False
 
 
 @dataclass(frozen=True)
