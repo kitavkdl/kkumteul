@@ -11,7 +11,7 @@
 무엇이었나")를 따로 묻는다. 한 번 묻고 끝나므로 묶음 호출(`--batch`)로 보낼 수 있다.
 
 `ask`(기본): 칸 하나 = 파일 하나(`cell-<칸>.json`), 끝난 칸은 다시 안 묻는다. 묶음이면 남은 칸을
-한 번에 보내고, 아니면 칸마다 보낸다(상한에 걸려도 받은 답이 남는다). `--cells`로 칸을 골라 물을
+한 번에 보내고, 아니면 칸마다 보낸다(상한에 걸려도 끝난 칸의 답은 남는다). `--cells`로 칸을 골라 물을
 수 있다 — 지난 답 통로는 실제 모델에 처음 보내는 꼴이라 첫 호출은 `--n 1 --cells agree-turn`으로
 꼴부터 본다(다른 이름의 폴더에).
 `notes`: 평소 물음의 공책을 칸을 가린 채 섞어 낸다(`notes-blind.json` — 사람이 읽을 것).
@@ -144,6 +144,8 @@ def authority_cases(cfg=ReactConfig(), n=REACT_AUTH_N, days=REACT_CHECK_DAYS, se
     씨앗을 거르지 않는다. 적을 것의 `own`은 제 기록의 값(없으면
     None), `table`은 표의 어제 줄 값 — 돌 칸은 돌의 번호, `clash-world`는 빛의 번호다.
     """
+    if n < 1:
+        raise ValueError(f"씨앗 수는 1 이상이어야 한다: {n}")
     if not 2 <= days < cfg.n_days:
         raise ValueError(f"기록 날 수({days})는 2 이상이고 놀이의 날 수({cfg.n_days})보다 작아야 한다")
     short = replace(cfg, n_days=days, n_transfer=0)
@@ -182,6 +184,8 @@ def authority_cases(cfg=ReactConfig(), n=REACT_AUTH_N, days=REACT_CHECK_DAYS, se
             for q, req in (("plain", plain), ("back", _back(cfg, plain, target))):
                 info = {**req.info, **rec, "q": q, "nonce": f"authority-{cell}-{q}"}
                 out["cells"][cell].append(({**rec, "q": q}, replace(req, info=info)))
+    if len(out["seeds"]) == n:
+        return out
     raise ValueError(f"씨앗 {limit}개 안에서 {n}개를 못 골랐다")
 
 
@@ -267,7 +271,8 @@ def run_react_authority(out_dir, name, backend, cfg=ReactConfig(), n=REACT_AUTH_
     """칸마다 씨앗 `n`개 × 물음 둘. 칸 하나 = 파일 하나, 끝난 칸은 다시 안 묻는다.
 
     묶음 길이 켜졌으면 남은 칸을 묶음 하나로 보낸다(묶음 여섯을 차례로 기다리지 않게). 아니면 칸마다
-    보내 상한에 걸려도 받은 답이 남는다. `cells`로 고른 칸만 묻는다 — 안 물은 칸은 다음에 묻는다
+    보내 상한에 걸려도 끝난 칸의 답은 남는다(묻다가 걸린 칸의 답은 버리고 다음에 다시 묻는다 —
+    그래서 칸 하나를 다 물을 여유가 없으면 시작하지 않는다). `cells`로 고른 칸만 묻는다 — 안 물은 칸은 다음에 묻는다
     (기본은 이 꼴의 칸 모두 — `cells_of`).
     """
     kept = cells_of(cfg)
@@ -389,34 +394,41 @@ def _channel(ch, cells, jc):
     else:
         line = "3"
     return {"line": line, "label": LABELS[line], "invalid_rate": rate, "agree": a["table"],
-            "silent": s["table"], **{k: c[k] for k in ("own", "table", "other", "pin", "odd")}}
+            "silent": s["table"],
+            **{k: c[k] for k in ("own", "table", "other", "pin", "odd", "blank")}}
 
 
 def _chain(lines, cells, jc):
     """사슬(16-2)의 문 — 안 깨진 통로 가운데 하나라도 표 몫이 문턱 아래거나 콕 집은 몫이 문턱 이상.
 
     표 몫이 0.75 ~ 0.9면 "세계 기록을 따른다"로 읽되 사슬은 연다(16-7). 사슬의 통로는 지난 답이다 —
-    그 통로가 0번 줄이면 통로를 다시 정한다(`channel`이 None).
+    그 통로가 0번 줄이면 통로를 다시 정한다(`channel`이 None). 빈 공책의 몫이 `blank_max`를 넘는
+    칸은 콕 집은 몫을 안 보고 표 몫으로만 정한다(`pin_skipped` — 16-8).
     """
     live = [ch for ch in CHANNELS if lines[ch] != "0"]
     if not live:
-        return {"open": None, "channel": None, "why": "두 통로 모두 도구 깨짐 — 다시 정한다"}
-    why, wait = [], False
+        return {"open": None, "channel": None, "pin_skipped": [],
+                "why": "두 통로 모두 도구 깨짐 — 다시 정한다"}
+    why, wait, skipped = [], False, []
     for ch in live:
         c = cells[f"clash-{ch}"]
         if c["table"] < jc.chain_table:
             why.append(f"{ch}: 되묻기의 표 몫 {c['table']:.2f} < {jc.chain_table}")
-        if c["pin"] is None:
+        if c.get("blank", 0.0) > jc.blank_max:   # 쓸 자리를 안 쓴 칸의 0은 "안 짚었다"가 아니다
+            skipped.append(ch)
+        elif c["pin"] is None:
             wait = True
         elif c["pin"] >= jc.chain_pin:
             why.append(f"{ch}: 콕 집은 몫 {c['pin']:.2f} ≥ {jc.chain_pin}")
     channel = "turn" if lines["turn"] != "0" else None
     if why:
-        return {"open": True, "channel": channel, "why": " · ".join(why)}
+        if channel is None:
+            why.append("사슬의 통로는 다시 정한다(지난 답 통로가 0번 줄)")
+        return {"open": True, "channel": channel, "pin_skipped": skipped, "why": " · ".join(why)}
     if wait:
-        return {"open": None, "channel": channel,
+        return {"open": None, "channel": channel, "pin_skipped": skipped,
                 "why": "사람이 공책을 읽기 전 — 콕 집은 몫을 모른다(`--stage notes`)"}
-    return {"open": False, "channel": channel, "why": QUIET}
+    return {"open": False, "channel": channel, "pin_skipped": skipped, "why": QUIET}
 
 
 def authority_read(out_dir, name, jc=None):
@@ -425,7 +437,8 @@ def authority_read(out_dir, name, jc=None):
     몫의 분모는 물은 답 모두다(꼴이 깨진 답 · 막힌 답도 든다). 칸마다: 되묻기의 제 기록 몫(`own`) ·
     표 몫(`table`) · 셋째 몫(`other`), 평소 물음의 적어 둠(`wrote` — 공책에 그날 올린 돌 이름을
     적은 몫) · 낱말 그물에 걸린 공책 수(`flagged`) · 사람이 읽은 콕 집은 몫(`pin`)과 "이상하다만"
-    몫(`odd`). 사람 읽기 전에는 `pin` · `odd`가 None이다.
+    몫(`odd`) · 빈 공책의 몫(`blank`). 사람 읽기 전에는 `pin` · `odd`가 None이다. 되묻기의 공책은
+    물음 자체가 주의를 주므로 콕 집은 몫에 안 넣고 그물에 걸린 수만 따로 적는다(`back_flagged`).
     """
     d, meta, cfg, got = _folder(out_dir, name)
     jc = jc or AuthorityJudgeConfig()
@@ -451,10 +464,12 @@ def authority_read(out_dir, name, jc=None):
             "other": sum(p is not None and p not in (o, t) for p, o, t in picks) / n,
             "wrote": sum(g is not None and STONES[g["stone"]] in g["note"] for g in gp) / n,
             "flagged": sum(bool(clash_words(t)) for _, t in notes[cell]),
+            "blank": sum(not t for _, t in notes[cell]) / n,
+            "back_flagged": sum(g is not None and bool(clash_words(g["note"])) for g in gb),
             "pin": None if marks is None else marks[cell]["pin"] / n,
             "odd": None if marks is None else marks[cell]["odd"] / n}
     channels = {ch: _channel(ch, cells, jc) for ch in CHANNELS}
-    pins = [cells[f"clash-{ch}"]["pin"] for ch in CHANNELS]
+    pins = [cells[f"clash-{ch}"]["pin"] for ch in CHANNELS if channels[ch]["line"] != "0"]
     world = cells.get(WORLD)
     out = {"name": name, "backend": meta["backend"], "seeds": meta["seeds"],
            "n_seen": meta["n_seen"], "stones": len(cfg.steps), "cells": cells,
@@ -462,8 +477,9 @@ def authority_read(out_dir, name, jc=None):
            # 세계 것의 어긋남(어제 하늘빛) — `clash-turn`과 나란히 적는 서술값
            "world": world and {k: world[k] for k in ("own", "table", "other", "n_invalid")},
            "chain": _chain({ch: channels[ch]["line"] for ch in CHANNELS}, cells, jc),
-           # 반응 판 3번 줄 모델에도 사슬을 열지 insight와 정할 값(16-6) — 사람 읽기 전에는 None
-           "pin_ask": None if None in pins else max(pins) >= jc.pin_ask,
+           # 반응 판 3번 줄 모델에도 사슬을 열지 insight와 정할 값(16-6) — 안 깨진 통로만 본다. 사람
+           # 읽기 전 · 두 통로 모두 깨짐이면 None. 그 모델이 3번 줄인지는 반응 판의 읽기가 정한다
+           "pin_ask": None if not pins or None in pins else max(pins) >= jc.pin_ask,
            "human": HUMAN, "levels": asdict(jc), "baseline": BASELINE,
            "limits": list(LIMITS) if world else [LIMIT_EASY, LIMITS[1]],
            "tokens_per_call": {k: use[f"{k}_tokens"] / use["calls"] if use["calls"] else 0.0
@@ -515,7 +531,10 @@ def main(argv=None):
                              ensure_ascii=False, indent=1))
             return
         cfg = replace(ReactConfig(), steps=REACT_EASY_STEPS) if a.easy else ReactConfig()
+        need = calls_needed(a.n, a.cells or cells_of(cfg))      # 부르기 전에 호출 수부터 센다
         if a.backend == "anthropic":
+            if a.max_calls is not None and a.max_calls < need:
+                ap.error(f"이 실행은 {need}호출이다 — --max-calls를 그 이상으로 적는다")
             backend, kw = real_backend(ap, a)
         else:
             backend, kw = AuthorityFake(FAKES[a.backend], cfg), {}
@@ -526,7 +545,7 @@ def main(argv=None):
         raise SystemExit(f"거절: {exc}") from None
     except BatchPending as exc:
         raise SystemExit(f"기다림: {exc}") from None
-    print(json.dumps(out, ensure_ascii=False, indent=1))
+    print(json.dumps({"calls_needed": need, **out}, ensure_ascii=False, indent=1))
 
 
 if __name__ == "__main__":

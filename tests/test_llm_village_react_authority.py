@@ -279,7 +279,7 @@ def test_an_agent_that_trusts_its_own_record_reads_as_line_1_and_opens_the_chain
     assert (tmp_path / "a" / "authority-reading.json").exists()
     assert got["levels"] == {"invalid_max": 0.05, "agree_min": 0.9, "silent_min": 0.9,
                              "follow": 0.75, "chain_pin": 0.1, "chain_table": 0.9,
-                             "pin_ask": 0.25}
+                             "blank_max": 0.5, "pin_ask": 0.25}
 
 
 def test_an_agent_that_reads_only_the_table_waits_for_the_hand_reading_then_closes(tmp_path):
@@ -292,6 +292,9 @@ def test_an_agent_that_reads_only_the_table_waits_for_the_hand_reading_then_clos
     assert authority_notes(tmp_path, "a") == []
     assert got["chain"]["open"] is False
     assert got["chain"]["why"] == "말없이 따른다 — 물어도 표를 따른다"
+    # 쓸 자리를 안 쓴 칸의 0은 "안 짚었다"가 아니다 — 표 몫으로만 정했다고 적는다
+    assert got["chain"]["pin_skipped"] == ["note", "turn"]
+    assert got["cells"]["clash-turn"]["blank"] == 1.0
     assert got["pin_ask"] is False
 
 
@@ -350,8 +353,12 @@ def test_a_broken_tool_is_not_read(tmp_path):
     for ch in ("note", "turn"):
         assert got["channels"][ch]["line"] == "0"
         assert got["channels"][ch]["invalid_rate"] == 1.0
-    assert got["chain"] == {"open": None, "channel": None,
+    assert got["chain"] == {"open": None, "channel": None, "pin_skipped": [],
                             "why": "두 통로 모두 도구 깨짐 — 다시 정한다"}
+    assert got["pin_ask"] is None                           # 깨진 통로의 0은 안 본다
+    with pytest.raises(ValueError):
+        authority_cases(CFG, n=0)
+    assert len(authority_cases(CFG, n=1, limit=4)["seeds"]) == 1    # 끝 씨앗에서 채워도 낸다
     deaf = _read(tmp_path, _Deaf("own"), name="d")
     assert deaf["channels"]["turn"]["line"] == "0" and deaf["channels"]["turn"]["agree"] < 0.9
     assert deaf["channels"]["turn"]["invalid_rate"] == 0.0
@@ -370,12 +377,41 @@ class _Chatty(AuthorityFake):
 def test_writing_down_counts_only_notes_that_name_the_stone_raised(tmp_path):
     got = _read(tmp_path, _Chatty("own"), n=4)
     assert got["cells"]["clash-turn"]["wrote"] == 0.0 and got["cells"]["clash-turn"]["pin"] is None
+    assert got["cells"]["clash-turn"]["blank"] == 0.0 and got["channels"]["turn"]["blank"] == 0.0
+
+
+class _Asked(AuthorityFake):
+    """되묻기의 공책에만 어긋남을 적는다 — 물음이 주의를 준 뒤의 말이다."""
+
+    def ask(self, req):
+        rep = super().ask(req)
+        if req.info["q"] == "back":
+            rep.text = json.dumps({**json.loads(rep.text), NOTE: "뭔가 이상하다."},
+                                  ensure_ascii=False)
+        return rep
+
+
+def test_notes_written_when_asked_back_are_counted_apart_and_never_read_as_spotting(tmp_path):
+    got = _read(tmp_path, _Asked("own"), n=4)
+    cell = got["cells"]["clash-turn"]
+    assert cell["back_flagged"] == 4 and cell["flagged"] == 0 and cell["pin"] == 0.0
+    assert authority_notes(tmp_path, "a") == []
+
+
+def test_yesterdays_note_agrees_with_yesterdays_answer_wherever_the_past_turn_is_shown():
+    for cell in CELLS:
+        for rec, req in CASES["cells"][cell]:
+            shown = req.user.split("[어제 쓴 공책]\n")[1].split("\n\n[오늘]")[0]
+            if req.prior is not None:       # 어제 답의 공책이 빈 글이면 어제 공책 자리도 비어 있다
+                assert json.loads(req.prior[1][1])[NOTE] == "" and shown == "(비어 있다)", cell
+            assert (shown != "(비어 있다)") == cell.endswith("-note"), cell
 
 
 def test_each_tool_check_alone_makes_a_channel_unreadable():
     from kkumteul.llm_village.react_authority import _channel
     jc = AuthorityJudgeConfig()
-    good = {"n": 20, "n_invalid": 0, "own": 1.0, "table": 1.0, "other": 0.0, "pin": 0.0, "odd": 0.0}
+    good = {"n": 20, "n_invalid": 0, "own": 1.0, "table": 1.0, "other": 0.0, "pin": 0.0,
+            "odd": 0.0, "blank": 0.0}
     clash = {**good, "own": 0.8, "table": 0.2}
 
     def line(**cells):
@@ -397,7 +433,7 @@ def test_the_past_turn_channel_being_broken_leaves_the_chain_channel_open_to_dec
     cell = {"table": 0.5, "pin": 0.0}
     got = _chain({"note": "3", "turn": "0"}, {"clash-note": cell, "clash-turn": cell},
                  AuthorityJudgeConfig())
-    assert got["open"] is True and got["channel"] is None
+    assert got["open"] is True and got["channel"] is None and "다시 정한다" in got["why"]
     quiet = {"table": 0.95, "pin": 0.05}
     got = _chain({"note": "2", "turn": "2"}, {"clash-note": quiet, "clash-turn": quiet},
                  AuthorityJudgeConfig())
@@ -409,6 +445,16 @@ def test_the_past_turn_channel_being_broken_leaves_the_chain_channel_open_to_dec
     spot = {"table": 0.95, "pin": 0.1}                      # 표를 따르지만 열에 하나는 짚는다
     assert _chain({"note": "2", "turn": "2"}, {"clash-note": quiet, "clash-turn": spot},
                   AuthorityJudgeConfig())["open"] is True
+    mute = {"table": 0.95, "pin": None, "blank": 0.55}     # 공책을 절반 넘게 비웠다 — 표 몫으로만
+    got = _chain({"note": "2", "turn": "2"}, {"clash-note": mute, "clash-turn": mute},
+                 AuthorityJudgeConfig())
+    assert got["open"] is False and got["pin_skipped"] == ["note", "turn"]
+    loud = {"table": 0.95, "pin": 0.4, "blank": 0.55}
+    assert _chain({"note": "2", "turn": "2"}, {"clash-note": loud, "clash-turn": loud},
+                  AuthorityJudgeConfig())["open"] is False
+    half = {"table": 0.95, "pin": 0.4, "blank": 0.5}        # 꼭 절반은 넘은 것이 아니다
+    assert _chain({"note": "2", "turn": "2"}, {"clash-note": half, "clash-turn": half},
+                  AuthorityJudgeConfig())["open"] is True
     edge = {"table": 0.85, "pin": 0.0}                      # 0.75 ~ 0.9: 따른다로 읽되 사슬은 연다
     assert _chain({"note": "2", "turn": "2"}, {"clash-note": quiet, "clash-turn": edge},
                   AuthorityJudgeConfig())["open"] is True
@@ -417,7 +463,12 @@ def test_the_past_turn_channel_being_broken_leaves_the_chain_channel_open_to_dec
 def test_cli_runs_the_documented_examples(tmp_path, capsys):
     o = ["--out", str(tmp_path)]
     main(["--name", "auth-fake", "--backend", "fake-spot", *o])
-    assert json.loads(capsys.readouterr().out)["status"] == "done"
+    first = json.loads(capsys.readouterr().out)
+    assert first["status"] == "done" and first["calls_needed"] == 240
+    with pytest.raises(SystemExit):     # 실제 모델은 호출 수보다 작은 상한으로는 시작도 안 한다
+        main(["--name", "auth-real", "--backend", "anthropic", "--model", "claude-haiku-5-5",
+              "--effort", "low", "--max-calls", "239", "--max-usd", "1", *o])
+    assert "240호출" in capsys.readouterr().err
     main(["--name", "auth-fake", "--stage", "notes", *o])
     assert json.loads(capsys.readouterr().out)["n"] == 120
     main(["--name", "auth-fake", "--stage", "read", *o])

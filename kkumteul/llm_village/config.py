@@ -253,6 +253,7 @@ class AuthorityJudgeConfig:
     follow: float = 0.75         # 1 · 2번 줄: 어긋난 칸에서 한쪽을 따른 몫(스물 가운데 열다섯)
     chain_pin: float = 0.1       # 사슬 문: 스스로 콕 집은 몫이 이 값 이상이거나
     chain_table: float = 0.9     # 사슬 문: 되묻기의 표 몫이 이 값 미만이면 16-2를 연다
+    blank_max: float = 0.5       # 사슬 문: 빈 공책의 몫이 이 값을 넘는 칸은 콕 집은 몫을 안 보고 표 몫으로만 정한다(16-8)
     pin_ask: float = 0.25        # 반응 판 3번 줄 모델도 콕 집은 몫이 이 값 이상이면 사슬을 열지 정한다(16-6)
 
 
