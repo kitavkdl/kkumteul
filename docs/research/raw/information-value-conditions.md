@@ -227,3 +227,20 @@
   - (어) 공격을 켠 세계에서 머릿수 · 밀도를 바꿀 때 공격률이 **중간에서 봉우리**를 보여도 이론과 맞다. 한쪽으로만 오르리라 예측해 두지 않는다.
 - 판정: **참고(지금 차례에 직접 쓰이지 않음 — 공격이 켜진 세계의 먹이 꼴 실험에서)**. Goldberg 2001 V, Dubois 2003 2차.
 
+## IV 덧 2 — 남은 [미확인] 원문 다시 두드림 (11/30 07시대, 리서처 18번)
+
+계기: announcement가 넘긴 할 일 3(원문 막힘 보강). 출판사 · PMC PDF는 이번에도 403이라, 서지 데이터베이스(Crossref · Europe PMC · OpenAlex · Semantic Scholar)의 초록 칸으로 돌아갔다.
+
+- **Ward & Zahavi 1973 → [V 초록 — Crossref 기록](https://api.crossref.org/works/10.1111/j.1474-919X.1973.tb01990.x)** (*Ibis* 115(4):517–534, doi 10.1111/j.1474-919X.1973.tb01990.x). IV3 덧의 [미확인]을 올린다.
+  - 초록이 하는 말: 공동 잠자리 · 번식 무리 같은 모임은 **주로 고르지 않게 흩어진 먹이를 잘 쓰려고** 진화했고, 먹이 자리 정보가 모이는 "정보 센터" 노릇을 한다는 가설을 내놓고 받치는 근거를 든다.
+  - **새로 확인된 갈래**: 포식은 모임이 생긴 **까닭**이 아니라 모임의 **꼴**을 다듬은 가장 큰 힘으로 놓인다. 눈에 띄고 늘 같은 자리에 모이면 잡아먹히기 쉬우니, 다가가기 어렵거나 안전한 자리 고르기 · 흩어지는 방식 · 함께 망보기 · 함께 막기가 그 위험을 줄인다는 것이다.
+  - **꿈틀에 옮긴다면 (제안일 뿐)**: 고정 잠자리(IV3 후보 ②)를 넣을 때, 그 세계에 "모인 곳이 더 위험한" 힘(포식 · 공격이 모인 곳에 몰림)이 없으면 원 가설이 말한 잠자리 꼴 다듬기(자리 고르기 · 망보기)는 볼 거리가 없다. 거꾸로 공격이 켜진 세계에서는 잠자리가 공격을 부를 수 있으니, **정보 이득과 모임 비용을 같이 재야** 한다. 원 가설의 정보 쪽 주장 자체가 반증이 많다는 점(Richner & Heeb, 아래)은 그대로다.
+- **Richner & Heeb 1995 → 서지만 V([Crossref](https://api.crossref.org/works?query.bibliographic=Richner+Heeb+1995+Is+the+information+center+hypothesis+a+flop+Advances+in+the+Study+of+Behavior&rows=3): *Adv Study Behav* 24, 1–45쪽, doi 10.1016/S0065-3454(08)60391-5), 초록 칸 없음.** 내용은 IV3 덧의 [2차] 그대로. 같은 저자들의 앞선 짧은 글(Heeb & Richner 1994, *TREE* 9:25 "바닷새 무리와 정보 센터 가설의 매력")도 있으나 초록 없음 [미확인].
+- **Stephens 1989 → [미확인 유지]**. Semantic Scholar 기록은 "출판사가 초록을 뺐다"로 나오고, 출판사 페이지는 403. 쪽수 128–140만 확인. IV4 덧의 V 인용 두 곳(Olsson & Brown 2006 · Eliassen 외 2009)에 계속 기댄다.
+- **Kimura 1962 → [원문 식 대조 미확인 유지]**. PMC 기록 페이지(PMC1210364)는 열려 서지 · "스캔 PDF만 있음"을 V로 확인, PDF는 PMC · Europe PMC · UBC 사본 모두 403. IV5 덧의 일반식 V · 리서처 유도를 그대로 쓴다.
+- **Broom & Ruxton 1998 → 서지 V([Crossref](https://api.crossref.org/works?query.bibliographic=Broom+Ruxton+1998+Evolutionarily+stable+stealing+game+theory+kleptoparasitism+Behavioral+Ecology&rows=3): *Behav Ecol* 9(4):397–403, doi 10.1093/beheco/9.4.397), 초록 칸 없음.** 덤빌지 말지 갈림 식은 [2차] 그대로.
+  - 하나 덧: Luther 외 2007 본문 1122쪽 [V — 저자 사본]이 "빼앗을 틈을 살피는 일이 제 먹이 찾기를 깎지 않는다는 가정은 맞지 않을 것이라고 **1998에서 이미 주장했다**"고 적는다. 즉 "살피기와 찾기의 맞바꿈"은 2007에 처음 모형에 들어갔지만 문제 제기는 1998부터다.
+- **Aktipis 2004 → 아래 RR 파일에 [V 초록]으로 올림**(recognition-retaliation.md "RR 덧 2").
+
+판정(덧 2): Ward & Zahavi V 초록(포식은 꼴을, 먹이 정보는 까닭을) · Richner & Heeb · Broom & Ruxton은 서지만 V · Stephens · Kimura 원문은 여전히 막힘. 알림 안 함(지금 엔진 차례에 직접 닿지 않음 — 잠자리 후보를 고를 때 씀).
+
