@@ -11,6 +11,7 @@ STAY = "머문다"
 DIRS = (("북", (-1, 0)), ("남", (1, 0)), ("서", (0, -1)), ("동", (0, 1)))
 FIELDS = ("움직임", "바구니", "말", "공책")
 PLACE = "바구니 자리"
+PAINT = "그 밭의 빛"                                       # 그리는 밭(설계 노트 26절)
 FIELDS_NEAR = ("움직임", PLACE, "바구니", "말", "공책")   # 곁 밭에 거는 판(설계 노트 9-1)
 REACHES = ("own", "near", "near-forced")
 PERSONAS = ("person", "none", "creature")                  # 지시문의 배역(설계 노트 10-1)
@@ -124,6 +125,10 @@ def _person_system_text(cfg):
 
 def _basket_line(e):
     """기억 한 줄의 바구니 칸. 곁 밭에 거는 판은 자리와, 못 거둔 날 그 밭에 든 빛을 붙인다."""
+    if e.get("paint") is not None:          # 그리는 밭(26절) — 그날 고른 빛을 기억 줄 끝에
+        r, c, k = e["paint"]
+        return (_basket_line({**e, "paint": None})
+                + f" · {coord((r, c))} 밭의 다음 날 빛으로 {COLORS[k]}을 고름")
     if e.get("lost"):                       # 되감겨 사라진 바구니(설계 노트 23절)
         return "놓아 둔 바구니가 사라짐"
     if e["basket"] is None:
@@ -168,7 +173,7 @@ def observe(cfg, sky, day, at, basket, basket_at=None):
 
 
 def day_request(cfg, sky, day, agent, at, basket, history, note, heard, basket_at=None,
-                lost=False):
+                lost=False, paint=None):
     today = observe(cfg, sky, day, at, basket, basket_at)
     places = basket_places(cfg, at)
     cells = seen_cells(at, cfg.size)
@@ -190,11 +195,15 @@ def day_request(cfg, sky, day, agent, at, basket, history, note, heard, basket_a
     moves, colors = valid_moves(at, cfg.size), list(COLORS[: cfg.n_colors])
     where = [coord(c) for c in places or ()]
     ask_place = f"{PLACE}는 다음 가운데 하나: {', '.join(where)}. " if where else ""
+    # 그리는 밭(26절) — 오늘 이 개체가 그 밭의 내일 빛을 고른다
+    turn = "" if paint is None else (f"\n오늘 밤 {coord(paint)} 밭의 내일 하늘빛은 네가 고른다. "
+                                     f"네가 고른 빛이 내일 그 밭에 든다.")
+    ask_paint = "" if paint is None else f"{PAINT}은 다음 가운데 하나: {', '.join(colors)}. "
     user = (f"[오늘] {day + 1}째 날. 네 이름은 {NAMES[agent]}, 지금 {coord(at)} 밭에 있다.\n"
-            f"오늘 보이는 하늘빛: {sight}\n{got}\n\n"
+            f"오늘 보이는 하늘빛: {sight}\n{got}{turn}\n\n"
             f"{_context(cfg, history, note, heard)}\n\n"
             f"[정할 것] 움직임은 다음 가운데 하나: {', '.join(moves)}. {ask_place}"
-            f"바구니는 다음 가운데 하나: {', '.join(colors)}. 말과 공책은 네 말로 쓴다.")
+            f"바구니는 다음 가운데 하나: {', '.join(colors)}. {ask_paint}말과 공책은 네 말로 쓴다.")
     info = {"village": cfg.seed, "agent": agent, "nonce": f"d{day}", "day": day,
             "at": list(at), "seen": today["seen"], "history": list(history), "note": note,
             "heard": list(heard), "moves": moves, "colors": colors, "size": cfg.size}
@@ -202,8 +211,11 @@ def day_request(cfg, sky, day, agent, at, basket, history, note, heard, basket_a
     if places is not None:
         info["places"] = [list(c) for c in places]
         options[PLACE] = where
-    return Request("seam-day", system_text(cfg), user, None, info,
-                   fields={k: options[k] for k in fields_of(cfg)})
+    fields = {k: options[k] for k in fields_of(cfg)}
+    if paint is not None:                   # 글 칸(말 · 공책) 앞에 끼운다
+        fields = {**{k: v for k, v in fields.items() if v is not None}, PAINT: colors,
+                  **{k: v for k, v in fields.items() if v is None}}
+    return Request("seam-day", system_text(cfg), user, None, info, fields=fields)
 
 
 def final_requests(cfg, agent, at, history, note, heard):

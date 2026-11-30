@@ -9,7 +9,7 @@ import re
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 
-from .seam_prompts import (FIELDS, FIELDS_NEAR, PLACE, basket_places, day_request,
+from .seam_prompts import (FIELDS, FIELDS_NEAR, PAINT, PLACE, basket_places, day_request,
                            final_requests, observe, step)
 from .seam_world import layout, make_sky
 
@@ -107,6 +107,9 @@ def play_seam_village(cfg, backend, workers=1):
     # 공책이 새는 세계(25절) — 그날 아침 들리는 말에 한 줄이 끼어든다 · 실제로 샌 것만 적는다
     leak = dict(tuple(map(int, x.split(":"))) for x in cfg.leak.split(",") if x)
     spoken, stood, leaked = [[] for _ in range(n)], [], []
+    # 그리는 밭(26절) — 그 밭의 내일 빛을 날마다 한 개체가 돌아가며 고른다
+    canvas = tuple(map(int, cfg.paint.split(":"))) if cfg.paint else None
+    painted = []
 
     with ThreadPoolExecutor(max_workers=workers) as ex:
         for d in range(cfg.n_days):
@@ -133,8 +136,10 @@ def play_seam_village(cfg, backend, workers=1):
                     heard = heard + [{"agent": n, "at": list(cell), "text": text[: cfg.say_max]}]
                     leaked.append({"day": d, "agent": a, "at": list(cell),
                                    "text": text[: cfg.say_max]})
+            painter = d % n if canvas and d + 1 < cfg.n_days else None
             reqs = [day_request(cfg, sky, d, a, pos[a], baskets[a], hist[a], notes[a], heard,
-                                cells[a], lost[a]) for a in range(n)]
+                                cells[a], lost[a], canvas if a == painter else None)
+                    for a in range(n)]
             reps = list(ex.map(backend.ask, reqs))
             today, said = [], []
             for a, (req, rep) in enumerate(zip(reqs, reps)):
@@ -166,6 +171,16 @@ def play_seam_village(cfg, backend, workers=1):
                                to=list(to), basket_at=list(put))
                     if say:
                         said.append({"agent": a, "at": list(pos[a]), "text": say})
+                    if a == painter:        # 고른 빛이 없거나 목록 밖이면 하늘은 그대로다
+                        try:
+                            pick = json.loads(rep.text).get(PAINT)
+                        except (ValueError, TypeError, AttributeError):
+                            pick = None
+                        if pick in req.fields[PAINT]:
+                            k = req.fields[PAINT].index(pick)
+                            sky[d + 1][canvas[0]][canvas[1]] = k
+                            row["paint"] = seen["paint"] = [canvas[0], canvas[1], k]
+                            painted.append([d + 1, a, k])
                 hist[a] = (hist[a] + [seen])[-cfg.memory_len:]
                 today.append(row)
             for row in today:
@@ -197,4 +212,6 @@ def play_seam_village(cfg, backend, workers=1):
         out["vanished"] = vanished      # 실제로 사라진 [날, 개체](둘 다 0부터)
     if leak:
         out["leaked"] = leaked          # 실제로 샌 말(날 · 개체는 0부터 · 날은 들린 날)
+    if canvas:
+        out["painted"] = painted        # [빛이 드는 날, 고른 개체, 빛](0부터)
     return out

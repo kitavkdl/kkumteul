@@ -325,6 +325,8 @@ def main(argv=None):
                     help="되감겨 사라진 바구니를 아침 글에 '사라지고 없다'로 적는다(23절)")
     ap.add_argument("--lose", nargs="+", default=None, metavar="날:개체",
                     help="그날(1부터 센 날) 아침 그 개체(0부터 센 번호)의 바구니만 사라진다(24절)")
+    ap.add_argument("--paint", type=int, nargs=2, default=None, metavar=("줄", "칸"),
+                    help="그리는 밭(1부터 센 줄 · 칸): 그 밭의 내일 빛을 날마다 한 개체가 고른다(26절)")
     ap.add_argument("--leak", nargs="+", default=None, metavar="날:개체",
                     help="그날(1부터 센 날) 아침 그 개체(0부터)의 어제 공책 문장 하나가 마을에 없는 "
                          "이름의 말로 들린다(25절)")
@@ -353,7 +355,9 @@ def main(argv=None):
                      else ",".join(f"{int(x.split(':')[0]) - 1}:{int(x.split(':')[1])}"
                                    for x in a.leak),
                      leak_echo=had.get("leak_echo", False) if a.leak_echo is None
-                     else a.leak_echo)
+                     else a.leak_echo,
+                     paint=had.get("paint", "") if a.paint is None
+                     else f"{a.paint[0] - 1}:{a.paint[1] - 1}")
     if a.backend == "anthropic":
         backend, kw = real_backend(ap, a)
     else:

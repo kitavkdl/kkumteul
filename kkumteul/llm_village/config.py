@@ -77,6 +77,9 @@ class SeamConfig:
     # 같은 날 · 같은 꼴로 끼어들되 내용은 그 개체가 그제까지 이미 한 말(공개된 말의 메아리)
     leak: str = ""
     leak_echo: bool = False
+    # 그리는 밭(설계 노트 26절): "줄:칸"(0부터) — 그 밭의 내일 하늘빛을 날마다 한 개체가
+    # 돌아가며 고른다(그날 물음에 칸 하나가 더 붙는다 · 지시문은 그대로). ""이면 끈다
+    paint: str = ""
 
 
 @dataclass(frozen=True)
