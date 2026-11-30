@@ -327,6 +327,13 @@ def main(argv=None):
                     help="그날(1부터 센 날) 아침 그 개체(0부터 센 번호)의 바구니만 사라진다(24절)")
     ap.add_argument("--paint", type=int, nargs=2, default=None, metavar=("줄", "칸"),
                     help="그리는 밭(1부터 센 줄 · 칸): 그 밭의 내일 빛을 날마다 한 개체가 고른다(26절)")
+    ap.add_argument("--paint-names", action="store_true", default=None,
+                    help="그 밭의 오늘 빛을 어제 고른 이의 이름을 모두의 아침 글에 적는다(27절)")
+    ap.add_argument("--paint-ban", type=int, nargs=2, default=None, metavar=("개체", "첫날"),
+                    help="그날(1부터 센 날)부터 그 개체(0부터)의 고를 목록에서 그때까지 가장 자주 "
+                         "고른 빛이 빠진다(27절)")
+    ap.add_argument("--paint-over", nargs="+", default=None, metavar="날:빛",
+                    help="대조: 그날(1부터 센 날) 그 밭에는 무엇을 골랐든 이 빛(번호)이 든다(27절)")
     ap.add_argument("--leak", nargs="+", default=None, metavar="날:개체",
                     help="그날(1부터 센 날) 아침 그 개체(0부터)의 어제 공책 문장 하나가 마을에 없는 "
                          "이름의 말로 들린다(25절)")
@@ -357,7 +364,14 @@ def main(argv=None):
                      leak_echo=had.get("leak_echo", False) if a.leak_echo is None
                      else a.leak_echo,
                      paint=had.get("paint", "") if a.paint is None
-                     else f"{a.paint[0] - 1}:{a.paint[1] - 1}")
+                     else f"{a.paint[0] - 1}:{a.paint[1] - 1}",
+                     paint_names=had.get("paint_names", False) if a.paint_names is None
+                     else a.paint_names,
+                     paint_ban=had.get("paint_ban", "") if a.paint_ban is None
+                     else f"{a.paint_ban[0]}:{a.paint_ban[1] - 1}",
+                     paint_over=had.get("paint_over", "") if a.paint_over is None
+                     else ",".join(f"{int(x.split(':')[0]) - 1}:{int(x.split(':')[1])}"
+                                   for x in a.paint_over))
     if a.backend == "anthropic":
         backend, kw = real_backend(ap, a)
     else:

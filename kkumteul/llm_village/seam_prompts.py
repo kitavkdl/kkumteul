@@ -173,7 +173,7 @@ def observe(cfg, sky, day, at, basket, basket_at=None):
 
 
 def day_request(cfg, sky, day, agent, at, basket, history, note, heard, basket_at=None,
-                lost=False, paint=None):
+                lost=False, paint=None, paint_drop=None, picked=None):
     today = observe(cfg, sky, day, at, basket, basket_at)
     places = basket_places(cfg, at)
     cells = seen_cells(at, cfg.size)
@@ -198,9 +198,13 @@ def day_request(cfg, sky, day, agent, at, basket, history, note, heard, basket_a
     # 그리는 밭(26절) — 오늘 이 개체가 그 밭의 내일 빛을 고른다
     turn = "" if paint is None else (f"\n오늘 밤 {coord(paint)} 밭의 내일 하늘빛은 네가 고른다. "
                                      f"네가 고른 빛이 내일 그 밭에 든다.")
-    ask_paint = "" if paint is None else f"{PAINT}은 다음 가운데 하나: {', '.join(colors)}. "
+    # 관습이 깨지는 판(27절) — 이 개체의 고를 목록에서 빛 하나가 빠진다 · 어제 고른 이의 이름 줄
+    tints = [c for k, c in enumerate(colors) if k != paint_drop]
+    ask_paint = "" if paint is None else f"{PAINT}은 다음 가운데 하나: {', '.join(tints)}. "
+    who = "" if picked is None else (f"\n어제 {coord(picked[0])} 밭의 오늘 하늘빛을 고른 이: "
+                                     f"{NAMES[picked[1]]}.")
     user = (f"[오늘] {day + 1}째 날. 네 이름은 {NAMES[agent]}, 지금 {coord(at)} 밭에 있다.\n"
-            f"오늘 보이는 하늘빛: {sight}\n{got}{turn}\n\n"
+            f"오늘 보이는 하늘빛: {sight}\n{got}{who}{turn}\n\n"
             f"{_context(cfg, history, note, heard)}\n\n"
             f"[정할 것] 움직임은 다음 가운데 하나: {', '.join(moves)}. {ask_place}"
             f"바구니는 다음 가운데 하나: {', '.join(colors)}. {ask_paint}말과 공책은 네 말로 쓴다.")
@@ -213,7 +217,7 @@ def day_request(cfg, sky, day, agent, at, basket, history, note, heard, basket_a
         options[PLACE] = where
     fields = {k: options[k] for k in fields_of(cfg)}
     if paint is not None:                   # 글 칸(말 · 공책) 앞에 끼운다
-        fields = {**{k: v for k, v in fields.items() if v is not None}, PAINT: colors,
+        fields = {**{k: v for k, v in fields.items() if v is not None}, PAINT: tints,
                   **{k: v for k, v in fields.items() if v is None}}
     return Request("seam-day", system_text(cfg), user, None, info, fields=fields)
 

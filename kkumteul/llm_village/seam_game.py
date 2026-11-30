@@ -11,7 +11,7 @@ from dataclasses import asdict
 
 from .seam_prompts import (FIELDS, FIELDS_NEAR, PAINT, PLACE, basket_places, day_request,
                            final_requests, observe, step)
-from .seam_world import layout, make_sky
+from .seam_world import COLORS, layout, make_sky
 
 
 def parse_answer(text, moves, colors, places=None):
@@ -110,6 +110,10 @@ def play_seam_village(cfg, backend, workers=1):
     # 그리는 밭(26절) — 그 밭의 내일 빛을 날마다 한 개체가 돌아가며 고른다
     canvas = tuple(map(int, cfg.paint.split(":"))) if cfg.paint else None
     painted = []
+    # 관습이 깨지는 판(27절) — 한 개체의 목록에서 빠지는 빛 · 하늘이 덮는 날
+    ban = tuple(map(int, cfg.paint_ban.split(":"))) if canvas and cfg.paint_ban else None
+    banned, overridden = None, []
+    over = dict(tuple(map(int, x.split(":"))) for x in cfg.paint_over.split(",") if x)
 
     with ThreadPoolExecutor(max_workers=workers) as ex:
         for d in range(cfg.n_days):
@@ -137,8 +141,17 @@ def play_seam_village(cfg, backend, workers=1):
                     leaked.append({"day": d, "agent": a, "at": list(cell),
                                    "text": text[: cfg.say_max]})
             painter = d % n if canvas and d + 1 < cfg.n_days else None
+            drop = None
+            if ban and painter == ban[0] and d >= ban[1]:
+                if banned is None and painted:      # 그때까지 가장 자주 고른 빛(같으면 최근 것)
+                    ks = [k for _, _, k in painted]
+                    banned = max(set(ks), key=lambda k: (ks.count(k), len(ks) - ks[::-1].index(k)))
+                drop = banned
+            picked = ((canvas, painted[-1][1]) if cfg.paint_names and painted
+                      and painted[-1][0] == d else None)
             reqs = [day_request(cfg, sky, d, a, pos[a], baskets[a], hist[a], notes[a], heard,
-                                cells[a], lost[a], canvas if a == painter else None)
+                                cells[a], lost[a], canvas if a == painter else None,
+                                paint_drop=drop if a == painter else None, picked=picked)
                     for a in range(n)]
             reps = list(ex.map(backend.ask, reqs))
             today, said = [], []
@@ -177,12 +190,17 @@ def play_seam_village(cfg, backend, workers=1):
                         except (ValueError, TypeError, AttributeError):
                             pick = None
                         if pick in req.fields[PAINT]:
-                            k = req.fields[PAINT].index(pick)
+                            k = COLORS.index(pick)
                             sky[d + 1][canvas[0]][canvas[1]] = k
                             row["paint"] = seen["paint"] = [canvas[0], canvas[1], k]
                             painted.append([d + 1, a, k])
                 hist[a] = (hist[a] + [seen])[-cfg.memory_len:]
                 today.append(row)
+            if canvas and d + 1 in over and d + 1 < cfg.n_days:     # 하늘이 덮는다(27절 대조)
+                was = sky[d + 1][canvas[0]][canvas[1]]
+                sky[d + 1][canvas[0]][canvas[1]] = over[d + 1]
+                if was != over[d + 1]:
+                    overridden.append([d + 1, painter, was, over[d + 1]])
             for row in today:
                 a = row["agent"]
                 pos[a], baskets[a], notes[a] = tuple(row["to"]), row["basket"], row["note"]
@@ -214,4 +232,8 @@ def play_seam_village(cfg, backend, workers=1):
         out["leaked"] = leaked          # 실제로 샌 말(날 · 개체는 0부터 · 날은 들린 날)
     if canvas:
         out["painted"] = painted        # [빛이 드는 날, 고른 개체, 빛](0부터)
+    if ban:
+        out["banned"] = [ban[0], banned]    # [개체, 목록에서 빠진 빛(안 정해졌으면 None)]
+    if over:
+        out["overridden"] = overridden  # 실제로 바뀐 [빛이 드는 날, 고른 개체, 고른 빛, 든 빛]
     return out
