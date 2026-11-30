@@ -769,7 +769,8 @@ def measure(world, burn: int | None = None, seg: int = 5000, n_seg: int = 6, eve
         if i == burn:
             eat0 = int(s.counters[k.C_EATEN])
         if tap is not None and i >= burn and (i - burn) % tap.bin == 0:
-            tap.edge(t, s.ids[np.flatnonzero(s.alive)])
+            live = np.flatnonzero(s.alive)
+            tap.edge(t, s.ids[live], energy=s.energy[live], parent=s.parent[live])
         c0 = int(s.counters[k.C_ATTACKS]) if harm else 0
         if harm:
             idx0 = np.flatnonzero(s.alive)
@@ -830,7 +831,8 @@ def measure(world, burn: int | None = None, seg: int = 5000, n_seg: int = 6, eve
                 print(f"토막 {len(blocks)}/{n_seg}: 스텝 {world.step_no} · 일화 {b['ep']['n']} · 세 개체 일화 {len(b['tri'])}"
                       f" · {time.time() - t0:.0f}s", file=log, flush=True)
     if tap is not None:
-        tap.edge(int(world.step_no), s.ids[np.flatnonzero(s.alive)])
+        live = np.flatnonzero(s.alive)
+        tap.edge(int(world.step_no), s.ids[live], energy=s.energy[live], parent=s.parent[live])
     return {"start_step": start, "end_step": int(world.step_no), "burn": burn, "seg": seg, "every": every, "window": window,
             "harm": harm, "hits_found": found, "hits_engine": engine, "dead_lost": lost,
             "hit_match": (found / engine if engine else None) if harm else None,

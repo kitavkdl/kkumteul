@@ -62,7 +62,8 @@ class Who:
         self.rng = np.random.default_rng(seed)
         self.t0 = None                                  # 세기 시작 스텝(첫 칸 끝)
         self.edges: list = []                           # 칸 끝마다 산 개체 번호(정렬)
-        self.bins: list = []                            # 닫힌 칸마다 {값: {번호: 스텝 수}}
+        self.state: list = []                           # 칸 끝마다 (에너지, 부모 번호) — 번호 순 · 안 받았으면 None
+        self.bins: list = []                          # 닫힌 칸마다 {값: {번호: 스텝 수}}
         self.cur = None
         self.last = {k: {} for k in KINDS}              # 값마다 번호 → 마지막 스텝
         self.pend: deque = deque()                      # (스텝, 값, 번호, 대조 번호, 닿던 대조 번호, 조용하던 대조 번호)
@@ -70,13 +71,18 @@ class Who:
         self.n_hit = 0                                  # 세는 동안 받은 맞힘 짝 수(되갚기 도구의 hits_found와 같아야 한다)
 
     # ---- 받는 쪽 ----
-    def edge(self, t: int, ids) -> None:
-        """칸의 끝(= 다음 칸의 처음)에 산 개체 번호. 첫 부름이 세기 시작이다."""
+    def edge(self, t: int, ids, energy=None, parent=None) -> None:
+        """칸의 끝(= 다음 칸의 처음)에 산 개체 번호(와 그때의 에너지 · 부모 번호 — 서술용). 첫 부름이 세기 시작이다."""
         if self.t0 is None:
             self.t0 = int(t)
         else:
             self.bins.append(self.cur)
-        self.edges.append(np.sort(np.asarray(ids, dtype=np.int64)))
+        ids = np.asarray(ids, dtype=np.int64)
+        o = np.argsort(ids, kind="stable")
+        self.edges.append(ids[o])
+        self.state.append(None if energy is None else (
+            np.asarray(energy, dtype=np.float64)[o],
+            np.asarray(parent, dtype=np.int64)[o] if parent is not None else np.full(len(ids), -1, dtype=np.int64)))
         self.cur = {k: {} for k in KINDS}
 
     def _mark(self, t: int, kind: str, who: list, pool, pool_touch) -> None:
@@ -142,14 +148,24 @@ class Who:
 
     # ---- 셈 ----
     def dump(self, path: Path) -> None:
-        """칸을 다 산 개체 × 칸의 값 셋(다시 셈할 때 쓰는 원자료)."""
-        rows = []
+        """칸을 다 산 개체 × 칸의 값 셋(다시 셈할 때 쓰는 원자료). 에너지를 받았으면 같은 줄 차례로
+        `extra`(칸 처음 · 칸 끝의 에너지)와 `parent`(부모 번호 · 없으면 −1)를 곁에 남긴다 — `table`의 꼴은 그대로다."""
+        rows, ex, par = [], [], []
+        more = len(self.state) == len(self.edges) and all(st is not None for st in self.state)
         for k, cell in enumerate(self.bins):
             ids = np.intersect1d(self.edges[k], self.edges[k + 1], assume_unique=True)
             rows.append(np.stack([np.full(len(ids), k, dtype=np.int64), ids] + [_vals(cell[kd], ids).astype(np.int64)
                                                                                     for kd in KINDS], axis=1))
+            if more:
+                p0, p1 = np.searchsorted(self.edges[k], ids), np.searchsorted(self.edges[k + 1], ids)
+                ex.append(np.stack([self.state[k][0][p0], self.state[k + 1][0][p1]], axis=1))
+                par.append(self.state[k][1][p0])
         tab = np.concatenate(rows) if rows else np.zeros((0, 5), dtype=np.int64)
-        np.savez_compressed(path, table=tab, cols=np.array(["bin", "id", *KINDS]), bin=self.bin, seg=self.seg, t0=self.t0)
+        kw = {}
+        if more:
+            kw = {"extra": np.concatenate(ex) if ex else np.zeros((0, 2)), "extra_cols": np.array(["e_start", "e_end"]),
+                  "parent": np.concatenate(par) if par else np.zeros(0, dtype=np.int64)}
+        np.savez_compressed(path, table=tab, cols=np.array(["bin", "id", *KINDS]), bin=self.bin, seg=self.seg, t0=self.t0, **kw)
 
 
 def _vals(cell: dict, ids: np.ndarray) -> np.ndarray:
@@ -291,6 +307,157 @@ def merged_r(table: np.ndarray, per: int, width: int = 2, gap: int = 3) -> dict:
     return {"width": width, "gap": gap, "n_seg": n_seg, "segments": segs, "summary": sm}
 
 
+# ---------------------------------------------------------------- 쪼갠 r · 에너지를 뺀 r · 부모와 자식(서술 — 낱말 아님)
+ZERO_NEAR = 0.1                     # "A = 0인 줄만의 H r이 0 언저리" = 토막 평균이 이 값 아래(문턱 0.2의 절반 · develop 기록)
+KEEP_MIN = 0.5                      # 에너지를 뺀 r이 안 뺀 r의 이만큼 이상이면 "상태를 빼도 남는다"
+
+
+def _resid(v: np.ndarray, z: np.ndarray) -> np.ndarray:
+    """v를 [1 · z의 열들]에 최소제곱으로 맞춘 나머지."""
+    zz = np.column_stack([np.ones(len(v)), z])
+    return v - zz @ np.linalg.lstsq(zz, v, rcond=None)[0]
+
+
+def _partial(x: np.ndarray, y: np.ndarray, z: np.ndarray):
+    """x · y를 같은 공변량 z에 맞춘 나머지끼리의 피어슨 r."""
+    if len(x) < z.shape[1] + 4:
+        return None
+    return _pearson(_resid(x, z), _resid(y, z))
+
+
+def _fifths(e: np.ndarray) -> np.ndarray:
+    """다섯 등분한 칸의 표시 열 넷(가장 낮은 칸이 바탕)."""
+    q = np.searchsorted(np.quantile(e, (0.2, 0.4, 0.6, 0.8)), e, side="right")
+    return np.stack([(q == j).astype(np.float64) for j in range(1, 5)], axis=1)
+
+
+def split_r(table: np.ndarray, per: int, lag: int = 4, extra: np.ndarray | None = None) -> dict:
+    """남긴 표로 r(lag)의 칸 짝 줄(개체 × 칸 짝 — 칸 b와 b + lag를 다 산 개체 · 토막 안에서만)을 다시 모아 서술을 낸다.
+
+    ㉠ 공격을 고르는 개체 수: 두 칸 모두 A > 0인 줄 수 · 그 줄의 서로 다른 개체 수 · 한 칸이라도 A > 0인 개체 수.
+    ㉡ H를 둘로 쪼갠 r: 두 칸 모두 A = 0인 줄만 · 한 칸이라도 A > 0인 줄만.
+    ㉢ (extra가 있으면) 에너지를 뺀 r: 앞 칸 값 x · 뒤 칸 값 y를 [1 · e_x · e_y]에 맞춘 나머지끼리의 r —
+       start = 칸 처음의 에너지(읽는 값 · 칸 끝 에너지에는 그 칸에 쳐서 얻은 몫이 섞인다) · end = 칸 끝 · fifths = 처음
+       에너지를 다섯 등분한 칸으로 뺀 꼴. e_r = 처음 에너지 자체의 r(lag) · x_e = 그 칸의 값과 처음 에너지의 상관."""
+    ja = KINDS.index("A")
+    cells = {}
+    for k in np.unique(table[:, 0]).tolist():
+        m = table[:, 0] == k
+        rows = table[m]
+        o = np.argsort(rows[:, 1])
+        cells[int(k)] = (rows[o, 1], rows[o, 2:].astype(np.float64), None if extra is None else extra[m][o].astype(np.float64))
+    n_seg = (max(cells) + 1) // per if cells else 0
+    segs = []
+    for sg in range(n_seg):
+        lo = sg * per
+        xs, ys, ex, ey, who = [], [], [], [], []
+        for b in range(lo, lo + per - lag):
+            if b not in cells or b + lag not in cells:
+                continue
+            ids = np.intersect1d(cells[b][0], cells[b + lag][0], assume_unique=True)
+            if not len(ids):
+                continue
+            pa, pb = np.searchsorted(cells[b][0], ids), np.searchsorted(cells[b + lag][0], ids)
+            xs.append(cells[b][1][pa])
+            ys.append(cells[b + lag][1][pb])
+            who.append(ids)
+            if extra is not None:
+                ex.append(cells[b][2][pa])
+                ey.append(cells[b + lag][2][pb])
+        nk = len(KINDS)
+        x, y = (np.concatenate(v) if v else np.zeros((0, nk)) for v in (xs, ys))
+        ids = np.concatenate(who) if who else np.zeros(0, dtype=np.int64)
+        both, any_ = (x[:, ja] > 0) & (y[:, ja] > 0), (x[:, ja] > 0) | (y[:, ja] > 0)
+        jh = KINDS.index("H")
+        d = {"n": int(len(ids)), "ids": int(len(np.unique(ids))), "rows_both": int(both.sum()),
+             "ids_both": int(len(np.unique(ids[both]))), "ids_any": int(len(np.unique(ids[any_]))),
+             "h_zero": {"r": _pearson(x[~any_, jh], y[~any_, jh]), "n": int((~any_).sum())},
+             "h_any": {"r": _pearson(x[any_, jh], y[any_, jh]), "n": int(any_.sum())},
+             "raw": {kd: _pearson(x[:, j], y[:, j]) for j, kd in enumerate(KINDS)}}
+        if extra is not None and len(ids):
+            e0, e1 = np.concatenate(ex), np.concatenate(ey)
+            z_start, z_end = np.stack([e0[:, 0], e1[:, 0]], axis=1), np.stack([e0[:, 1], e1[:, 1]], axis=1)
+            z_fifth = np.concatenate([_fifths(e0[:, 0]), _fifths(e1[:, 0])], axis=1)
+            d["e_r"] = _pearson(e0[:, 0], e1[:, 0])
+            for name, z in (("start", z_start), ("end", z_end), ("fifths", z_fifth)):
+                d[name] = {kd: _partial(x[:, j], y[:, j], z) for j, kd in enumerate(KINDS)}
+            d["x_e"] = {kd: _pearson(x[:, j], e0[:, 0]) for j, kd in enumerate(KINDS)}
+        segs.append(d)
+    sm = {f: ps.msd([s[f] for s in segs]) for f in ("n", "ids", "rows_both", "ids_both", "ids_any")}
+    for f in ("rows_both", "ids_both", "ids_any"):
+        sm[f]["cv"] = sm[f]["sd"] / sm[f]["mean"] if sm[f].get("mean") else None
+    for f in ("h_zero", "h_any"):
+        sm[f] = {"r": rt_.with_t(ps.msd([s[f]["r"] for s in segs], True)), "n": ps.msd([s[f]["n"] for s in segs])}
+    sm["h_zero"]["near_zero"] = bool(sm["h_zero"]["r"].get("mean") is not None and sm["h_zero"]["r"]["mean"] < ZERO_NEAR)
+    for name in ("raw", "start", "end", "fifths", "x_e"):
+        if all(name in s for s in segs) and segs:
+            sm[name] = {kd: rt_.with_t(ps.msd([s[name][kd] for s in segs], True)) for kd in KINDS}
+    if segs and all("e_r" in s for s in segs):
+        sm["e_r"] = rt_.with_t(ps.msd([s["e_r"] for s in segs], True))
+        sm["keep"] = {kd: (sm["start"][kd]["mean"] / sm["raw"][kd]["mean"]
+                           if sm["start"][kd].get("mean") is not None and sm["raw"][kd].get("mean") else None) for kd in KINDS}
+    return {"lag": lag, "n_seg": n_seg, "segments": segs, "summary": sm}
+
+
+def kin(table: np.ndarray, parent: np.ndarray, per: int) -> dict:
+    """부모와 자식이 둘 다 표에 있는 짝: 자식이 공격을 고를(다 산 칸 가운데 한 번이라도 A > 0) 몫을 부모가 고른 쪽 대
+    안 고른 쪽으로. 자식의 첫 칸이 든 토막으로 묶는다. 타고남과 같은 자리 · 같은 때는 이 값으로 못 가른다."""
+    ja = 2 + KINDS.index("A")
+    ids, inv = np.unique(table[:, 1], return_inverse=True)
+    if not len(ids):
+        return {"n_seg": 0, "segments": [], "summary": {}}
+    nb = np.bincount(inv, minlength=len(ids))
+    a_mean = np.bincount(inv, weights=table[:, ja].astype(np.float64), minlength=len(ids)) / nb
+    chose = a_mean > 0
+    first = np.full(len(ids), np.iinfo(np.int64).max, dtype=np.int64)
+    np.minimum.at(first, inv, table[:, 0])
+    par = np.full(len(ids), -1, dtype=np.int64)
+    par[inv] = parent
+    pos = np.minimum(np.searchsorted(ids, par), len(ids) - 1)
+    child = np.flatnonzero((par >= 0) & (ids[pos] == par))
+    mom = pos[child]
+    n_seg = (int(table[:, 0].max()) + 1) // per
+    segs = []
+    for sg in range(n_seg):
+        m = first[child] // per == sg
+        c, p = chose[child[m]], chose[mom[m]]
+        p1 = float(c[p].mean()) if p.any() else None
+        p0 = float(c[~p].mean()) if (~p).any() else None
+        segs.append({"pairs": int(m.sum()), "parent_chose": int(p.sum()), "p_if_parent": p1, "p_if_not": p0,
+                     "ratio": _ratio(p1, p0), "r_mean": _pearson(a_mean[child[m]], a_mean[mom[m]])})
+    sm = {f: ps.msd([s[f] for s in segs]) for f in ("pairs", "parent_chose", "p_if_parent", "p_if_not")}
+    sm["ratio"] = rt_.with_t(ps.msd([s["ratio"] for s in segs], True))
+    sm["r_mean"] = rt_.with_t(ps.msd([s["r_mean"] for s in segs], True))
+    return {"n_seg": n_seg, "ids": int(len(ids)), "chose": int(chose.sum()), "segments": segs, "summary": sm}
+
+
+def print_split(name: str, d: dict, kn: dict | None = None, out=None) -> None:
+    out = out or sys.stdout
+    sm = d["summary"]
+    cv = lambda v: "—" if v.get("cv") is None else format(v["cv"], ".2f")  # noqa: E731
+    print(f"== {name} · r({d['lag']})의 칸 짝 줄 · 토막 {d['n_seg']} · 토막당 줄 {_g(sm['n'], 0)} · 개체 {_g(sm['ids'], 0)}", file=out)
+    print(f"  ① 공격을 고르는 개체: 두 칸 모두 A > 0인 줄 {_g(sm['rows_both'], 0)}(sd ÷ 평균 {cv(sm['rows_both'])}) · 그 개체 수 "
+          f"{_g(sm['ids_both'], 0)}(sd ÷ 평균 {cv(sm['ids_both'])}) · 한 칸이라도 A > 0인 개체 {_g(sm['ids_any'], 0)}"
+          f"(sd ÷ 평균 {cv(sm['ids_any'])})", file=out)
+    print("     토막마다 두 칸 모두 A > 0인 개체 수: " + " · ".join(str(s["ids_both"]) for s in d["segments"]), file=out)
+    print(f"  ② H의 r: 두 칸 모두 A = 0인 줄만 {_f(sm['h_zero']['r'])}(줄 {_g(sm['h_zero']['n'], 0)}) → "
+          f"{'0 언저리' if sm['h_zero']['near_zero'] else '0 언저리가 아니다'}(< {ZERO_NEAR}) · 한 칸이라도 A > 0인 줄만 "
+          f"{_f(sm['h_any']['r'])}(줄 {_g(sm['h_any']['n'], 0)})", file=out)
+    if "e_r" in sm:
+        print(f"  ③ 에너지: 칸 처음 에너지 자체의 r({d['lag']}) {_f(sm['e_r'])}", file=out)
+        for kd in KINDS:
+            kp = sm["keep"][kd]
+            print(f"     [{KIND_NAMES[kd]}] 안 뺀 r {_f(sm['raw'][kd])} · 처음 에너지를 뺀 r {_f(sm['start'][kd])}(남는 몫 "
+                  f"{'—' if kp is None else format(kp, '.2f')} → "
+                  f"{'—' if kp is None else '상태를 빼도 남는다' if kp >= KEEP_MIN else '상태 이어짐 쪽'}) · 칸 끝 에너지로 "
+                  f"{_f(sm['end'][kd])} · 다섯 등분 꼴 {_f(sm['fifths'][kd])} · 값과 처음 에너지의 상관 {_f(sm['x_e'][kd])}", file=out)
+    if kn and kn.get("summary"):
+        ks = kn["summary"]
+        print(f"  ④ 부모와 자식(둘 다 표에 있는 짝 — 토막당 {_g(ks['pairs'], 0)} · 부모가 고른 짝 {_g(ks['parent_chose'], 0)} · 표의 개체 "
+              f"{kn['ids']} 가운데 고른 개체 {kn['chose']}): 자식이 고를 몫 — 부모가 고른 쪽 {_g(ks['p_if_parent'])} 대 안 고른 쪽 "
+              f"{_g(ks['p_if_not'])} · 비 {_f(ks['ratio'], 2)} · A 평균끼리의 r {_f(ks['r_mean'])}", file=out)
+
+
 # ---------------------------------------------------------------- 낱말
 def _stands(v: dict, n_seg: int) -> bool:
     return v.get("n", 0) >= n_seg and bool(v.get("split")) and v["mean"] >= R_MIN
@@ -386,7 +553,25 @@ def main(argv=None) -> int:
     mg = sub.add_parser("merged", help="남긴 npz로 칸을 합친 창의 r을 낸다(서술 — 낱말 아님)")
     mg.add_argument("npz", type=Path, nargs="+")
     mg.add_argument("--json", type=Path)
+    sp = sub.add_parser("split", help="남긴 npz로 쪼갠 r · 에너지를 뺀 r · 부모와 자식을 낸다(서술 — 낱말 아님)")
+    sp.add_argument("npz", type=Path, nargs="+")
+    sp.add_argument("--lag", type=int, default=4)
+    sp.add_argument("--json", type=Path)
     a = ap.parse_args(argv)
+    if a.cmd == "split":
+        res = {}
+        for p in a.npz:
+            with np.load(p) as z:
+                tab, per = z["table"], int(z["seg"]) // int(z["bin"])
+                extra = z["extra"] if "extra" in z.files else None
+                par = z["parent"] if "parent" in z.files else None
+            d = split_r(tab, per, a.lag, extra)
+            kn = kin(tab, par, per) if par is not None else None
+            res[p.name] = {"split": d, "kin": kn}
+            print_split(p.name, d, kn)
+        if a.json:
+            a.json.write_text(json.dumps(res, indent=1, ensure_ascii=False, default=float))
+        return 0
     if a.cmd == "merged":
         res = {}
         for p in a.npz:
