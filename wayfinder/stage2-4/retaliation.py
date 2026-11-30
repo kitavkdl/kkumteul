@@ -19,6 +19,9 @@
     순열 p       일화마다 {o, 구경꾼들}에서 "친 개체"를 다시 뽑은 분포에서 잰 수가 얼마나 바깥인가(양쪽).
     Δ_반사       일화의 v가 맞은 뒤 1 ~ soon스텝에 한 번이라도 공격 출력 > 0이었던 몫 − 겨눠졌으나 안 맞은 개체의 같은 몫.
     L(Δ)         맞은 뒤 Δ스텝에 둘 다 살아 곁인 몫: o 짝 − 구경꾼 짝.   L_맞음(Δ) = 깨끗한 일화의 o 짝 − 안 맞은 대조 짝.
+    끈질김       (서술 — 기준은 develop 기록 "차례 1ⓑ 앞 셈" 절) 짝마다 x가 v를 (다시) 친 횟수와 출력의 합을 늦음 칸(LAGS)으로.
+                 U = attack_damage × [깨끗한 일화의 o가 낸 출력 합(맞은 뒤 3 ~ 50스텝 · 맞을 때 v가 깬 일화) − 그 일화 수 ×
+                 겨눈 구경꾼 한 짝의 같은 값] ÷ 수입(끼니 수 × food_energy). U_모두 = 1 ~ 50스텝 · 잠든 v 포함.
 
 한계: 식별 감각이 없는 세계의 눈금 세우기다(D ≈ 0이 정상) · 토막은 한 실행의 이어진 창 · 구경꾼은 스텝 끝의 자리 · 잠 · 출력으로
 본다 · 제비뽑기는 충동이 낸 해에서만 성립한다 · 문턱은 손으로 정함.
@@ -48,6 +51,9 @@ SEED = 20261130                    # 도구의 제 난수(대조 뽑기 · 순�
 MIN_TRI, MIN_RET = 300, 30         # "셈 모자람" 문턱(임시 결정 — develop 기록)
 P_MAX, N_PERM = 0.05, 20000
 HIT_MATCH = re_.HIT_MATCH
+LAGS = (1, 2, 3, 4, 10, 50, 1000)  # 끈질김의 늦음 칸 위 끝: 맞은 뒤 1 · 2 · 3 · 4 · 5 ~ 10 · 11 ~ 50 · 51 ~ 스텝
+LAG_ALL, LAG_MOVE, LAG_LATE = (0, 1, 2, 3, 4, 5), (2, 3, 4, 5), (6,)   # 1 ~ 50 · 3 ~ 50(움직여 피할 수 있는 쪽) · 51 ~
+FWD_GROUPS = ("o_all", "o_clean", "o_withk", "o_tri", "k_tri", "ctrl")
 BIG = 1 << 60
 # 맞받아침 칸: 비트 = 2 × 때 + 꼴 (때: 0 즉각 · 1 붙어 있는 동안 · 2 재회 / 꼴: 0 뇌 · 1 충동만)
 SEL = {"any": 0b111111, "soon": 0b000011, "stay": 0b001100, "re": 0b110000, "brain": 0b010101, "imp": 0b101010}
@@ -93,7 +99,7 @@ def hit_pairs(x, y, touch, atk_on, w: float, h: float, reach: float, hit_val: fl
 class Arm:
     """v와 상대 x(친 개체 o · 구경꾼 k · 대조의 겨눈 개체) 한 짝의 자취."""
     __slots__ = ("ep", "v", "x", "role", "aim", "fam", "sep", "dead", "dead_v", "ret", "fwd", "old", "near", "recontact",
-                 "d0", "dist", "nn", "snaps", "nn_hit")
+                 "d0", "dist", "nn", "snaps", "nn_hit", "fh", "fa", "same_h", "same_a")
 
     def __init__(self, ep, v: int, x: int, role: str, aim: bool, fam: bool):
         self.ep, self.v, self.x, self.role, self.aim, self.fam = ep, v, x, role, aim, fam
@@ -104,10 +110,13 @@ class Arm:
         self.dist: dict[int, float] = {}          # Δ → 거리(둘 다 살아 있을 때)
         self.nn = self.snaps = 0                  # v의 가장 가까운 닿는 이웃이 x였던 스냅숏 수 · 둘 다 산 스냅숏 수
         self.nn_hit: bool | None = None           # 맞은 스텝에 v의 가장 가까운 닿는 이웃이 x였나
+        self.fh: list | None = None               # 끈질김: x가 v를 친 횟수(늦음 칸마다 · 처음 칠 때 만든다)
+        self.fa: list | None = None               #         그 출력의 합
+        self.same_h, self.same_a = 0, 0.0         #         그 가운데 첫 침과 같은 충동 구간 안의 충동 침
 
 
 class Ep:
-    __slots__ = ("t0", "o", "v", "clean", "brain", "kind", "arm", "ks", "snap0", "reflex", "reflex_dead")
+    __slots__ = ("t0", "o", "v", "clean", "brain", "kind", "arm", "ks", "snap0", "reflex", "reflex_dead", "v_awake")
 
     def __init__(self, t0: int, o: int, v: int, clean: bool, brain: bool, kind: str):
         self.t0, self.o, self.v, self.clean, self.brain, self.kind = t0, o, v, clean, brain, kind
@@ -116,6 +125,20 @@ class Ep:
         self.snap0: int | None = None
         self.reflex: bool | None = None           # None = 반사 셈에 안 듦(앞선 soon스텝에 이미 맞았다)
         self.reflex_dead = False
+        self.v_awake = True                       # 맞은 스텝(대조는 뽑힌 스냅숏)에 v가 깨어 있었나
+
+
+def _fwd_cell() -> dict:
+    n = len(LAGS)
+    return {"n": 0, "n_awake": 0, "h": [0] * n, "a": [0.0] * n, "h_awake": [0] * n, "a_awake": [0.0] * n,
+            "same": [0, 0.0], "same_awake": [0, 0.0]}
+
+
+def _lag_bin(lag: int) -> int:
+    for i, top in enumerate(LAGS):
+        if lag <= top:
+            return i
+    return len(LAGS) - 1
 
 
 def _empty_block(deltas) -> dict:
@@ -129,6 +152,7 @@ def _empty_block(deltas) -> dict:
                     for g in ("o_tri", "k_tri", "o_clean", "ctrl")},
             "tri_re": {k: 0 for k in ("o_sep", "o_recontact", "k_n", "k_sep", "k_recontact")},
             "contam": [0, 0], "ctrl": {"n": 0, "ret": 0, "fwd": 0},
+            "fwd": {g: _fwd_cell() for g in FWD_GROUPS},          # 끈질김(서술): 짝 수 · x가 v를 친 횟수 · 출력 합
             "reflex": {"hit": [0, 0, 0], "ctrl": [0, 0, 0]}}      # [공격 출력이 켜진 수, 수, soon스텝 안에 죽어 뺀 수]
 
 
@@ -137,11 +161,12 @@ class Retal:
 
     def __init__(self, w: float, h: float, near: float = NEAR, reach: float = 2.5, window: int = WINDOW, soon: int = SOON,
                  novel: int = NOVEL, deltas=DELTAS, ctrl_per_snap: int = CTRL_PER_SNAP, prune_every: int = 100,
-                 seed: int = SEED):
+                 seed: int = SEED, imp_len: int = 5):
         self.w, self.h, self.near, self.reach = float(w), float(h), float(near), float(reach)
         self.window, self.soon, self.novel, self.deltas = int(window), int(soon), int(novel), tuple(deltas)
         self.horizon = max(self.window, max(self.deltas))
         self.ctrl_per_snap, self.prune_every = int(ctrl_per_snap), int(prune_every)
+        self.imp_len = max(1, int(imp_len))
         self.rng = np.random.default_rng(seed)
         self.last_hit: dict[tuple, int] = {}      # (가해, 피해) → 마지막으로 친 스텝
         self.hit_any: dict[int, int] = {}         # 번호 → 마지막으로 (누구에게든) 맞은 스텝
@@ -169,8 +194,9 @@ class Retal:
         return 1 << (2 * when + kind)
 
     # -- 해: 스텝마다
-    def hits(self, step: int, ids, x, y, awake, on, brain, pairs: list) -> None:
-        """pairs = [(가해 칸, 피해 칸)]. ids · x · y · awake · on(공격을 걸었나) · brain(뇌의 공격 출력 > 0)은 공격 때 있던 개체의 배열."""
+    def hits(self, step: int, ids, x, y, awake, on, brain, pairs: list, amt=None) -> None:
+        """pairs = [(가해 칸, 피해 칸)]. ids · x · y · awake · on(공격을 걸었나) · brain(뇌의 공격 출력 > 0)은 공격 때 있던 개체의 배열.
+        amt = 칸마다 그 스텝의 공격 출력(충동이면 1 — 끈질김의 무게 · 없으면 침마다 1)."""
         if not pairs:
             return
         t = int(step)
@@ -184,6 +210,7 @@ class Retal:
                 continue
             ep = Ep(t, o, v, self._fresh(v, o, t), bool(brain[ai]), "ep")
             ep.arm = self._arm(ep, v, o, "o", True, t)
+            ep.v_awake = bool(awake[vi])
             if ep.clean:
                 d2 = _d2(x, y, vi, self.w, self.h)
                 d2[vi] = np.inf
@@ -217,6 +244,15 @@ class Retal:
                 lag = t - arm.ep.t0
                 if 1 <= lag <= self.window:
                     arm.fwd |= self._bit(arm, lag, kind)
+                    if arm.fh is None:
+                        arm.fh, arm.fa = [0] * len(LAGS), [0.0] * len(LAGS)
+                    wgt = 1.0 if amt is None else float(amt[ai])
+                    q = _lag_bin(lag)
+                    arm.fh[q] += 1
+                    arm.fa[q] += wgt
+                    if kind == 1 and t // self.imp_len == arm.ep.t0 // self.imp_len:
+                        arm.same_h += 1
+                        arm.same_a += wgt
         for ai, vi in pairs:
             a, b = int(ids[ai]), int(ids[vi])
             if a != b:
@@ -330,21 +366,23 @@ class Retal:
         t0 = S - 1                                # 스냅숏 S는 스텝 S − 1의 끝이다
         head = awake[sub]
         cand: dict[int, tuple] = {}
-        for kp, vp, dv in zip(ids[sub[head]].tolist(), ids[oth[head]].tolist(), dd[head].tolist()):
+        for kp, vp, dv, aw in zip(ids[sub[head]].tolist(), ids[oth[head]].tolist(), dd[head].tolist(),
+                                  awake[oth[head]].tolist()):
             if t0 - self.hit_any.get(vp, -BIG) <= self.soon:
                 continue
             if not (self._fresh(kp, vp, t0) and self._fresh(vp, kp, t0)):
                 continue
             if vp not in cand or kp < cand[vp][0]:
-                cand[vp] = (kp, dv)
+                cand[vp] = (kp, dv, aw)
         if not cand:
             return
         vs = sorted(cand)
         m = min(self.ctrl_per_snap, len(vs))
         for q in sorted(self.rng.choice(len(vs), size=m, replace=False).tolist()):
             vp = vs[q]
-            kp, dv = cand[vp]
+            kp, dv, aw = cand[vp]
             ep = Ep(t0, kp, vp, True, False, "ctrl")
+            ep.v_awake = bool(aw)
             ep.arm = self._arm(ep, vp, kp, "c", True, t0)
             ep.arm.d0 = float(dv)
             ep.snap0 = S
@@ -376,6 +414,7 @@ class Retal:
             b["ctrl"]["fwd"] += int(a.fwd != 0)
             self._near_add("ctrl", a)
             self._geo_add("ctrl", a)
+            self._fwd_add("ctrl", a, ep.v_awake)
             return
         e = b["ep"]
         both = a.ret | a.fwd
@@ -385,10 +424,14 @@ class Retal:
                           ("refight_re", both & SEL["re"]), ("refight_late", both & LATE)):
             e[name] += int(bool(val))
         self._near_add("o_all", a)
+        self._fwd_add("o_all", a, ep.v_awake)
         if not ep.clean:
             return
         self._near_add("o_clean", a)
         self._geo_add("o_clean", a)
+        self._fwd_add("o_clean", a, ep.v_awake)
+        if ep.ks:
+            self._fwd_add("o_withk", a, ep.v_awake)
         same = [k for k in ep.ks if k.fam == a.fam]
         aim = [k for k in same if k.aim]
         if same:
@@ -397,6 +440,7 @@ class Retal:
             b["tri"].append([int(a.fam), int(ep.brain), a.ret, [k.ret for k in aim], ep.v])
             self._near_add("o_tri", a)
             self._geo_add("o_tri", a)
+            self._fwd_add("o_tri", a, ep.v_awake)
             tr = b["tri_re"]
             tr["o_sep"] += int(a.sep)
             tr["o_recontact"] += int(a.recontact)
@@ -410,6 +454,7 @@ class Retal:
             for k in aim:
                 self._near_add("k_tri", k)
                 self._geo_add("k_tri", k)
+                self._fwd_add("k_tri", k, ep.v_awake)
                 b["contam"][0] += int(k.fwd != 0)
                 b["contam"][1] += 1
                 tr["k_n"] += 1
@@ -421,6 +466,19 @@ class Retal:
         for dl, nr in arm.near.items():
             cell[dl][0] += int(nr)
             cell[dl][1] += 1
+
+    def _fwd_add(self, group: str, arm: Arm, awake: bool) -> None:
+        c = self.blk["fwd"][group]
+        keys = (("n", "h", "a", "same"), ("n_awake", "h_awake", "a_awake", "same_awake"))[: 2 if awake else 1]
+        for kn, kh, ka, ks in keys:
+            c[kn] += 1
+            if arm.fh is None:
+                continue
+            for i in range(len(LAGS)):
+                c[kh][i] += arm.fh[i]
+                c[ka][i] += arm.fa[i]
+            c[ks][0] += arm.same_h
+            c[ks][1] += arm.same_a
 
     def _geo_add(self, group: str, arm: Arm) -> None:
         cell = self.blk["geo"][group]
@@ -488,6 +546,39 @@ def perm_test(events: list, sel: int, n_perm: int = N_PERM, seed: int = SEED) ->
             "n_v": len(cv), "ret_o": int(io.sum()), "ret_k": int(nk.sum())}
 
 
+def persist(b: dict) -> dict | None:
+    """끈질김(서술): 토막의 끈질김 칸과 수입 → U들(수입 대비 몫). 수입 · 끈질김 칸이 없는 토막(합성 자료 · 옛 json)은 None."""
+    tot, f = b.get("tot"), b.get("fwd")
+    if not tot or not f:
+        return None
+    inc = float(tot["eaten"]) * float(tot["food_e"])
+    if inc <= 0.0:
+        return None
+    dmg = float(tot["dmg"])
+
+    def S(g: str, key: str, bins) -> float:
+        return float(sum(f[g][key][i] for i in bins))
+
+    oc, ow, ot, kt, ct = (f[g] for g in ("o_clean", "o_withk", "o_tri", "k_tri", "ctrl"))
+    k_all = _div(S("k_tri", "a", LAG_ALL), kt["n"])
+    k_mv = _div(S("k_tri", "a_awake", LAG_MOVE), kt["n_awake"])
+    raw_all, raw_mv = S("o_clean", "a", LAG_ALL), S("o_clean", "a_awake", LAG_MOVE)
+    return {"income": inc, "harm_share": dmg * float(tot["amt"]) / inc,
+            "eaten_per_step": _div(float(tot["eaten"]), tot["pop_steps"]),
+            "u": dmg * (raw_mv - oc["n_awake"] * (k_mv or 0.0)) / inc, "u_raw": dmg * raw_mv / inc,
+            "u_all": dmg * (raw_all - oc["n"] * (k_all or 0.0)) / inc, "u_all_raw": dmg * raw_all / inc,
+            "u_late": dmg * S("o_clean", "a", LAG_LATE) / inc,
+            "u_withk": dmg * (S("o_withk", "a_awake", LAG_MOVE) - ow["n_awake"] * (k_mv or 0.0)) / inc,
+            "withk_share": _div(S("o_withk", "a_awake", LAG_MOVE), raw_mv),
+            "same_share": _div(oc["same"][1], raw_all), "awake_share": _div(oc["n_awake"], oc["n"]),
+            "rehit_per_ep": _div(S("o_clean", "h", LAG_ALL), oc["n"]),
+            "tri_o": _div(S("o_tri", "a", LAG_ALL), ot["n"]), "tri_k": k_all,
+            "tri_o_mv": _div(S("o_tri", "a_awake", LAG_MOVE), ot["n_awake"]), "tri_k_mv": k_mv,
+            "ctrl": _div(S("ctrl", "a", LAG_ALL), ct["n"]),
+            "lag_share": [_div(oc["a"][i], raw_all) for i in LAG_ALL],
+            "lag_u": [dmg * oc["a"][i] / inc for i in range(len(LAGS))]}
+
+
 def ratios(b: dict) -> dict:
     e = b["ep"]
     out = {"ep_n": e["n"], "tri_n": len(b["tri"]), "loose_n": len(b["loose"])}
@@ -532,6 +623,7 @@ def ratios(b: dict) -> dict:
     out["reflex_hit"], out["reflex_ctrl"] = _div(rh[0], rh[1]), _div(rc[0], rc[1])
     out["reflex_n"] = {"hit": rh[1], "ctrl": rc[1], "hit_dead": rh[2], "ctrl_dead": rc[2]}
     out["reflex_d"] = _sub(out["reflex_hit"], out["reflex_ctrl"])
+    out["persist"] = persist(b)
     return out
 
 
@@ -586,6 +678,11 @@ def build_summary(segs: list) -> dict:
         out[name] = {k: ps.msd([sg[name].get(k) for sg in segs]) for k in ks}
     for name in ("near", "dist"):
         out[name] = {g: {k: ps.msd([sg[name][g].get(k) for sg in segs]) for k in cell} for g, cell in (segs[0][name].items() if segs else ())}
+    pp = [sg.get("persist") for sg in segs]
+    if pp and all(pp):
+        out["persist"] = {k: ([ps.msd([p_[k][i] for p_ in pp]) for i in range(len(v))] if isinstance(v, list)
+                              else with_t(ps.msd([p_[k] for p_ in pp], k.startswith("u"))))
+                          for k, v in pp[0].items()}
     return out
 
 
@@ -657,7 +754,9 @@ def measure(world, burn: int | None = None, seg: int = 5000, n_seg: int = 6, eve
     seed = int(world.isp[st.I_SEED])
     start = int(world.step_no)
     t0 = time.time()
-    rt = Retal(w, h, near=near, reach=reach, window=window, deltas=deltas)
+    rt = Retal(w, h, near=near, reach=reach, window=window, deltas=deltas, imp_len=imp_len)
+    tot = {"hits": 0, "amt": 0.0, "pop_steps": 0}         # 끈질김의 분모(토막마다): 해 · 출력 합 · 산 개체-스텝
+    eat0 = 0
     world.drain_events()
     idx = np.flatnonzero(s.alive)
     rt.snapshot(start, s.ids[idx], s.x[idx], s.y[idx], s.asleep[idx] <= 0.0)
@@ -666,6 +765,8 @@ def measure(world, burn: int | None = None, seg: int = 5000, n_seg: int = 6, eve
     for i in range(burn + seg * n_seg):
         t = int(world.step_no)
         rt.counting = i >= burn
+        if i == burn:
+            eat0 = int(s.counters[k.C_EATEN])
         c0 = int(s.counters[k.C_ATTACKS]) if harm else 0
         if harm:
             idx0 = np.flatnonzero(s.alive)
@@ -689,11 +790,21 @@ def measure(world, burn: int | None = None, seg: int = 5000, n_seg: int = 6, eve
                             on[q] = True
                 hx, hy = np.asarray(s.x[hidx], dtype=np.float64), np.asarray(s.y[hidx], dtype=np.float64)
                 pairs = hit_pairs(hx, hy, s.touch[hidx], on, w, h, reach, float(k.TOUCH_HIT))
-                rt.hits(t, ids, hx, hy, awake, on, brain, pairs)
+                # 그 스텝의 공격 출력(엔진 규칙: 깨어 있고 충동 구간이면 max(출력, 1)) — 맞힌 개체만 채운다
+                amt = np.asarray(s.act[hidx, ACT_ATTACK], dtype=np.float64).copy()
+                for q in {ai for ai, _ in pairs}:
+                    if amt[q] < 1.0 and awake[q] and (not brain[q] or (imp_p > 0.0 and st._impulse_on(
+                            seed, t, int(ids[q]), imp_len, imp_p))):
+                        amt[q] = 1.0
+                rt.hits(t, ids, hx, hy, awake, on, brain, pairs, amt=amt)
                 if rt.counting:
+                    tot["hits"] += len(pairs)
+                    tot["amt"] += float(sum(amt[ai] for ai, _ in pairs))
                     found += len(pairs)
                     engine += dc
                     lost += n_lost
+        if rt.counting:
+            tot["pop_steps"] += int(len(idx))
         done = i + 1
         if done % every == 0:
             rt.snapshot(int(world.step_no), s.ids[idx], np.asarray(s.x[idx], dtype=np.float64),
@@ -701,6 +812,10 @@ def measure(world, burn: int | None = None, seg: int = 5000, n_seg: int = 6, eve
         j = done - burn
         if j > 0 and j % seg == 0:
             blocks.append(rt.close_block())
+            eat1 = int(s.counters[k.C_EATEN])
+            blocks[-1]["tot"] = {**tot, "eaten": eat1 - eat0, "steps": seg, "dmg": float(cfg.attack_damage),
+                                 "food_e": float(cfg.food_energy)}
+            tot, eat0 = {"hits": 0, "amt": 0.0, "pop_steps": 0}, eat1
             if log is not None:
                 b = blocks[-1]
                 print(f"토막 {len(blocks)}/{n_seg}: 스텝 {world.step_no} · 일화 {b['ep']['n']} · 세 개체 일화 {len(b['tri'])}"
@@ -721,6 +836,12 @@ def _fmt(v: dict | None, nd: int = 4) -> str:
             s_ += f" · t {v['t']:+.2f} · 95% [{v['ci95'][0]:+.4f}, {v['ci95'][1]:+.4f}] · p {v['p']:.3f}"
         s_ += ")"
     return s_
+
+
+def _pct(v: dict | None, nd: int = 2) -> str:
+    if not v or v.get("mean") is None:
+        return "—"
+    return f"{100 * v['mean']:.{nd}f}% ± {100 * v.get('sd', 0.0):.{nd}f}%"
 
 
 def print_summary(res: dict, sm: dict, pooled: dict, vd: dict, out=None) -> None:
@@ -756,6 +877,14 @@ def print_summary(res: dict, sm: dict, pooled: dict, vd: dict, out=None) -> None
         print(f"[{label}] " + " · ".join(f"{d}: {_fmt(v, 3)}" for d, v in sm[name].items()), file=out)
     print("[거리] " + " / ".join(f"{g} " + " · ".join(f"{d}: {_fmt(v, 2)}" for d, v in cell.items()) for g, cell in sm["dist"].items()), file=out)
     print("[곁인 몫] " + " / ".join(f"{g} " + " · ".join(f"{d}: {_fmt(v, 3)}" for d, v in cell.items()) for g, cell in sm["near"].items()), file=out)
+    p = sm.get("persist")
+    if p:
+        print(f"[끈질김] U(3 ~ 50스텝 · 깬 v) {_pct(p['u'])} · U_모두(1 ~ 50) {_pct(p['u_all'])} · 구경꾼 값을 안 뺀 꼴 {_pct(p['u_raw'])} ·"
+              f" {_pct(p['u_all_raw'])} · 51스텝 뒤 {_pct(p['u_late'])} · 해 전체 {_pct(p['harm_share'])} · 일화당 다시 침 {_fmt(p['rehit_per_ep'], 2)}"
+              f" · 같은 충동 구간의 몫 {_fmt(p['same_share'], 3)} · 깬 v의 몫 {_fmt(p['awake_share'], 3)}"
+              f" · 구경꾼이 있던 일화: U {_pct(p['u_withk'])}(몫 {_fmt(p['withk_share'], 3)})"
+              f" · 세 개체 일화 짝당 출력 o {_fmt(p['tri_o'], 3)} 대 k {_fmt(p['tri_k'], 3)} · 대조 짝 {_fmt(p['ctrl'], 3)}"
+              f" · 늦음 칸의 몫(1 · 2 · 3 · 4 · 5 ~ 10 · 11 ~ 50) " + " · ".join(_fmt(v, 3) for v in p["lag_share"]), file=out)
     print(f"[낱말] 맞받아침: {vd['main']} · 반사: {vd['reflex']} · 떠나기: {vd['leave']} / {vd['leave_hit']}"
           + (f" · 덧: {' / '.join(vd['notes'])}" if vd["notes"] else ""), file=out)
 
