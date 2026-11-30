@@ -647,3 +647,22 @@ def test_cli_gives_the_shape_with_a_place_to_work_a_larger_output_cap(monkeypatc
     monkeypatch.setattr(seam_spread, "real_backend", stub)
     main(["--name", "m", "--backend", "anthropic", "--n", "1", "--out", str(tmp_path), *extra])
     assert json.loads(capsys.readouterr().out)["status"] == "done" and seen["max_tokens"] == cap
+
+
+def test_refused_answers_are_kept_with_their_reason_and_counted_apart(tmp_path):
+    from kkumteul.llm_village.backend import Reply
+
+    class Refuser(SpreadReaderFake):
+        def ask(self, req):
+            if req.info["seed"] == pick_seeds(CFG, 3, V1)[0][0]:
+                return Reply(text="", stop="refusal:reasoning_extraction")
+            return super().ask(req)
+
+    run_spread_play(tmp_path, "r", Refuser(model=True), CFG, n=3, shape="v1")
+    rec = json.loads((tmp_path / "r" / "spread-spread.json").read_text())
+    assert [a["stop"] for a in rec["answers"]] == ["refusal:reasoning_extraction", "", ""]
+    arms = spread_read(tmp_path, "r")["values"]["arms"]
+    assert all(arms[a]["n_refused"] == 1 and arms[a]["n_invalid"] == 1 for a in SPREAD_ARMS)
+    # 멈춘 까닭이 없는 옛 기록은 거절 0으로 센다
+    assert spread_values({"spread": [_answer("spread", 0, text="")]})["arms"]["spread"][
+        "n_refused"] == 0

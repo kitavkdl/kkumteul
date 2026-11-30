@@ -140,3 +140,22 @@ def test_fields_request_asks_for_one_object_with_every_field():
 def test_fields_answer_that_is_not_an_object_or_was_cut_becomes_invalid(text, stop):
     c = FakeClient(text, stop_reason=stop)
     assert AnthropicBackend("claude-haiku-5-5", effort="low", client=c).ask(FIELDS).text == ""
+
+
+def test_a_voided_answer_carries_why_it_stopped_and_a_whole_answer_carries_nothing():
+    class Refusing(FakeClient):
+        def create(self, **kw):
+            resp = super().create(**kw)
+            resp.stop_details = NS(type="refusal", category="reasoning_extraction")
+            return resp
+
+    ask = AnthropicBackend("claude-haiku-5-5", effort="low",
+                           client=Refusing("{}", stop_reason="refusal")).ask
+    assert ask(PICK).stop == "refusal:reasoning_extraction"
+    for stop in ("refusal", "max_tokens"):
+        b = AnthropicBackend("claude-haiku-5-5", effort="low",
+                             client=FakeClient("{}", stop_reason=stop))
+        assert b.ask(PICK).stop == stop
+    whole = AnthropicBackend("claude-haiku-5-5", effort="low",
+                             client=FakeClient(json.dumps({"choice": "fgh"}))).ask(PICK)
+    assert whole.stop == ""

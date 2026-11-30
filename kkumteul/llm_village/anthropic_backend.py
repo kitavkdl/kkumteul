@@ -78,8 +78,11 @@ class AnthropicBackend:
             output_config=output_config)
         text = "".join(b.text for b in resp.content if b.type == "text")
         thinking = "\n".join(b.thinking for b in resp.content if b.type == "thinking")
+        stop = ""
         if resp.stop_reason in ("refusal", "max_tokens"):
             text = ""                      # 무효 답으로 센다(엔진이 다시 묻지 않는다)
+            kind = getattr(getattr(resp, "stop_details", None), "category", None)
+            stop = resp.stop_reason + (f":{kind}" if kind else "")   # 까닭은 기록에 남긴다
         elif fields is not None:
             try:
                 text = text if isinstance(json.loads(text), dict) else ""
@@ -91,4 +94,4 @@ class AnthropicBackend:
             except (ValueError, KeyError, TypeError):
                 text = ""
         return Reply(text=text, thinking=thinking, in_tokens=resp.usage.input_tokens,
-                     out_tokens=resp.usage.output_tokens)
+                     out_tokens=resp.usage.output_tokens, stop=stop)

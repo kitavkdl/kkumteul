@@ -287,6 +287,7 @@ def spread_values(answers, hand=None):
 
         arms[arm] = {
             "n": n, "n_invalid": n - len(ok),
+            "n_refused": sum(a.get("stop", "").startswith("refusal") for a in recs),
             "x": slot("x"), "x1": slot("x1"), "third": slot("x2"),
             "others": share(rest, per=6),
             "cause_found": share(lambda a, p: bool(cause_words(p["note"]))),
@@ -400,7 +401,8 @@ def run_spread_play(out_dir, name, backend, cfg=SeamConfig(), n=SPREAD_N, max_ca
                     "work")
             answers = [{**{k: q.info[k] for k in keep}, "ask": q.user, "text": r.text,
                         "think": r.thinking, "in_tokens": r.in_tokens,
-                        "out_tokens": r.out_tokens} for q, r in zip(reqs, reps)]
+                        "out_tokens": r.out_tokens, "stop": r.stop}
+                       for q, r in zip(reqs, reps)]
             _write(path, {"name": f"spread-{arm}", "arm": arm, "backend": desc,
                           "answers": answers})
             out["done"].append(arm)

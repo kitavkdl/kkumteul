@@ -18,3 +18,4 @@ class Reply:
     thinking: str = ""
     in_tokens: int = 0
     out_tokens: int = 0
+    stop: str = ""            # 답이 무효가 된 까닭("refusal[:분류]" · "max_tokens") — 온전한 답은 빈 글
