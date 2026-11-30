@@ -41,7 +41,7 @@
 
 ## 시작 때 확인
 - `git fetch origin && git log --oneline -3 origin/main` · `ListAgents`(`kkumteul` · `-announcement` · `-insight` · `-research`)
-- `systemctl --user list-units 're-*' 'mv-*' 'rt-*' --no-legend` — 도는 엔진 칸이 없어야 한다(`rt-a` · `rt-b`는 05:08에 끝남) · `free -m | sed -n 2p; uptime`
+- `systemctl --user list-units 're-*' 'mv-*' 'rt-*' --no-legend` — 도는 엔진 칸이 없어야 한다 · `free -m | sed -n 2p; uptime`
 - 끝난 것: 1ⓐ 고침 + 변이 시험 `e9456d4`(시험 22 · 재회 도구와 합쳐 68) · 결과 절 + status `f640284` · 결과 `runs/retaliation/r1/meas-a.json` · `meas-b.json`(코드 사본 `runs/code-e9456d4`)
 
 ## 교훈 (상황 → 찾을 곳)
