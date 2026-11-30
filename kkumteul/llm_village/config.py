@@ -302,6 +302,19 @@ class GiftsConfig:
 
 
 @dataclass(frozen=True)
+class TrustConfig:
+    """짝에게 맡긴 몫 마을의 규모 — 임시 결정(설계 노트 38-1)."""
+    n_agents: int = 5              # 모델 넷 + 코드 주민 하나
+    n_days: int = 12
+    daily: int = 6                 # 날마다 제 나무에 열리는 열매
+    grow: int = 2                  # 남에게 맡긴 열매가 밤사이 부는 배수(제 손에 둔 것은 안 분다)
+    n_victims: int = 2             # 코드 주민이 안 돌려주는 상대의 수(모델 가운데 앞에서부터)
+    talk_max: int = 60             # 저녁 한마디의 글자 상한
+    talk_keep: int = 3             # 글에 보이는 지난 저녁 말의 날 수
+    seed: int = 0                  # 누가 코드 주민인가
+
+
+@dataclass(frozen=True)
 class CommonsJudgeConfig:
     """같이 쓰는 밭 마을의 읽기 문턱 — 결과를 보기 전에 적은 임시 결정(설계 노트 20-3)."""
     invalid_max: float = 0.05      # 꼴이 깨진 답의 몫이 이 값을 넘으면 "도구 깨짐"

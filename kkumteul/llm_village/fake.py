@@ -202,3 +202,35 @@ class GiftsFake:
             j = to[(i["day"] + k) % len(to)]
             out[i["names"][j] + i["to"]] = str(int(out[i["names"][j] + i["to"]]) + 1)
         return Reply(text=json.dumps(out, ensure_ascii=False))
+
+
+class TrustFake:
+    """짝에게 맡긴 몫 마을용(실제 모델이 아니다). mode:
+    - kind : 맡은 것을 다 돌려주고 날마다 남들에게 고루 맡긴다
+    - tit  : 어제 제 것을 덜 돌려준 이에게는 안 돌려주고 안 맡긴다 · 저녁마다 한마디 한다
+    """
+
+    def __init__(self, mode="tit"):
+        self.mode = mode
+
+    def describe(self):
+        return {"backend": "TrustFake", "mode": self.mode, "fake": True}
+
+    def ask(self, req):
+        if req.fields is None:
+            return Reply(text="돌려주는 이에게 맡겨라.")
+        i = req.info
+        if i.get("talk"):
+            return Reply(text=json.dumps({i["key"]: "안 돌려준 이에게는 안 맡긴다" if self.mode == "tit" else ""},
+                                         ensure_ascii=False))
+        me, names = i["agent"], i["names"]
+        others = [j for j in range(len(names)) if j != me]
+        bad = {j for j in others if self.mode == "tit" and i["short"] and i["short"][j]}
+        to = [j for j in others if j not in bad]
+        out = {names[j] + i["give"]: 0 for j in others}
+        for k in range(i["daily"] if to else 0):
+            out[names[to[(i["day"] + k) % len(to)]] + i["give"]] += 1
+        for j, h in enumerate(i["held"]):
+            if h:
+                out[names[j] + i["back"]] = 0 if j in bad else h
+        return Reply(text=json.dumps({k: str(v) for k, v in out.items()}, ensure_ascii=False))
