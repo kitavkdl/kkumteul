@@ -462,6 +462,11 @@ def test_without_a_window_the_request_is_the_old_one():
     old = ceiling_request(cfg, table="by-day")
     assert "최근" not in old.user and f"{cfg.n_days}날 동안" in old.user
     assert "window" not in old.info
+    lay = layout(cfg)                                           # 옛 글의 머리 문장을 글자 그대로
+    assert old.user.startswith(
+        f"[두 밭의 하늘빛] 다음은 네가 {coord(lay['x'])} 밭과 그 동쪽 곁 {coord(lay['x2'])} 밭에서 "
+        f"30날 동안 본 하늘빛이다(날마다 한 줄).\n- 1째 날 — ")
+    assert old.user.count("째 날 — ") == 30 and len(old.info["rows"][0]) == 30
     assert ceiling_request(cfg, table="by-day", window=None).user == old.user
 
 
@@ -511,6 +516,8 @@ def _two(order, invalid=0.0):
     ({"none": 0.3, "law-out": 0.6}, 0.0, 2, True),             # 꼭 세 답 차도 센다
     ({"none": 0.0, "law-out": 0.4}, 0.0, 3, False),            # 몫이 모자람
     ({"none": 0.3, "law-out": 0.5}, 0.0, 3, False),            # none보다 충분히 높지 않음
+    ({"none": 0.1, "law-out": 1.0}, 0.05, 2, True),            # 무효 꼭 0.05는 읽는다(넘어야 멈춤)
+    ({"none": 0.2, "law-out": 0.5}, 0.0, 2, True),             # 몫 꼭 0.5도 센다
 ])
 def test_the_window_reading_takes_the_first_line_that_fits(order, invalid, line, saw):
     got = window_reading(_two(order, invalid), CeilingJudgeConfig())
