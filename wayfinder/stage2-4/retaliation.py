@@ -739,7 +739,8 @@ def verdict(sm: dict, pooled: dict, n_seg: int, hit_match: float | None) -> dict
 
 # ---------------------------------------------------------------- 세계를 굴리며 센다
 def measure(world, burn: int | None = None, seg: int = 5000, n_seg: int = 6, every: int = 10, near: float = NEAR,
-            window: int = WINDOW, deltas=DELTAS, log=None) -> dict:
+            window: int = WINDOW, deltas=DELTAS, log=None, tap=None) -> dict:
+    """tap = 곁 받개(aggressor.Who) — 세계 배열을 읽기만 하고 이 함수의 결과에는 아무것도 안 보탠다."""
     from kkumteul import kernels as k
     from kkumteul import stages as st
     from kkumteul.config import ACT_ATTACK
@@ -767,6 +768,8 @@ def measure(world, burn: int | None = None, seg: int = 5000, n_seg: int = 6, eve
         rt.counting = i >= burn
         if i == burn:
             eat0 = int(s.counters[k.C_EATEN])
+        if tap is not None and i >= burn and (i - burn) % tap.bin == 0:
+            tap.edge(t, s.ids[np.flatnonzero(s.alive)])
         c0 = int(s.counters[k.C_ATTACKS]) if harm else 0
         if harm:
             idx0 = np.flatnonzero(s.alive)
@@ -776,6 +779,8 @@ def measure(world, burn: int | None = None, seg: int = 5000, n_seg: int = 6, eve
         idx = np.flatnonzero(s.alive)
         if harm:
             rt.acts(t, s.ids[idx], np.asarray(s.act[idx, ACT_ATTACK]) > 0.0)
+            if tap is not None:
+                tap.acts(t, s.ids[idx], np.asarray(s.act[idx, ACT_ATTACK]) > 0.0, np.asarray(s.touch[idx]) > 0.0)
             dc = int(s.counters[k.C_ATTACKS]) - c0
             if dc > 0:
                 # 공격 때 있던 개체로 되짚는다(재회 도구와 같은 규칙 — 이 스텝에 태어난 개체는 빼고 맞아 죽었거나 늙어 죽은 개체는 넣는다)
@@ -797,12 +802,16 @@ def measure(world, burn: int | None = None, seg: int = 5000, n_seg: int = 6, eve
                             seed, t, int(ids[q]), imp_len, imp_p))):
                         amt[q] = 1.0
                 rt.hits(t, ids, hx, hy, awake, on, brain, pairs, amt=amt)
+                if tap is not None:
+                    tap.hits(t, ids, pairs, brain, np.asarray(s.touch[hidx]) > 0.0, alive=np.asarray(s.alive[hidx]))
                 if rt.counting:
                     tot["hits"] += len(pairs)
                     tot["amt"] += float(sum(amt[ai] for ai, _ in pairs))
                     found += len(pairs)
                     engine += dc
                     lost += n_lost
+        if tap is not None:
+            tap.close(t)
         if rt.counting:
             tot["pop_steps"] += int(len(idx))
         done = i + 1
@@ -820,6 +829,8 @@ def measure(world, burn: int | None = None, seg: int = 5000, n_seg: int = 6, eve
                 b = blocks[-1]
                 print(f"토막 {len(blocks)}/{n_seg}: 스텝 {world.step_no} · 일화 {b['ep']['n']} · 세 개체 일화 {len(b['tri'])}"
                       f" · {time.time() - t0:.0f}s", file=log, flush=True)
+    if tap is not None:
+        tap.edge(int(world.step_no), s.ids[np.flatnonzero(s.alive)])
     return {"start_step": start, "end_step": int(world.step_no), "burn": burn, "seg": seg, "every": every, "window": window,
             "harm": harm, "hits_found": found, "hits_engine": engine, "dead_lost": lost,
             "hit_match": (found / engine if engine else None) if harm else None,
@@ -889,6 +900,29 @@ def print_summary(res: dict, sm: dict, pooled: dict, vd: dict, out=None) -> None
           + (f" · 덧: {' / '.join(vd['notes'])}" if vd["notes"] else ""), file=out)
 
 
+def apply_sets(world, sets) -> dict:
+    """`키=값` 목록으로 세계의 설정을 덮어쓴다(배열 크기를 안 바꾸는 설정만 — World.set_config). 덮어쓴 값을 돌려준다."""
+    from kkumteul.config import Config
+
+    d, over = world.cfg.to_dict(), {}
+    for kv in sets or ():
+        key, eq, val = kv.partition("=")
+        if not eq or key not in d:
+            raise ValueError(f"모르는 설정이거나 `키=값` 꼴이 아니다: {kv}")
+        old = d[key]
+        if isinstance(old, bool):
+            if val.lower() not in ("true", "false", "1", "0"):
+                raise ValueError(f"{key}는 true · false로 준다: {val}")
+            over[key] = val.lower() in ("true", "1")
+        elif isinstance(old, (int, float, str)):
+            over[key] = type(old)(val)
+        else:
+            raise ValueError(f"{key}는 이 인자로 못 바꾼다({type(old).__name__})")
+    if over:
+        world.set_config(Config.from_dict({**d, **over}))
+    return over
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("ckpt", type=Path)
@@ -897,22 +931,36 @@ def main(argv=None) -> int:
     ap.add_argument("--segs", type=int, default=6)
     ap.add_argument("--every", type=int, default=10)
     ap.add_argument("--json", type=Path)
+    ap.add_argument("--set", action="append", default=[], metavar="키=값", help="저장된 설정을 덮어쓴다(여러 번)")
+    ap.add_argument("--who", type=Path, help="개체별 공격성 진단(aggressor)의 json — 곁 받개를 단다")
     a = ap.parse_args(argv)
     from kkumteul import checkpoint as ckpt
 
     world, _ = ckpt.load(a.ckpt)                          # 저장된 설정 · 씨앗 그대로
-    res = measure(world, a.burn, a.seg, a.segs, a.every, log=sys.stderr)
+    over = apply_sets(world, a.set)                       # --set이 없으면 아무것도 안 건드린다
+    tap = None
+    if a.who:
+        import aggressor as ag
+        tap = ag.Who(seg=a.seg, imp_len=int(getattr(world.cfg, "norm_impulse_len", 1)))
+    res = measure(world, a.burn, a.seg, a.segs, a.every, log=sys.stderr, tap=tap)
     sm = build_summary(res["segments"])
     pooled = pooled_perm(res["blocks"])
     vd = verdict(sm, pooled, a.segs, res["hit_match"] if res["harm"] else None)
     if res["harm"] and res["hit_match"] is None:
         vd["main"] = "셈 없음"                            # 공격은 켜졌는데 세는 창에 맞힘이 0
     out = {"ckpt": a.ckpt.name, "args": {k_: (str(v) if isinstance(v, Path) else v) for k_, v in vars(a).items()},
-           **res, "summary": sm, "pooled": pooled, "verdict": vd}
+           "set": over, **res, "summary": sm, "pooled": pooled, "verdict": vd}
     if a.json:
         a.json.parent.mkdir(parents=True, exist_ok=True)
         a.json.write_text(json.dumps(out, indent=1, ensure_ascii=False, default=float))
     print_summary(res, sm, pooled, vd)
+    if tap is not None:
+        wd = {"ckpt": a.ckpt.name, "set": over, "start_step": res["start_step"], "end_step": res["end_step"],
+              "burn": res["burn"], "hits_found": res["hits_found"], "hit_match": res["hit_match"], **ag.summarize(tap)}
+        a.who.parent.mkdir(parents=True, exist_ok=True)
+        a.who.write_text(json.dumps(wd, indent=1, ensure_ascii=False, default=float))
+        tap.dump(a.who.with_suffix(".npz"))
+        ag.print_who(wd, a.ckpt.name)
     return 0
 
 
