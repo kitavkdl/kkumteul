@@ -250,6 +250,47 @@ def summarize(who: Who, lags=LAGS) -> dict:
             "words": words(sm, n_seg)}
 
 
+# ---------------------------------------------------------------- 합친 창(횟수 자료의 바닥을 보는 서술 — 낱말 아님)
+def merged_r(table: np.ndarray, per: int, width: int = 2, gap: int = 3) -> dict:
+    """남긴 표(칸 · 개체 번호 · 값 셋)로 이웃한 칸 width개를 합친 창 둘의 r을 다시 센다.
+
+    앞 창 = 칸 b ~ b + width − 1, 뒤 창 = 그 뒤로 칸 gap개를 비운 다음 width개. 창 둘의 칸을 다 산 개체만, 토막(칸 per개) 안에서만.
+    width 1 · gap 3은 summarize의 r(4)와 같은 셈이다(칸 b와 b + 4 — 사이 칸 셋). 칸당 평균 횟수가 작아 r이 바닥에 붙는지 본다."""
+    cells = {}
+    for k in np.unique(table[:, 0]).tolist():
+        rows = table[table[:, 0] == k]
+        o = np.argsort(rows[:, 1])
+        cells[int(k)] = (rows[o, 1], rows[o, 2:].astype(np.float64))
+    n_seg = (max(cells) + 1) // per if cells else 0
+    span = 2 * width + gap
+    segs = []
+    for sg in range(n_seg):
+        lo = sg * per
+        xs, ys, n = [], [], 0
+        for b in range(lo, lo + per - span + 1):
+            need = [*range(b, b + width), *range(b + width + gap, b + span)]
+            if any(k not in cells for k in need):
+                continue
+            ids = cells[need[0]][0]
+            for k in need[1:]:
+                ids = np.intersect1d(ids, cells[k][0], assume_unique=True)
+            if not len(ids):
+                continue
+            tot = [sum(cells[k][1][np.searchsorted(cells[k][0], ids)] for k in part) for part in (need[:width], need[width:])]
+            xs.append(tot[0])
+            ys.append(tot[1])
+            n += len(ids)
+        x, y = (np.concatenate(v) if v else np.zeros((0, len(KINDS))) for v in (xs, ys))
+        segs.append({"n": n, "level": {kd: (float(x[:, j].mean()) if n else None) for j, kd in enumerate(KINDS)},
+                     "r": {kd: _pearson(x[:, j], y[:, j]) for j, kd in enumerate(KINDS)},
+                     "rs": {kd: (_pearson(_rank(x[:, j]), _rank(y[:, j])) if n >= 3 else None) for j, kd in enumerate(KINDS)}})
+    sm = {"n": ps.msd([s["n"] for s in segs])}
+    for kd in KINDS:
+        sm[kd] = {"r": rt_.with_t(ps.msd([s["r"][kd] for s in segs], True)), "rs": rt_.with_t(ps.msd([s["rs"][kd] for s in segs], True)),
+                  "level": ps.msd([s["level"][kd] for s in segs])}
+    return {"width": width, "gap": gap, "n_seg": n_seg, "segments": segs, "summary": sm}
+
+
 # ---------------------------------------------------------------- 낱말
 def _stands(v: dict, n_seg: int) -> bool:
     return v.get("n", 0) >= n_seg and bool(v.get("split")) and v["mean"] >= R_MIN
@@ -342,7 +383,26 @@ def main(argv=None) -> int:
     rd.add_argument("a", type=Path, help="주 세계")
     rd.add_argument("b", type=Path, help="되풀이 세계")
     rd.add_argument("--json", type=Path)
+    mg = sub.add_parser("merged", help="남긴 npz로 칸을 합친 창의 r을 낸다(서술 — 낱말 아님)")
+    mg.add_argument("npz", type=Path, nargs="+")
+    mg.add_argument("--json", type=Path)
     a = ap.parse_args(argv)
+    if a.cmd == "merged":
+        res = {}
+        for p in a.npz:
+            with np.load(p) as z:
+                tab, per = z["table"], int(z["seg"]) // int(z["bin"])
+            res[p.name] = {}
+            # 폭 1 · 사이 3 = json의 r(4)(도구 확인) / 폭 2 · 사이 3 = 빈 시간을 맞춘 꼴(읽는 값) / 폭 2 · 사이 2 = 시작 간격을 맞춘 꼴
+            for name, (w, g) in {"w1g3": (1, 3), "w2g3": (2, 3), "w2g2": (2, 2)}.items():
+                d = merged_r(tab, per, w, g)
+                res[p.name][name] = d
+                print(f"{p.name} 폭 {w} · 사이 {g}칸: 센 개체-창 {_f(d['summary']['n'], 0)} · " + " · ".join(
+                    f"{kd} r {_f(d['summary'][kd]['r'])} 스피어만 {_f(d['summary'][kd]['rs'])} 창 평균 횟수 {_g(d['summary'][kd]['level'])}"
+                    for kd in KINDS))
+        if a.json:
+            a.json.write_text(json.dumps(res, indent=1, ensure_ascii=False, default=float))
+        return 0
     da, db = (json.loads(p.read_text()) for p in (a.a, a.b))
     print_who(da, f"주 세계({a.a.name})")
     print_who(db, f"되풀이 세계({a.b.name})")

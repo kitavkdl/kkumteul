@@ -238,3 +238,47 @@ def test_set_and_who_arguments_end_to_end(tmp_path, capsys):
     capsys.readouterr()
     assert ag.main(["read", str(tmp_path / "who.json"), str(tmp_path / "who.json"), "--json", str(tmp_path / "v.json")]) == 0
     assert "두 세계: 같은 낱말" in capsys.readouterr().out and json.loads((tmp_path / "v.json").read_text())["both"]["same"]
+
+
+def _counts(n_bins, ids, draw):
+    """합성 표: 칸마다 draw(k)가 낸 H, H_충동 · A는 0."""
+    zero = np.zeros(len(ids), dtype=np.int64)
+    return np.concatenate([np.stack([np.full(len(ids), k), ids, draw(k), zero, zero], axis=1) for k in range(n_bins)])
+
+
+def test_merged_windows_reproduce_r4_and_lift_the_floor_of_sparse_counts(tmp_path, capsys):
+    # ㉠ 폭 1 · 사이 3은 summarize의 r(4)와 같은 셈이다(죽고 태어나는 개체가 섞여도)
+    rng = np.random.default_rng(11)
+    rate = rng.gamma(1.0, 0.03, 60)                       # 개체마다 고정된 성향(스텝당 칠 확률)
+
+    def alive(t):                                         # 60번은 중간에 죽고 61번이 태어난다
+        return list(range(1, 60)) + ([60] if t < T0 + 730 else [61])
+
+    hits = {t: [(i, False) for i in alive(t) if i <= 60 and rng.random() < rate[i - 1]] for t in range(T0, T0 + 2000)}
+    who = _drive(ag.Who(bin_=50, seg=1000, horizon=5), 2000, alive, lambda t: hits[t])
+    d = ag.summarize(who)
+    who.dump(tmp_path / "w.npz")
+    with np.load(tmp_path / "w.npz") as z:
+        tab, per = z["table"], int(z["seg"]) // int(z["bin"])
+    m1 = ag.merged_r(tab, per, 1, 3)
+    assert per == 20 and m1["n_seg"] == 2
+    for sg in range(2):
+        assert m1["segments"][sg]["r"]["H"] == pytest.approx(d["segments"][sg]["r"]["H"]["4"]["r"])
+        assert m1["segments"][sg]["n"] == d["segments"][sg]["n"]["4"]["n"]
+    # ㉡ 드문 횟수(칸당 평균 0.2 안팎): 성향이 고정돼 있어도 좁은 칸의 r은 낮고, 칸을 합치면 오른다
+    ids = np.arange(1, 801)
+    lam = np.random.default_rng(5).gamma(2.0, 0.1, len(ids))
+    sparse = _counts(40, ids, lambda k: np.random.default_rng(100 + k).poisson(lam))
+    n1, n2 = ag.merged_r(sparse, 20, 1, 3), ag.merged_r(sparse, 20, 2, 3)
+    r1, r2 = n1["summary"]["H"]["r"]["mean"], n2["summary"]["H"]["r"]["mean"]
+    assert 0.02 < r1 < 0.2 and r2 > 1.3 * r1
+    assert n2["summary"]["H"]["level"]["mean"] == pytest.approx(2 * n1["summary"]["H"]["level"]["mean"], rel=0.05)
+    assert n2["segments"][0]["n"] == 800 * 14 and n1["segments"][0]["n"] == 800 * 16     # 토막 스무 칸에 창 짝 열넷 · 열여섯
+    assert n2["segments"][0]["r"]["Hi"] is None                                          # 값이 다 같으면 r이 없다
+    # ㉢ 칸마다 새로 뽑으면 합쳐도 0 근처
+    redraw = _counts(40, ids, lambda k: np.random.default_rng(200 + k).poisson(0.2, len(ids)))
+    assert abs(ag.merged_r(redraw, 20, 2, 3)["summary"]["H"]["r"]["mean"]) < 0.05
+    # ㉣ 명령 줄
+    assert ag.main(["merged", str(tmp_path / "w.npz"), "--json", str(tmp_path / "m.json")]) == 0
+    out = json.loads((tmp_path / "m.json").read_text())["w.npz"]
+    assert set(out) == {"w1g3", "w2g3", "w2g2"} and "폭 2 · 사이 3칸" in capsys.readouterr().out
