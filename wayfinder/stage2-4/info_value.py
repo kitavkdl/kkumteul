@@ -331,6 +331,15 @@ def contrasts(r: dict) -> dict:
     return c
 
 
+def mean_skip_none(rows: list):
+    """판마다의 값(숫자 또는 무리별 목록)을 칸마다 평균한다. None인 칸은 그 판만 빼고, 모든 판이 None이면 None."""
+    a = np.array([[np.nan if x is None else x for x in np.atleast_1d(np.asarray(r, dtype=object))] for r in rows], dtype=float)
+    ok = ~np.isnan(a)
+    m = np.where(ok.any(axis=0), np.where(ok, a, 0.0).sum(axis=0) / np.maximum(ok.sum(axis=0), 1), np.nan)
+    out = [None if np.isnan(x) else float(x) for x in m]
+    return out if np.ndim(rows[0]) else out[0]
+
+
 def summarize(reps: list[dict], gain: float = 0.02) -> dict:
     """판 간 평균 ± sd(표본). split: |평균| > 2 sd(부호 무관). up: split이고 양(P09 관문은 intake_rate_g2_vs3의 up).
     pass: 손 안 댄 쪽·가기만 하는 쪽 대비 섭취(intake_rate*_vs0·_vs4)에만 — 평균 ≥ gain이고 split(P38 관문)."""
@@ -350,8 +359,8 @@ def summarize(reps: list[dict], gain: float = 0.02) -> dict:
     for name in ("armed_frac", "fired_frac", "thrust_when_armed", "turn_abs_when_armed", "turn_abs_fired", "meal_rate",
                  "intake_rate", "intake_rate_f", "founder_surv", "birth_rate", "death_rate", "pop1",
                  "food_alive_mean", "meal_size", "meal_gap_n", "meal_gap_mean", "meal_gap_cv"):
-        if all(name in r for r in reps) and all(x is not None for r in reps for x in np.atleast_1d(r[name])):
-            out[name] = np.mean([r[name] for r in reps], axis=0).tolist()
+        if all(name in r for r in reps):
+            out[name] = mean_skip_none([r[name] for r in reps])
     return out
 
 

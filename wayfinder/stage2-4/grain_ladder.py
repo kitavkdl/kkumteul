@@ -23,6 +23,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import info_value as iv  # noqa: E402
 import retaliation as rt_  # noqa: E402
 
 KEY = "intake_rate_f_g2_vs4"
@@ -71,9 +72,13 @@ def rung(d: dict, cfg: dict | None = None) -> dict:
     for name in ("meal_gap_cv", "meal_gap_mean", "meal_size", "armed_frac", "fired_frac", "pop1", "food_alive_mean"):
         if name in sm:
             out[name] = sm[name]
+        elif d.get("reps") and all(name in r for r in d["reps"]):
+            # 요약에 없으면(옛 요약은 한 무리라도 간격이 모자라면 눈금을 통째로 뺐다) 판별 값에서 빈 칸만 빼고 평균한다
+            out[name] = iv.mean_skip_none([r[name] for r in d["reps"]])
     if out.get("meal_gap_cv") and out.get("meal_gap_mean"):
         # 정해진 T스텝 동안 먹은 끼니 수의 CV(갱신 과정 어림): 간격 CV × √(간격 평균 ÷ T). 눈금 사이의 비는 T와 무관하다
-        out["cv_T"] = [c * (m / T_WINDOW) ** 0.5 for c, m in zip(out["meal_gap_cv"], out["meal_gap_mean"])]
+        out["cv_T"] = [None if c is None or m is None else c * (m / T_WINDOW) ** 0.5
+                       for c, m in zip(out["meal_gap_cv"], out["meal_gap_mean"])]
     inflow = cfg.get("food_inflow")
     if inflow and "food_alive_mean" in sm:
         out["food_life"] = float(sm["food_alive_mean"]) / (float(inflow) / g)
@@ -111,7 +116,7 @@ def _pm(v: dict | None) -> str:
 
 
 def _l(v, nd: int = 3) -> str:
-    return "없음" if v is None else "[" + " · ".join(f"{x:.{nd}f}" for x in v) + "]"
+    return "없음" if v is None else "[" + " · ".join("—" if x is None else f"{x:.{nd}f}" for x in v) + "]"
 
 
 def print_judge(v: dict, out=None) -> None:
@@ -121,7 +126,7 @@ def print_judge(v: dict, out=None) -> None:
         print(f"굵기 {r['grain']:g}× — 주 값(먹이 아는 쪽 대 가기만 하는 쪽 · 처음 개체 섭취) {_pm(r['main'])} → "
               f"{'선다' if r['stands'] else '안 선다'}(고친 잣대 꼴: {'선다' if r['stands_t'] else '안 선다'})", file=out)
         cv, gm, ms = r.get("meal_gap_cv"), r.get("meal_gap_mean"), r.get("meal_size")
-        if cv:
+        if cv and cv[0] is not None and gm and gm[0] is not None:
             print(f"  눈금: 손 안 댄 쪽 {T_WINDOW:.0f}스텝 동안 먹은 양의 CV(어림) {r['cv_T'][0]:.3f} · 끼니 간격 CV {cv[0]:.3f} · "
                   f"평균 {gm[0]:.1f}스텝 · 끼니 크기 {ms[0]:.3f}"
                   + (f" · 평균 알 수 {r['food_alive_mean']:.0f} · 알 수명 {r['food_life']:.1f}스텝" if "food_life" in r else ""),

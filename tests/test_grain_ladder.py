@@ -73,6 +73,25 @@ def test_rungs_are_sorted_and_carry_the_scale_values():
     json.dumps(v, default=float)
 
 
+def test_scale_survives_a_group_with_too_few_meal_gaps():
+    # 한 판의 한 무리(머릿수가 무너진 헛 아는 쪽)에 간격이 없어도 손 안 댄 쪽의 눈금은 남는다
+    d = _json(4, UP)
+    d["reps"][2]["meal_gap_cv"][3] = None
+    d["reps"][2]["meal_gap_mean"][3] = None
+    d["summary"] = iv.summarize(d["reps"])
+    assert d["summary"]["meal_gap_cv"][0] == pytest.approx(1.4) and d["summary"]["meal_gap_cv"][3] == pytest.approx(1.4)
+    for k in ("meal_gap_cv", "meal_gap_mean"):          # 옛 요약(눈금을 통째로 뺀 꼴)이어도 판별 값에서 되살린다
+        d["summary"].pop(k)
+    r = gl.rung(d, CFG)
+    assert r["meal_gap_cv"][0] == pytest.approx(1.4) and r["cv_T"][0] == pytest.approx(1.4 * math.sqrt(0.12))
+    for rep in d["reps"]:
+        rep["meal_gap_cv"][3] = None
+    assert gl.rung(d, CFG)["cv_T"][3] is None and iv.mean_skip_none([3.0, None, 5.0]) == 4.0
+    out = io.StringIO()
+    gl.print_judge(gl.judge([_json(1, FLAT), d], cfgs=[CFG] * 2), out=out)
+    assert "먹은 양의 CV" in out.getvalue()
+
+
 def test_read_refuses_a_second_reading(tmp_path, capsys):
     files = []
     for g, vals in ((1, FLAT), (2, FLAT), (4, FLAT)):
