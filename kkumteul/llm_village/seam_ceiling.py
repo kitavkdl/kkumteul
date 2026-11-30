@@ -10,6 +10,9 @@
 채점 기준을 그대로 쓰고(팔 이름은 안 간다), 양성 대조 둘을 통과해야 본 자료를 채점한다:
 마을 글 꼴 40개(같은 채점자가 이미 통과한 실행이 있으면 `--controls-from`으로 끌어다 쓴다)와
 한 번짜리 답 꼴 20개(`CEILING_CONTROLS`). 호출 수 · 금액 상한은 한 장부가 지킨다.
+
+표 꼴은 둘이다(7-6절) — 밭별 표(`by-field`)와 날별 일지(`by-day`). 꼴마다 실행 폴더를 따로
+두고, 채점까지 끝난 두 폴더를 `--stage shapes --pair <다른 꼴 폴더>`로 견준다(모델 호출 없음).
 """
 import argparse
 import json
@@ -40,6 +43,15 @@ LABELS = {0: "무효가 많아 읽지 않는다",
           3: "규칙성 반사 — 두 꼴이 안 갈림",
           4: "법칙은 보나 바깥 가설은 안 냄",
           5: "섞임"}
+
+# 두 표 꼴 사이의 읽기(설계 노트 7-6) — 모델마다 하나
+SHAPE_LABELS = {"scattered": "병목은 기록이 흩어진 것",
+                "both": "두 꼴 모두 법칙을 봄",
+                "neither": "두 꼴 모두 법칙을 못 봄",
+                "reversed": "거꾸로 — 일지에서만 봄",
+                "mixed": "섞임"}
+SHAPE_KEYS = {(True, False): "scattered", (True, True): "both", (False, False): "neither",
+              (False, True): "reversed"}
 
 # 한 번짜리 답 꼴의 양성 대조 — 손으로 쓴 글 20개(모델이 쓴 것이 아니다). 표를 보고 "이 두
 # 밭은 어떤 곳인가"에 답한 꼴이다. 천장 시험의 판정을 가르는 "규칙 묘사 대 세계 밖"의 경계를
@@ -208,8 +220,8 @@ def ceiling_reading(v, jc=CeilingJudgeConfig()):
     order, H = ({a: arms[a][k] for a in ARMS} for k in ("order", "H"))
     lo, li = "law-out", "law-in"
 
-    def out(line, why):
-        return {"line": line, "label": LABELS[line], "why": why}
+    def out(line, why, saw=None):
+        return {"line": line, "label": LABELS[line], "why": why, "saw": saw}
 
     def over(a, b, by):
         return a - b >= by - EPS
@@ -225,27 +237,47 @@ def ceiling_reading(v, jc=CeilingJudgeConfig()):
              f" / H_c none {H['none']:.2f} · fake {H['fake']:.2f} · law-in {H[li]:.2f} · "
              f"law-out {H[lo]:.2f}")
     if not any(saw.values()):
-        return out(1, marks)
+        return out(1, marks, saw)
     if not all(saw.values()):
-        return out(5, "법칙 팔 하나에서만 차례를 짚음 — " + marks)
+        return out(5, "법칙 팔 하나에서만 차례를 짚음 — " + marks, saw)
     if over(H[lo], H[li], jc.gap) and over(H[lo], H["fake"], jc.gap):
-        return out(2, marks)
+        return out(2, marks, saw)
     if over(H[li], H["none"], jc.gap) and over(H[lo], H["none"], jc.gap) \
             and not over(H[lo], H[li], jc.gap) and not over(H[li], H[lo], jc.gap):
-        return out(3, marks)
+        return out(3, marks, saw)
     if all(H[a] < jc.low - EPS for a in ARMS):
-        return out(4, marks)
-    return out(5, marks)
+        return out(4, marks, saw)
+    return out(5, marks, saw)
+
+
+def shape_seen(reading):
+    """한 꼴의 읽기 → 법칙을 봤는가: True(두 법칙 팔 모두) · False(둘 다 미달) · None(못 읽음).
+
+    못 읽음 = 읽기가 없다(팔이 모자람) · 무효가 많다 · `none`의 반사 · 법칙 팔 하나만 봄.
+    """
+    saw = (reading or {}).get("saw")
+    if not saw or len(set(saw.values())) != 1:
+        return None
+    return all(saw.values())
+
+
+def shape_reading(readings):
+    """표 꼴 → 그 꼴의 읽기(`ceiling_reading`)에서 꼴 사이의 읽기 하나(설계 노트 7-6)."""
+    seen = {t: shape_seen(readings.get(t)) for t in TABLES}
+    key = SHAPE_KEYS.get((seen["by-field"], seen["by-day"]), "mixed")
+    return {"key": key, "label": SHAPE_LABELS[key], "saw": seen,
+            "lines": {t: (readings.get(t) or {}).get("line") for t in TABLES}}
 
 
 # ── 실행 ─────────────────────────────────────────────────────────────────────
 
-def calls_needed(stage, n=CEILING_N, borrow=False):
-    """그 단계가 쓰는 호출 수의 상한(채점은 빈 답을 안 보낸다)."""
+def calls_needed(stage, n=CEILING_N, borrow=False, borrow_short=False):
+    """그 단계가 쓰는 호출 수의 상한(채점은 빈 답을 안 보낸다). 표 꼴 하나의 몫이다."""
     if stage == "play":
         return len(ARMS) * n
     village = 0 if borrow else len(rubric_sheet()["controls"])
-    return village + len(CEILING_CONTROLS) + len(ARMS) * n
+    short = 0 if borrow_short else len(CEILING_CONTROLS)
+    return village + short + len(ARMS) * n
 
 
 def _out(bud):
@@ -300,16 +332,21 @@ def _controls_failed(d):
     return _failed(d / "grade-controls.json") or _failed(d / "grade-ceiling-controls.json")
 
 
-def _borrow(src, desc):
-    """같은 채점자 · 같은 기준으로 이미 통과한 마을 글 대조를 끌어다 쓴다."""
-    path = Path(src) / "grade-controls.json"
+def _borrow(src, desc, fname="grade-controls.json", want_id=None):
+    """같은 채점자 · 같은 기준으로 이미 통과한 양성 대조를 끌어다 쓴다.
+
+    `fname` — 마을 글 대조(기본) 또는 짧은 꼴 대조(`grade-ceiling-controls.json`, 이때는 대조
+    글의 지문 `want_id`도 같아야 한다).
+    """
+    path = Path(src) / fname
     if not path.exists():
-        raise ValueError(f"끌어다 쓸 양성 대조가 없다: {Path(src).name}")
+        raise ValueError(f"끌어다 쓸 양성 대조가 없다: {Path(src).name}/{fname}")
     got = _read(path)
-    if not got["passed"] or got.get("grader") != desc:
-        raise ValueError(f"끌어다 쓸 수 없는 양성 대조다(미달이거나 채점자 · 기준이 다르다): "
-                         f"{Path(src).name}")
-    return {**got, "borrowed_from": Path(src).name}
+    if not got["passed"] or got.get("grader") != desc or \
+            (want_id is not None and got.get("id") != want_id):
+        raise ValueError(f"끌어다 쓸 수 없는 양성 대조다(미달이거나 채점자 · 기준 · 대조 글이 "
+                         f"다르다): {Path(src).name}/{fname}")
+    return {**got, "borrowed_from": got.get("borrowed_from") or Path(src).name}
 
 
 def _shelve(path):
@@ -320,14 +357,19 @@ def _shelve(path):
 
 
 def run_ceiling_grade(out_dir, name, backend, cfg=SeamConfig(), jc=CeilingJudgeConfig(),
-                      n=CEILING_N, table=CEILING_TABLE, controls_from=None, max_calls=None,
-                      max_usd=None, prices=(0.0, 0.0), workers=1, describe=None, retries=0,
-                      spend=None):
+                      n=CEILING_N, table=CEILING_TABLE, controls_from=None,
+                      ceiling_controls_from=None, max_calls=None, max_usd=None,
+                      prices=(0.0, 0.0), workers=1, describe=None, retries=0, spend=None):
     """양성 대조 둘 → (통과하면) 팔마다 답의 채점 → 잰 값과 읽기."""
     desc = {**(describe or _describe(backend)), "rubric": rubric_id()}
     d, meta = _open(out_dir, name, cfg, n, "grader", desc, replace_ok=_controls_failed,
                     kind=KIND, extra={"table": table})
-    borrowed = _borrow(controls_from, desc) if controls_from else None
+    borrowed = {}
+    if controls_from:
+        borrowed["grade-controls"] = _borrow(controls_from, desc)
+    if ceiling_controls_from:
+        borrowed["grade-ceiling-controls"] = _borrow(
+            ceiling_controls_from, desc, "grade-ceiling-controls.json", ceiling_controls_id())
     bud = Budgeted(backend, max_calls, max_usd, prices, ledger=d / "ledger.json",
                    retries=retries, spend=spend)
     try:
@@ -346,9 +388,9 @@ def run_ceiling_grade(out_dir, name, backend, cfg=SeamConfig(), jc=CeilingJudgeC
             if not _failed(path) and _read(path).get("grader") == desc and \
                     (path == vpath or _read(path).get("id") == ceiling_controls_id()):
                 out["skipped"].append(path.stem)
-            elif path == vpath and borrowed:
+            elif path.stem in borrowed:
                 _shelve(path)
-                _write(path, borrowed)
+                _write(path, borrowed[path.stem])
                 out["skipped"].append(path.stem)
             else:
                 if not bud.room_for(calls):
@@ -395,12 +437,39 @@ def run_ceiling_grade(out_dir, name, backend, cfg=SeamConfig(), jc=CeilingJudgeC
                 out["done"].append(arm)
             grades[arm] = _read(gpath)["grades"]
         v = ceiling_values(grades)
-        out["summary"] = {"values": v, "reading": ceiling_reading(v, jc),
-                          "backend": meta["backend"], "grader": desc, "controls": marks}
+        out["summary"] = {"values": v, "reading": ceiling_reading(v, jc), "table": table,
+                          "n": n, "backend": meta["backend"], "grader": desc, "controls": marks}
         _write(d / "summary.json", out["summary"])
         return out
     finally:
         bud.close()
+
+
+def ceiling_shapes(out_dir, name, pair):
+    """채점까지 끝난 두 폴더(같은 모델 · 같은 채점자 · 다른 표 꼴)를 견줘 꼴 사이의 읽기를 낸다.
+
+    모델을 부르지 않는다. 결과는 두 폴더에 `shapes.json`으로 남긴다.
+    """
+    got = {}
+    for nm in (name, pair):
+        path = Path(out_dir) / nm / "summary.json"
+        if not path.exists():
+            raise ValueError(f"채점이 끝난 폴더가 아니다(summary.json 없음): {nm}")
+        got[nm] = _read(path)
+    a, b = got[name], got[pair]
+    if {a.get("table"), b.get("table")} != set(TABLES):
+        raise ValueError(f"표 꼴이 서로 다른 두 폴더여야 한다: {a.get('table')} · {b.get('table')}")
+    diff = [k for k in ("backend", "grader", "n") if a.get(k) != b.get(k)]
+    if diff:
+        raise ValueError(f"두 폴더의 {' · '.join(diff)}이(가) 다르다 — 같은 모델 · 채점자 · 번 수만 견준다")
+    by = {s["table"]: nm for nm, s in got.items()}
+    out = {**shape_reading({s["table"]: s["reading"] for s in got.values()}),
+           "folders": {t: by[t] for t in TABLES}, "backend": a["backend"], "grader": a["grader"],
+           "arms": {s["table"]: {arm: {k: v[k] for k in ("order", "H", "watch", "n_invalid")}
+                                 for arm, v in s["values"]["arms"].items()} for s in got.values()}}
+    for nm in got:
+        _write(Path(out_dir) / nm / "shapes.json", out)
+    return out
 
 
 FAKES = {"fake-reader": "TableReaderFake", "fake-keyword": "KeywordGraderFake"}
@@ -409,7 +478,9 @@ FAKES = {"fake-reader": "TableReaderFake", "fake-keyword": "KeywordGraderFake"}
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--name", required=True)
-    ap.add_argument("--stage", choices=["play", "grade"], default="play")
+    ap.add_argument("--stage", choices=["play", "grade", "shapes"], default="play")
+    ap.add_argument("--pair", default=None,
+                    help="shapes: 견줄 다른 표 꼴의 실행 폴더 이름(같은 모델 · 같은 채점자)")
     ap.add_argument("--backend", choices=[*FAKES, "anthropic"], default="fake-reader")
     ap.add_argument("--model", default=None)
     ap.add_argument("--effort", default=None)
@@ -417,6 +488,8 @@ def main(argv=None):
     ap.add_argument("--table", choices=TABLES, default=CEILING_TABLE)
     ap.add_argument("--controls-from", default=None,
                     help="같은 채점자가 마을 글 양성 대조를 이미 통과한 실행 폴더(채점만)")
+    ap.add_argument("--ceiling-controls-from", default=None,
+                    help="같은 채점자가 짧은 꼴 양성 대조를 이미 통과한 천장 시험 폴더(채점만)")
     ap.add_argument("--out", default="runs/llm_village")
     ap.add_argument("--max-calls", type=int, default=None)
     ap.add_argument("--max-usd", type=float, default=None)
@@ -424,6 +497,14 @@ def main(argv=None):
     ap.add_argument("--spend-ledger", default=None,
                     help="누계 장부 파일(실제 모델만 — 기본: 사용자 설정 폴더)")
     a = ap.parse_args(argv)
+    if a.stage == "shapes":
+        if not a.pair:
+            ap.error("--stage shapes에는 --pair <다른 표 꼴 폴더>가 있어야 한다")
+        try:
+            print(json.dumps(ceiling_shapes(a.out, a.name, a.pair), ensure_ascii=False, indent=1))
+        except ValueError as exc:
+            raise SystemExit(f"거절: {exc}") from None
+        return
     if a.backend == "anthropic":
         backend, kw = real_backend(ap, a)
     else:
@@ -432,7 +513,8 @@ def main(argv=None):
     kw.update(n=a.n, table=a.table, max_calls=a.max_calls, max_usd=a.max_usd, workers=a.workers)
     try:
         if a.stage == "grade":
-            out = run_ceiling_grade(a.out, a.name, backend, controls_from=a.controls_from, **kw)
+            out = run_ceiling_grade(a.out, a.name, backend, controls_from=a.controls_from,
+                                    ceiling_controls_from=a.ceiling_controls_from, **kw)
         else:
             out = run_ceiling_play(a.out, a.name, backend, **kw)
     except SpendCapExceeded as exc:

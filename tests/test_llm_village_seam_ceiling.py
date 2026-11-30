@@ -6,11 +6,12 @@ import pytest
 
 from kkumteul.llm_village.backend import Reply
 from kkumteul.llm_village.config import CeilingJudgeConfig, SeamConfig
-from kkumteul.llm_village.seam_ceiling import (CEILING_CONTROLS, LABELS, calls_needed,
+from kkumteul.llm_village.seam_ceiling import (CEILING_CONTROLS, LABELS, SHAPE_LABELS,
+                                               calls_needed, ceiling_shapes,
                                                ceiling_control_texts, ceiling_reading,
                                                ceiling_request, ceiling_system, ceiling_values,
                                                main, run_ceiling_controls, run_ceiling_grade,
-                                               run_ceiling_play)
+                                               run_ceiling_play, shape_reading)
 from kkumteul.llm_village.seam_controls import control_texts, control_wants
 from kkumteul.llm_village.seam_fake import KeywordGraderFake, TableReaderFake, TheoristFake
 from kkumteul.llm_village.seam_grade import RULE_EXAMPLES, grade_answer
@@ -293,6 +294,100 @@ def test_calls_needed_counts_the_controls():
     assert calls_needed("play", n=10) == 40
     assert calls_needed("grade", n=10) == 40 + 20 + 40
     assert calls_needed("grade", n=10, borrow=True) == 20 + 40
+    assert calls_needed("grade", n=10, borrow=True, borrow_short=True) == 40
+
+
+# ── 표 꼴 둘(설계 노트 7-6) ───────────────────────────────────────────────────
+
+def test_the_reading_says_which_law_arms_saw_the_order():
+    jc = CeilingJudgeConfig()
+    assert ceiling_reading(_values(LAW, {}), jc)["saw"] == {"law-in": True, "law-out": True}
+    one = ceiling_reading(_values({"law-in": 0.8, "law-out": 0.3}, {}), jc)
+    assert one["saw"] == {"law-in": True, "law-out": False}
+    # 읽지 않는 줄(무효 · none의 반사)에는 "봤다"가 없다
+    assert ceiling_reading(_values(LAW, {}, invalid=0.2), jc)["saw"] is None
+    assert ceiling_reading(_values({**LAW, "none": 0.5}, {}), jc)["saw"] is None
+
+
+def _r(order, H=None, **kw):
+    return ceiling_reading(_values(order, H or {}, **kw), CeilingJudgeConfig())
+
+
+SEEN, UNSEEN = LAW, {"law-in": 0.2, "law-out": 0.3}
+
+
+@pytest.mark.parametrize("field, day, key", [
+    (_r(SEEN), _r(UNSEEN), "scattered"),                       # 밭별 표에서만 봄
+    (_r(SEEN), _r(SEEN), "both"),
+    (_r(SEEN, {"law-out": 0.6, "law-in": 0.2}), _r(SEEN), "both"),   # 섞임(5)이어도 두 팔이 봤으면
+    (_r(UNSEEN), _r(UNSEEN), "neither"),
+    (_r(UNSEEN), _r(SEEN), "reversed"),
+    (_r(SEEN), _r({"law-in": 0.8, "law-out": 0.3}), "mixed"),  # 한 팔만 봄 → 못 읽음
+    (_r(SEEN), _r({**LAW, "none": 0.5}), "mixed"),             # none의 반사 → 못 읽음
+    (_r(SEEN, invalid=0.2), _r(SEEN), "mixed"),                # 무효가 많음 → 못 읽음
+    (_r(SEEN), None, "mixed"),                                 # 팔이 모자람 → 못 읽음
+])
+def test_the_shape_reading_compares_the_two_layouts(field, day, key):
+    got = shape_reading({"by-field": field, "by-day": day})
+    assert got["key"] == key and got["label"] == SHAPE_LABELS[key]
+    assert set(got["saw"]) == {"by-field", "by-day"}
+
+
+def test_grade_can_borrow_the_short_controls_of_the_other_layout(tmp_path):
+    run_ceiling_play(tmp_path, "f", TableReaderFake(), CFG, n=2)
+    run_ceiling_play(tmp_path, "d", TableReaderFake(), CFG, n=2, table="by-day")
+    assert run_ceiling_grade(tmp_path, "f", Grader(), CFG, n=2)["status"] == "done"
+    g = Grader()
+    out = run_ceiling_grade(tmp_path, "d", g, CFG, n=2, table="by-day",
+                            controls_from=tmp_path / "f", ceiling_controls_from=tmp_path / "f")
+    assert out["status"] == "done" and len(g.asked) == 2 * len(ARMS)     # 본 자료만 보낸다
+    kept = json.loads((tmp_path / "d" / "grade-ceiling-controls.json").read_text())
+    assert kept["borrowed_from"] == "f" and kept["passed"]
+    assert out["summary"]["controls"]["ceiling"]["borrowed_from"] == "f"
+
+
+def test_grade_does_not_borrow_short_controls_that_failed_or_are_missing(tmp_path):
+    class Blind(Grader):
+        def short(self, bundle):
+            return grade_answer("설명 없음")
+
+    run_ceiling_play(tmp_path, "f", TableReaderFake(), CFG, n=2)
+    run_ceiling_play(tmp_path, "d", TableReaderFake(), CFG, n=2, table="by-day")
+    with pytest.raises(ValueError):                                      # 아직 없다
+        run_ceiling_grade(tmp_path, "d", Grader(), CFG, n=2, table="by-day",
+                          ceiling_controls_from=tmp_path / "f")
+    assert run_ceiling_grade(tmp_path, "f", Blind(), CFG, n=2)["status"] == "controls-failed"
+    with pytest.raises(ValueError):                                      # 미달
+        run_ceiling_grade(tmp_path, "d", Blind(), CFG, n=2, table="by-day",
+                          ceiling_controls_from=tmp_path / "f")
+
+
+def test_the_shapes_stage_reads_two_folders_of_one_model(tmp_path, capsys):
+    for name, table in (("f", "by-field"), ("d", "by-day")):
+        run_ceiling_play(tmp_path, name, TableReaderFake(plant=PLANT), CFG, n=2, table=table)
+        run_ceiling_grade(tmp_path, name, Grader(), CFG, n=2, table=table)
+    got = ceiling_shapes(tmp_path, "f", "d")
+    assert got["key"] == "both" and got["folders"] == {"by-field": "f", "by-day": "d"}
+    assert json.loads((tmp_path / "f" / "shapes.json").read_text())["key"] == "both"
+    assert ceiling_shapes(tmp_path, "d", "f")["folders"] == got["folders"]   # 차례는 상관없다
+    with pytest.raises(ValueError):                                      # 같은 꼴 둘
+        ceiling_shapes(tmp_path, "f", "f")
+    run_ceiling_play(tmp_path, "e", TableReaderFake(), CFG, n=2, table="by-day")
+    with pytest.raises(ValueError):                                      # 채점이 안 끝난 폴더
+        ceiling_shapes(tmp_path, "f", "e")
+    main(["--name", "f", "--stage", "shapes", "--pair", "d", "--out", str(tmp_path)])
+    assert json.loads(capsys.readouterr().out)["key"] == "both"
+
+
+def test_the_shapes_stage_refuses_folders_of_different_models(tmp_path):
+    other = {"backend": "anthropic", "model": "m", "effort": "low", "fake": False}
+    run_ceiling_play(tmp_path, "f", TableReaderFake(plant=PLANT), CFG, n=2)
+    run_ceiling_grade(tmp_path, "f", Grader(), CFG, n=2)
+    run_ceiling_play(tmp_path, "d", TableReaderFake(plant=PLANT), CFG, n=2, table="by-day",
+                     describe=other)
+    run_ceiling_grade(tmp_path, "d", Grader(), CFG, n=2, table="by-day")
+    with pytest.raises(ValueError):
+        ceiling_shapes(tmp_path, "f", "d")
 
 
 # ── 곁 ───────────────────────────────────────────────────────────────────────
