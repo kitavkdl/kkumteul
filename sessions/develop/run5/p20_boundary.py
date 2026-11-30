@@ -97,6 +97,9 @@ def main(argv=None) -> int:
     c = res["control_F"]
     print(f"대조 F: 평균 {c['mean']:.3f} ± {c['sd']:.3f} · 최대 {c['max']:.3f} · 최소 {c['min']:.3f} (줄 {c['n']})", file=sys.stderr)
     for name, v in res["branches"].items():
+        if not v["window_lines"]:                      # 첫 줄부터 굳어 있는 갈래 — 낼 값이 없다
+            print(f"{name}: 창 0줄(첫 줄부터 p가 0.1 아래나 0.9 위)", file=sys.stderr)
+            continue
         sl = "—" if v["slope_log_b"] is None else f"{v['slope_log_b']:+.2f}"
         print(f"{name}: 창 {v['window_lines']}줄 · F 처음 {v['F_first']:.3f} · 최대 {v['F_max']:.3f}"
               f"(rel {v['F_max_rel']} · p {v['F_max_p']:.3f}) · 기울기 {sl} · 끝 10줄 F {v['F_tail']:+.3f}", file=sys.stderr)
