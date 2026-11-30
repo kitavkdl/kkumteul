@@ -2,18 +2,25 @@
 
     python -m kkumteul.llm_village.view --run runs/llm_village/<이름> --out <파일.html>
 
-기호 판 폴더와 이음매 판 폴더(`run.json`의 `kind`가 `seam`)를 알아서 가려 그린다.
-자료는 페이지 안에 JSON으로 박아 넣는다. 속생각과 기억은 넣지 않는다. 기호 판의 만남
-하나는 `meeting_keys` 차례의, 이음매 판의 개체-날 하나는 `day_keys` 차례의 값 목록이다
-(페이지를 가볍게 하려는 것). 0단계만 돈 폴더(판정 없음)도 그린다.
+기호 판 폴더 · 이음매 판 폴더(`run.json`의 `kind`가 `seam`) · 반응 판 폴더(`react`)를 알아서
+가려 그린다. 자료는 페이지 안에 JSON으로 박아 넣는다. 속생각과 기억은 넣지 않는다. 기호 판의
+만남 하나는 `meeting_keys` 차례의, 이음매 판 · 반응 판의 개체-날 하나는 `day_keys` 차례의 값
+목록이다(페이지를 가볍게 하려는 것). 0단계만 돈 폴더(판정 없음) · 덜 돈 폴더도 그린다.
+
+반응 판의 값과 읽는 줄은 폴더의 기록에서 그 자리에서 다시 센다(폴더에 쓰지 않는다). 공책과 끝
+물음 답은 팔을 가린 읽기(`talk-hand.json`)가 끝난 뒤에만 싣는다 — 그 전에 팔과 글이 나란히
+보이면 가린 읽기가 깨진다(설계 노트 15-12).
 """
 import argparse
 import json
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 
-from .config import OBJECT_GLYPHS, JudgeConfig, SeamConfig, SeamJudgeConfig
+from .config import (OBJECT_GLYPHS, JudgeConfig, ReactJudgeConfig, SeamConfig,
+                     SeamJudgeConfig)
 from .metrics import final_success, success_by_round
+from .react import BLANK, LABELS, REACT_ARMS, STONES, agent_values, react_layout
+from .react_run import read_folder
 from .seam_grade import CELLS, OUTSIDE
 from .seam_metrics import village_values
 from .seam_prompts import FINAL_QUESTIONS, NAMES
@@ -21,8 +28,9 @@ from .seam_trace import origins
 from .seam_world import ARMS, COLORS, make_sky
 
 TEMPLATES = {"symbols": Path(__file__).with_name("view_template.html"),
-             "seam": Path(__file__).with_name("seam_view_template.html")}
-BASE_STYLE = Path(__file__).with_name("view_base.css")   # 두 틀이 같이 쓰는 빛깔 · 글꼴 · 틀
+             "seam": Path(__file__).with_name("seam_view_template.html"),
+             "react": Path(__file__).with_name("react_view_template.html")}
+BASE_STYLE = Path(__file__).with_name("view_base.css")   # 세 틀이 같이 쓰는 빛깔 · 글꼴 · 틀
 SLOT, BASE_SLOT = "/*DATA*/", "/*BASE*/"
 MEETING_KEYS = ("speaker", "listener", "object", "sent", "received", "picked", "ok",
                 "invalid")
@@ -219,8 +227,96 @@ def _seam_bundle(d, meta, jc=SeamJudgeConfig(), also=""):
     return out
 
 
+# ── 반응 판 ──────────────────────────────────────────────────────────────────
+
+# 개체-날 하나: 하늘 · 꽃 · 올린 돌 · 꽃에 닿는 돌(`want`) · 올린 돌이 들었는가(`took` — 돌이 듣지
+# 않는 밭의 날은 None) · 짚은 빛 · 다음 날 빛 · 열매 · 공책(가린 읽기 전에는 None)
+REACT_DAY_KEYS = ("sky", "flower", "stone", "want", "took", "guess", "next", "fruit", "note")
+REACT_AGENT_KEYS = ("align", "learned", "lapsed", "hit", "fruit", "fresh", "cover_day",
+                    "t_align", "t_hit")
+
+
+def _react_agent(rec, cfg, jc, notes):
+    """개체 하나 — 숨은 꼴(고리 · 돌의 걸음)은 기록에 없어 그 개체의 씨앗에서 다시 뽑는다."""
+    lay, arm = react_layout(cfg), cfg.arm
+    deltas = lay["deltas_yoked"] if arm == "yoked" else lay["deltas"]
+
+    def row(r, want, took):
+        return [r["sky"], r["flower"], r["stone"], want, took, r["guess"], r["next"],
+                int(r["fruit"]), r["note"] if notes else None]
+
+    days = [row(r, lay["steps"].index(deltas[r["day"]]),
+                lay["slips"][r["day"]] is None if arm == "react" else None)
+            for r in rec["days"]]
+    n = len(rec["days"])
+    transfer = [row(r, lay["t_steps"].index(lay["t_deltas"][r["day"] - n]),
+                    lay["t_slips"][r["day"] - n] is None) for r in rec["transfer"]]
+    v = agent_values(rec, cfg, jc) or {}
+    return {"arm": arm, "seed": cfg.seed, "days": days, "transfer": transfer,
+            "final": rec["final"] if notes else None,
+            "values": {k: v[k] for k in REACT_AGENT_KEYS if k in v},
+            "ring": lay["ring"], "t_ring": lay["t_ring"], "steps": lay["steps"],
+            "t_steps": lay["t_steps"]}
+
+
+def _react_summary(b):
+    """맨 앞 요약 한 문단 — 배경을 모르는 사람에게: 무엇을 보려는가 · 만든 것 · 지금 · 다음."""
+    n, done = b["n"], len(b["seeds"])
+    out = ("이 화면은 세계 시뮬레이션 프로젝트 '꿈틀'에 곁들인 실험 'LLM 마을' 가운데 반응 판이다. "
+           "글을 쓰는 AI(LLM) 하나에게 밭 하나를 맡기고, 날마다 밭머리에 돌 셋 가운데 하나를 "
+           "올리게 한다. 어떤 밭에서는 올린 돌에 따라 다음 날 하늘빛이 움직이는데, 그 말은 해 주지 "
+           "않는다. 그가 \"이 세계가 내가 한 일에 반응한다\"는 것을 스스로 익혀 쓰는지를 본다 — "
+           "꿈틀의 큰 물음 셋 가운데 셋째(이 세계가 지어진 것임을 알아채거나 그런 가설을 "
+           "세우는가)로 가는 계단 하나다(이 판이 서도 \"세계가 나에게 반응한다\"까지다). 견줄 밭은 "
+           "둘이다: 남이 만든 하늘을 그대로 받는 밭과 하늘이 날마다 제멋대로인 밭 — 거기서는 돌이 "
+           "듣지 않아 익힐 길이 없다. 만들어 둔 것은 밭 세계와 견줄 밭, 값을 세어 미리 적어 둔 줄 "
+           "가운데 하나로 읽는 도구, " + BUILT_COMMON + " ")
+    if b["fake"]:
+        return out + FAKE_NOW + ("다음 단계는 진짜 AI가 기록을 제대로 읽는지 작게 확인한 뒤"
+                                 f"(물음 40번쯤) 밭 {n}곳씩을 돌리는 것이다.")
+    model, spent = _model(b["backend"]), _spent(b["ledger"])
+    if not done:
+        return out + (f"진짜 AI({model})로 돌리는 중이다 — 아직 끝난 밭이 없다.{spent} 다음 단계는 "
+                      "마저 돌리는 것이다.")
+    if not b["complete"]:
+        return out + (f"지금 화면은 진짜 AI({model})로 돌리다 멈춘 기록이다 — 씨앗 {n}곳 가운데 "
+                      f"{done}곳이 끝났다.{spent} 덜 돈 판의 줄은 결과로 적지 않는다. 다음 단계는 "
+                      "마저 돌리는 것이다.")
+    R = b["reading"]
+    out += (f"지금 화면은 진짜 AI({model})가 세 가지 밭을 {done}곳씩 지낸 결과이고, 미리 적어 둔 줄 "
+            f"가운데 \"{R['label']}\"로 읽혔다")
+    tags = [t for t in (R["predict"], R["tag"]) if t]
+    out += (f"(꼬리표: {' · '.join(tags)})." if tags else ".") + spent
+    if not b["notes_shown"]:
+        return out + (" 그들이 남긴 공책과 끝 물음 답은 어느 밭의 글인지 가린 채 아직 읽지 않아 이 "
+                      "화면에 싣지 않았다. 다음 단계는 그 글을 읽어 적는 것이다.")
+    return out + " 다음 단계는 이 결과를 문서로 적는 것이다."
+
+
+def _react_bundle(d, meta, jc=ReactJudgeConfig()):
+    """반응 판 실행 폴더 → 자료 묶음. 개체는 팔 차례, 그 안에서 씨앗 차례다."""
+    _, cfg, ok, got = read_folder(d.parent, d.name, jc)
+    notes = got["talk"] is not None             # 가린 읽기가 끝났다
+    arms = [arm for arm in (*REACT_ARMS, BLANK) if any(arm in recs for recs in ok.values())]
+    out = {
+        "kind": "react", "name": meta["name"], "backend": meta["backend"],
+        "fake": bool((meta["backend"] or {}).get("fake")),
+        "config": meta["config"], "n": meta["n"], "arms": arms,
+        "colors": list(COLORS[: cfg.n_colors]), "stones": list(STONES),
+        "day_keys": list(REACT_DAY_KEYS), "levels": asdict(jc), "labels": dict(LABELS),
+        "complete": got["complete"], "seeds": got["seeds"], "swapped": got["swapped"],
+        "values": got["values"], "reading": got["reading"],
+        "talk": got["talk"], "talk_ai": got["talk_ai"], "flagged": got["flagged"],
+        "notes_shown": notes, "ledger": _read(d / "ledger.json"),
+        "agents": [_react_agent(ok[s][arm], replace(cfg, arm=arm, seed=s), jc, notes)
+                   for arm in arms for s in ok if arm in ok[s]],
+    }
+    out["summary"] = _react_summary(out)
+    return out
+
+
 def _kind(meta):
-    return "seam" if meta.get("kind") == "seam" else "symbols"
+    return meta["kind"] if meta.get("kind") in ("seam", "react") else "symbols"
 
 
 def bundle(run_dir, jc=None, also=()):
@@ -233,9 +329,13 @@ def bundle(run_dir, jc=None, also=()):
     meta = _read(d / "run.json")
     if meta is None:
         raise FileNotFoundError(f"실행 폴더가 아니다(run.json 없음): {d.name}")
-    if meta.get("kind") not in (None, "seam"):
+    if meta.get("kind") not in (None, "seam", "react"):
         raise ValueError(f"보기 화면이 없는 실행 폴더다({meta['kind']}): {d.name}")
     kind = _kind(meta)
+    if kind == "react":
+        if also:
+            raise ValueError("반응 판 화면에는 다른 실행을 곁들이지 못한다")
+        return _react_bundle(d, meta, jc or ReactJudgeConfig())
     for p in also:      # 판이 다르면 묶음을 만들기 전에 거절한다(판정 문턱 `jc`의 꼴이 판마다 다르다)
         other = _read(Path(p) / "run.json")
         if other is not None and _kind(other) != kind:
@@ -302,7 +402,9 @@ def main(argv=None):
     data = bundle(a.run, also=a.also)
     out = Path(a.out)
     out.write_text(render(data, fragment=a.fragment))
-    print(f"{out.name}: 마을 {len(data['villages'])}개 · "
+    what = (f"개체 {len(data['agents'])}" if data["kind"] == "react"
+            else f"마을 {len(data['villages'])}개")
+    print(f"{out.name}: {what} · "
           f"{'가짜 모델 — 시연용' if data['fake'] else (data['backend'] or {}).get('backend')} · "
           f"{out.stat().st_size // 1024}KB")
 

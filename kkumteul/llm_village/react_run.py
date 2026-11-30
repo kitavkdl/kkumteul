@@ -254,10 +254,10 @@ def _talk(d):
     return talk, ai
 
 
-def react_read(out_dir, name, jc=ReactJudgeConfig()):
-    """폴더의 기록에서 값과 읽는 줄을 낸다(모델 호출 없음) — `react-reading.json`에 남긴다.
+def read_folder(out_dir, name, jc=ReactJudgeConfig()):
+    """폴더의 기록에서 값과 읽는 줄을 센다(모델 호출 없음 · 폴더에 쓰지 않는다 — 보기 화면도 쓴다).
 
-    덜 돈 폴더도 읽지만 `complete`가 거짓이다 — 그 줄은 결과로 적지 않는다.
+    → (폴더, 설정, 선 씨앗 → {팔: 기록}, 읽은 것). 덜 돈 폴더도 읽지만 `complete`가 거짓이다.
     """
     d, meta, cfg, got = _played(out_dir, name)
     ok = {s: recs for s, (kind, recs, _) in got.items() if kind == "ok"}
@@ -282,6 +282,15 @@ def react_read(out_dir, name, jc=ReactJudgeConfig()):
            "tokens_per_call": {k: use[f"{k}_tokens"] / use["calls"] if use["calls"] else 0.0
                                for k in ("in", "out")},
            "reading": react_reading(v, jc, talk)}
+    return d, cfg, ok, out
+
+
+def react_read(out_dir, name, jc=ReactJudgeConfig()):
+    """폴더의 기록에서 값과 읽는 줄을 낸다(모델 호출 없음) — `react-reading.json`에 남긴다.
+
+    덜 돈 폴더도 읽지만 `complete`가 거짓이다 — 그 줄은 결과로 적지 않는다.
+    """
+    d, _, _, out = read_folder(out_dir, name, jc)
     _write(d / "react-reading.json", out)
     return out
 

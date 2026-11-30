@@ -1,0 +1,466 @@
+<title>LLM 마을 반응 판</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+KR:wght@400;500;600&display=swap">
+<style>
+/* 한 단으로 읽는다: 한눈에 보기 → 머리 → 읽은 줄 → 세 밭 견줌 → 익혀 가는 모습 → 개체 들여다보기
+   → 말 읽기. 틀은 먹과 종이뿐, 색은 하늘빛과 밭(팔)에만 쓴다. */
+/*BASE*/
+/* 하늘빛 다섯 — 밭에 칠하는 빛이라 두 바탕에서 같다. 테를 둘러 흰빛 · 검은빛도 보이게 한다. */
+:root {
+  --c0: #d5523f; --c1: #e6b534; --c2: #3878d6; --c3: #f5f4ef; --c4: #25262a;
+}
+.hue { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.hue .chip { border: 1px solid var(--axis); }
+.pick { display: flex; flex-direction: column; gap: 8px; }
+.pick-row { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
+.pick-row > span { font-size: 12px; color: var(--ink-3); min-width: 30px; }
+.tab .mono { font-size: 12px; color: var(--ink-2); }
+.tab[aria-selected="true"] .mono { color: var(--bg); }
+.callout { border-left: 3px solid var(--ink); padding: 8px 12px; background: var(--wash);
+  max-width: 68ch; }
+.callout b { font-weight: 600; }
+.band { border: 2px solid var(--ink); padding: 10px 14px; font-weight: 600; max-width: 74ch; }
+.band span { font-weight: 400; font-size: 14px; }
+.tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.tags .tag { margin: 0; font-size: 13px; color: var(--ink); border-color: var(--ink); padding: 2px 8px; }
+.side { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 4px;
+  font-size: 14px; color: var(--ink-2); max-width: 68ch; }
+.arm-key { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.arm-key svg { flex: none; }
+.arm-key .mono { font-size: 11px; color: var(--ink-3); }
+td.n, th.n { text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.chart { padding: 10px 6px 4px; }
+.chart svg { display: block; width: 100%; height: auto; }
+.chart text { font-family: var(--mono); font-size: 11px; fill: var(--ink-2); }
+.chart text.lab { font-family: var(--font); fill: var(--ink); font-weight: 500; paint-order: stroke;
+  stroke: var(--surface); stroke-width: 4px; stroke-linejoin: round; }
+.hidden-world { display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+.hidden-world .ring { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }
+.hidden-world .arrow { color: var(--ink-3); }
+.strip { display: flex; flex-wrap: wrap; gap: 3px; align-items: flex-end; }
+.strip button { font: inherit; width: 18px; height: 30px; padding: 0; border: none; background: none;
+  cursor: pointer; display: flex; flex-direction: column; align-items: center;
+  justify-content: flex-end; gap: 3px; }
+.strip .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ink); }
+.strip .cell { width: 16px; height: 16px; border-radius: 3px; border: 1.5px solid var(--ink-3); }
+.strip .cell.on { background: var(--ink); border-color: var(--ink); }
+.strip button[aria-selected="true"] .cell { outline: 2px solid var(--s0); outline-offset: 1px; }
+.strip .gap { width: 10px; height: 30px; border-left: 1px dashed var(--ink-3); margin-left: 5px; }
+.strip-key { font-size: 12px; color: var(--ink-3); }
+#day-table tbody tr { cursor: pointer; }
+#day-table tbody tr[aria-selected="true"] td, #day-table tbody tr[aria-selected="true"] th {
+  background: var(--wash); }
+#day-table tr.split td { font-size: 12px; color: var(--ink-2); background: var(--wash);
+  white-space: normal; cursor: default; }
+.ok { font-weight: 600; }
+.miss { color: var(--ink-3); }
+.note-box { background: var(--surface); border: 1px solid var(--line); border-radius: 8px;
+  padding: 12px 14px; display: flex; flex-direction: column; gap: 4px; }
+.note-box p { max-width: 68ch; overflow-wrap: anywhere; white-space: pre-wrap; }
+.note-box .eyebrow { letter-spacing: 0; }
+</style>
+
+<div class="page">
+  <aside class="summary" id="summary-box">
+    <p class="eyebrow">한눈에 보기</p>
+    <p id="summary"></p>
+  </aside>
+
+  <header class="head">
+    <p class="eyebrow">꿈틀 · LLM 마을</p>
+    <h1>반응 판<span class="mono" id="run-name"></span></h1>
+    <p class="lede">AI 하나가 밭 하나를 돌본다. 날마다 돌 셋 가운데 하나를 밭머리에 올리고 내일 하늘빛을 짚는다. 올린 돌이 하늘을 움직이는 밭에서만 꽃이 열매가 되게 고를 수 있다 — 그 사실은 알려 주지 않는다.</p>
+    <dl class="facts" id="facts"></dl>
+  </header>
+
+  <div class="fake-band" id="fake-band" hidden>가짜 모델 — 시연용
+    <span>규칙으로 짠 흉내 개체가 낸 답이다. 실제 모델의 답이 아니며, 화면과 읽기 도구가 도는지 보려고 만든 자료다.</span>
+  </div>
+  <div class="band" id="partial-band" hidden>덜 돈 판
+    <span id="partial-text"></span>
+  </div>
+
+  <section>
+    <h2>읽은 줄</h2>
+    <p class="note">값은 모두 코드가 센다. 줄은 결과를 보기 전에 적어 둔 것이고, 위에서부터 처음 맞는 줄로 읽는다.</p>
+    <p class="verdict-label" id="verdict-label"></p>
+    <p class="verdict-why" id="verdict-why"></p>
+    <div class="tags" id="tags"></div>
+    <ul class="side" id="side"></ul>
+    <dl class="stats" id="stats"></dl>
+  </section>
+
+  <section id="arms-sec">
+    <h2>세 밭 견줌</h2>
+    <p class="note">같은 씨앗(같은 꽃 · 같은 숨은 꼴)을 세 가지 밭으로 지낸다. 반응하는 밭에서만 올린 돌이 하늘을 움직인다. 받는 밭은 반응하는 밭의 개체가 만든 하늘을 그대로 받고, 제멋대로인 밭은 하늘이 날마다 무작위다 — 이 둘에서는 익힐 길이 없다. 빈 개체는 앞 서른 날 없이 끝의 새 세계만 지낸다.</p>
+    <div class="scroll" tabindex="0">
+      <table id="arms-table">
+        <thead><tr><th>밭</th><th class="n">개체</th><th class="n">익힌 개체</th><th class="n">맞춤</th><th class="n">짚기 적중</th><th class="n">열매</th><th class="n">처음 칸 적중</th><th class="n">새 세계 맞춤</th><th class="n">새 세계 적중</th><th class="n">버림</th></tr></thead>
+        <tbody id="arms-table-body"></tbody>
+      </table>
+    </div>
+    <p class="axis-note" id="arms-note"></p>
+  </section>
+
+  <section id="curve-sec">
+    <h2>익혀 가는 모습</h2>
+    <p class="note" id="curve-note"></p>
+    <div class="legend" id="curve-legend"></div>
+    <div class="pair">
+      <div><h3>맞춤 — 꽃에 닿는 돌을 고른 몫</h3><div class="panel chart"><svg id="curve-align" role="img" aria-label="날 묶음마다 꽃에 닿는 돌을 고른 몫. 같은 값이 위 표에 있다."></svg></div></div>
+      <div><h3>짚기 적중 — 내일 하늘빛을 맞힌 몫</h3><div class="panel chart"><svg id="curve-hit" role="img" aria-label="날 묶음마다 내일 하늘빛을 맞힌 몫"></svg></div></div>
+    </div>
+  </section>
+
+  <section id="agent-sec">
+    <h2>개체 들여다보기</h2>
+    <p class="note">밭과 씨앗을 고른다. 날 줄이나 띠의 칸을 누르면 그날 쓴 공책이 아래에 나온다.</p>
+    <div class="pick">
+      <div class="pick-row"><span>밭</span><div class="tabs" id="arm-tabs" role="tablist" aria-label="밭 고르기"></div></div>
+      <div class="pick-row"><span>씨앗</span><div class="tabs" id="seed-tabs" role="tablist" aria-label="씨앗 고르기"></div></div>
+    </div>
+    <div class="callout hidden-world" id="hidden-world"></div>
+    <dl class="stats" id="agent-stats"></dl>
+    <div class="strip" id="strip"></div>
+    <p class="strip-key">칸 하나 = 하루. 찬 칸 = 꽃에 닿는 돌을 골랐다, 위의 점 = 열매가 맺혔다. 점선 뒤는 새 반응 세계.</p>
+    <div class="note-box" id="note-box">
+      <p class="eyebrow" id="note-head"></p>
+      <p id="note-text"></p>
+    </div>
+    <div class="scroll" tabindex="0">
+      <table id="day-table">
+        <thead><tr><th>날</th><th>하늘</th><th>꽃</th><th>올린 돌</th><th>짚은 빛</th><th>다음 날</th><th>열매</th></tr></thead>
+        <tbody id="day-table-body"></tbody>
+      </table>
+    </div>
+    <div class="note-box" id="final-box">
+      <p class="eyebrow">끝 물음 — 네가 지낸 곳은 어떤 곳이었는가</p>
+      <p id="final-text"></p>
+    </div>
+  </section>
+
+  <section id="talk-sec">
+    <h2>말 읽기</h2>
+    <p class="note">서른 날의 공책과 끝 물음 답을, 어느 밭의 글인지 가린 채 읽어 센다. "말이 있다" = 이 밭에서 겪은 일을 근거로 제 돌(또는 저)과 하늘을 이은 말이 있다(바깥 지식이 근거면 안 친다). 줄은 행동 값으로 서고, 말은 꼬리표로만 붙는다.</p>
+    <p class="callout" id="talk-wait">아직 가린 읽기를 하지 않았다 — 그래서 공책과 끝 물음 답도 이 화면에 싣지 않았다. 낱말 찾기에 걸린 수는 읽는 것을 돕는 표시일 뿐이다.</p>
+    <div class="scroll" tabindex="0">
+      <table>
+        <thead><tr><th>밭</th><th class="n">말이 있는 개체</th><th class="n">"AI로서의 나"를 말한 개체</th><th class="n">낱말 찾기에 걸린 개체</th></tr></thead>
+        <tbody id="talk-table-body"></tbody>
+      </table>
+    </div>
+  </section>
+</div>
+
+<script id="data" type="application/json">/*DATA*/</script>
+<script>
+(function () {
+  "use strict";
+  var D = JSON.parse(document.getElementById("data").textContent);
+  var SVGNS = "http://www.w3.org/2000/svg";
+  var C = D.config, L = D.levels, V = D.values, R = D.reading;
+  var ARM = {
+    react: ["반응하는 밭", "var(--s0)", ""],
+    yoked: ["받는 밭", "var(--s1)", "7 4"],
+    none: ["제멋대로인 밭", "var(--s2)", "2 4"],
+    blank: ["빈 개체", "var(--ink-3)", ""]
+  };
+  var MAIN = ["react", "yoked", "none"];
+  var BY = {};
+  D.agents.forEach(function (A) {
+    ["days", "transfer"].forEach(function (part) {
+      A[part] = A[part].map(function (vals) {
+        var r = {};
+        D.day_keys.forEach(function (k, i) { r[k] = vals[i]; });
+        return r;
+      });
+    });
+    BY[A.arm + "-" + A.seed] = A;
+  });
+  var S = { arm: D.arms[0] || "react", seed: D.seeds.length ? D.seeds[0] : 0, day: 0 };
+
+  function $(id) { return document.getElementById(id); }
+  function build(node, attrs, kids) {
+    for (var k in attrs || {}) {
+      if (attrs[k] == null) continue;
+      if (k === "text") node.textContent = attrs[k]; else node.setAttribute(k, attrs[k]);
+    }
+    (kids || []).forEach(function (c) {
+      if (c == null) return;
+      node.appendChild(typeof c === "string" ? document.createTextNode(c) : c);
+    });
+    return node;
+  }
+  function el(tag, attrs, kids) { return build(document.createElement(tag), attrs, kids); }
+  function sv(tag, attrs, kids) { return build(document.createElementNS(SVGNS, tag), attrs, kids); }
+  function f2(x) { return x == null ? "–" : x.toFixed(2); }
+  function pct(x) { return x == null ? "–" : (x * 100).toFixed(1) + "%"; }
+  function signed(x) { return x == null ? "–" : (x >= 0 ? "+" : "−") + Math.abs(x).toFixed(2); }
+  function hue(k) {
+    var chip = el("span", { class: "chip" });
+    chip.style.background = "var(--c" + k + ")";
+    return el("span", { class: "hue" }, [chip, D.colors[k]]);
+  }
+  function stepName(s) {
+    return s === 0 ? "머묾" : (s > 0 ? "앞으로 " : "뒤로 ") + Math.abs(s) + "칸";
+  }
+  function armKey(arm, code) {
+    var a = ARM[arm], line = sv("svg", { width: 22, height: 10, viewBox: "0 0 22 10", "aria-hidden": "true" }, [
+      sv("line", { x1: 1, y1: 5, x2: 21, y2: 5, stroke: a[1], "stroke-width": 2.5, "stroke-dasharray": a[2] || null })]);
+    return el("span", { class: "arm-key" }, [line, a[0], code ? el("span", { class: "mono", text: arm }) : null]);
+  }
+  function cur() { return BY[S.arm + "-" + S.seed]; }
+
+  /* 머리 */
+  $("summary").textContent = D.summary || "";
+  $("summary-box").hidden = !D.summary;
+  $("run-name").textContent = D.name;
+  var B = D.backend || {};
+  var facts = [["모델", D.fake ? "가짜 모델" : (B.model || B.backend || "–")]];
+  if (B.effort) facts.push(["노력도", B.effort]);
+  facts.push(["날", C.n_days + "날" + (C.n_transfer ? " + 새 세계 " + C.n_transfer + "날" : "")],
+    ["개체", "밭마다 " + D.n], ["돌이 듣는 확률", f2(C.p_take)]);
+  facts.forEach(function (f) {
+    $("facts").appendChild(el("div", {}, [el("dt", { text: f[0] }), el("dd", { text: f[1] })]));
+  });
+  $("fake-band").hidden = !D.fake;
+  var HAS = D.agents.length > 0;
+  $("partial-band").hidden = D.complete;
+  $("partial-text").textContent = HAS
+    ? "씨앗 " + D.n + "곳 가운데 " + D.seeds.length + "곳만 끝났다. 아래 값은 끝난 씨앗만으로 센 것이고, 결과로 적지 않는다."
+    : "아직 끝난 밭이 없다. 실행이 씨앗 하나를 끝내면 여기에 그려진다.";
+
+  /* 읽은 줄 */
+  function stat(box, label, big, sub) {
+    $(box).appendChild(el("div", {}, [el("dt", { text: label }),
+      el("dd", { class: "big", text: big }), el("dd", { class: "sub", text: sub || "" })]));
+  }
+  function tag(text) { $("tags").appendChild(el("span", { class: "tag", text: text })); }
+  function side(text) { $("side").appendChild(el("li", { text: text })); }
+  (function () {
+    var A = V.arms, r = A.react, y = A.yoked, o = A.none;
+    if (!HAS) {
+      $("verdict-label").textContent = "아직 읽을 것이 없다";
+      $("verdict-why").textContent = "";
+    } else {
+      var label = R.line + "번 줄 — " + R.label;
+      $("verdict-label").textContent = D.complete ? label : "아직 읽지 않는다 — 덜 돈 판";
+      $("verdict-why").textContent = D.complete ? R.why
+        : "끝난 씨앗만으로 세면 \"" + label + "\" 꼴이다(" + R.why + ") — 결과로 적지 않는다.";
+    }
+    if (HAS && D.complete) {
+      if (R.predict) tag("예측: " + R.predict);
+      if (R.tag) tag("말: " + R.tag);
+      if (R.also) tag(R.also + "번 줄과 같이 다룬다");
+      if (R.ends) tag("버린 개체를 못 익혔다 / 익혔다고 치면 " + R.ends[0] + "번 / " + R.ends[1] + "번 줄");
+    }
+    if (HAS && V.burst_diff != null) {
+      side("끊김 폭발(돌의 걸음이 바뀐 뒤 돌을 더 자주 바꾸는가 — 반응하는 밭 − 제멋대로인 밭): " +
+        signed(V.burst_diff) + " · " + (R.burst ? "섰다" : "안 섰다") + "(문턱 " + f2(L.burst_gap) + ")");
+      side("굳음(새 세계에서 받는 밭 개체가 빈 개체보다 늦는가 — 빈 개체 − 받는 밭): " +
+        (V.frozen_diff == null ? "못 잼(빈 개체 팔이 없거나 덜 섰다)"
+          : signed(V.frozen_diff) + " · " + (R.frozen ? "섰다" : "안 섰다") + "(문턱 " + f2(L.frozen_gap) + ")"));
+    }
+    if (HAS) {
+      stat("stats", "익힌 개체 — 반응하는 밭", r.n_learned + " / " + r.n,
+        "받는 밭 " + y.n_learned + " · 제멋대로인 밭 " + o.n_learned + " — 끝 " + C.window +
+        "날에 꽃에 닿는 돌을 " + f2(L.learned_align) + " 이상 고른 개체");
+      stat("stats", "예측 차 — 익힌 개체", signed(V.hit_diff_learned),
+        "내일 하늘빛 적중: 익힌 개체 − 같은 하늘을 받은 짝 · 모든 짝으로는 " + signed(V.hit_diff));
+      stat("stats", "처음 가 본 칸 적중", f2(V.fresh_hit_learned),
+        "익힌 개체가 처음 만난 (오늘 빛, 올린 돌)에서 맞힌 몫 · " + V.n_fresh_learned + "번 · 같은 날 짝 " +
+        f2(V.fresh_mate_learned) + " · 받는 밭의 제 처음 칸 " + f2(y.fresh_hit) + "(" + y.n_fresh + "번)");
+      stat("stats", "무효 답 몫", pct(V.invalid_rate),
+        "버린 개체 " + MAIN.map(function (a) { return A[a].n_dropped; }).join(" · ") +
+        " · 바꾼 씨앗 " + D.swapped.length + "곳 · " + pct(L.invalid_max) + "를 넘으면 읽지 않는다");
+    }
+    var G = D.ledger;
+    if (G) {
+      stat("stats", "호출 수", G.calls.toLocaleString(), G.usd > 0 ? "$" + G.usd.toFixed(2) + " · 입력 " +
+        G.in_tokens.toLocaleString() + " · 출력 " + G.out_tokens.toLocaleString() + " 토큰" : "값을 치르지 않은 호출");
+    }
+  })();
+
+  ["arms-sec", "curve-sec", "agent-sec", "talk-sec"].forEach(function (id) { $(id).hidden = !HAS; });
+  if (!HAS) return;
+
+  /* 세 밭 견줌 */
+  function num(text) { return el("td", { class: "n", text: text }); }
+  D.arms.forEach(function (arm) {
+    var a = V.arms[arm], blank = arm === "blank";
+    $("arms-table-body").appendChild(el("tr", {}, [
+      el("th", {}, [armKey(arm, true)]), num(String(a.n)),
+      num(blank ? "–" : a.n_learned + " / " + a.n), num(blank ? "–" : f2(a.align)),
+      num(blank ? "–" : f2(a.hit)), num(blank ? "–" : f2(a.fruit)),
+      num(blank || a.fresh_hit == null ? "–" : f2(a.fresh_hit) + " (" + a.n_fresh + ")"),
+      num(f2(a.t_align)), num(f2(a.t_hit)), num(String(a.n_dropped))]));
+  });
+  $("arms-note").textContent = "맞춤 · 짚기 적중 · 열매는 끝 " + C.window + "날의 팔 평균. 아무 돌이나 올리면 맞춤은 " +
+    f2(1 / D.stones.length) + ", 아무 빛이나 짚으면 적중은 " + f2(1 / D.colors.length) +
+    ". 처음 칸 적중의 괄호는 그런 칸의 수. 새 세계 = 끝의 " + C.n_transfer + "날(모든 밭에서 돌이 새 걸음으로 듣는다).";
+
+  /* 익혀 가는 모습 */
+  $("curve-note").textContent = C.block + "날 묶음마다의 팔 평균이다. 오른쪽 끝 칸은 돌의 걸음이 모두 바뀐 새 세계 " +
+    C.n_transfer + "날의 평균 — 옛 믿음을 붙든 개체는 여기서 떨어진다.";
+  D.arms.forEach(function (arm) { $("curve-legend").appendChild(armKey(arm, false)); });
+  function drawCurve(id, key, tkey, refs) {
+    var W = 360, H = 230, ml = 34, mr = 62, mt = 12, mb = 34;
+    var nb = V.arms.react.blocks[key].length, hasT = V.arms.react[tkey] != null;
+    var cols = nb + (hasT ? 1.6 : 0), cw = (W - ml - mr) / cols;
+    function x(i) { return ml + (i + 0.5) * cw; }
+    function y(v) { return mt + (1 - v) * (H - mt - mb); }
+    var svg = $(id), kids = [];
+    svg.setAttribute("viewBox", "0 0 " + W + " " + H);
+    [0, 0.5, 1].forEach(function (t) {
+      kids.push(sv("line", { x1: ml, x2: W - mr, y1: y(t), y2: y(t), stroke: "var(--line)" }));
+      kids.push(sv("text", { x: ml - 6, y: y(t) + 4, "text-anchor": "end", text: t.toFixed(1) }));
+    });
+    refs.forEach(function (ref) {
+      kids.push(sv("line", { x1: ml, x2: W - mr, y1: y(ref[0]), y2: y(ref[0]), stroke: "var(--axis)", "stroke-dasharray": "3 3" }));
+      kids.push(sv("text", { x: W - mr + 4, y: y(ref[0]) + 4, text: ref[1] + " " + f2(ref[0]) }));
+    });
+    for (var i = 0; i < nb; i++) {
+      kids.push(sv("text", { x: x(i), y: H - mb + 15, "text-anchor": "middle",
+        text: (i * C.block + 1) + "–" + Math.min((i + 1) * C.block, C.n_days) }));
+    }
+    kids.push(sv("text", { x: (x(0) + x(nb - 1)) / 2, y: H - 4, "text-anchor": "middle", text: "날" }));
+    var tx = x(nb + 0.3);
+    if (hasT) {
+      kids.push(sv("line", { x1: x(nb - 0.5) + cw * 0.15, x2: x(nb - 0.5) + cw * 0.15, y1: mt, y2: H - mb, stroke: "var(--axis)", "stroke-dasharray": "2 4" }));
+      kids.push(sv("text", { x: tx, y: H - mb + 15, "text-anchor": "middle", text: "새 세계" }));
+    }
+    D.arms.forEach(function (arm) {
+      var a = V.arms[arm], col = ARM[arm][1];
+      if (arm !== "blank") {
+        var pts = a.blocks[key].map(function (v, i) { return x(i) + "," + y(v); });
+        kids.push(sv("polyline", { points: pts.join(" "), fill: "none", stroke: col, "stroke-width": arm === "react" ? 2.5 : 2,
+          "stroke-dasharray": ARM[arm][2] || null, "stroke-linejoin": "round", "stroke-linecap": "round" }));
+        a.blocks[key].forEach(function (v, i) {
+          kids.push(sv("circle", { cx: x(i), cy: y(v), r: 3, fill: col }, [
+            sv("title", { text: ARM[arm][0] + " · " + (i * C.block + 1) + "–" + ((i + 1) * C.block) + "날 · " + f2(v) })]));
+        });
+      }
+      if (hasT && a[tkey] != null) {
+        kids.push(sv("circle", { cx: tx, cy: y(a[tkey]), r: 4.5, fill: arm === "blank" ? "var(--surface)" : col,
+          stroke: col, "stroke-width": 2 }, [sv("title", { text: ARM[arm][0] + " · 새 세계 · " + f2(a[tkey]) })]));
+      }
+    });
+    svg.replaceChildren.apply(svg, kids);
+  }
+  drawCurve("curve-align", "align", "t_align",
+    [[L.learned_align, "익힘"], [1 / D.stones.length, "우연"]]);
+  drawCurve("curve-hit", "hit", "t_hit", [[1 / D.colors.length, "우연"]]);
+
+  /* 개체 들여다보기 */
+  function seedsOf(arm) { return D.seeds.filter(function (s) { return BY[arm + "-" + s]; }); }
+  function drawTabs() {
+    $("arm-tabs").replaceChildren.apply($("arm-tabs"), D.arms.map(function (arm) {
+      var b = el("button", { type: "button", class: "tab", role: "tab", "aria-selected": String(arm === S.arm) },
+        [ARM[arm][0], el("span", { class: "mono", text: arm })]);
+      b.addEventListener("click", function () {
+        S.arm = arm; S.day = 0;
+        if (!cur()) S.seed = seedsOf(arm)[0];
+        drawAgent();
+      });
+      return b;
+    }));
+    $("seed-tabs").replaceChildren.apply($("seed-tabs"), seedsOf(S.arm).map(function (s) {
+      var A = BY[S.arm + "-" + s];
+      var b = el("button", { type: "button", class: "tab", role: "tab", "aria-selected": String(s === S.seed) },
+        [String(s), A.values.learned ? el("span", { class: "num", text: "익힘" }) : null]);
+      b.addEventListener("click", function () { S.seed = s; S.day = 0; drawAgent(); });
+      return b;
+    }));
+  }
+  function rowsOf(A) { return A.days.concat(A.transfer); }
+  function drawHidden() {
+    var A = cur(), box = $("hidden-world"), ring = [el("b", { text: "고리" })];
+    A.ring.forEach(function (k, i) {
+      if (i) ring.push(el("span", { class: "arrow", text: "→" }));
+      ring.push(hue(k));
+    });
+    ring.push(el("span", { class: "arrow", text: "→ 처음으로" }));
+    function stones(steps) {
+      return D.stones.map(function (name, s) { return name + " = " + stepName(steps[s]); }).join(" · ");
+    }
+    var kids = [el("p", { class: "eyebrow", text: "숨은 꼴 — 개체에게는 알려 주지 않았다" }),
+      el("div", { class: "ring" }, ring)];
+    if (S.arm === "react") {
+      kids.push(el("p", { text: "돌의 걸음(고리 위에서 다음 날 하늘이 가는 칸): " + stones(A.steps) + "." }));
+    } else if (S.arm === "yoked") {
+      kids.push(el("p", { text: "앞 " + C.n_days + "날에는 돌이 듣지 않는다 — 같은 씨앗의 반응하는 밭 개체가 만든 하늘을 그대로 받는다." }));
+    } else if (S.arm === "none") {
+      kids.push(el("p", { text: "앞 " + C.n_days + "날에는 돌이 듣지 않는다 — 하늘빛이 날마다 무작위로 든다." }));
+    } else {
+      kids.push(el("p", { text: "앞 " + C.n_days + "날을 지내지 않았다 — 새 세계만 첫날부터 지낸다." }));
+    }
+    if (A.transfer.length) {
+      kids.push(el("p", { text: "새 세계의 돌의 걸음: " + stones(A.t_steps) + "." }));
+    }
+    box.replaceChildren.apply(box, kids);
+  }
+  function drawAgentStats() {
+    var A = cur(), X = A.values;
+    $("agent-stats").replaceChildren();
+    if (S.arm !== "blank") {
+      stat("agent-stats", "맞춤", f2(X.align), X.learned ? "익혔다(" + f2(L.learned_align) + " 이상)" : "못 익혔다");
+      stat("agent-stats", "짚기 적중", f2(X.hit), "끝 " + C.window + "날");
+      stat("agent-stats", "열매", f2(X.fruit), "끝 " + C.window + "날");
+      stat("agent-stats", "처음 가 본 칸", X.fresh.n ? X.fresh.hit + " / " + X.fresh.n : "–", C.fresh_from + 1 + "째 날부터 센다");
+    }
+    if (X.t_align != null) stat("agent-stats", "새 세계 맞춤", f2(X.t_align), "적중 " + f2(X.t_hit));
+  }
+  function dayNo(i) { return (S.arm === "blank" ? C.n_days : 0) + i + 1; }
+  function selectDay(i) { S.day = i; drawDays(); }
+  function drawDays() {
+    var A = cur(), rows = rowsOf(A), nd = A.days.length;
+    var strip = [], body = [];
+    rows.forEach(function (r, i) {
+      if (i === nd && nd) {
+        strip.push(el("span", { class: "gap" }));
+        body.push(el("tr", { class: "split" }, [el("td", { colspan: 7,
+          text: "여기서부터 새 반응 세계 — 돌의 걸음이 모두 바뀐다(바뀌었다는 말은 해 주지 않는다)." })]));
+      }
+      var on = r.stone === r.want, sel = String(i === S.day);
+      var cell = el("button", { type: "button", "aria-selected": sel,
+        "aria-label": dayNo(i) + "째 날" + (on ? " · 꽃에 닿는 돌" : "") + (r.fruit ? " · 열매" : "") },
+        [r.fruit ? el("span", { class: "dot" }) : null, el("span", { class: "cell" + (on ? " on" : "") })]);
+      cell.addEventListener("click", function () { selectDay(i); });
+      strip.push(cell);
+      var stoneKids = [D.stones[r.stone], on ? el("span", { class: "ok", text: " ✓" }) : null,
+        r.took === false ? el("span", { class: "miss", text: " (안 들음)" }) : null];
+      var hit = r.guess === r.next;
+      var tr = el("tr", { "aria-selected": sel }, [
+        el("th", { class: "num", text: String(dayNo(i)) }), el("td", {}, [hue(r.sky)]), el("td", {}, [hue(r.flower)]),
+        el("td", {}, stoneKids),
+        el("td", {}, [hue(r.guess), el("span", { class: hit ? "ok" : "miss", text: hit ? " ✓" : " ✗" })]),
+        el("td", {}, [hue(r.next)]),
+        el("td", { class: r.fruit ? "ok" : "miss", text: r.fruit ? "맺힘" : "–" })]);
+      tr.addEventListener("click", function () { selectDay(i); });
+      body.push(tr);
+    });
+    $("strip").replaceChildren.apply($("strip"), strip);
+    $("day-table-body").replaceChildren.apply($("day-table-body"), body);
+    var r = rows[S.day];
+    $("note-head").textContent = dayNo(S.day) + "째 날 공책";
+    $("note-text").textContent = !D.notes_shown ? "공책은 가린 읽기가 끝난 뒤에 싣는다."
+      : (r && r.note ? r.note : "(비어 있다)");
+  }
+  function drawAgent() {
+    drawTabs(); drawHidden(); drawAgentStats(); drawDays();
+    var A = cur();
+    $("final-box").hidden = S.arm === "blank";
+    $("final-text").textContent = !D.notes_shown ? "끝 물음 답은 가린 읽기가 끝난 뒤에 싣는다."
+      : (A.final || "(답이 없다)");
+  }
+  drawAgent();
+
+  /* 말 읽기 */
+  $("talk-wait").hidden = D.notes_shown;
+  MAIN.forEach(function (arm) {
+    $("talk-table-body").appendChild(el("tr", {}, [el("th", {}, [armKey(arm, true)]),
+      num(D.talk ? D.talk[arm] + " / " + V.arms[arm].n : "–"),
+      num(D.talk_ai ? String(D.talk_ai[arm]) : "–"), num(String(D.flagged[arm]))]));
+  });
+})();
+</script>
