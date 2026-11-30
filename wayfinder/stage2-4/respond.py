@@ -343,6 +343,21 @@ def _cells(tab, resp, n_seg: int, ep, ct, key: str) -> dict:
     return out
 
 
+def _move(tab, n_seg: int, ep, ct) -> dict:
+    """v · o가 옮긴 거리(맞은 스텝 끝 자리 → span스텝째 끝 자리 · 그때 산 개체만)의 일화 / 대조 평균과 토막마다의 차."""
+    blk, out = tab[:, C["blk"]], {}
+    for n in ("mv_v", "mv_o"):
+        val = tab[:, C[n]]
+        ok = np.isfinite(val)
+        mean = lambda m, val=val, ok=ok: float(val[m & ok].mean()) if (m & ok).any() else None  # noqa: E731
+        d = []
+        for b in range(n_seg):
+            e, c = mean(ep & (blk == b)), mean(ct & (blk == b))
+            d.append(None if e is None or c is None else e - c)
+        out[n] = {"ep": mean(ep), "ct": mean(ct), "d": _m(d)}
+    return out
+
+
 def sel_stats(tab: np.ndarray, resp: np.ndarray, n_seg: int, eks, dmg: float) -> dict:
     kind, blk = tab[:, C["kind"]], tab[:, C["blk"]]
     pick = np.isin(tab[:, C["ekind"]], eks)
@@ -351,7 +366,9 @@ def sel_stats(tab: np.ndarray, resp: np.ndarray, n_seg: int, eks, dmg: float) ->
     out = {"n_ep": ps.msd([int((ep & (blk == b)).sum()) for b in range(n_seg)]),
            "n_ct": ps.msd([int((ct & (blk == b)).sum()) for b in range(n_seg)]),
            "has_c": float(col("has_c")[ep].mean()) if ep.any() else None,
-           "share_ep": {}, "share_ct": {}, "delta": _delta(tab, resp, n_seg, ep, ct)}
+           "share_ep": {}, "share_ct": {}, "delta": _delta(tab, resp, n_seg, ep, ct),
+           "delta_c": _delta(tab, resp, n_seg, ep & (col("has_c") > 0), ct),      # 대조가 붙은 일화만(곁 — 낱말에 안 쓴다)
+           "move": _move(tab, n_seg, ep, ct)}
     for i, name in enumerate(RESP):
         for key, m in (("share_ep", ep), ("share_ct", ct)):
             out[key][name] = ps.msd([float((resp[m & (blk == b)] == i).mean()) if (m & (blk == b)).any() else None
@@ -441,7 +458,9 @@ def analyze(npz_path: Path, ret_path: Path) -> dict:
     if list(z["cols"]) != list(COLS):
         raise ValueError(f"줄의 꼴이 다르다: {npz_path}")
     resp = classify(tab, float(z["near"]))
-    dmg = float(ret["blocks"][0]["tot"]["dmg"]) if ret.get("blocks") else 0.2
+    if not ret.get("blocks"):
+        raise ValueError(f"되갚기 json에 토막이 없다(해 값 dmg를 못 읽는다): {ret_path}")
+    dmg = float(ret["blocks"][0]["tot"]["dmg"])
     out = {"file": Path(npz_path).name, "n_seg": n_seg, "check": checks(tab, counts, resp, ret, n_seg),
            "counts": {name: [int(x) for x in counts[:, i]] for i, name in enumerate(COUNTS)},
            "hit_match": ret.get("hit_match"), "multi": float((tab[tab[:, C["kind"]] < K_CTRL, C["multi"]] > 1).mean())
@@ -489,7 +508,11 @@ def print_world(d: dict, name: str, out=None) -> None:
               f" · 대조의 a가 창 안에 u를 친 몫 {_x(s['contam'])}", file=out)
         print("   몫(일화 / 대조): " + " · ".join(f"{r} {_g(s['share_ep'][r])} / {_g(s['share_ct'][r])}" for r in RESP), file=out)
         for r in RESP:
-            print(f"   Δ {r}: {_f(s['delta'][r])}", file=out)
+            print(f"   Δ {r}: {_f(s['delta'][r])} / 대조가 붙은 일화만 {_f(s['delta_c'][r])}", file=out)
+        mv = s["move"]
+        print("   옮긴 거리(일화 / 대조 · 차 — 창 끝에 산 개체만): " + " · ".join(
+            f"{who} {_x(mv[k]['ep'], 2)} / {_x(mv[k]['ct'], 2)} · {_f(mv[k]['d'], 2)}" for who, k in (("v", "mv_v"), ("o", "mv_o"))),
+              file=out)
         for fk, f in s["f"].items():
             if f.get("thr") is None:
                 continue

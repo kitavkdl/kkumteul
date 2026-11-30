@@ -9,6 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -80,6 +81,22 @@ def test_words_from_synthetic_rows():
     assert brain["n_ep"]["mean"] == 0 and rp.words(brain, 6)["resp"] == rp.W_FEW
 
 
+def test_side_values_matched_delta_and_distance_moved():
+    tab = _table(700, 140)
+    ep = tab[:, C["kind"]] != rp.K_CTRL
+    assert rp.sel_stats(tab, rp.classify(tab), 6, (rp.K_IMP,), 0.2)["delta_c"]["v 떠남"] == {"n": 0}   # 대조가 붙은 일화가 없다
+    tab[ep & (tab[:, C["f16"]] > 0), C["has_c"]] = 1                              # 높음 칸의 일화에만 대조가 붙었다
+    s = rp.sel_stats(tab, rp.classify(tab), 6, (rp.K_IMP,), 0.2)
+    assert abs(s["delta_c"]["v 떠남"]["mean"] - 142.5 / 350) < 1e-9 and abs(s["delta"]["v 떠남"]["mean"] - 142.5 / 700) < 1e-9
+    mv = s["move"]                                                                # 떠난 줄만 v 20 · o 5를 옮겼다
+    assert abs(mv["mv_v"]["ep"] - 20 * 142.5 / 700) < 1e-9 and abs(mv["mv_o"]["ep"] - 5 * 142.5 / 700) < 1e-9
+    assert mv["mv_v"]["ct"] == 0.0 and abs(mv["mv_v"]["d"]["mean"] - 20 * 142.5 / 700) < 1e-9 and mv["mv_v"]["d"]["n"] == 6
+    tab[~ep, C["mv_o"]] = np.nan                                                  # 창 끝에 죽은 쪽은 거리가 없다 — 평균에서 뺀다
+    tab[ep & (tab[:, C["mv_v"]] == 0), C["mv_v"]] = np.nan
+    mv = rp.sel_stats(tab, rp.classify(tab), 6, (rp.K_IMP,), 0.2)["move"]
+    assert mv["mv_o"]["ct"] is None and mv["mv_o"]["d"] == {"n": 0} and mv["mv_v"]["ep"] == 20.0
+
+
 def _fake():
     n = 6
     s = SimpleNamespace(alive=np.ones(n, bool), ids=np.arange(10, 10 + n, dtype=np.int64), ate=np.zeros(n, np.float32),
@@ -144,6 +161,33 @@ def test_receiver_follows_hand_made_hits():
     assert [r2.block_of(T0 + i) for i in (0, 39, 40)] == [0, 0, -1]          # 닫는 스냅숏이 창 밖이면 안 센다
 
 
+def _chooser(on_at: int, who: int = 0, hit_at: int = 35, look: int = 30) -> tuple:
+    """개체 who가 on_at스텝에만 공격 출력을 켜고, hit_at스텝에 1번 자리(번호 11)가 0번 자리(번호 10)를 친다 → (v_ch, o_ch)."""
+    w = _fake()
+    s = w.s
+    r = rp.Resp(1000.0, 1000.0, 2.5, seg=100, n_seg=1, burn=0, every=10, window=60, horizon=60, span=20, look=look)
+    for i in range(hit_at + 21):
+        t = T0 + i
+        s.ate[:] = 0.0
+        on = np.zeros(6, bool)
+        on[who] = i == on_at
+        r.acts(t, s.ids, on, np.ones(6, bool))
+        r.step(t, w, _hit(s, [(1, 0)]) if i == hit_at else None)
+    tab = r.table()
+    e = tab[tab[:, C["kind"]] == rp.K_IMP]
+    assert len(e) == 1 and e[0, C["v"]] == 10 and e[0, C["o"]] == 11
+    return int(e[0, C["v_ch"]]), int(e[0, C["o_ch"]])
+
+
+def test_chooser_looks_back_look_steps_and_skips_the_hit_step():
+    assert _chooser(34) == (1, 0)                              # 맞기 바로 앞 스텝
+    assert _chooser(5) == (1, 0)                               # 창의 맨 끝(맞은 스텝 − look)
+    assert _chooser(4) == (0, 0)                               # 창 밖
+    assert _chooser(35) == (0, 0)                              # 맞은 스텝의 출력은 안 센다
+    assert _chooser(34, who=1) == (0, 1) and _chooser(35, who=1) == (0, 0)      # 친 쪽(o)도 같은 규칙
+    assert _chooser(34, who=2) == (0, 0)                       # 남의 출력은 안 옮는다
+
+
 def _world():
     from test_retaliation import _world as mk
     return mk()
@@ -171,9 +215,14 @@ def test_tap_leaves_the_retaliation_result_and_the_world_untouched(tmp_path):
     assert d["check"]["ok"] and d["words"]["resp"] == rp.W_FEW
     json.dumps(d, default=float)
     rp.print_world(d, "작은 세계", out=open("/dev/null", "w"))
+    (tmp_path / "empty.json").write_text(json.dumps({**out, "blocks": []}, default=float))
+    with pytest.raises(ValueError, match="토막이 없다"):       # 해 값을 못 읽으면 어림값으로 메우지 않고 멈춘다
+        rp.analyze(tmp_path / "r.npz", tmp_path / "empty.json")
 
 
 def test_resp_argument_end_to_end(tmp_path, capsys):
+    """"인자가 돈다"만 본다 — `--resp`로는 창(1,000스텝)을 줄일 수 없어 이 작은 실행에서는 일화가 하나도 안 닫힌다(0건).
+    받개가 실제로 줄을 세는지는 위 작은 세계 시험(`measure` + `Resp`에 짧은 창)이 본다."""
     from kkumteul import checkpoint as ckpt
 
     cp = ckpt.save(_world(), tmp_path / "c")
