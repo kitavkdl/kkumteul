@@ -16,7 +16,8 @@
 심는 난수는 seed + 판 번호 하나로 정한다(거울 짝 · 같은 심기의 팔들은 같은 개체를 고른다).
 
 읽는 값(판마다)
-    m          끝 무리에서 소수 쪽의 몫 − 심을 때의 몫(몫 그대로 — 이름표가 중립이면 떠돌기만으로는 기대값 0)
+    m          끝 무리에서 소수 쪽의 몫 − 심을 때의 몫(몫 그대로 — 이름표가 중립이면 떠돌기만으로는 기대값 0).
+               "심을 때"는 예열 앞이다(예열 200스텝의 변화도 m에 든다 — 손 규칙은 예열에도 돈다)
     share_mid  센 스텝 mid(기본 4,000 — 한 해)에서 소수 쪽의 몫(자취에 그 줄이 없으면 None)
     trace      [센 스텝, A 수, B 수] — trace_every 스텝마다
     그 밖      sync_gate의 판 값 그대로(한 입 · 끼니 · 박자 일치 · 출생 · 사망 · 사냥감 · 장부 …)
@@ -188,6 +189,9 @@ def _describe(by_arm: dict, stem: str) -> dict:
                               for x, y in zip(mid[stem + "-b"], mid[stem + "-a"])], True),
            "logit_change": ps.msd([_logit_change(r) for r in both]),
            "d_minor": ps.msd([None if r.get("d") is None else (r["d"] if r["minor"] == A else -r["d"]) for r in both], True)}
+    # 섭취율 D는 A ÷ B − 1로 적혀 있다 — 소수 쪽 ÷ 다수 쪽 − 1로 돌려 읽는다
+    out["D_minor"] = ps.msd([None if r.get("D") is None else (r["D"] if r["minor"] == A else 1.0 / (1.0 + r["D"]) - 1.0)
+                             for r in both], True)
     for key in ("birth_rate", "death_rate", "near_share"):
         out[key] = {"minor": ps.msd([_side(r, key, True) for r in both]), "major": ps.msd([_side(r, key, False) for r in both])}
     ext = _extinct(both)
@@ -293,10 +297,10 @@ def verdict(by_arm: dict, base_reason: str | None = None, n: int = 6) -> dict:
     out["values"]["main"] = {"M": M, "b": b, "m_b": main["m_b"], "m_a": main["m_a"], "threshold": thr,
                              "drift_sd": lab["lab-s10"].get("sd"), "drift": lab["lab-s10"]}
     falls = bool(M.get("split") and M["mean"] <= thr + EPS)
-    both_down = bool(main["m_b"]["mean"] < 0.0 and main["m_a"]["mean"] < 0.0)
+    both_down = bool(main["m_b"].get("mean", 0.0) < 0.0 and main["m_a"].get("mean", 0.0) < 0.0)
     b_stands = bool(b.get("split") and abs(b["mean"]) >= B_MIN - EPS)
     if falls and both_down:
-        word = "드물면 준다 — 맞춤 보상이 번식 몫까지 닿는다"
+        word = "드물면 준다 — 맞춤 보상이 번식 몫까지 닿는다(임의의 두 박자 사이 자기 강화 균형의 실측)"
         if b.get("split"):
             out["notes"].append(f"박자 치우침도 있다 — b {b['mean']:+.3f}")
     elif M.get("split") and M["mean"] >= -thr - EPS:

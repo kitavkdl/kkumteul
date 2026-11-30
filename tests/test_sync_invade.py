@@ -273,7 +273,8 @@ def test_verdict_rare_declines_when_both_mirror_arms_fall():
     vd = si.verdict(_world())
     assert vd["base"] == "맞음" and vd["strength"] == "맞음" and vd["off"] == "안 갈림"
     assert vd["labels"] == "안 갈림" and vd["half"] == "안 갈림"
-    assert vd["word"] == "드물면 준다 — 맞춤 보상이 번식 몫까지 닿는다"
+    assert vd["word"] == "드물면 준다 — 맞춤 보상이 번식 몫까지 닿는다(임의의 두 박자 사이 자기 강화 균형의 실측)"
+    assert vd["values"]["desc"]["D_minor"]["mean"] == pytest.approx(0.0)
     assert vd["values"]["main"]["drift_sd"] == pytest.approx(float(np.std(NOISY, ddof=1)))   # 이름표뿐 · 흩어 0.10의 흩어짐
     assert vd["values"]["main"]["M"]["mean"] == pytest.approx(-0.06) and vd["values"]["main"]["M"]["split"]
     assert vd["values"]["main"]["b"]["mean"] == pytest.approx(0.0)
@@ -301,6 +302,11 @@ def test_verdict_does_not_call_it_a_decline_when_only_one_mirror_arm_falls():
     vd = si.verdict(_world(inv_s10_b=_reps("inv-s10-b", big), inv_s10_a=_reps("inv-s10-a", rise)))
     assert vd["values"]["main"]["M"]["mean"] <= -0.03 and vd["values"]["main"]["M"]["split"]
     assert vd["word"] == "빈도와 무관 — 박자 자체의 득실"
+
+
+def test_description_turns_the_intake_ratio_to_the_minority_side():
+    vd = si.verdict(_world(inv_s10_b=_reps("inv-s10-b", DOWN, D=0.25), inv_s10_a=_reps("inv-s10-a", DOWN, D=-0.2)))
+    assert vd["values"]["desc"]["D_minor"]["mean"] == pytest.approx(-0.2)     # 소수가 B면 1 ÷ 1.25 − 1 · 소수가 A면 그대로
 
 
 def test_verdict_rare_grows_is_its_own_word():
