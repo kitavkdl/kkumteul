@@ -405,3 +405,31 @@ def test_cli_runs_with_the_fakes(tmp_path, capsys):
     main(["--name", "c", "--stage", "grade", "--backend", "fake-keyword", "--n", "2",
           "--out", str(tmp_path)])
     assert json.loads(capsys.readouterr().out)["status"] == "controls-failed"
+
+
+def test_grade_does_not_borrow_short_controls_of_another_grader_or_other_texts(tmp_path, monkeypatch):
+    from kkumteul.llm_village import seam_ceiling
+    other = {"backend": "anthropic", "model": "m", "effort": "low", "fake": False}
+    run_ceiling_play(tmp_path, "f", TableReaderFake(), CFG, n=2)
+    run_ceiling_play(tmp_path, "d", TableReaderFake(), CFG, n=2, table="by-day")
+    assert run_ceiling_grade(tmp_path, "f", Grader(), CFG, n=2)["status"] == "done"
+    with pytest.raises(ValueError):                                      # 다른 채점자
+        run_ceiling_grade(tmp_path, "d", Grader(), CFG, n=2, table="by-day",
+                          ceiling_controls_from=tmp_path / "f", describe=other)
+    monkeypatch.setattr(seam_ceiling, "ceiling_controls_id", lambda: "changed")
+    with pytest.raises(ValueError):                                      # 대조 글이 바뀜
+        run_ceiling_grade(tmp_path, "d", Grader(), CFG, n=2, table="by-day",
+                          ceiling_controls_from=tmp_path / "f")
+
+
+def test_the_shapes_stage_refuses_another_size_or_another_world(tmp_path):
+    def both(name, table, cfg, n):
+        run_ceiling_play(tmp_path, name, TableReaderFake(plant=PLANT), cfg, n=n, table=table)
+        run_ceiling_grade(tmp_path, name, Grader(), cfg, n=n, table=table)
+
+    both("f", "by-field", CFG, 2)
+    both("d3", "by-day", CFG, 3)
+    both("dw", "by-day", replace(CFG, n_days=CFG.n_days + 5), 2)
+    for pair in ("d3", "dw"):
+        with pytest.raises(ValueError):
+            ceiling_shapes(tmp_path, "f", pair)

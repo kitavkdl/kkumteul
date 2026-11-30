@@ -460,8 +460,12 @@ def ceiling_shapes(out_dir, name, pair):
     if {a.get("table"), b.get("table")} != set(TABLES):
         raise ValueError(f"표 꼴이 서로 다른 두 폴더여야 한다: {a.get('table')} · {b.get('table')}")
     diff = [k for k in ("backend", "grader", "n") if a.get(k) != b.get(k)]
+    cfgs = [_read(Path(out_dir) / nm / "run.json").get("config") for nm in (name, pair)]
+    if cfgs[0] != cfgs[1]:
+        diff.append("세계 설정")
     if diff:
-        raise ValueError(f"두 폴더의 {' · '.join(diff)}이(가) 다르다 — 같은 모델 · 채점자 · 번 수만 견준다")
+        raise ValueError(f"두 폴더의 {' · '.join(diff)}이(가) 다르다 — 같은 모델 · 채점자 · 번 수 · "
+                         "세계만 견준다")
     by = {s["table"]: nm for nm, s in got.items()}
     out = {**shape_reading({s["table"]: s["reading"] for s in got.values()}),
            "folders": {t: by[t] for t in TABLES}, "backend": a["backend"], "grader": a["grader"],
