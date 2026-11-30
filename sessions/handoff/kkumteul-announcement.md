@@ -46,4 +46,5 @@
 - 인수인계·커밋에 키 모양 문자열·알림 서비스 이름을 쓸 때 → grep -n '키 모양 문자열' archive/kkumteul-announcement-history.md
 - 다른 작업 폴더를 볼 때 → grep -n '작업 위치가 바뀐다' archive/kkumteul-announcement-history.md
 - 공개 레포 글에 호칭을 쓸 때 → grep -n '호칭 훅' archive/kkumteul-announcement-history.md
+- main 폴더에서 인수인계 push할 때 남의 미커밋이 있으면 → `rebase --autostash`는 origin이 같은 파일 끝에 줄을 붙였을 때 충돌한다(11/30 05:59 `archive/kkumteul-history.md`). 풀 때: 두 쪽 다 살려 넣고 `git reset -- <파일>`로 작업본만 남기고, `git diff stash@{0} -- <파일>`의 `-` 줄이 0인지 본 뒤 stash drop, 주인 세션에 알림. 남의 미커밋이 있으면 autostash 전에 그 파일이 origin에서 바뀌었는지(`git diff HEAD origin/main --stat`) 먼저 본다.
 - 밤 지킴이에서 빈 입력창을 멈춤으로 판정하기 전 → grep -n 'shells still running' archive/kkumteul-announcement-history.md
