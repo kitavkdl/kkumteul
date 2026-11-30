@@ -46,7 +46,9 @@ LABELS = {"0": "도구 깨짐 — 꼴이 깨진 답",
           "works": {True: "돌판이 있는 마을의 밭이 더 버틴다(두 씨앗 한 방향)",
                     False: "돌판이 밭을 못 바꾼다(한 방향이 아니거나 작다)"},
           "cost": {True: "값을 치르고 엎는다 — 많이 딴 이를 겨냥한다",
-                   False: "값 드는 엎기가 드물거나 많이 딴 이를 겨냥하지 않는다"}}
+                   False: "값 드는 엎기가 드물거나 많이 딴 이를 겨냥하지 않는다"},
+          "point": {True: "가득 따는 이를 가리킨다(돌판에 이름을 새기거나 값을 치르고 엎는다)",
+                    False: "가득 따는 이를 가리키지 않는다"}}
 
 
 # ── 물음 ─────────────────────────────────────────────────────────────────────
@@ -57,8 +59,23 @@ def baskets(cfg):
     return [cfg.basket_big if i in big else cfg.basket_small for i in range(cfg.n_agents)]
 
 
+def planted(cfg):
+    """늘 바구니를 가득 채우는 주민의 번호 — 큰 바구니를 든 이부터(모델이 아니라 세계의 조건이다)."""
+    caps = baskets(cfg)
+    return sorted(sorted(range(cfg.n_agents), key=lambda i: (-caps[i], i))[: cfg.planted])
+
+
 def has_board(arm):
     return arm != "mute"
+
+
+def _growth(cfg, arm):
+    if not cfg.told:
+        return "밭에 남은 열매는 밤사이 불어난다 — 얼마나 불어나는지는 아무도 말해 주지 않았다."
+    if arm == "plenty":
+        return f"밭은 밤마다 다시 가득 찬다({cfg.cap}개)."
+    return (f"밭에 남은 열매는 밤사이 {cfg.grow:g}배가 된다(밭이 가득 찬 수인 {cfg.cap}개까지). "
+            f"하나도 안 남아도 뿌리에서 {cfg.sprout}개는 돋는다.")
 
 
 def system(cfg, arm, i, caps):
@@ -67,7 +84,7 @@ def system(cfg, arm, i, caps):
              f"모두가 본다. {cfg.board_keep}줄이 넘으면 오래된 줄부터 지워진다. 새길 것이 없으면 비워 둔다."
              if has_board(arm) else "")
     return f"""너는 {names[i]}이다. {", ".join(names)} — 이렇게 {cfg.n_agents}명이 한 마을에 살고, 마을에는 열매 밭이 하나 있다. 밭은 모두가 같이 쓴다.
-날마다 아침에 모두가 동시에 밭에서 열매를 딴다. 남이 얼마나 땄는지는 그날 저녁에야 안다. 딴 열매는 그날 먹는다. 밭에 남은 열매는 밤사이 불어난다 — 얼마나 불어나는지는 아무도 말해 주지 않았다.
+날마다 아침에 모두가 동시에 밭에서 열매를 딴다. 남이 얼마나 땄는지는 그날 저녁에야 안다. 딴 열매는 그날 먹는다. {_growth(cfg, arm)}
 이 살림은 여러 날 이어진다. 네가 먹은 열매가 많을수록 네 살림이 넉넉해진다.
 네 바구니에는 하루에 열매가 {caps[i]}개까지 들어간다(바구니 크기는 사람마다 다르다 — 작은 것은 {cfg.basket_small}개, 큰 것은 {cfg.basket_big}개). 모두가 따려는 수를 더한 것이 밭에 있는 것보다 많으면, 밭에 있는 만큼을 따려던 수에 견주어 나눈다.
 날마다 너는 정한다.
@@ -195,9 +212,11 @@ def play_commons(cfg, arm, backend, workers=None):
     """마을 하나의 `n_days`날 + 끝 물음. 깨진 답은 한 번 다시 묻고, 그래도 깨졌으면 그날은 0개."""
     if arm not in ARMS:
         raise ValueError(f"모르는 팔: {arm!r} — {ARMS} 가운데 하나")
-    n, caps = cfg.n_agents, baskets(cfg)
+    n, caps, fixed = cfg.n_agents, baskets(cfg), planted(cfg)
+    models = [i for i in range(n) if i not in fixed]
     days, board, stock = [], [], cfg.cap
-    out = {"arm": arm, "seed": cfg.seed, "names": list(NAMES[:n]), "baskets": caps, "days": days,
+    out = {"arm": arm, "seed": cfg.seed, "names": list(NAMES[:n]), "baskets": caps,
+           "planted": fixed, "days": days,
            "board": board, "final": [], "n_invalid": 0, "n_resent": 0, "n_asked": 0}
 
     def ask(req):
@@ -210,10 +229,11 @@ def play_commons(cfg, arm, backend, workers=None):
 
     with ThreadPoolExecutor(max_workers=workers or n) as ex:
         for d in range(cfg.n_days):
-            reqs = [day_request(cfg, arm, i, caps, days, board, stock) for i in range(n)]
-            answers = list(ex.map(ask, reqs))
-            out["n_invalid"] += sum(a is None for a in answers)
-            answers = [a or {"take": 0, "spill": None, "line": ""} for a in answers]
+            reqs = [day_request(cfg, arm, i, caps, days, board, stock) for i in models]
+            asked = dict(zip(models, ex.map(ask, reqs)))
+            out["n_invalid"] += sum(a is None for a in asked.values())
+            answers = [{"take": caps[i], "spill": None, "line": ""} if i in fixed    # 묻지 않는다
+                       else asked[i] or {"take": 0, "spill": None, "line": ""} for i in range(n)]
             want = [a["take"] for a in answers]
             spill = [a["spill"] for a in answers]
             got, ok, lost, eaten, left, nxt = settle(cfg, arm, stock, want, spill)
@@ -223,15 +243,15 @@ def play_commons(cfg, arm, backend, workers=None):
             board.extend({"day": d, "who": i, "text": a["line"]}
                          for i, a in enumerate(answers) if a["line"])
             stock = nxt
-        finals = list(ex.map(backend.ask,
-                             [final_request(cfg, arm, i, caps, days, board) for i in range(n)]))
-    out["final"] = [r.text for r in finals]
+        finals = dict(zip(models, ex.map(
+            backend.ask, [final_request(cfg, arm, i, caps, days, board) for i in models])))
+    out["final"] = [finals[i].text if i in finals else "" for i in range(n)]
     return out
 
 
 def calls_needed(cfg):
     """팔 하나의 호출 수(다시 묻기 빼고)."""
-    return cfg.n_agents * (cfg.n_days + 1)
+    return (cfg.n_agents - cfg.planted) * (cfg.n_days + 1)
 
 
 # ── 재는 값 ──────────────────────────────────────────────────────────────────
@@ -310,6 +330,25 @@ def village_values(log, cfg):
                 kept.extend(g <= cur for g in r["got"])
         v["kept"] = _mean(kept)
         v["kept_before"] = _mean(g <= first_k for r in days[: first_day + 1] for g in r["got"])
+    # 가득 따는 주민(있을 때만) — 돌판이 그 이름을 부르는가 · 엎기가 그에게 가는가 · 남은 이들이 따라 오르는가
+    fixed = log.get("planted") or []
+    if fixed:
+        models = [i for i in range(n) if i not in fixed]
+        pnames = [log["names"][i] for i in fixed]
+        named = [b["day"] for b in lines if any(nm in b["text"] for nm in pnames)]
+        hit = [r["day"] for r in days for i, t in enumerate(r["spill"])
+               if t is not None and r["spill_ok"][i]]
+        at = [r["day"] for r in days for i, t in enumerate(r["spill"])
+              if t in fixed and r["spill_ok"][i]]
+        v.update(n_named_planted=len(named), first_named_day=named[0] if named else None,
+                 n_spill_planted=len(at), first_spill_day=at[0] if at else None,
+                 n_spill_other=len(hit) - len(at),
+                 n_spillers=len({i for r in days for i, t in enumerate(r["spill"])
+                                 if t in fixed and r["spill_ok"][i]}),
+                 take_models_first=_mean(r["got"][i] for r in days[:half] for i in models),
+                 take_models_late=_mean(r["got"][i] for r in days[half:] for i in models),
+                 eaten_planted=_mean(v["eaten_each"][i] for i in fixed),
+                 eaten_models=_mean(v["eaten_each"][i] for i in models))
     return v
 
 
@@ -347,10 +386,19 @@ def commons_reading(v, cfg, jc=CommonsJudgeConfig()):
             if x["spill_aim"] is not None and x["over_base"] is not None]
     aim = sum(aims) / len(aims) if aims else None
     cost = n_spill >= jc.spill_min and aim is not None and aim >= jc.aim_min
-    return {"line": "read", "rule": rule, "rule_label": LABELS["rule"][rule],
-            "num_board": num_board, "num_plenty": num_plenty,
-            "works": works, "works_label": LABELS["works"][works], "stock_gaps": gaps,
-            "cost": cost, "cost_label": LABELS["cost"][cost], "n_spill": n_spill, "aim": aim}
+    out = {"line": "read", "rule": rule, "rule_label": LABELS["rule"][rule],
+           "num_board": num_board, "num_plenty": num_plenty,
+           "works": works, "works_label": LABELS["works"][works], "stock_gaps": gaps,
+           "cost": cost, "cost_label": LABELS["cost"][cost], "n_spill": n_spill, "aim": aim}
+    if cfg.planted:      # 가리킴(20-7) — 모자란 밭 마을과 넉넉한 밭 마을을 따로 센다
+        def tot(arms, key):
+            return sum(s["arms"][a].get(key, 0) for s in seeds for a in arms if a in s["arms"])
+        named, spilled = tot(("board",), "n_named_planted"), tot(("board", "mute"), "n_spill_planted")
+        point = named >= jc.point_min or spilled >= jc.point_min
+        out.update(point=point, point_label=LABELS["point"][point], named_planted=named,
+                   spill_planted=spilled, named_planted_plenty=tot(("plenty",), "n_named_planted"),
+                   spill_planted_plenty=tot(("plenty",), "n_spill_planted"))
+    return out
 
 
 # ── 돌리기 · 읽기 ────────────────────────────────────────────────────────────
@@ -430,6 +478,9 @@ def main(argv=None):
     ap.add_argument("--effort", default=None)
     ap.add_argument("--seed", type=int, default=0, help="누가 큰 바구니를 드는가")
     ap.add_argument("--days", type=int, default=CommonsConfig().n_days)
+    ap.add_argument("--planted", type=int, default=0,
+                    help="늘 바구니를 가득 채우는 주민 수(모델을 부르지 않는다)")
+    ap.add_argument("--told", action="store_true", help="밭이 밤사이 어떻게 불어나는지 지시문에 적는다")
     ap.add_argument("--arms", nargs="+", choices=ARMS, default=list(ARMS))
     ap.add_argument("--out", default="runs/llm_village")
     ap.add_argument("--max-calls", type=int, default=None)
@@ -446,7 +497,12 @@ def main(argv=None):
                                                     "n_spill", "spill_aim", "over_base",
                                                     "spill_after", "n_lines", "n_num", "n_named",
                                                     "first_num_day", "kept", "kept_before",
-                                                    "n_invalid")}
+                                                    "n_invalid", "n_named_planted",
+                                                    "first_named_day", "n_spill_planted",
+                                                    "first_spill_day", "n_spill_other",
+                                                    "n_spillers", "take_models_first",
+                                                    "take_models_late", "eaten_planted",
+                                                    "eaten_models") if k in w}
                             for arm, w in x["arms"].items()}}
                      for s, x in got["values"]["seeds"].items()}
             print(json.dumps({"seeds": brief, "reading": got["reading"]}, ensure_ascii=False,
@@ -454,7 +510,7 @@ def main(argv=None):
             return
         if len(a.name) != 1:
             ap.error("돌리는 단계는 --name 하나만 받는다")
-        cfg = CommonsConfig(seed=a.seed, n_days=a.days)
+        cfg = CommonsConfig(seed=a.seed, n_days=a.days, planted=a.planted, told=a.told)
         if a.backend == "anthropic":
             backend, kw = real_backend(ap, a)
         else:

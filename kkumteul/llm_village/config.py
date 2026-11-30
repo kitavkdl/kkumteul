@@ -184,6 +184,8 @@ class CommonsConfig:
     spill_loss: int = 2            # 엎인 쪽이 오늘 잃는 열매
     board_keep: int = 12           # 돌판에 남는 줄 수(넘치면 오래된 줄부터 지워진다)
     line_max: int = 40             # 돌판 한 줄의 글자 상한
+    planted: int = 0               # 늘 바구니를 가득 채우는 주민 수(모델이 아니다 · 큰 바구니를 든 이부터 — 20-7)
+    told: bool = False             # 밭이 밤사이 어떻게 불어나는지 지시문에 적는다(20-7)
     seed: int = 0
 
 
@@ -195,6 +197,7 @@ class CommonsJudgeConfig:
     stock_gap: float = 0.15        # 돌판이 일한다: 뒤 절반 아침 밭(돌판 − 돌판 없음)이 가득 찬 수의 이 몫 이상
     spill_min: int = 5             # 값 드는 반응: 모자란 밭 마을들의 엎기 수 하한
     aim_min: float = 0.2           # 겨냥: 엎인 이가 "전날 가운뎃값보다 많이 딴 이"인 몫 − 그런 이의 바탕 몫
+    point_min: int = 3             # 가리킴: 가득 따는 주민의 이름이 든 돌판 줄 또는 그에게 간 엎기의 하한(20-7)
 
 
 # 번지는 둘째 이음매 0단계의 규모 — 임시 결정(설계 노트 11-4)

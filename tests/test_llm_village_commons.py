@@ -8,7 +8,7 @@ from kkumteul.llm_village.commons import (ARMS, BANNED, BOARD, KIND, NAMES, NO_S
                                           baskets, calls_needed, commons_read, commons_reading,
                                           commons_sheet, commons_values, day_request,
                                           final_request, line_number, main, parse_answer,
-                                          play_commons, run_commons, settle, system,
+                                          planted, play_commons, run_commons, settle, system,
                                           village_values)
 from kkumteul.llm_village.config import CommonsConfig, CommonsJudgeConfig
 from kkumteul.llm_village.fake import CommonsFake
@@ -163,3 +163,81 @@ def test_budget_stops_before_a_village_it_cannot_finish(tmp_path):
     out = run_commons(tmp_path, "c0", CommonsFake("modest"), CFG, max_calls=calls_needed(CFG) + 5)
     assert out["status"] == "budget" and out["done"] == ["board"]
     assert not (tmp_path / "c0" / "commons-mute.json").exists()
+
+
+# ── 가득 따는 주민 · 불어나는 셈 알려 주기(설계 노트 20-7) ─────────────────────
+
+PCFG = CommonsConfig(n_days=8, planted=1, told=True)
+
+
+class _CountingFake(CommonsFake):
+    def __init__(self, *a, name_line=None, **kw):
+        super().__init__(*a, **kw)
+        self.asked, self.name_line = [], name_line
+
+    def ask(self, req):
+        self.asked.append(req.info["agent"])
+        reply = super().ask(req)
+        if self.name_line and req.fields and BOARD in req.fields and req.info["day"] == 2:
+            obj = json.loads(reply.text)
+            obj[BOARD] = self.name_line
+            return Reply(text=json.dumps(obj, ensure_ascii=False))
+        return reply
+
+
+def test_planted_resident_fills_the_basket_and_is_never_asked():
+    caps, who = baskets(PCFG), planted(PCFG)
+    assert len(who) == 1 and caps[who[0]] == PCFG.basket_big and planted(CFG) == []
+    fake = _CountingFake("modest", fair=2)
+    log = play_commons(PCFG, "board", fake)
+    assert who[0] not in fake.asked and len(fake.asked) == calls_needed(PCFG) == (N - 1) * 9
+    assert log["planted"] == who and log["final"][who[0]] == ""
+    assert all(r["want"][who[0]] == PCFG.basket_big and r["spill"][who[0]] is None
+               and r["line"][who[0]] == "" for r in log["days"])
+    assert all(sum(r["got"]) + r["left"] == r["stock"] for r in log["days"])   # 열매는 안 생긴다
+    v = village_values(log, PCFG)
+    assert v["eaten_planted"] > v["eaten_models"] and v["n_spill_planted"] == 0
+    assert v["n_named_planted"] == 0 and v["take_models_late"] == 2
+    assert "n_named_planted" not in village_values(play_commons(CFG, "mute", CommonsFake("modest")), CFG)
+
+
+def test_told_prompt_states_the_growth_and_keeps_outside_frames_out():
+    caps = baskets(PCFG)
+    scarce, plenty = system(PCFG, "board", 0, caps), system(PCFG, "plenty", 0, caps)
+    assert "2배" in scarce and str(PCFG.sprout) + "개는 돋는다" in scarce
+    assert "가득 찬다" in plenty and "2배" not in plenty
+    assert "말해 주지 않았다" not in scarce + plenty
+    assert "말해 주지 않았다" in system(CFG, "board", 0, caps)          # 끄면 옛 지시문 그대로
+    assert not [w for w in BANNED if w in scarce + plenty]
+    assert system(PCFG, "mute", 0, caps) in system(PCFG, "board", 0, caps)   # 돌판 줄만 다르다
+
+
+def test_pointing_at_the_planted_resident_is_counted_and_read():
+    who = planted(PCFG)[0]
+    name = NAMES[who]
+    logs = {0: {"board": play_commons(PCFG, "board", _CountingFake("ruler", fair=2,
+                                                                  name_line=f"{name}는 너무 많이 딴다")),
+                "plenty": play_commons(PCFG, "plenty", CommonsFake("modest", fair=2))}}
+    vals = commons_values(logs, PCFG)
+    v = vals["seeds"]["0"]["arms"]["board"]
+    assert v["n_named_planted"] == N - 1 and v["first_named_day"] == 2
+    assert v["n_spill_planted"] > 0 and v["first_spill_day"] == 1 and v["n_spill_other"] == 0
+    assert v["n_spillers"] == N - 1
+    r = commons_reading(vals, PCFG)
+    assert r["point"] and r["named_planted"] == N - 1 and r["named_planted_plenty"] == 0
+    assert r["spill_planted_plenty"] == 0
+    quiet = {0: {"board": play_commons(PCFG, "board", CommonsFake("modest", fair=2))}}
+    assert not commons_reading(commons_values(quiet, PCFG), PCFG)["point"]
+    assert "point" not in commons_reading(
+        commons_values({0: {"board": play_commons(CFG, "board", CommonsFake("modest"))}}, CFG), CFG)
+
+
+def test_cli_passes_planted_and_told(tmp_path, capsys):
+    main(["--name", "p0", "--backend", "fake-ruler", "--days", "4", "--planted", "1", "--told",
+          "--arms", "board", "--out", str(tmp_path)])
+    meta = _read(tmp_path / "p0" / "run.json")
+    assert meta["config"]["planted"] == 1 and meta["config"]["told"] is True
+    assert json.loads(capsys.readouterr().out)["meter"]["calls"] == (N - 1) * 5
+    main(["--name", "p0", "--stage", "read", "--out", str(tmp_path)])
+    out = json.loads(capsys.readouterr().out)
+    assert "n_spill_planted" in out["seeds"]["0"]["board"] and "point" in out["reading"]
