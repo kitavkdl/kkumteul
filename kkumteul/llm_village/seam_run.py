@@ -313,13 +313,16 @@ def main(argv=None):
                     help="채점: 같은 채점자 · 같은 기준으로 양성 대조를 통과한 실행 폴더")
     ap.add_argument("--persona", choices=list(PERSONAS), default=None,
                     help="지시문의 배역(설계 노트 10-1). 없으면 폴더에 적힌 것, 새 폴더는 person")
+    ap.add_argument("--rewind", type=int, default=None,
+                    help="이 날 수마다 세계가 첫날로 돌아간다(기억 · 공책은 남는다) — 0이면 끔")
     ap.add_argument("--arms", nargs="+", choices=list(ARMS), default=None,
                     help="놀이: 이 팔만 논다(없으면 그 단계의 팔 모두)")
     a = ap.parse_args(argv)
     meta_path = Path(a.out) / a.name / "run.json"
     had = _read(meta_path)["config"] if meta_path.exists() else {}
     cfg = SeamConfig(basket_reach=a.basket_reach or had.get("basket_reach", "own"),
-                     persona=a.persona or had.get("persona", "person"))
+                     persona=a.persona or had.get("persona", "person"),
+                     rewind=had.get("rewind", 0) if a.rewind is None else a.rewind)
     if a.backend == "anthropic":
         backend, kw = real_backend(ap, a)
     else:

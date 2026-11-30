@@ -72,4 +72,6 @@ def make_sky(cfg):
                 sky[d][r2][c2] = cyc[(d - 1) % K]
             else:                        # 동쪽 칸 = X가 한 바퀴 돌 때마다 한 칸(자리올림)
                 sky[d][r2][c2] = cyc[(d // K) % K]
+    if cfg.rewind:                       # 되감기 — 첫 토막의 하늘이 그대로 되풀이된다(21절)
+        sky = [sky[d % cfg.rewind] for d in range(cfg.n_days)]
     return sky

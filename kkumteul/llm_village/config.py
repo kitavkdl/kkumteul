@@ -54,6 +54,9 @@ class SeamConfig:
     # 지시문의 배역(설계 노트 10-1): "person" = 지금 글 그대로("마을의 한 사람") ·
     # "none" = 배역 문장 없음 · "creature" = "이 밭에서 태어나 바깥을 모르는 생물"
     persona: str = "person"
+    # 되감기(설계 노트 21절): 이 날 수마다 세계(하늘빛 · 자리 · 바구니)가 첫날로 돌아간다 —
+    # 날 수 세기 · 최근 날의 기억 · 공책은 그대로 남는다. 0이면 끈다(옛 꼴 그대로)
+    rewind: int = 0
 
 
 @dataclass(frozen=True)
