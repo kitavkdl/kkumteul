@@ -2,6 +2,7 @@
 import importlib
 import os
 import re
+import shutil
 import stat
 import subprocess
 from pathlib import Path
@@ -20,8 +21,12 @@ def _allowed():
 
 @pytest.fixture
 def stub(tmp_path):
-    """파이썬 자리에 서는 가짜 — 받은 인자와 키를 파일에 적고 끝난다(모듈을 실행하지 않는다)."""
-    py = tmp_path / "python"
+    """스크립트의 복사본과 그 곁 `.venv`의 가짜 파이썬 — 받은 인자와 키를 파일에 적고 끝난다."""
+    root = tmp_path / "checkout"
+    (root / "scripts").mkdir(parents=True)
+    (root / ".venv" / "bin").mkdir(parents=True)
+    script = shutil.copy2(SCRIPT, root / "scripts" / "llm-call")
+    py = root / ".venv" / "bin" / "python"
     py.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$STUB_OUT/argv"\n'
                   'printf "%s" "${ANTHROPIC_API_KEY-}" > "$STUB_OUT/key"\npwd > "$STUB_OUT/cwd"\n',
                   encoding="utf-8")
@@ -30,12 +35,12 @@ def stub(tmp_path):
     envfile.write_text(f"# 주석\nOTHER=1; touch {tmp_path}/ran-as-shell\n"
                        f'ANTHROPIC_API_KEY="{KEY}"\n', encoding="utf-8")
     env = {k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}
-    env.update(KKUMTEUL_PYTHON=str(py), KKUMTEUL_LLM_ENV=str(envfile), STUB_OUT=str(tmp_path))
+    env.update(KKUMTEUL_LLM_ENV=str(envfile), STUB_OUT=str(tmp_path))
 
     def call(*args, **more):
-        return subprocess.run([str(SCRIPT), *args], capture_output=True, text=True, timeout=30,
+        return subprocess.run([str(script), *args], capture_output=True, text=True, timeout=30,
                               cwd=tmp_path, env={**env, **more})
-    call.dir = tmp_path
+    call.dir, call.root = tmp_path, root
     return call
 
 
@@ -55,12 +60,19 @@ def test_a_listed_module_gets_its_arguments_verbatim_and_the_key_without_printin
         "-m", "kkumteul.llm_village.react_run", "--name", "a b", "--model", "$(echo x)",
         "--max-usd", "0.1"]
     assert (stub.dir / "key").read_text(encoding="utf-8") == KEY
-    assert Path((stub.dir / "cwd").read_text(encoding="utf-8").strip()) == ROOT
+    assert Path((stub.dir / "cwd").read_text(encoding="utf-8").strip()) == stub.root
     assert not (stub.dir / "ran-as-shell").exists()        # 키 파일을 셸로 실행하지 않는다
     kept = stub("spend", ANTHROPIC_API_KEY="already-set")
     assert kept.returncode == 0 and (stub.dir / "key").read_text(encoding="utf-8") == "already-set"
     none = stub("spend", KKUMTEUL_LLM_ENV=str(stub.dir / "missing.env"))
     assert none.returncode == 0 and (stub.dir / "key").read_text(encoding="utf-8") == ""
+    # 환경변수로 실행 파일을 바꿀 수 없다 — 다른 것을 가리켜도 곁의 .venv가 돈다
+    other = stub.dir / "other"
+    other.write_text('#!/bin/sh\ntouch "$STUB_OUT/other-ran"\n', encoding="utf-8")
+    other.chmod(0o755)
+    (stub.dir / "argv").unlink()
+    assert stub("spend", KKUMTEUL_PYTHON=str(other)).returncode == 0
+    assert (stub.dir / "argv").exists() and not (stub.dir / "other-ran").exists()
 
 
 def test_every_listed_module_exists_with_an_entry_point_and_the_script_names_no_local_path():
@@ -70,4 +82,5 @@ def test_every_listed_module_exists_with_an_entry_point_and_the_script_names_no_
         assert callable(importlib.import_module(f"kkumteul.llm_village.{name}").main), name
     text = SCRIPT.read_text(encoding="utf-8")
     assert "/home/" not in text and "set -x" not in text and "eval" not in text
+    assert "KKUMTEUL_PYTHON" not in text
     assert os.access(SCRIPT, os.X_OK)

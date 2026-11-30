@@ -46,18 +46,16 @@ fi
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-# 파이썬 — `KKUMTEUL_PYTHON`, 이 체크아웃의 .venv, 원래 체크아웃(작업 폴더로 갈라진 경우)의 .venv, python3
-py="${KKUMTEUL_PYTHON:-}"
-if [ -z "$py" ]; then
-    main="$(cd "$here" && git rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
-    for cand in "$here/.venv/bin/python" "${main:+$(dirname "$main")/.venv/bin/python}"; do
-        if [ -n "$cand" ] && [ -x "$cand" ]; then
-            py="$cand"
-            break
-        fi
-    done
-    py="${py:-python3}"
-fi
+# 파이썬 — 이 체크아웃의 .venv, 원래 체크아웃(작업 폴더로 갈라진 경우)의 .venv, 없으면 python3.
+# 환경변수로 실행 파일을 바꾸는 길은 두지 않는다(이 통로로 다른 것을 돌릴 수 없게)
+py="python3"
+main="$(cd "$here" && git rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
+for cand in "$here/.venv/bin/python" "${main:+$(dirname "$main")/.venv/bin/python}"; do
+    if [ -n "$cand" ] && [ -x "$cand" ]; then
+        py="$cand"
+        break
+    fi
+done
 
 # 키 — 이미 환경에 있으면 그대로 둔다. 파일에서는 그 한 줄만 읽는다(값은 출력하지 않는다)
 if [ -z "${ANTHROPIC_API_KEY:-}" ]; then
