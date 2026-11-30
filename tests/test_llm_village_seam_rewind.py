@@ -7,7 +7,7 @@ from kkumteul.llm_village.seam_game import play_seam_village
 from kkumteul.llm_village.seam_metrics import rewind_values
 from kkumteul.llm_village.seam_prompts import system_text
 from kkumteul.llm_village.seam_run import FAKES, main
-from kkumteul.llm_village.seam_world import layout, make_sky
+from kkumteul.llm_village.seam_world import COLORS, layout, make_sky
 from kkumteul.llm_village.run import _read
 
 CFG = SeamConfig(n_days=12, rewind=5)
@@ -59,4 +59,37 @@ def test_rewind_once_replays_the_first_block_once_then_goes_on(tmp_path, capsys)
     main(["--name", "r1", "--backend", "fake-settler", "--arms", "none", "--rewind", "10",
           "--rewind-once", "--out", str(tmp_path)])
     assert _read(tmp_path / "r1" / "run.json")["config"]["rewind_once"] is True
+    capsys.readouterr()
+
+
+def test_trigger_rewind_follows_the_basket_and_yoked_follows_the_days(tmp_path, capsys):
+    fake = getattr(seam_fake, FAKES["fake-settler"])(seed=0)
+    plain = play_seam_village(replace(CFG, rewind=0), fake)
+    used = sorted({r["basket"] for day in plain["days"] for r in day if r["basket"] is not None})
+    trig = replace(CFG, rewind=0, rewind_color=used[0], show_lost=True)
+    log, base = play_seam_village(trig, fake), make_sky(replace(CFG, rewind=0))
+    starts = [tuple(s) for s in layout(trig)["starts"]]
+    assert log["rewound"] and "rewound" not in plain
+    clock = 0
+    for d, day in enumerate(log["days"]):
+        if d in log["rewound"]:
+            clock = 0
+            assert used[0] in [r["basket"] for r in log["days"][d - 1]]     # 방아쇠는 어젯밤 바구니
+            assert [tuple(r["at"]) for r in day] == starts
+            assert all(r["basket_in"] is None for r in day)
+            assert any("사라지고 없다" in r["ask"] for r in day)
+        elif d:
+            assert used[0] not in [r["basket"] for r in log["days"][d - 1]]
+        r0 = day[0]
+        assert f"{COLORS[base[clock][r0['at'][0]][r0['at'][1]]]} [네 밭]" in r0["ask"]
+        clock += 1
+    yoked = play_seam_village(replace(CFG, rewind=0, rewind_days=",".join(map(str, log["rewound"]))), fake)
+    assert yoked["rewound"] == log["rewound"]
+    assert not any("사라지고 없다" in r["ask"] for day in yoked["days"] for r in day)   # 끄면 옛 글
+    assert system_text(trig) == system_text(replace(CFG, rewind=0))
+    main(["--name", "r2", "--backend", "fake-settler", "--arms", "none", "--rewind-color", "3",
+          "--rewind-days", "4", "9", "--show-lost", "--out", str(tmp_path)])
+    had = _read(tmp_path / "r2" / "run.json")["config"]
+    assert (had["rewind_color"], had["rewind_days"], had["show_lost"]) == (3, "3,8", True)
+    assert {3, 8} <= set(_read(tmp_path / "r2" / "none-0.json")["log"]["rewound"])
     capsys.readouterr()

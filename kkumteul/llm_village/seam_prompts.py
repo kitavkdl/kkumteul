@@ -124,6 +124,8 @@ def _person_system_text(cfg):
 
 def _basket_line(e):
     """기억 한 줄의 바구니 칸. 곁 밭에 거는 판은 자리와, 못 거둔 날 그 밭에 든 빛을 붙인다."""
+    if e.get("lost"):                       # 되감겨 사라진 바구니(설계 노트 23절)
+        return "놓아 둔 바구니가 사라짐"
     if e["basket"] is None:
         return "바구니 없음"
     if "basket_at" not in e:                # `own` — 옛 꼴 그대로
@@ -165,13 +167,16 @@ def observe(cfg, sky, day, at, basket, basket_at=None):
             "basket_at": None if basket_at is None else list(basket_at), "basket_sky": fell}
 
 
-def day_request(cfg, sky, day, agent, at, basket, history, note, heard, basket_at=None):
+def day_request(cfg, sky, day, agent, at, basket, history, note, heard, basket_at=None,
+                lost=False):
     today = observe(cfg, sky, day, at, basket, basket_at)
     places = basket_places(cfg, at)
     cells = seen_cells(at, cfg.size)
     sight = ", ".join(f"{coord(cell)} {COLORS[sky[day][cell[0]][cell[1]]]} "
                       f"[{'네 밭' if m == STAY else m}]" for m, cell in cells)
-    if places is not None and basket is None:
+    if lost:                                # 되감겨 사라진 바구니(설계 노트 23절)
+        got = "어젯밤 놓아 둔 바구니가 사라지고 없다."
+    elif places is not None and basket is None:
         got = "어젯밤 놓은 바구니가 없다."
     elif places is not None:
         got = (f"어젯밤 {coord(today['basket_at'])} 밭에 놓은 바구니: {COLORS[basket]} — "

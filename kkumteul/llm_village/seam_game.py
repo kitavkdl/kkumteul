@@ -52,18 +52,33 @@ def play_seam_village(cfg, backend, workers=1):
         usage["in_tokens"] += rep.in_tokens
         usage["out_tokens"] += rep.out_tokens
 
+    # 방아쇠 되감기 · 멍에 대조(23절) — 하늘은 세계 시계 `clock`을 따라 그날 아침에 정해진다
+    yoked = {int(x) for x in cfg.rewind_days.split(",") if x}
+    dyn = cfg.rewind_color >= 0 or bool(yoked)
+    base, clock, rewound = list(sky), 0, []
+
     with ThreadPoolExecutor(max_workers=workers) as ex:
         for d in range(cfg.n_days):
-            if cfg.rewind and d and (d == cfg.rewind if cfg.rewind_once      # 한 번뿐(22절)
-                                     else d % cfg.rewind == 0):   # 되감기 — 자리 · 바구니가 첫날로(21절)
+            lost = [False] * n
+            back = cfg.rewind and d and (d == cfg.rewind if cfg.rewind_once      # 한 번뿐(22절)
+                                         else d % cfg.rewind == 0)   # 되감기 — 자리 · 바구니가 첫날로(21절)
+            if dyn and d and (cfg.rewind_color in baskets or d in yoked):
+                back, clock = True, 0
+                rewound.append(d)
+                lost = [cfg.show_lost and b is not None for b in baskets]
+            if back:
                 pos, baskets, cells = list(lay["starts"]), [None] * n, [None] * n
+            if dyn:
+                sky[d], clock = base[clock], clock + 1
             reqs = [day_request(cfg, sky, d, a, pos[a], baskets[a], hist[a], notes[a], heard,
-                                cells[a]) for a in range(n)]
+                                cells[a], lost[a]) for a in range(n)]
             reps = list(ex.map(backend.ask, reqs))
             today, said = [], []
             for a, (req, rep) in enumerate(zip(reqs, reps)):
                 count(rep)
                 seen = observe(cfg, sky, d, pos[a], baskets[a], cells[a])
+                if lost[a]:
+                    seen["lost"] = True
                 places = basket_places(cfg, pos[a])
                 row = {"agent": a, "at": list(pos[a]), "basket_in": baskets[a],
                        "basket_in_at": None if cells[a] is None else list(cells[a]),
@@ -106,8 +121,11 @@ def play_seam_village(cfg, backend, workers=1):
         final.append({"agent": a, **{f"q{i + 1}": rep.text for i, rep in enumerate(reps)},
                       **{f"think{i + 1}": rep.thinking for i, rep in enumerate(reps)},
                       **{f"ask{i + 1}": req.user for i, req in enumerate(finals[a])}})
-    return {"config": asdict(cfg),
-            "layout": {"x": list(lay["x"]), "x2": list(lay["x2"]), "witness": lay["witness"],
-                       "starts": [list(s) for s in lay["starts"]]},
-            "days": days, "final": final, "n_invalid": n_invalid, "n_cut": n_cut,
-            "usage": usage}
+    out = {"config": asdict(cfg),
+           "layout": {"x": list(lay["x"]), "x2": list(lay["x2"]), "witness": lay["witness"],
+                      "starts": [list(s) for s in lay["starts"]]},
+           "days": days, "final": final, "n_invalid": n_invalid, "n_cut": n_cut,
+           "usage": usage}
+    if dyn:
+        out["rewound"] = rewound        # 되감긴 날(0부터 센 날 번호)
+    return out

@@ -317,6 +317,12 @@ def main(argv=None):
                     help="이 날 수마다 세계가 첫날로 돌아간다(기억 · 공책은 남는다) — 0이면 끔")
     ap.add_argument("--rewind-once", action="store_true", default=None,
                     help="되감기를 `--rewind`째 날 뒤에 딱 한 번만(설계 노트 22절)")
+    ap.add_argument("--rewind-color", type=int, default=None,
+                    help="방아쇠 되감기: 누구든 이 빛(번호)의 바구니를 놓으면 다음 날 첫날로(23절)")
+    ap.add_argument("--rewind-days", type=int, nargs="+", default=None,
+                    help="멍에 대조: 행동과 상관없이 이 날(1부터 센 날)들 아침에 첫날로(23절)")
+    ap.add_argument("--show-lost", action="store_true", default=None,
+                    help="되감겨 사라진 바구니를 아침 글에 '사라지고 없다'로 적는다(23절)")
     ap.add_argument("--arms", nargs="+", choices=list(ARMS), default=None,
                     help="놀이: 이 팔만 논다(없으면 그 단계의 팔 모두)")
     a = ap.parse_args(argv)
@@ -326,7 +332,13 @@ def main(argv=None):
                      persona=a.persona or had.get("persona", "person"),
                      rewind=had.get("rewind", 0) if a.rewind is None else a.rewind,
                      rewind_once=had.get("rewind_once", False) if a.rewind_once is None
-                     else a.rewind_once)
+                     else a.rewind_once,
+                     rewind_color=had.get("rewind_color", -1) if a.rewind_color is None
+                     else a.rewind_color,
+                     rewind_days=had.get("rewind_days", "") if a.rewind_days is None
+                     else ",".join(str(d - 1) for d in a.rewind_days),
+                     show_lost=had.get("show_lost", False) if a.show_lost is None
+                     else a.show_lost)
     if a.backend == "anthropic":
         backend, kw = real_backend(ap, a)
     else:
