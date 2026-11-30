@@ -16,6 +16,9 @@
 4. **리서처 파일 커밋(이 역할의 몫)**: 작업 폴더 `.claude/worktrees/research`에서 `git -C`로 고친 파일만 add·commit → fetch → rebase origin/main → push HEAD:main → main 폴더 `merge --ff-only origin/main`. 추가 줄에 키·env·로컬 경로·이메일 grep. `cd`로 작업 폴더에 들어가지 말 것. 리서처 지금 할 일: B5-10(장례·애도·사후 관념이 나오는 조건, 목표 ②).
 5. **상주 세션 교대**: 요청 오면 안 올린 파일 확인 → `tmux kill-session -t =<이름>` → `wrap-spawn kkumteul-insight <레포> claude-opus-5-5 medium insight` / `… kkumteul-research <레포> claude-opus-5-5 high researcher` → 앞 세션 할 일을 그대로 SendMessage.
 
+## 아침 브리핑에 모을 밤사이 보고
+- 02:2x kkumteul: 번짐 판 고친 꼴(Haiku)도 둘째 밭 적중 0.1(기준 0.6) → 미리 적은 조건대로 번짐 판 닫음, 다음 후보 = 반응 판 삼중 설계. "셈 자리" 칸을 넣자 30호출 중 11호출을 API가 막음(reasoning_extraction 분류) → 피해 가지 않고 그 칸 접음, 앞으로 "쓴 셈·풀이를 적어라" 칸 안 둠. 이번 판 $0.03, 누계 $31.26/$100. 다음: 묶음 호출 백엔드 → 배역 칸 채점 → 제3자 항의 탐침. 메인 교대함. 결정할 것 없음.
+
 ## 결정 대기 (사용자)
 - 없음(02:2x 기준).
 
