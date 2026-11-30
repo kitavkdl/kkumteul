@@ -173,3 +173,32 @@ class CommonsFake:
         if k["board"] in req.fields:
             out[k["board"]] = line
         return Reply(text=json.dumps(out, ensure_ascii=False))
+
+
+class GiftsFake:
+    """열매는 서로에게서만 마을용(실제 모델이 아니다). mode:
+    - kind : 날마다 남들에게 고루 건넨다
+    - tit  : 어제 제게 건넨 이에게만 고루 건넨다(첫날은 모두에게) · 저녁마다 한마디 한다
+    """
+
+    def __init__(self, mode="tit"):
+        self.mode = mode
+
+    def describe(self):
+        return {"backend": "GiftsFake", "mode": self.mode, "fake": True}
+
+    def ask(self, req):
+        if req.fields is None:
+            return Reply(text="건네는 이에게 건네라.")
+        i = req.info
+        if i.get("talk"):
+            return Reply(text=json.dumps({i["key"]: "어제 건넨 이에게 건넨다" if self.mode == "tit" else ""},
+                                         ensure_ascii=False))
+        me, prev = i["agent"], i["yesterday"]
+        others = [j for j in range(len(i["names"])) if j != me]
+        to = [j for j in others if prev[j][me]] if self.mode == "tit" and prev else others
+        out = {i["names"][j] + i["to"]: "0" for j in others}
+        for k in range(i["daily"] if to else 0):
+            j = to[(i["day"] + k) % len(to)]
+            out[i["names"][j] + i["to"]] = str(int(out[i["names"][j] + i["to"]]) + 1)
+        return Reply(text=json.dumps(out, ensure_ascii=False))

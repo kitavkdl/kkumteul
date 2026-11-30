@@ -18,7 +18,7 @@ set -euo pipefail
 
 # 실행 진입점이 있는 모듈만(실제 모델을 부를 수 있는 것 + 호출 없는 장부 읽기)
 ALLOWED=(run seam_run seam_ceiling seam_purpose seam_spread seam_elder seam_elder_grade
-         protest protest_live commons react_run react_authority react_clash spend)
+         protest protest_live commons gifts react_run react_authority react_clash spend)
 
 usage() {
     echo "쓰는 법: scripts/llm-call <모듈> [인자…]" >&2
