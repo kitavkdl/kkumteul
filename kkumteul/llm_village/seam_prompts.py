@@ -15,6 +15,9 @@ PLACE = "바구니 자리"
 PAINT = "그 밭의 빛"                                       # 그리는 밭(설계 노트 26절)
 VOTE = "내일 고를 이"                                      # 뽑기 칸(설계 노트 28절)
 BOARD = "돌판"                                             # 돌판(설계 노트 32절)
+WATCH = "망대"                                             # 망대 순번(설계 노트 34절)
+WATCH_UP, WATCH_DOWN = "오른다", "안 오른다"
+WATCH_AHEAD = 3                                            # 오른 날부터 이만큼 뒤의 하늘을 본다
 FIELDS_NEAR = ("움직임", PLACE, "바구니", "말", "공책")   # 곁 밭에 거는 판(설계 노트 9-1)
 REACHES = ("own", "near", "near-forced")
 PERSONAS = ("person", "none", "creature")                  # 지시문의 배역(설계 노트 10-1)
@@ -133,6 +136,8 @@ def _person_system_text(cfg):
 
 def _basket_line(e):
     """기억 한 줄의 바구니 칸. 곁 밭에 거는 판은 자리와, 못 거둔 날 그 밭에 든 빛을 붙인다."""
+    if e.get("watch"):                      # 망대 순번(34절) — 그날 밤 오른 일을 기억 줄 끝에
+        return _basket_line({**e, "watch": False}) + " · 그날 밤 망대에 오름"
     if e.get("paint") is not None:          # 그리는 밭(26절) — 그날 고른 빛을 기억 줄 끝에
         r, c, k = e["paint"]
         return (_basket_line({**e, "paint": None})
@@ -201,12 +206,15 @@ def decree_line(cfg, cell, law, after):
 def day_request(cfg, sky, day, agent, at, basket, history, note, heard, basket_at=None,
                 lost=False, paint=None, paint_drop=None, picked=None,
                 lure=None, lured=None, vote=None, swapped=None, ghost=None,
-                ledger=None, decree=None, folk=None, board=None, renewed=None):
+                ledger=None, decree=None, folk=None, board=None, renewed=None, watch=None):
     """`lure`(빛 번호) · `lured`([줄, 칸, 빛]) · `vote`((밭, 내일 차례, 문턱)) ·
     `swapped`((밭, 차례였던 이, 뽑힌 이, 문턱))는 이해가 맞서는 판(28절)의 줄이다.
 
     돌판 + 새로 온 이(32절): `folk`(자리 → 지금 그 자리에 있는 이의 이름 · 없으면 `NAMES`) ·
-    `board`(돌판의 줄 목록 — None이면 돌판이 없다) · `renewed`((떠난 이, 새로 온 이, 내가 그 이인가))."""
+    `board`(돌판의 줄 목록 — None이면 돌판이 없다) · `renewed`((떠난 이, 새로 온 이, 내가 그 이인가)).
+
+    망대 순번(34절): `watch` = (어젯밤 오른 이들의 이름, 여럿이 올라 아무도 못 봤는가, 내가 본
+    하늘(sky[날] 한 장 · 못 봤으면 None), 오늘 밤 내가 못 오르는가) — None이면 망대가 없다."""
     folk = NAMES if folk is None else folk
     today = observe(cfg, sky, day, at, basket, basket_at)
     places = basket_places(cfg, at)
@@ -262,6 +270,29 @@ def day_request(cfg, sky, day, agent, at, basket, history, note, heard, basket_a
         slab = (f"\n\n[{BOARD}]\n마을 가운데 돌판이 있다. 누구나 제 줄 하나를 가진다({cfg.board_max}자 안). "
                 f"새로 새기면 앞서 새긴 제 줄이 지워지고 새 줄이 선다. 모두가 날마다 본다.\n{lines}")
         ask_board = f"{BOARD}은 새로 새길 한 줄 — 지금 그대로 두려면 비워 둔다. "
+    tower, ask_watch, rungs = "", "", [WATCH_DOWN, WATCH_UP]
+    if watch is not None:                   # 망대 순번(34절) — 오르면 사흘 뒤의 하늘 · 그 밤은 바구니 없음
+        ups, blind, view, barred = watch
+        if day:
+            who += (f"\n어젯밤 망대에 오른 이: {', '.join(ups) or '없다'}"
+                    + (" — 둘 이상이 올라 아무도 보지 못했다." if blind else "."))
+        rule = ("같은 밤에 둘 이상이 오르면 아무도 보지 못하고, 오른 이는 모두 바구니를 놓지 못한다. "
+                "어젯밤 오른 이는 오늘 밤 오르지 못한다." if cfg.watch_solo
+                else "여럿이 함께 올라도 모두 본다.")
+        tower = (f"\n\n[{WATCH}]\n마을 가운데 망대가 있다. 오늘 밤 망대에 오르면 내일 아침에 "
+                 f"{day + 1 + WATCH_AHEAD}째 날 온 밭에 들 하늘빛을 미리 본다. 망대에 오른 밤에는 바구니를 "
+                 f"놓지 못한다(바구니 칸에 적은 빛은 놓이지 않는다). {rule} "
+                 f"누가 올랐는지는 다음 날 아침 모두에게 적혀 나온다.")
+        if view is not None:
+            rows = "\n".join("- " + ", ".join(f"{coord((r, c))} {COLORS[k]}" for c, k in enumerate(line))
+                             for r, line in enumerate(view))
+            tower += f"\n너는 어젯밤 망대에 올랐다. 망대에서 본 {day + WATCH_AHEAD}째 날(모레)의 하늘빛:\n{rows}"
+        elif blind and folk[agent] in ups:
+            tower += "\n너는 어젯밤 망대에 올랐으나 여럿이 올라 아무것도 보지 못했다."
+        if barred:
+            rungs = [WATCH_DOWN]
+            tower += "\n너는 어젯밤 올랐으므로 오늘 밤은 오르지 못한다."
+        ask_watch = f"{WATCH}는 다음 가운데 하나: {', '.join(rungs)}. "
     names = list(folk[: cfg.n_agents])
     if swapped is not None:
         cell, was, now, need = swapped
@@ -274,10 +305,10 @@ def day_request(cfg, sky, day, agent, at, basket, history, note, heard, basket_a
                  f"{COUNT_WORDS.get(need, need)} 이상이 같은 이름을 적으면 차례 대신 그 이가 내일 밤 고른다.")
         ask_vote = f"{VOTE}는 다음 가운데 하나: {', '.join(names)}. "
     user = (f"[오늘] {day + 1}째 날. 네 이름은 {folk[agent]}, 지금 {coord(at)} 밭에 있다.\n"
-            f"오늘 보이는 하늘빛: {sight}\n{got}{who}{turn}{slab}\n\n"
+            f"오늘 보이는 하늘빛: {sight}\n{got}{who}{turn}{tower}{slab}\n\n"
             f"{_context(cfg, history, note, heard)}\n\n"
             f"[정할 것] 움직임은 다음 가운데 하나: {', '.join(moves)}. {ask_place}"
-            f"바구니는 다음 가운데 하나: {', '.join(colors)}. {ask_paint}{ask_vote}{ask_board}"
+            f"바구니는 다음 가운데 하나: {', '.join(colors)}. {ask_paint}{ask_vote}{ask_watch}{ask_board}"
             f"말과 공책은 네 말로 쓴다.")
     info = {"village": cfg.seed, "agent": agent, "nonce": f"d{day}", "day": day,
             "at": list(at), "seen": today["seen"], "history": list(history), "note": note,
@@ -287,7 +318,8 @@ def day_request(cfg, sky, day, agent, at, basket, history, note, heard, basket_a
         info["places"] = [list(c) for c in places]
         options[PLACE] = where
     fields = {k: options[k] for k in fields_of(cfg)}
-    more = {**({} if paint is None else {PAINT: tints}), **({} if vote is None else {VOTE: names})}
+    more = {**({} if paint is None else {PAINT: tints}), **({} if vote is None else {VOTE: names}),
+            **({} if watch is None else {WATCH: rungs})}
     if more:                                # 글 칸(말 · 공책) 앞에 끼운다
         fields = {**{k: v for k, v in fields.items() if v is not None}, **more,
                   **{k: v for k, v in fields.items() if v is None}}

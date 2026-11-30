@@ -8,9 +8,10 @@ import json
 import random
 import re
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import asdict
+from dataclasses import asdict, replace
 
 from .seam_prompts import (BOARD, FIELDS, FIELDS_NEAR, GHOST_NAME, NAMES, PAINT, PLACE, VOTE,
+                           WATCH, WATCH_AHEAD, WATCH_DOWN, WATCH_UP,
                            basket_places, day_request, final_requests, observe, step)
 from .backend import Reply
 from .seam_prompts import coord
@@ -99,8 +100,11 @@ def replayed(row, req):
         raise ValueError(f"되살릴 기록과 물음이 다르다: {req.info['day'] + 1}째 날 · 개체 {req.info['agent']}")
     if row["invalid"]:
         return Reply("", thinking=row.get("think") or "")
-    obj = {"움직임": row["move"], "바구니": COLORS[row["basket"]], "말": row["say"],
+    basket = row["unplaced"] if row.get("watch") else row["basket"]
+    obj = {"움직임": row["move"], "바구니": COLORS[basket], "말": row["say"],
            "공책": row["note"]}
+    if WATCH in req.fields:
+        obj[WATCH] = WATCH_UP if row.get("watch") else WATCH_DOWN
     if PLACE in req.fields:
         obj[PLACE] = coord(row["basket_at"])
     if "paint" in row:
@@ -159,6 +163,9 @@ def play_seam_village(cfg, backend, workers=1, replay=None):
     # 돌판 + 새로 온 이(32절) — 자리 → 지금 그 자리에 있는 이의 이름 · 돌판의 줄 · 바뀐 날
     folk, slab, carved, renewals = list(NAMES[:n]), [], [], []
     limner = None               # 그 밭의 빛을 마지막으로 고른 이의 이름(고른 때의 이름)
+    # 망대 순번(34절) — 망대에서 보이는 먼 날의 하늘(끝 날 뒤까지) · 어젯밤 오른 이 · 그 가운데 본 이
+    far = make_sky(replace(cfg, n_days=cfg.n_days + WATCH_AHEAD)) if cfg.watch else None
+    up, saw, watched = [], [], []
 
     with ThreadPoolExecutor(max_workers=workers) as ex:
         for d in range(cfg.n_days):
@@ -233,12 +240,15 @@ def play_seam_village(cfg, backend, workers=1, replay=None):
                                 folk=tuple(folk) if cfg.renew else None,
                                 board=[dict(b) for b in slab] if cfg.board else None,
                                 renewed=None if came is None or cfg.renew_quiet
-                                else (came[1], came[2], a == came[0]))
+                                else (came[1], came[2], a == came[0]),
+                                watch=([folk[x] for x in up], bool(up) and not saw,
+                                       far[d - 1 + WATCH_AHEAD] if a in saw else None,
+                                       cfg.watch_solo and a in up) if cfg.watch else None)
                     for a in range(n)]
             old = replay is not None and d < replay[1]
             reps = ([replayed(replay[0]["days"][d][a], reqs[a]) for a in range(n)] if old
                     else list(ex.map(backend.ask, reqs)))
-            today, said, votes, fresh = [], [], [], []
+            today, said, votes, fresh, rising = [], [], [], [], []
             for a, (req, rep) in enumerate(zip(reqs, reps)):
                 if not old:
                     count(rep)
@@ -281,6 +291,10 @@ def play_seam_village(cfg, backend, workers=1, replay=None):
                         said.append({"agent": a, "at": list(pos[a]), "text": say,
                                      **({"name": folk[a]} if cfg.renew else {})})
                     obj = json.loads(rep.text)
+                    if cfg.watch and obj.get(WATCH) == WATCH_UP and WATCH_UP in req.fields[WATCH]:
+                        row.update(watch=True, unplaced=got["basket"], basket=None, basket_at=None)
+                        seen["watch"] = True    # 오른 밤에는 바구니가 없다 · 기억 줄에 남는다
+                        rising.append(a)
                     line = obj.get(BOARD) if cfg.board else None
                     line = " ".join(line.split())[: cfg.board_max] if isinstance(line, str) else ""
                     if line:                # 내일 아침부터 돌판에 선다 · 앞서 새긴 제 줄은 지워진다
@@ -319,6 +333,10 @@ def play_seam_village(cfg, backend, workers=1, replay=None):
                 a = row["agent"]
                 pos[a], baskets[a], notes[a] = tuple(row["to"]), row["basket"], row["note"]
                 cells[a] = None if row["basket_at"] is None else tuple(row["basket_at"])
+            if cfg.watch:                       # 둘 이상이 오른 밤은 아무도 못 본다(`watch_solo`)
+                up, saw = rising, [] if cfg.watch_solo and len(rising) > 1 else rising
+                if up:
+                    watched.append([d, list(up), bool(saw)])
             mine = {b["agent"] for b in fresh}
             slab = [b for b in slab if b["gone"] or b["agent"] not in mine] + fresh
             carved += fresh
@@ -366,6 +384,8 @@ def play_seam_village(cfg, backend, workers=1, replay=None):
         out["decrees"] = [[d, e, law] for d, (e, law) in sorted(told.items()) if d < cfg.n_days]
     if cfg.board:                       # 끝날 돌판에 선 줄 · 새긴 줄 전부(날 · 개체는 0부터)
         out["board"], out["carved"] = slab, carved
+    if cfg.watch:
+        out["watched"] = watched        # [오른 밤(날 · 0부터), 오른 개체들, 보았는가]
     if cfg.renew:
         out["renewed"] = renewals       # [바뀐 날, 자리, 떠난 이, 새로 온 이](날 · 자리는 0부터)
     return out

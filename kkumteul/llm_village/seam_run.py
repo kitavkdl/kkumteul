@@ -368,6 +368,11 @@ def main(argv=None):
                     help="돌판 한 줄의 글자 상한(없으면 폴더에 적힌 것, 새 폴더는 60 · 33절)")
     ap.add_argument("--sky-cycle", type=int, default=None, metavar="주기",
                     help="사로스 일지: 이 날 수를 주기로 밭 전체의 하늘이 그대로 되풀이된다 — 0이면 끔(33절)")
+    ap.add_argument("--watch", action="store_true", default=None,
+                    help="망대 순번: 답에 '망대' 칸 — 오른 이는 다음 날 아침 사흘 뒤 온 밭의 빛을 보고, "
+                         "오른 밤에는 바구니를 못 놓는다(34절)")
+    ap.add_argument("--watch-solo", action="store_true", default=None,
+                    help="같은 밤에 둘 이상이 오르면 아무도 못 보고, 어젯밤 오른 이는 오늘 밤 못 오른다(34절)")
     ap.add_argument("--days", type=int, default=None,
                     help="마을의 날 수(없으면 폴더에 적힌 것, 새 폴더는 30)")
     ap.add_argument("--replay", nargs=2, default=None, metavar=("폴더", "날수"),
@@ -435,6 +440,9 @@ def main(argv=None):
                      else a.renew_quiet,
                      board_max=had.get("board_max", 60) if a.board_max is None else a.board_max,
                      sky_cycle=had.get("sky_cycle", 0) if a.sky_cycle is None else a.sky_cycle,
+                     watch=had.get("watch", False) if a.watch is None else a.watch,
+                     watch_solo=had.get("watch_solo", False) if a.watch_solo is None
+                     else a.watch_solo,
                      n_days=had.get("n_days", 30) if a.days is None else a.days)
     if a.backend == "anthropic":
         backend, kw = real_backend(ap, a)

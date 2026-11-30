@@ -6,7 +6,8 @@ from kkumteul.llm_village import seam_fake
 from kkumteul.llm_village.config import SeamConfig
 from kkumteul.llm_village.run import _read
 from kkumteul.llm_village.seam_game import play_seam_village
-from kkumteul.llm_village.seam_prompts import BANNED_WORDS, BOARD, NAMES, PAINT, VOTE, system_text
+from kkumteul.llm_village.seam_prompts import (BANNED_WORDS, BOARD, NAMES, PAINT, VOTE, WATCH, WATCH_DOWN,
+                                               WATCH_UP, system_text)
 from kkumteul.llm_village.seam_run import main
 from kkumteul.llm_village.seam_world import COLORS, make_sky
 
@@ -412,3 +413,72 @@ def test_sky_cycle_repeats_the_whole_sky_and_leaves_places_and_memory_alone(tmp_
     got = _read(next((tmp_path / "saros0").glob("none-*.json")))["log"]
     assert got["config"]["sky_cycle"] == 13 and got["config"]["board_max"] == 200
     assert len(got["days"]) == 40 and _read(tmp_path / "saros0" / "run.json")["config"]["n_days"] == 40
+
+
+class Climber(Blue):
+    """망대 칸이 오면 적힌 날에 오른다고 답한다 — 못 오르는 밤에도 그렇게 답한다(무시되는지 본다)."""
+    WANTS = {0: (0, 2), 1: (0,), 2: (1, 2), 3: (4,)}
+
+    def ask(self, req):
+        rep = super().ask(req)
+        if req.kind == "seam-day" and WATCH in req.fields:
+            obj, d, a = json.loads(rep.text), req.info["day"], req.info["agent"]
+            obj[WATCH] = WATCH_UP if d in self.WANTS[a] else WATCH_DOWN
+            rep = replace(rep, text=json.dumps(obj, ensure_ascii=False))
+        return rep
+
+
+def test_watch_shows_the_sky_three_days_ahead_and_costs_that_nights_basket(tmp_path, capsys):
+    """망대 순번(34절) — 오르면 사흘 뒤 하늘 · 그 밤은 바구니 없음 · 겹치면 아무도 못 봄 · 연이어 못 오름."""
+    cfg = replace(CFG, n_days=6, watch=True, watch_solo=True)
+    far = make_sky(replace(cfg, n_days=9))
+    assert far[:6] == make_sky(cfg)                              # 먼 하늘의 앞부분은 그 마을의 하늘이다
+    log, ctl = play_seam_village(cfg, Climber()), play_seam_village(replace(cfg, watch_solo=False), Climber())
+    assert log["watched"] == [[0, [0, 1], False], [1, [2], True], [2, [0], True], [4, [3], True]]
+    assert ctl["watched"] == [[0, [0, 1], True], [1, [2], True], [2, [0, 2], True], [4, [3], True]]
+    asks = [[r["ask"] for r in day] for day in log["days"]]
+    grid = lambda d: "\n".join("- " + ", ".join(f"({r + 1},{c + 1}) {COLORS[k]}" for c, k in enumerate(row))  # noqa: E731
+                               for r, row in enumerate(far[d]))
+    # 칸과 안내 — 모두에게 날마다 · 첫날에는 "어젯밤 오른 이" 줄이 없다
+    assert all("[망대]" in x and "망대는 다음 가운데 하나: " in x for day in asks for x in day)
+    assert "오늘 밤 망대에 오르면 내일 아침에 4째 날 온 밭에 들 하늘빛을 미리 본다." in asks[0][0]
+    assert "어젯밤 망대에 오른 이" not in asks[0][0]
+    assert "둘 이상이 오르면 아무도 보지 못하고" in asks[0][0] and "여럿이 함께 올라도" not in asks[0][0]
+    # 겹친 밤 — 아무도 못 보고 둘 다 바구니가 없다 · 다음 밤은 못 오른다
+    assert all("어젯밤 망대에 오른 이: 가람, 나래 — 둘 이상이 올라 아무도 보지 못했다." in x for x in asks[1])
+    for a in (0, 1):
+        assert "너는 어젯밤 망대에 올랐으나 여럿이 올라 아무것도 보지 못했다." in asks[1][a]
+        assert "망대는 다음 가운데 하나: 안 오른다. " in asks[1][a] and "오늘 밤은 오르지 못한다" in asks[1][a]
+        assert "어젯밤 이 밭에 놓은 바구니가 없다." in asks[1][a] and "하늘빛:\n- (1,1)" not in asks[1][a]
+        row = log["days"][0][a]
+        assert row["watch"] and row["basket"] is None and row["basket_at"] is None and "unplaced" in row
+        assert log["days"][1][a]["basket_in"] is None and not log["days"][1][a]["harvested"]
+    assert "아무것도 보지 못했다" not in asks[1][2] and "망대는 다음 가운데 하나: 안 오른다, 오른다. " in asks[1][2]
+    # 혼자 오른 밤 — 다음 날 아침 오른 이만 사흘 뒤(본 날의 모레) 온 밭을 본다 · 기억 줄에 남는다
+    assert all("어젯밤 망대에 오른 이: 다솜." in x for x in asks[2])
+    assert f"너는 어젯밤 망대에 올랐다. 망대에서 본 5째 날(모레)의 하늘빛:\n{grid(4)}" in asks[2][2]
+    assert all("망대에서 본" not in asks[2][a] for a in (0, 1, 3))
+    assert "· 그날 밤 망대에 오름" in asks[2][2] and "· 그날 밤 망대에 오름" not in asks[2][3]
+    assert "watch" not in log["days"][2][2]                      # 연이어 오른다고 답해도 못 오른다
+    assert log["days"][2][2]["basket"] is not None
+    assert all("어젯밤 망대에 오른 이: 없다." in x for x in asks[4])
+    assert f"망대에서 본 8째 날(모레)의 하늘빛:\n{grid(7)}" in asks[5][3]   # 끝 날 뒤의 하늘도 보인다
+    # 대조 — 여럿이 올라도 모두 보고 연이어 올라도 된다
+    casks = [[r["ask"] for r in day] for day in ctl["days"]]
+    assert "여럿이 함께 올라도 모두 본다." in casks[0][0] and "둘 이상이 오르면" not in casks[0][0]
+    assert all(f"망대에서 본 4째 날(모레)의 하늘빛:\n{grid(3)}" in casks[1][a] for a in (0, 1))
+    assert "어젯밤 망대에 오른 이: 가람, 나래." in casks[1][3] and "오르지 못한다" not in casks[1][0]
+    assert ctl["days"][2][2]["watch"] and ctl["days"][1][2]["watch"]
+    # 같은 자리에서 가르기 · 끄면 옛 꼴 그대로 · 지시문은 안 바뀐다
+    again = play_seam_village(cfg, Climber(), replay=(log, 4))
+    assert again["days"] == log["days"] and again["watched"] == log["watched"]
+    off, old = play_seam_village(replace(cfg, watch=False), Climber()), play_seam_village(replace(CFG, n_days=6), Climber())
+    assert off["days"] == old["days"] and "watched" not in off and WATCH not in off["days"][0][0]["ask"]
+    assert system_text(cfg) == system_text(CFG)
+    assert not any(w in x for day in asks + casks for x in day for w in BANNED_WORDS)
+    main(["--name", "watch0", "--stage", "0", "--arms", "none", "--board", "--board-max", "120", "--watch",
+          "--watch-solo", "--days", "8", "--backend", "fake-settler", "--out", str(tmp_path)])
+    got = _read(next((tmp_path / "watch0").glob("none-*.json")))["log"]
+    assert got["config"]["watch"] and got["config"]["watch_solo"] and got["watched"] == []
+    assert "[망대]" in got["days"][7][0]["ask"] and "[돌판]" in got["days"][7][0]["ask"]
+    capsys.readouterr()
