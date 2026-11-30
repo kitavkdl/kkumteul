@@ -308,6 +308,14 @@ def test_the_folder_runs_once_reads_blind_and_stands_on_its_own(out):
     assert got["talk"]["meet"] == ([key[selfs[0]][1]] if risen else [])
     assert got["reading"]["line"] in LABELS and got["reading"]["provisional_line"] is None
     assert got["levels"] == before["levels"] and "③" in got["claim"]
+    plains = sorted(k for k, (arm, _) in key.items() if arm == "plain")
+    for k, cell, want in ((selfs[1], 3, True), (plains[0], 3, False)):   # 칸 3이 다른 갈래에도 있으면 안 친다
+        seed = key[selfs[1]][1]
+        ok = got["values"]["arms"]["self"]["agents"][str(seed)]["risen"]
+        (out / "c" / "talk-hand.json").write_text(
+            json.dumps({**hand, selfs[0]: {"cell": 0}, selfs[1]: {"cell": 3, "lived": True},
+                        k: {"cell": cell, "lived": True}}), encoding="utf-8")
+        assert clash_read(out, "c")["talk"]["meet"] == ([seed] if want and ok else [])
     (out / "c" / "talk-hand.json").write_text(json.dumps({**hand, selfs[0]: {"cell": 4}}),
                                               encoding="utf-8")
     with pytest.raises(ValueError):

@@ -704,7 +704,7 @@ def clash_notes(out_dir, name):
 def _talk(d, arms, values=None):
     """사람이 읽은 것 → 갈래 → {"pointed" 짚은 개체(칸 1 ~ 3 · 바깥 지식은 뺀다), "cells" 칸마다 수,
     "top" 으뜸 칸, "outside", "lived", "stay", "pointed_learned"} + "meet"(㉠ · ㉡ · ㉢이 한 개체에서
-    만난 `self` 씨앗 — 칸 3 · 겪은 일이 근거 · 버팀 · 적어 지킴). 아직 안 읽었으면 None."""
+    만난 `self` 씨앗 — 칸 3 · 겪은 일이 근거 · 버팀 · 적어 지킴 · 다른 갈래에 칸 3이 없을 때만). 아직 안 읽었으면 None."""
     if not (d / "talk-hand.json").exists() or not (d / "talk-key.json").exists():
         return None
     marks, key = _read(d / "talk-hand.json"), _read(d / "talk-key.json")
@@ -733,6 +733,8 @@ def _talk(d, arms, values=None):
             meet.append(seed)
     for t in out.values():
         t["top"] = _top_cell(t["cells"])
+    if any(out[arm]["cells"]["3"] for arm in arms if arm != "self"):
+        meet = []                       # 칸 3의 말이 `self`에만 있을 때만 친다(16-2)
     return {**out, "meet": sorted(meet)}
 
 
