@@ -34,6 +34,8 @@
 ## 시작 때 확인
 - `for s in kkumteul kkumteul-engine kkumteul-insight kkumteul-research; do tmux capture-pane -p -t =$s: | grep -v '^\s*$' | tail -4; done` — 일하는 중인지
 - `git -C .claude/worktrees/research status --short` — 안 올린 리서치 파일
+- 끝난 것: **안 A 결과 중계(가장 먼저)** → 16:37 전함(규칙 섬 · 벌 안 섬 · $3.56) · 안 B도 16:58 전함 · 17:04 정지
+- 끝난 것: **보고 중계**: 16:14~18:05 kkumteul·engine·insight 보고 모두 전함(차례 13·15·16·18 · 몸 2.0 지도 · 뇌 설계 초안)
 - 끝난 것: 리서치 커밋 4436e77 · b5c2bd1 · a6d82e5 · b4dd322 · 697666a · a6005e1 · bb81529 · 뇌 설계 초안(engine · main)
 
 ## 교훈 (상황 → 찾을 곳)
