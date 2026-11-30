@@ -81,6 +81,8 @@ AGENT_FIELDS = [
     ("mark_t", np.int32, (), True),           # 표시가 마지막으로 붙은 스텝(−1이면 없음). 밝기는 이 시각에서 계산한다
     ("pun_t", np.int32, (), True),            # 마지막으로 벌 받은 스텝(−1이면 없음)
     ("mem", np.float32, (), True),            # 삼가기 기억 [0, 1]
+    ("loot", np.float64, (), True),           # 노획물 털이(norm_loot_steps): 쳐서 얻어 아직 창 안에 있는 에너지(몸의 에너지에 들어 있다)
+    ("loot_t", np.int32, (), True),           # 그 노획물을 빈손에서 처음 얻은 스텝(−1이면 없음)
     ("hnew", np.float32, ("H",), False),
     ("obs", np.float32, ("I",), False),
     ("act", np.float32, ("O",), False),
@@ -182,7 +184,8 @@ PERTURB_FLEX = ("elig_in", "elig_rec")
 # 나중에 생긴 저장 필드의 기본값. 값이 모두 기본값이면 상태 해시에 넣지 않고(그 필드가 생기기 전 해시와 같게),
 # 이 필드가 없는 옛 체크포인트를 읽으면 기본값으로 둔다(alloc_state가 이 값으로 채운다). 새 저장 필드는 여기에 더한다.
 HASH_DEFAULTS = {"elig_in": 0, "elig_rec": 0, "a_held": -1, "f_holder": -1, "f_dropped": 0, "taste_m": 0, "taste_g": 0, "soc_g": 0,
-                 "show_g": 0, "feed_g": 0, "know_age": -1, "mark_t": -1, "pun_t": -1, "mem": 0}
+                 "show_g": 0, "feed_g": 0, "know_age": -1, "mark_t": -1, "pun_t": -1, "mem": 0,
+                 "loot": 0, "loot_t": -1}
 # 저장하지 않는 필드 가운데 기본값이 0이 아닌 것(alloc_state가 채운다)
 UNSAVED_DEFAULTS = {"mark_vslot": -2, "mark_vid": -2, "pun_role": -1, "hitby_id": -1, "hitby_t": -1, "hitby_own": -1,
                     "own_sig_id": -1, "sync_near": -1, "sync_take_id": -1, "hand_sig": np.nan}
@@ -213,13 +216,15 @@ TAG_ROWS_NORM = 5
  NT_MARK_EPIS0, NT_MARK_EPIS1, NT_MARK_EPIS2, NT_MARK_EPIS_PUN0, NT_MARK_EPIS_PUN1, NT_MARK_EPIS_PUN2,
  NT_ALIVE_STEPS, NT_MARKED_STEPS, NT_SAW_PUN, NT_TAKE_DMG_RECV, NT_PUN_DMG_RECV, NT_VIOL_DMG_RECV,
  NT_TAKE_GAIN, NT_PUN_FINE, NT_PUN_COST, NT_ATK_COST, NT_EATEN_DEAD, NT_LIVES_DONE,
- NT_HIT, NT_MUTUAL, NT_RET1, NT_RET5, NT_RET20, NT_HIT_HAWK, NT_HIT_HAWK5, N_NT) = range(61)
+ NT_HIT, NT_MUTUAL, NT_RET1, NT_RET5, NT_RET20, NT_HIT_HAWK, NT_HIT_HAWK5,
+ NT_ROB, NT_ROB_AMT, NT_ROB_PUN, N_NT) = range(64)
 # 칸 뜻: TAKE = 벌이 아닌 공격이 맞음(KIN 친족 = 계보만, SIM 닮음 구간, LINE 계보 = 부모·자식·형제 — KIN과 같은 값),
 # ATK_COST = 모든 공격 비용(빗나감 포함), PUN_COST = 그 가운데 벌의 몫,
 # VIOL_DMG_RECV = 때린 순간 표시가 없던 대상이 받은 피해(위반 피해율의 분자; 표시가 없는 측정 세계는 모든 피해)
 # HIT = 맞은 공격(벌·가로채기 모두), MUTUAL = 같은 스텝에 서로 친 쌍(뒤 차례 쪽 행에 한 번),
 # RET<k> = 친 대상이 경과 0~k스텝 안에 나를 마지막으로 친 개체였던 공격(되치기; 같은 스텝 맞공격의 뒤 차례도 든다),
 # HIT_HAWK = 맞은 대상의 이번 스텝 뇌 공격 출력이 0 위였던 공격("매"를 침, 자는 개체는 출력이 0), HIT_HAWK5 = 0.5 위
+# ROB = 노획물을 턴 공격(norm_loot_steps, 친 쪽 행), ROB_AMT = 턴 에너지, ROB_PUN = 그 가운데 벌(표시된 대상을 친 자발 공격)
 RET_KS = (1, 5, 20)
 NT_NAMES = ("take", "take_kin", "take_sim0", "take_sim1", "take_sim2", "take_sim3", "take_line", "take_imp",
             "take_on_marked", "pun", "take_kill", "pun_kill", "pun_2nd", "pun_3_kin", "pun_3_str",
@@ -229,7 +234,7 @@ NT_NAMES = ("take", "take_kin", "take_sim0", "take_sim1", "take_sim2", "take_sim
             "mark_epis0", "mark_epis1", "mark_epis2", "mark_epis_pun0", "mark_epis_pun1", "mark_epis_pun2",
             "alive_steps", "marked_steps", "saw_pun", "take_dmg_recv", "pun_dmg_recv", "viol_dmg_recv",
             "take_gain", "pun_fine", "pun_cost", "atk_cost", "eaten_dead", "lives_done",
-            "hit", "mutual", "ret1", "ret5", "ret20", "hit_hawk", "hit_hawk5")
+            "hit", "mutual", "ret1", "ret5", "ret20", "hit_hawk", "hit_hawk5", "rob", "rob_amt", "rob_pun")
 # 집행 역할별 표(norm_tab_role[3][N_RT]): 행 = 2자·3자 친족·3자 남. 지킨 피해의 추정은 판정 도구가 norm_hist로 낸다
 (RT_PUN_FINE, RT_PUN_COST, RT_N_PUN, N_RT) = range(4)
 RT_ROLES = ("self", "kin", "stranger")
@@ -1935,6 +1940,8 @@ def _reset_body(s, j, aid, parent, gen, tag, step, px, py, hd, e):
     s.mark_t[j] = -1
     s.pun_t[j] = -1
     s.mem[j] = 0.0
+    s.loot[j] = 0.0
+    s.loot_t[j] = -1
     s.mark_vslot[j] = -2
     s.mark_vid[j] = -2
     s.mark_pun[j] = 0

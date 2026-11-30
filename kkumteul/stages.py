@@ -25,8 +25,8 @@ from .kernels import (C_ATTACKS, C_FERTILE, C_GIFTS, C_NFIELD, C_NFOOD, KIND_A, 
                       RT_N_PUN, RT_PUN_COST, RT_PUN_FINE,
                       NT_TAKE, NT_TAKE_DMG_RECV, NT_TAKE_GAIN, NT_TAKE_IMP, NT_TAKE_KILL, NT_TAKE_KIN, NT_TAKE_LINE,
                       NT_MARKED_STEPS, NT_SAW_PUN, NT_TAKE_ON_MARKED, NT_TAKE_SIM0, NT_VIOL_DMG_RECV,
-                      NT_HIT, NT_MUTUAL, NT_RET1, NT_RET5, NT_RET20, NT_HIT_HAWK, NT_HIT_HAWK5,
-                      TOUCH_HIT, _kin_class, _norm_close_episode, _norm_row, _place_food, _wdiff, _wrap, make_room, pick_kind)
+                      NT_HIT, NT_MUTUAL, NT_RET1, NT_RET5, NT_RET20, NT_HIT_HAWK, NT_HIT_HAWK5, NT_ROB, NT_ROB_AMT,
+                      NT_ROB_PUN, TOUCH_HIT, _kin_class, _norm_close_episode, _norm_row, _place_food, _wdiff, _wrap, make_room, pick_kind)
 from .rng import (S_ATTACK_ORDER, S_FERTILE, S_NORM_BLIND, S_NORM_IMPULSE, S_NORM_MIX, S_NORM_NOISE, S_PERTURB,
                   normal, u01)
 
@@ -53,7 +53,7 @@ KIND_RNG_FERTILE = 1000003
  # 규범의 씨앗(뒤에만 덧붙인다). I_NORM_ON은 norm_enabled이고 입력 칸이 충분할 때만 1, IN0·VIS0은 꺼지면 −1
  I_NORM_MEASURE, I_NORM_ON, I_NORM_MODE, I_NORM_SRC, I_NORM_AIM, I_NORM_OBS_MODE, I_NORM_IMP_LEN, I_NORM_BLOCK,
  I_NORM_BLOCK3, I_NORM_MIX_PERIOD, I_NORM_IN0, I_NORM_VIS0,
- I_FIGHT_RULE, I_SYNC_CH, I_SIG_HAND, N_IS) = range(30)     # I_FIGHT_RULE: fight_extra가 걸리는 때(뒤에 덧붙임)
+ I_FIGHT_RULE, I_SYNC_CH, I_SIG_HAND, I_NORM_LOOT, N_IS) = range(31)     # 뒤에 덧붙임: I_FIGHT_RULE(fight_extra가 걸리는 때) · I_NORM_LOOT(노획물 창)
 
 
 def pack_stage_params(cfg):
@@ -104,6 +104,7 @@ def pack_stage_params(cfg):
     isp[I_NORM_AIM], isp[I_NORM_OBS_MODE] = NORM_AIMS[cfg.norm_aim], NORM_OBS_MODES[cfg.norm_mem_obs_mode]
     isp[I_NORM_IMP_LEN], isp[I_NORM_MIX_PERIOD] = cfg.norm_impulse_len, cfg.norm_mix_period
     isp[I_NORM_BLOCK], isp[I_NORM_BLOCK3] = cfg.norm_block_tag, cfg.norm_block3_tag
+    isp[I_NORM_LOOT] = cfg.norm_loot_steps if norm_on else 0
     isp[I_NORM_IN0] = cfg.norm_in0 if norm_on else -1
     isp[I_NORM_VIS0] = cfg.norm_in0 + NORM_VIS if norm_on else -1
     return fs, isp
@@ -1155,6 +1156,7 @@ def attack(step, s, fs, isp):
     sym = isp[I_NORM_MODE] == NORM_INERT_SYM
     blk = isp[I_NORM_BLOCK]
     blk3 = isp[I_NORM_BLOCK3]
+    loot_n = isp[I_NORM_LOOT]
     # 맞공격 추가 손실(fight_extra): 이 스텝에 각 개체가 친 대상의 칸을 적어 두고, 내가 친 대상이 이미 이 스텝에 나를
     # 쳤으면(서로 친 쌍) 둘 다 fx를 더 잃는다. 개체마다 차례가 한 번이라 한 쌍은 한 스텝에 한 번만. 난수 없음.
     # 꺼져 있으면(0) 길이 1짜리 빈 배열만 만들고 아무것도 안 한다(옛 동작·해시 그대로). 계수가 켜지면 같은 배열로
@@ -1256,6 +1258,29 @@ def attack(step, s, fs, isp):
         s.energy[best] -= dmg
         s.energy[i] += got
         s.ledger[L_LOST] += dmg - got
+        if loot_n > 0:
+            # 노획물 털이(norm_loot_steps): 맞은 쪽이 창 안의 노획물을 들고 있으면 친 쪽에게 통째로 넘어간다(가진 것까지,
+            # 손실 없음 — 개체 사이를 옮길 뿐이라 장부 칸이 없다). 친 쪽이 이번에 얻은 것(got + 턴 것)은 친 쪽의 노획물이
+            # 된다. 창은 빈손에서 처음 얻은 스텝부터 세고, 지난 노획물은 읽을 때 지운다. 난수 없음
+            rob = 0.0
+            if s.loot[best] > 0.0 and step - s.loot_t[best] < loot_n:
+                rob = s.loot[best]
+                if rob > s.energy[best]:
+                    rob = s.energy[best]
+                if rob > 0.0:
+                    s.energy[best] -= rob
+                    s.energy[i] += rob
+                    if count:
+                        tab[ri, NT_ROB] += 1.0
+                        tab[ri, NT_ROB_AMT] += rob
+                        if pun:
+                            tab[ri, NT_ROB_PUN] += 1.0
+            s.loot[best] = 0.0
+            s.loot_t[best] = -1
+            if s.loot[i] <= 0.0 or step - s.loot_t[i] >= loot_n:
+                s.loot[i] = 0.0
+                s.loot_t[i] = step
+            s.loot[i] += got + rob
         s.touch[best] = TOUCH_HIT
         s.counters[C_ATTACKS] += 1
         if pun:

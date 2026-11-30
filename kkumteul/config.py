@@ -310,6 +310,10 @@ class Config:
     norm_mix_frac: float = 0.2        # 섞기 때 옮기는 비율. 줄일 후보(설계 약점 9)
     norm_block_tag: int = -1          # 겨루기: 이 태그의 개체는 표시된 대상을 못 친다(비용도 안 든다). -1이면 꺼짐
     norm_block3_tag: int = -1         # 겨루기: 이 태그의 개체는 피해자가 자기가 아닌 표시된 대상만 못 친다. -1이면 꺼짐
+    norm_loot_steps: int = 0          # 노획물 털이: 쳐서 얻은 에너지가 이 스텝 동안 "노획물"로 적혀 있고, 그동안 맞으면 친 쪽에게
+                                      # 통째로 넘어간다(벌·가로채기·충동 모두, 손실 없이 — 에너지는 개체 사이를 옮겨 갈 뿐이다).
+                                      # 창은 빈손에서 처음 얻은 스텝부터 센다. 0이면 꺼짐(옛 세계와 같은 해시). norm_enabled 필요
+                                      # (노획물을 든 개체는 표시로 보인다 — 표시 원천 take). 임시 결정: 켤 때 norm_mark_tau와 같은 50
 
     # --- 4단계: 판이 바뀌는 세계 (기본은 꺼짐) ---
     niche_enabled: bool = False   # 다닌 자리가 길이 되고, 쌓은 거름이 먹이를 끌어온다
@@ -633,6 +637,10 @@ class Config:
                 raise ValueError("norm_mark_noise는 norm_enabled가 켜져 있어야 쓸 수 있다")
             if self.norm_block_tag >= 0 or self.norm_block3_tag >= 0:
                 raise ValueError("norm_block_tag·norm_block3_tag는 norm_enabled가 켜져 있어야 쓸 수 있다")
+            if self.norm_loot_steps > 0:
+                raise ValueError("norm_loot_steps는 norm_enabled가 켜져 있어야 쓸 수 있다")
+        if self.norm_loot_steps < 0:
+            raise ValueError("norm_loot_steps는 0 이상이어야 한다")
         if self.norm_mix_period > 0:
             if self.carry_enabled:
                 raise ValueError("norm_mix_period는 들기(carry_enabled)와 같이 못 켠다(든 먹이 위치가 낡는다)")

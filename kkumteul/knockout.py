@@ -55,7 +55,7 @@ TASTE_OFF = ["taste_enabled=false", "taste_gene_enabled=false", "soc_taste_enabl
 # 규범 장치를 끄는 한 묶음. 의존 키(표시 원천·잡음·관찰 모드·막기)를 함께 기본으로 되돌려야 그것들을 켠 체크포인트
 # 규칙에 한꺼번에 덮어써도 설정 검사에 안 걸린다. norm_impulse(위반 공급)는 감각이 아니라 안 건드린다
 NORM_OFF = ["norm_enabled=false", "norm_mode=full", "norm_mark_src=take", "norm_mark_noise=0",
-            "norm_mem_obs_mode=outcome", "norm_block_tag=-1", "norm_block3_tag=-1"]
+            "norm_mem_obs_mode=outcome", "norm_block_tag=-1", "norm_block3_tag=-1", "norm_loot_steps=0"]
 # 불활성 대조(입력·조준·비용은 같고 벌·위축만 없음): 의존 키가 없는 한 줄
 NORM_INERT = ["norm_mode=inert"]
 # 그 감각이 없는 규칙(대조). 시야는 양성 대조라 없앤 규칙이 없다
