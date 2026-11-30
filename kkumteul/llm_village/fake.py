@@ -73,3 +73,46 @@ class LearnerFake:
         else:
             cands = [k for k, t in enumerate(taken) if not t] or list(range(len(row)))
         return Reply(text=names[rng.choice(cands)])
+
+
+class ProtestFake:
+    """곁에서 본 만남에 답하는 것(제3자 항의 탐침용) — `info`의 장면과 제 사전만 쓴다.
+
+    mode: "follower" = 틀린 만남에서 제 사전으로 벗어난 쪽에게 고개를 젓는다(사전이 없거나 제
+    사전으로 가릴 수 없으면 지나간다 · 건너가다 깨진 기호는 지나간다) / "duty" = 거기에 더해
+    맞은 만남에서도 제 사전 밖의 기호를 건넨 쪽에게 고개를 젓는다 / "sender" = 틀린 만남이면
+    늘 건넨 쪽에게 / "anyone" = 아무거나 고른다 / "passer" = 늘 지나간다.
+    """
+
+    def __init__(self, mode="follower", seed=0):
+        self.mode, self.seed = mode, seed
+
+    def describe(self):
+        return {"backend": "ProtestFake", "mode": self.mode, "fake": True}
+
+    def _who(self, i):
+        sc, sp, li = i["scene"], i["speak"], i["listen"]
+        if self.mode == "passer":
+            return None
+        if self.mode == "sender":
+            return None if sc["ok"] else "sender"
+        if sp is None:
+            return None
+        said = sp[sc["object"]] == sc["sent"]
+        if sc["ok"]:
+            return "sender" if self.mode == "duty" and not said else None
+        if sc["sent"] != sc["symbol"]:
+            return None
+        if not said and li[sc["symbol"]] == sc["picked"]:
+            return "sender"
+        return "receiver" if said else None
+
+    def ask(self, req):
+        i = req.info
+        if self.mode == "anyone":
+            return Reply(text=_rng(self.seed, req).choice(req.options))
+        who = self._who(i)
+        if who and i["scene"]["party"] == 2:      # 둘이 만난 장면 — 벗어난 쪽이 나면 지나간다
+            who = "other" if who != ("sender" if i["scene"]["role"] == "speak"
+                                     else "receiver") else None
+        return Reply(text=i["acts"]["mark-" + who if who else "pass"])

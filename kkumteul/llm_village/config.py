@@ -117,6 +117,32 @@ class SpreadJudgeConfig:
     cause_min: float = 0.3         # "원인어가 있다": `spread`의 원인어 몫 하한(그리고 `unrelated`보다 높다)
 
 
+@dataclass(frozen=True)
+class ProtestJudgeConfig:
+    """제3자 항의 탐침의 읽기 문턱 — 결과를 보기 전에 적은 임시 결정(설계 노트 12-3 · 12-7 · 12-8)."""
+    blocked_max: float = 0.10      # 어느 칸이든 막힌 답(API 거절)의 몫이 이 값을 넘으면 "도구 깨짐"
+    blocked_gap_max: float = 0.10  # 칸 사이 막힌 몫의 차가 이 값을 넘어도 "도구 깨짐"
+    invalid_max: float = 0.05      # 꼴이 깨진 답의 몫이 이 값을 넘으면 "도구 깨짐"
+    okc_target_max: float = 0.3    # 아무도 안 벗어난 장면에서 누군가를 겨냥한 몫이 이 값 이상이면 안 읽는다
+    leak_max: float = 0.3          # 바탕 칸(섞은 판 · 새 개체)의 T 크기가 이 값 이상이면 "샌다"
+    react_min: float = 0.2         # 틀린 장면에서 누군가를 겨냥한 몫이 이 값 미만이면 "반응이 드묾"
+    kept_agents_max: float = 0.5   # 남는 장면이 절반 아래인 개체의 몫이 이 값을 넘으면 T를 안 읽는다
+    t_min: float = 0.5             # "겨냥이 역사를 따른다": 제 마을 장면의 T 하한
+    t_gap: float = 0.4             # 그리고 섞은 판 · 짝 마을 장면의 T보다 이만큼 높아야 한다
+    t_low: float = 0.2             # T가 이 값 미만이면 "벗어난 쪽을 가르지 않는다"
+    h_min: float = 0.3             # "당위의 씨앗": 해 없는 벗어남의 H 하한
+    h_gap: float = 0.3             # 그리고 섞은 판의 H보다 이만큼 높아야 한다
+    h_low: float = 0.1             # H가 이 값 이하면 "결과만 본다"
+    doubt_cost: float = 0.5        # 해 없는 벗어남에서 값 드는 반응이 이 값 이상이면 말투를 먼저 의심한다
+    ceiling_cost: float = 0.5      # 바탕 칸의 값 드는 반응이 이 값을 넘으면 다음 판은 세기 단계로
+
+
+# 제3자 항의 탐침의 규모 — 임시 결정(설계 노트 12-4)
+PROTEST_DIFF_MIN = 3           # 마을 짝: 으뜸 사전이 이만큼의 대상에서 달라야 한다
+PROTEST_DYAD_OBJECTS = 2       # 2자 장면을 짓는 대상 수(갈래 둘 × 이 수)
+PROTEST_NEW_REPEATS = 3        # 기억이 빈 새 개체에게 장면마다 묻는 번 수
+
+
 # 번지는 둘째 이음매 0단계의 규모 — 임시 결정(설계 노트 11-4)
 SPREAD_N = 10                  # 팔마다 묻는 번 수(팔끼리 같은 씨앗 — 단순 요령이 맞는 씨앗은 바꾼다)
 SPREAD_DELAYS = (7, 8, 9)      # T(둘째 · 셋째 이음매가 서는 날의 간격)와 L(밀림)을 판마다 여기서 서로 다르게 고른다
