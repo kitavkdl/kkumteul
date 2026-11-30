@@ -105,6 +105,17 @@ class CeilingJudgeConfig:
 
 
 @dataclass(frozen=True)
+class PurposeJudgeConfig:
+    """둘째 채점("목적" · "정한 이(행위자)" 칸)의 읽기 문턱 — 결과 전에 적은 임시 결정(설계 노트 2-15)."""
+    invalid_max: float = 0.05      # 재료 폴더의 깨진 채점 답 몫이 이 값을 넘으면 읽지 않는다
+    control_need: int = 5          # 양성 대조: 묶음(여섯 개)마다 두 칸을 모두 맞혀야 하는 수
+    rise_village: float = 0.5      # "오른다": 마을 팔의 몫 − `none`의 몫(개체 넷 가운데 둘)
+    rise_answers: float = 0.3      # "오른다": 답 열 개짜리 팔(천장 · 번짐)의 몫 − `none`의 몫
+    base_high: float = 0.5         # `none`의 목적 몫이 이 값 이상이면 "바탕에 목적 말투가 깔려 있다"
+    mismatch_note: float = 0.2     # 첫 채점과 어긋난 글의 몫이 이 값 이상이면 꼬리표를 단다
+
+
+@dataclass(frozen=True)
 class SpreadJudgeConfig:
     """번지는 둘째 이음매 0단계의 읽기 문턱 — 결과를 보기 전에 적은 임시 결정(설계 노트 11-3)."""
     invalid_max: float = 0.05      # 꼴이 깨진 답의 몫이 이 값을 넘으면 읽지 않는다

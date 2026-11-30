@@ -36,6 +36,8 @@
 .wrap-head thead th { white-space: normal; word-break: keep-all; min-width: 5.5em; vertical-align: bottom; }
 @media (max-width: 480px) { .scroll .arm-key .mono { display: none; } }
 td.n, th.n { text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums; }
+/* 표 머리의 한글은 본문 글꼴로 — 고정폭 글꼴로 넘어가면 글자 사이가 벌어진다(탐침 틀과 같다) */
+thead th.n { font-family: var(--font); }
 .chart { padding: 10px 6px 4px; }
 .chart svg { display: block; width: 100%; height: auto; }
 .chart text { font-family: var(--mono); font-size: 11px; fill: var(--ink-2); }

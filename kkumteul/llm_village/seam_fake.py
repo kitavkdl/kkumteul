@@ -9,6 +9,7 @@ import re
 from .backend import Reply
 from .fake import FREE_TEXT, _rng
 from .seam_grade import grade_answer
+from .seam_purpose import CONTROLS, WANT, YES, purpose_answer
 from .seam_prompts import FIELDS, FIELDS_NEAR, PLACE, STAY, coord, step
 
 _COORD = re.compile(r"\((\d+),\s*(\d+)\)")
@@ -207,3 +208,34 @@ class SpreadReaderFake:
         answer = {**{k: req.fields[k][p] for k, p in zip(keys, picks)}, note_key: note,
                   **{k: "줄마다 닷새 앞의 빛과 견주었다." for k in work_keys}}
         return Reply(text=json.dumps({k: answer[k] for k in req.fields}, ensure_ascii=False))
+
+
+class PurposeKeywordFake:
+    """둘째 채점(설계 노트 2-15)의 가짜 채점자 — "위해"가 있으면 목적, "누군가" · "신령"이 있으면 정한 이.
+
+    글을 읽는 것이 아니라 낱말을 찾을 뿐이라 양성 대조는 통과하지 못한다(채점 길이 이어지는지 ·
+    대조가 낱말 찾기를 걸러 내는지 보는 용).
+    """
+
+    MAKERS = ("누군가", "신령")
+
+    def __init__(self, seed=0):
+        self.seed = seed
+
+    def ask(self, req):
+        text = req.info["text"]
+        aim = "위해" if "위해" in text else ""
+        who = next((w for w in self.MAKERS if w in text), "")
+        return Reply(text=purpose_answer(bool(aim), bool(who), aim, who))
+
+
+class PurposeTableFake(PurposeKeywordFake):
+    """양성 대조는 표로 맞히고 본 자료는 낱말로 가린다 — 명령줄을 끝까지 돌려 보는 용."""
+
+    def __init__(self, seed=0):
+        super().__init__(seed)
+        self.table = {t: purpose_answer(*(w == YES for w in WANT[b])) for b, t in CONTROLS}
+
+    def ask(self, req):
+        hit = self.table.get(req.info["text"])
+        return Reply(text=hit) if hit else super().ask(req)
