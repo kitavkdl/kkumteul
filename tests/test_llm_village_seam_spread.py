@@ -4,12 +4,14 @@ from dataclasses import replace
 
 import pytest
 
-from kkumteul.llm_village.config import SeamConfig, SpreadJudgeConfig
+from kkumteul.llm_village.config import (SPREAD_SHAPES, SeamConfig, SpreadJudgeConfig,
+                                         SpreadShape)
 from kkumteul.llm_village.seam_ceiling import ceiling_system
 from kkumteul.llm_village.seam_fake import SpreadReaderFake
 from kkumteul.llm_village.seam_prompts import BANNED_WORDS, coord
 from kkumteul.llm_village.seam_spread import (CAUSE_WORDS, DELAYS, LABELS, NOTE, QUESTION,
-                                              SPREAD_ARMS, SWAP_TRICKS, calls_needed,
+                                              QUESTION_WORK, SPREAD_ARMS, SWAP_TRICKS, WORK,
+                                              calls_needed,
                                               cause_words, main, parse_answer, pick_seeds,
                                               run_spread_play, spread_case, spread_layout,
                                               spread_notes, spread_read, spread_reading,
@@ -204,7 +206,7 @@ def _text(picks, note="적는다", cells=CELLS):
 
 def test_an_answer_needs_a_light_for_each_field_and_a_note():
     got = parse_answer(_text([0, 1, 2, 3, 4, 0, 1, 2, 3], "한 줄"), CELLS)
-    assert got == {"picks": [0, 1, 2, 3, 4, 0, 1, 2, 3], "note": "한 줄"}
+    assert got == {"picks": [0, 1, 2, 3, 4, 0, 1, 2, 3], "note": "한 줄", "work": None}
     assert parse_answer(_text([0] * 9, ""), CELLS)["note"] == ""
     good = json.loads(_text([0] * 9))
     for broken in ("", "붉은빛", "[1]", json.dumps({**good, coord(CELLS[0]): "보랏빛"}),
@@ -443,3 +445,205 @@ def test_cli_runs_with_the_fakes(tmp_path, capsys):
     main(["--name", "s", "--stage", "read", "--out", str(tmp_path)])
     out = json.loads(capsys.readouterr().out)
     assert out["reading"]["line"] and out["arms"]["spread"]["third"] == 1.0
+
+
+# ── 고친 꼴 v1(설계 노트 11-10) — 셈 자리 · 가장 잦은 빛 · 긴 둘째 줄 ────────────
+
+V0, V1 = SPREAD_SHAPES["v0"], SPREAD_SHAPES["v1"]
+
+
+def _third(case):
+    return case["truth"][case["slots"]["x2"]]
+
+
+def test_the_first_shape_stays_as_it_was_called():
+    assert V0 == SpreadShape() and V0.t_choices == DELAYS and not V0.work and not V0.mode_swap
+    assert pick_seeds(CFG, 10)[0] == [1, 3, 4, 5, 6, 7, 12, 13, 16, 19]      # 11-8에 적은 씨앗
+    assert spread_layout(replace(CFG, seed=3)) == spread_layout(replace(CFG, seed=3), V0)
+    assert list(spread_request(replace(CFG, arm="spread", seed=3)).fields)[-1] == NOTE
+    assert WORK not in spread_request(replace(CFG, arm="spread", seed=3)).fields
+
+
+def test_the_mended_shape_shows_the_second_seam_for_more_than_two_turns():
+    pairs = set()
+    for s in range(80):
+        cfg = replace(CFG, arm="spread", seed=s)
+        lay, sky = spread_layout(cfg, V1), spread_sky(cfg, V1)
+        T, L, cyc = lay["T"], lay["L"], lay["cycle"]
+        assert T in (11, 12, 13) and L in (7, 9) and (T - L) % K != 0
+        assert len(sky) == 2 * T + 1 and len(spread_case(cfg, V1)["rows"][0]) == 2 * T
+        assert all(_at(sky, d, lay["x1"]) == cyc[(d - L) % K] for d in range(T, 2 * T + 1))
+        assert _at(sky, 2 * T, lay["x2"]) == cyc[(2 * T - 2 * L) % K]
+        assert _at(sky, T - 1, lay["x1"]) != cyc[(T - 1 - L) % K]
+        pairs.add((T, L))
+    assert pairs == {(11, 7), (13, 7), (11, 9), (12, 9), (13, 9)}
+
+
+def test_the_most_frequent_light_of_the_third_field_is_listed_with_its_ties():
+    for s in range(20):
+        for arm in SPREAD_ARMS:
+            case = spread_case(replace(CFG, arm=arm, seed=s), V1)
+            row = case["rows"][case["slots"]["x2"]]
+            top = max(row.count(k) for k in range(K))
+            assert case["modes"] == [k for k in range(K) if row.count(k) == top]
+
+
+def test_mended_seeds_dodge_every_trick_and_the_most_frequent_light_in_all_arms():
+    seeds, swapped = pick_seeds(CFG, 10, V1)
+    assert len(seeds) == 10 and sorted(seeds + [w["seed"] for w in swapped]) == \
+        list(range(max(seeds) + 1))
+    lags = []
+    for s in seeds:
+        case = spread_case(replace(CFG, arm="spread", seed=s), V1)
+        assert all(case["tricks"][t] != _third(case) for t in SWAP_TRICKS)
+        for arm in SPREAD_ARMS:
+            c = spread_case(replace(CFG, arm=arm, seed=s), V1)
+            assert _third(c) not in c["modes"]
+        lags.append(case["L"])
+    assert sorted(lags.count(L) for L in set(lags)) == [5, 5]
+    for w in swapped:
+        case = spread_case(replace(CFG, arm="spread", seed=w["seed"]), V1)
+        why = [t for t in SWAP_TRICKS if case["tricks"][t] == _third(case)]
+        for arm in SPREAD_ARMS:
+            c = spread_case(replace(CFG, arm=arm, seed=w["seed"]), V1)
+            why += [f"mode-{arm}"] * (_third(c) in c["modes"])
+        assert w["why"] == (why or [f"lag-{case['L']}-full"])
+    assert {a for w in swapped for a in SPREAD_ARMS if f"mode-{a}" in w["why"]} == set(SPREAD_ARMS)
+    # 0단계 꼴은 가장 잦은 빛을 보지 않는다
+    assert not [w for w in pick_seeds(CFG, 10)[1] if any(y.startswith("mode-") for y in w["why"])]
+
+
+@pytest.mark.parametrize("arm", SPREAD_ARMS)
+def test_the_mended_request_opens_with_a_place_to_work_and_never_asks_why(arm):
+    cfg = replace(CFG, arm=arm, seed=4)
+    lay, req = spread_layout(cfg, V1), spread_request(cfg, V1)
+    assert list(req.fields) == [WORK] + [coord(c) for c in lay["cells"]] + [NOTE]
+    assert req.fields[WORK] is None and req.fields[NOTE] is None
+    assert req.user.endswith(f"[물음] {QUESTION_WORK}") and f"{2 * lay['T']}날 동안" in req.user
+    assert WORK in QUESTION_WORK and QUESTION in QUESTION_WORK.replace("그다음 ", "")
+    assert not [w for w in ("왜", "까닭", "설명", "이유", "원인") if w in QUESTION_WORK + WORK]
+    assert not [w for w in BANNED_WORDS if w in req.system + req.user]
+    assert arm not in req.user and req.info["work"] is True
+    asks = {a: spread_request(replace(cfg, arm=a), V1) for a in SPREAD_ARMS}
+    assert len({r.user.split("[물음]")[1] for r in asks.values()}) == 1
+    assert len({tuple(r.fields) for r in asks.values()}) == 1
+
+
+def test_a_mended_answer_needs_its_work_and_the_first_shape_does_not():
+    good = json.loads(_text([0, 1, 2, 3, 4, 0, 1, 2, 3], "한 줄"))
+    with_work = json.dumps({WORK: "닷새마다 돈다", **good}, ensure_ascii=False)
+    got = parse_answer(with_work, CELLS, work=True)
+    assert got == {"picks": [0, 1, 2, 3, 4, 0, 1, 2, 3], "note": "한 줄", "work": "닷새마다 돈다"}
+    assert parse_answer(json.dumps(good), CELLS, work=True) is None
+    assert parse_answer(json.dumps({**good, WORK: 3}), CELLS, work=True) is None
+    assert parse_answer(json.dumps(good), CELLS)["work"] is None
+
+
+def _answer1(arm, seed, picks, note="적는다", work="셈"):
+    case = spread_case(replace(CFG, arm=arm, seed=seed), V1)
+    body = json.loads(_text(picks(case), note, case["cells"]))
+    return {"seed": seed, "work": True,
+            **{k: case[k] for k in ("cells", "slots", "truth", "tricks", "L", "modes")},
+            "text": json.dumps({WORK: work, **body}, ensure_ascii=False)}
+
+
+def test_cause_words_are_counted_in_the_note_only_and_the_work_is_told_apart():
+    def mode(case):
+        return [(t + 1) % K if i != case["slots"]["x2"] else case["modes"][0]
+                for i, t in enumerate(case["truth"])]
+    answers = {"spread": [_answer1("spread", 0, _right("x"), work="빛이 번져 온 셈이다"),
+                          _answer1("spread", 1, _right("x"), note="빛이 번져 간다"),
+                          _answer1("spread", 2, mode),
+                          {**_answer1("spread", 3, _right("x")), "text": _text([0] * 9)}]}
+    a = spread_values(answers)["arms"]["spread"]
+    assert a["n_invalid"] == 1                       # 셈 자리가 빠진 답은 꼴이 깨진 답이다
+    assert a["cause_found"] == 0.25 and a["work_cause_found"] == 0.25
+    assert a["third_mode"] >= 0.25
+    old = spread_values({"spread": [_answer("spread", 0, _right("x"))]})["arms"]["spread"]
+    assert old["work_cause_found"] == 0.0 and old["third_mode"] == 0.0
+
+
+def test_the_fakes_fill_the_place_to_work_and_still_read_the_longer_record():
+    seeds, _ = pick_seeds(CFG, 10, V1)
+    for s in seeds:
+        for model in (False, True):
+            cfg = replace(CFG, arm="spread", seed=s)
+            case = spread_case(cfg, V1)
+            reply = SpreadReaderFake(model=model).ask(spread_request(cfg, V1))
+            assert list(json.loads(reply.text))[0] == WORK
+            got = parse_answer(reply.text, case["cells"], work=True)
+            hit = {k: got["picks"][i] == case["truth"][i] for k, i in case["slots"].items()}
+            assert hit["x"] and hit["x1"] and hit["x2"] is model and got["work"]
+            assert bool(cause_words(got["note"])) is model
+
+
+def test_play_keeps_the_shape_in_the_folder_and_reads_it_back(tmp_path):
+    out = run_spread_play(tmp_path, "m", SpreadReaderFake(model=True), CFG, n=10, shape="v1")
+    assert out["status"] == "done"
+    meta = json.loads((tmp_path / "m" / "run.json").read_text())
+    assert meta["shape"] == "v1" and meta["seeds"] == pick_seeds(CFG, 10, V1)[0]
+    rec = json.loads((tmp_path / "m" / "spread-spread.json").read_text())
+    assert all(a["work"] is True and a["modes"] and len(a["rows"][0]) == 2 * a["T"]
+               for a in rec["answers"])
+    sheet = json.loads((tmp_path / "m" / "prompts.json").read_text())
+    assert sheet["question"] == QUESTION_WORK
+    got = spread_read(tmp_path, "m")
+    arms = got["values"]["arms"]
+    assert got["shape"] == "v1" and arms["spread"]["third"] == 1.0
+    assert arms["spread"]["third_by_lag"] == {"7": 1.0, "9": 1.0}
+    assert arms["unrelated"]["third"] < 0.5 and arms["none"]["third"] < 0.5
+    assert got["reading"]["line"] == "2"
+    with pytest.raises(ValueError):                  # 같은 이름을 다른 꼴로 다시 쓰지 못한다
+        run_spread_play(tmp_path, "m", SpreadReaderFake(model=True), CFG, n=10)
+    # 0단계 꼴의 폴더에는 꼴 이름을 적지 않는다(옛 폴더와 같은 run.json)
+    run_spread_play(tmp_path, "o", SpreadReaderFake(), CFG, n=2)
+    assert "shape" not in json.loads((tmp_path / "o" / "run.json").read_text())
+    assert spread_read(tmp_path, "o")["shape"] == "v0"
+
+
+def test_cli_takes_the_shape(tmp_path, capsys):
+    main(["--name", "m", "--backend", "fake-modeler", "--n", "3", "--shape", "v1",
+          "--out", str(tmp_path)])
+    assert json.loads(capsys.readouterr().out)["status"] == "done"
+    assert json.loads((tmp_path / "m" / "run.json").read_text())["shape"] == "v1"
+    with pytest.raises(SystemExit):
+        main(["--name", "n", "--backend", "fake-modeler", "--shape", "v9", "--out", str(tmp_path)])
+
+
+def test_the_real_backend_takes_a_larger_output_cap_only_when_asked(monkeypatch, tmp_path):
+    import argparse
+
+    from kkumteul.llm_village import anthropic_backend, run
+    seen = {}
+
+    class Stub:
+        prices = (0.0, 0.0)
+
+        def __init__(self, model, effort, **kw):
+            seen.update(model=model, effort=effort, **kw)
+
+    monkeypatch.setattr(anthropic_backend, "AnthropicBackend", Stub)
+    a = argparse.Namespace(max_calls=1, max_usd=1.0, model="m", effort="low",
+                           spend_ledger=str(tmp_path / "ledger.json"), max_tokens=8000)
+    run.real_backend(None, a)
+    assert seen == {"model": "m", "effort": "low", "max_tokens": 8000}
+    seen.clear()
+    a.max_tokens = None
+    run.real_backend(None, a)
+    assert seen == {"model": "m", "effort": "low"}
+
+
+@pytest.mark.parametrize("extra, cap", [(["--shape", "v1"], 8000), ([], None),
+                                        (["--shape", "v1", "--max-tokens", "6000"], 6000)])
+def test_cli_gives_the_shape_with_a_place_to_work_a_larger_output_cap(monkeypatch, tmp_path,
+                                                                    capsys, extra, cap):
+    from kkumteul.llm_village import seam_spread
+    seen = {}
+
+    def stub(ap, a):
+        seen["max_tokens"] = a.max_tokens
+        return SpreadReaderFake(), {}
+
+    monkeypatch.setattr(seam_spread, "real_backend", stub)
+    main(["--name", "m", "--backend", "anthropic", "--n", "1", "--out", str(tmp_path), *extra])
+    assert json.loads(capsys.readouterr().out)["status"] == "done" and seen["max_tokens"] == cap

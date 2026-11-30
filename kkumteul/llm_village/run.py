@@ -334,7 +334,8 @@ def real_backend(ap, a):
     from . import anthropic_backend
     if a.max_calls is None or a.max_usd is None or not a.model or not a.effort:
         ap.error("실제 모델은 --model · --effort · --max-calls · --max-usd를 모두 적어야 한다")
-    backend = anthropic_backend.AnthropicBackend(a.model, a.effort)
+    more = {"max_tokens": a.max_tokens} if getattr(a, "max_tokens", None) else {}
+    backend = anthropic_backend.AnthropicBackend(a.model, a.effort, **more)
     spend = SpendLedger(a.spend_ledger or default_path(), SPEND_CAP_USD)
     return backend, {"prices": backend.prices, "retries": MODEL_RETRIES, "spend": spend}
 

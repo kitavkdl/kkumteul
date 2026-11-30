@@ -121,6 +121,23 @@ class SpreadJudgeConfig:
 SPREAD_N = 10                  # 팔마다 묻는 번 수(팔끼리 같은 씨앗 — 단순 요령이 맞는 씨앗은 바꾼다)
 SPREAD_DELAYS = (7, 8, 9)      # T(둘째 · 셋째 이음매가 서는 날의 간격)와 L(밀림)을 판마다 여기서 서로 다르게 고른다
 
+
+@dataclass(frozen=True)
+class SpreadShape:
+    """번짐 판의 꼴 — 기본값이 0단계(설계 노트 11-1 ~ 11-8)다. 고친 것은 하나씩 켜고 끈다(11-10)."""
+    t_choices: tuple = SPREAD_DELAYS   # T를 고르는 값
+    lag_choices: tuple | None = None   # L을 고르는 값 — None이면 T와 같은 목록에서 서로 다르게(0단계)
+    work: bool = False                 # 답의 칸 맨 앞에 "셈 자리"를 둔다
+    mode_swap: bool = False            # 셋째 밭의 "가장 잦은 빛"이 맞는 씨앗을 세 팔 모두에서 뺀다
+
+
+# v1 = 고친 꼴(11-10 · 임시 결정): 둘째 줄이 두 주기 넘게 보이게 T를 늘리고(T − L이 5의 배수인 짝은
+# 세계를 지을 때 뺀다), 셈 자리를 두고, 가장 잦은 빛을 씨앗 고르기에 보탠다
+SPREAD_SHAPES = {"v0": SpreadShape(),
+                 "v1": SpreadShape(t_choices=(11, 12, 13), lag_choices=(7, 9), work=True,
+                                   mode_swap=True)}
+SPREAD_MAX_TOKENS_WORK = 8000  # 셈 자리가 있는 꼴의 출력 상한(속생각 + 셈이 잘리지 않게 · 11-10)
+
 # 천장 시험의 규모 — 임시 결정(설계 노트 7절)
 CEILING_N = 10                 # 팔마다 묻는 번 수(번마다 다른 씨앗, 팔끼리는 같은 씨앗)
 CEILING_TABLE = "by-field"     # 표 꼴: "by-field"(밭마다 한 줄) | "by-day"(날마다 한 줄)

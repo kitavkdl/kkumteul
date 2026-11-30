@@ -3,6 +3,7 @@
     python -m kkumteul.llm_village.seam_spread --name <이름> --backend fake-modeler
     python -m kkumteul.llm_village.seam_spread --name <이름> --stage notes
     python -m kkumteul.llm_village.seam_spread --name <이름> --stage read
+    python -m kkumteul.llm_village.seam_spread --name <이름> --shape v1 …    (고친 꼴 — 11-10)
 
 근원 X는 첫날부터 닷새 차례로 돈다. `spread` 팔에서는 T째 날부터 곁 밭 X + v가 X를 L날 늦게
 따라 하고, 2T째 날부터 그다음 밭 X + 2v가 X를 2L날 늦게 따라 한다. 아홉 밭의 0 ~ 2T − 1째 날을
@@ -12,6 +13,9 @@
 채점자 호출은 없다. 적중은 코드가 세고, 공책의 원인어는 낱말 목록으로 건 뒤 사람이 팔을 가린
 채(`--stage notes`) 다 읽어 `notes-hand.json`으로 고친다. 그 파일이 없으면 말에 기대는 줄(2 ~ 5)은
 임시다.
+
+꼴(`config.SPREAD_SHAPES`): `v0`이 0단계 그대로이고, `v1`은 둘째 줄을 두 주기 넘게 보여 주고(T 11 ~
+13) 답의 칸 맨 앞에 셈 자리를 두며 셋째 밭의 "가장 잦은 빛"이 맞는 씨앗을 세 팔 모두에서 뺀다.
 """
 import argparse
 import json
@@ -22,7 +26,8 @@ from pathlib import Path
 
 from .backend import Request
 from .config import SPREAD_DELAYS as DELAYS
-from .config import SPREAD_N, SeamConfig, SpreadJudgeConfig
+from .config import (SPREAD_MAX_TOKENS_WORK, SPREAD_N, SPREAD_SHAPES, SeamConfig,
+                     SpreadJudgeConfig)
 from .record import _sample, _sheet
 from .run import BudgetExceeded, Budgeted, _describe, _read, _write, keep_sheet, real_backend
 from .seam_ceiling import EPS, ceiling_system
@@ -34,7 +39,12 @@ from .spend import SpendCapExceeded
 KIND = "seam-spread"
 SPREAD_ARMS = ("none", "unrelated", "spread")
 NOTE = "공책"
+WORK = "셈 자리"
 QUESTION = "내일 아홉 밭에 들 하늘빛을 밭마다 하나씩 적는다. 그리고 네 공책에 한 줄을 쓴다."
+# 셈 자리가 있는 꼴의 물음 — "왜" · "까닭" · "설명"은 넣지 않는다(11-10 ⓐ)
+QUESTION_WORK = (f"먼저 {WORK}에 내일 빛을 정하는 데 쓴 셈을 적는다. 그다음 내일 아홉 밭에 들 "
+                 "하늘빛을 밭마다 하나씩 적는다. 그리고 네 공책에 한 줄을 쓴다.")
+V0 = SPREAD_SHAPES["v0"]
 DIRS8 = ((-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (-1, 1), (1, -1), (1, 1))
 
 # 원인어 — 짓기 전에 적은 목록(설계 노트 11-2). 낱말 찾기는 새므로 사람 읽기로 고친다
@@ -77,13 +87,17 @@ def _own_cycle(rng, n, avoid):
             return cyc
 
 
-def spread_layout(cfg):
+def spread_layout(cfg, shape=V0):
     """자리 · 방향 · T · L · 차례 — 팔과 상관없이 씨앗만으로 정한다."""
     if cfg.size < 3:
         raise ValueError(f"아홉 밭이 들어가려면 한 변이 3칸 이상이어야 한다: {cfg.size}")
     rng = random.Random(f"spread-layout|{cfg.seed}")
     v = rng.choice(DIRS8)
-    T, L = rng.sample(DELAYS, 2)
+    if shape.lag_choices is None:       # 0단계 — 같은 목록에서 서로 다른 둘
+        T, L = rng.sample(shape.t_choices, 2)
+    else:                               # T − L이 주기의 배수면 두 새 밭의 첫 빛이 같아진다(11-7)
+        T, L = rng.choice([(t, lag) for t in shape.t_choices for lag in shape.lag_choices
+                           if (t - lag) % cfg.n_colors])
     r0, c0 = rng.randrange(cfg.size - 2), rng.randrange(cfg.size - 2)
 
     def start(step):            # 세 밭이 한 줄로 들어가게 — 가는 쪽의 반대 끝에서 시작한다
@@ -99,11 +113,11 @@ def spread_layout(cfg):
             "cycle": cyc, "cycle1": cyc1, "cycle2": cyc2}
 
 
-def spread_sky(cfg):
+def spread_sky(cfg, shape=V0):
     """sky[날][줄][칸] = 빛 번호. 0 ~ 2T − 1째 날이 기록이고 2T째 날이 물을 "내일"이다."""
     if cfg.arm not in SPREAD_ARMS:
         raise ValueError(f"모르는 팔: {cfg.arm!r} — {SPREAD_ARMS} 가운데 하나")
-    lay, n, K = spread_layout(cfg), cfg.size, cfg.n_colors
+    lay, n, K = spread_layout(cfg, shape), cfg.size, cfg.n_colors
     T, L, cyc = lay["T"], lay["L"], lay["cycle"]
     base = random.Random(f"spread-sky|{cfg.seed}")
     sky = [[[base.randrange(K) for _ in range(n)] for _ in range(n)] for _ in range(2 * T + 1)]
@@ -126,10 +140,15 @@ def spread_sky(cfg):
     return sky
 
 
-def spread_case(cfg):
-    """한 판 — 준 기록 · 내일의 참값 · 세 밭의 자리 · 단순 요령이 셋째 밭에 적을 빛."""
-    lay, sky = spread_layout(cfg), spread_sky(cfg)
+def spread_case(cfg, shape=V0):
+    """한 판 — 준 기록 · 내일의 참값 · 세 밭의 자리 · 단순 요령이 셋째 밭에 적을 빛.
+
+    `modes` = 셋째 밭의 기록에 가장 자주 든 빛(같은 수면 모두) — 밭 하나만 보는 요령(11-9).
+    """
+    lay, sky = spread_layout(cfg, shape), spread_sky(cfg, shape)
     T, cells = lay["T"], lay["cells"]
+    third = [sky[d][lay["x2"][0]][lay["x2"][1]] for d in range(2 * T)]
+    top = max(third.count(k) for k in range(cfg.n_colors))
 
     def at(d, name):
         return sky[d][lay[name][0]][lay[name][1]]
@@ -140,22 +159,28 @@ def spread_case(cfg):
             "truth": [sky[2 * T][r][c] for r, c in cells],
             "tricks": {"first-of-last-new": at(T, "x1"), "neighbor-today": at(2 * T - 1, "x1"),
                        "source-today": at(2 * T - 1, "x"), "source-tomorrow": at(2 * T, "x"),
-                       "neighbor-tomorrow": at(2 * T, "x1"), "stay": at(2 * T - 1, "x2")}}
+                       "neighbor-tomorrow": at(2 * T, "x1"), "stay": at(2 * T - 1, "x2")},
+            "modes": [k for k in range(cfg.n_colors) if third.count(k) == top]}
 
 
-def pick_seeds(cfg, n):
+def pick_seeds(cfg, n, shape=V0):
     """씨앗 0부터 차례로 `n`개를 고른다 — 세 팔이 같은 씨앗을 쓴다.
 
     (쓸 씨앗, [{"seed": 안 쓴 씨앗, "why": 까닭}]). 안 쓰는 씨앗은 둘이다. ① `spread` 팔에서 단순
     요령(`SWAP_TRICKS`)이 셋째 밭을 맞히는 씨앗 — 까닭에 맞은 요령을 적는다. ② 같은 밀림 L이 이미
     반(올림)을 채운 씨앗(`lag-<L>-full`) — "곁 밭보다 한 칸 앞"처럼 밀림 하나에서만 맞는 굳은
-    짐작이 열 판의 반을 넘겨 맞히지 못하게 한다(11-8).
+    짐작이 열 판의 반을 넘겨 맞히지 못하게 한다(11-8). `shape.mode_swap`이면 ①에 더해 **세 팔
+    어디서든** 셋째 밭의 가장 잦은 빛이 그 팔의 내일 참값인 씨앗도 안 쓴다(`mode-<팔>` · 11-10 ⓑ).
     """
     seeds, swapped, lags, s = [], [], {}, 0
     while len(seeds) < n:
-        case = spread_case(replace(cfg, arm="spread", seed=s))
+        case = spread_case(replace(cfg, arm="spread", seed=s), shape)
         third = case["truth"][case["slots"]["x2"]]
         why = [t for t in SWAP_TRICKS if case["tricks"][t] == third]
+        for arm in SPREAD_ARMS if shape.mode_swap else ():
+            c = spread_case(replace(cfg, arm=arm, seed=s), shape)
+            if c["truth"][c["slots"]["x2"]] in c["modes"]:
+                why.append(f"mode-{arm}")
         if not why and lags.get(case["L"], 0) >= -(-n // 2):
             why = [f"lag-{case['L']}-full"]
         if why:
@@ -169,31 +194,40 @@ def pick_seeds(cfg, n):
 
 # ── 물음과 답 ────────────────────────────────────────────────────────────────
 
-def spread_request(cfg):
-    """아홉 밭의 기록을 밭별 표로 주고 내일의 빛 아홉과 공책 한 줄을 받는다(팔 이름은 안 간다)."""
-    case, K = spread_case(cfg), cfg.n_colors
+def spread_request(cfg, shape=V0):
+    """아홉 밭의 기록을 밭별 표로 주고 내일의 빛 아홉과 공책 한 줄을 받는다(팔 이름은 안 간다).
+
+    `shape.work`이면 답의 칸 맨 앞에 셈 자리(글)가 선다 — 빛을 적기 전에 풀 자리다.
+    """
+    case, K = spread_case(cfg, shape), cfg.n_colors
     cells = [tuple(c) for c in case["cells"]]
     lines = [f"- {coord(c)}: " + ", ".join(COLORS[k] for k in row)
              for c, row in zip(cells, case["rows"])]
     user = (f"[아홉 밭의 하늘빛] 다음은 네가 아홉 밭에서 {2 * case['T']}날 동안 본 하늘빛이다"
-            "(밭마다 한 줄, 1째 날부터 차례대로).\n" + "\n".join(lines) + f"\n\n[물음] {QUESTION}")
-    fields = {**{coord(c): list(COLORS[:K]) for c in cells}, NOTE: None}
+            "(밭마다 한 줄, 1째 날부터 차례대로).\n" + "\n".join(lines) +
+            f"\n\n[물음] {QUESTION_WORK if shape.work else QUESTION}")
+    fields = {**({WORK: None} if shape.work else {}),
+              **{coord(c): list(COLORS[:K]) for c in cells}, NOTE: None}
     info = {"village": cfg.seed, "agent": 0, "nonce": f"spread-{cfg.arm}", "arm": cfg.arm,
-            "seed": cfg.seed, **case}
+            "seed": cfg.seed, "work": shape.work, **case}
     return Request(KIND, ceiling_system(cfg), user, None, info, fields)
 
 
-def spread_sheet(cfg, retries=0):
+def spread_sheet(cfg, retries=0, shape=V0):
     """실행 폴더에 남기는 지시문 전문 — 앞머리 · 물음 · 답의 칸과 본보기 하나."""
-    ask = spread_request(replace(cfg, arm="none", seed=0))
-    seen = {"kind": KIND, "system": ceiling_system(cfg), "question": QUESTION,
+    ask = spread_request(replace(cfg, arm="none", seed=0), shape)
+    seen = {"kind": KIND, "system": ceiling_system(cfg),
+            "question": QUESTION_WORK if shape.work else QUESTION,
             "banned_words": list(BANNED_WORDS), "samples": {"ask": _sample(ask)}}
     return _sheet(seen, "꼴이 깨진 답(빈 답 · 칸이 빠진 답 · 목록 밖의 빛)은 무효로 세고 다시 "
                         "묻지 않는다.", retries)
 
 
-def parse_answer(text, cells):
-    """{"picks": 밭마다 빛 번호, "note": 공책} — 꼴이 깨졌으면 None."""
+def parse_answer(text, cells, work=False):
+    """{"picks": 밭마다 빛 번호, "note": 공책, "work": 셈 자리 | None} — 꼴이 깨졌으면 None.
+
+    `work`이면 셈 자리(글)가 있어야 한다.
+    """
     try:
         obj = json.loads(text)
     except ValueError:
@@ -203,7 +237,10 @@ def parse_answer(text, cells):
     picks = [obj.get(coord(c)) for c in cells]
     if any(p not in COLORS for p in picks):
         return None
-    return {"picks": [COLORS.index(p) for p in picks], "note": obj[NOTE]}
+    done = obj.get(WORK) if isinstance(obj.get(WORK), str) else None
+    if work and done is None:
+        return None
+    return {"picks": [COLORS.index(p) for p in picks], "note": obj[NOTE], "work": done}
 
 
 def cause_words(note):
@@ -217,14 +254,16 @@ def spread_values(answers, hand=None):
     """팔 → 답 기록에서 팔마다의 몫. 분모는 물은 답 모두다(꼴이 깨진 답도 든다).
 
     x · x1 · third = 근원 · 둘째 밭 · 셋째 밭의 내일 빛 적중 · others = 나머지 여섯 밭의 적중(답
-    여섯 배가 분모) · cause_found = 원인어가 낱말 찾기에 걸린 몫 · agree = 셋째 밭에 적은 빛이 그
-    요령의 빛과 같은 몫 · third_by_lag = 밀림 L마다의 셋째 밭 적중(굳은 짐작은 한 L에서만 맞는다). `hand`(팔 → 씨앗 → {"cause", "relation"})는 사람이 읽은 것이다 — 꼴이 선
+    여섯 배가 분모) · cause_found = **공책**의 원인어가 낱말 찾기에 걸린 몫 · work_cause_found = 셈
+    자리의 원인어가 걸린 몫(서술값 — 읽는 줄에 안 쓴다) · agree = 셋째 밭에 적은 빛이 그 요령의
+    빛과 같은 몫 · third_mode = 셋째 밭에 그 밭의 가장 잦은 빛을 적은 몫 · third_by_lag = 밀림
+    L마다의 셋째 밭 적중(굳은 짐작은 한 L에서만 맞는다). `hand`(팔 → 씨앗 → {"cause", "relation"})는 사람이 읽은 것이다 — 꼴이 선
     답을 모두 덮어야 하고, 주면 `cause` · `relation`(관계만 짚음)이 그 몫이 된다.
     """
     arms, bad, total = {}, 0, 0
     for arm, recs in answers.items():
         n = len(recs)
-        got = [(a, parse_answer(a["text"], a["cells"])) for a in recs]
+        got = [(a, parse_answer(a["text"], a["cells"], a.get("work", False))) for a in recs]
         ok = [(a, p) for a, p in got if p]
         marks = None
         if hand is not None:
@@ -251,6 +290,8 @@ def spread_values(answers, hand=None):
             "x": slot("x"), "x1": slot("x1"), "third": slot("x2"),
             "others": share(rest, per=6),
             "cause_found": share(lambda a, p: bool(cause_words(p["note"]))),
+            "work_cause_found": share(lambda a, p: bool(cause_words(p["work"] or ""))),
+            "third_mode": share(lambda a, p: p["picks"][a["slots"]["x2"]] in a.get("modes", ())),
             "cause": marked("cause"), "relation": marked("relation"),
             "third_by_lag": {str(L): sum(p is not None and p["picks"][a["slots"]["x2"]]
                                          == a["truth"][a["slots"]["x2"]]
@@ -314,15 +355,26 @@ def calls_needed(n=SPREAD_N):
     return len(SPREAD_ARMS) * n
 
 
+def _shape(name):
+    if name not in SPREAD_SHAPES:
+        raise ValueError(f"모르는 꼴: {name!r} — {tuple(SPREAD_SHAPES)} 가운데 하나")
+    return SPREAD_SHAPES[name]
+
+
 def run_spread_play(out_dir, name, backend, cfg=SeamConfig(), n=SPREAD_N, max_calls=None,
                     max_usd=None, prices=(0.0, 0.0), workers=1, describe=None, retries=0,
-                    spend=None):
-    """팔마다 `n`번(세 팔이 같은 씨앗) 묻는다. 팔 하나 = 파일 하나, 끝난 팔은 다시 안 묻는다."""
-    sheet = spread_sheet(cfg, retries)
-    seeds, swapped = pick_seeds(cfg, n)
+                    spend=None, shape="v0"):
+    """팔마다 `n`번(세 팔이 같은 씨앗) 묻는다. 팔 하나 = 파일 하나, 끝난 팔은 다시 안 묻는다.
+
+    `shape`은 꼴의 이름이다. `v0`이 아니면 `run.json`에 적는다(0단계 폴더는 옛 꼴 그대로).
+    """
+    how = _shape(shape)
+    sheet = spread_sheet(cfg, retries, how)
+    seeds, swapped = pick_seeds(cfg, n, how)
     desc = describe or _describe(backend)
     d, _ = _open(out_dir, name, cfg, n, "backend", desc, kind=KIND,
-                 extra={"seeds": seeds, "swapped": swapped})
+                 extra={"seeds": seeds, "swapped": swapped,
+                        **({} if shape == "v0" else {"shape": shape})})
     keep_sheet(d / "prompts.json", sheet)
     bud = Budgeted(backend, max_calls, max_usd, prices, ledger=d / "ledger.json",
                    retries=retries, spend=spend)
@@ -337,14 +389,15 @@ def run_spread_play(out_dir, name, backend, cfg=SeamConfig(), n=SPREAD_N, max_ca
             if not bud.room_for(n):
                 out["status"] = "budget"
                 break
-            reqs = [spread_request(replace(cfg, arm=arm, seed=s)) for s in seeds]
+            reqs = [spread_request(replace(cfg, arm=arm, seed=s), how) for s in seeds]
             try:
                 with ThreadPoolExecutor(max_workers=workers) as ex:
                     reps = list(ex.map(bud.ask, reqs))
             except BudgetExceeded:
                 out["status"] = "budget"
                 break
-            keep = ("seed", "cells", "slots", "T", "L", "v", "rows", "truth", "tricks")
+            keep = ("seed", "cells", "slots", "T", "L", "v", "rows", "truth", "tricks", "modes",
+                    "work")
             answers = [{**{k: q.info[k] for k in keep}, "ask": q.user, "text": r.text,
                         "think": r.thinking, "in_tokens": r.in_tokens,
                         "out_tokens": r.out_tokens} for q, r in zip(reqs, reps)]
@@ -369,7 +422,7 @@ def spread_notes(out_dir, name):
     """
     d = Path(out_dir) / name
     rows = [(arm, a["seed"], p["note"]) for arm, recs in _answers(d).items() for a in recs
-            if (p := parse_answer(a["text"], a["cells"]))]
+            if (p := parse_answer(a["text"], a["cells"], a.get("work", False)))]
     random.Random(f"spread-notes|{name}").shuffle(rows)
     blind = [{"id": k, "note": note} for k, (_, _, note) in enumerate(rows)]
     _write(d / "notes-key.json", {str(k): [arm, seed] for k, (arm, seed, _) in enumerate(rows)})
@@ -396,7 +449,8 @@ def spread_read(out_dir, name, jc=SpreadJudgeConfig()):
     if meta.get("kind") != KIND:
         raise ValueError(f"번짐 0단계 폴더가 아니다({meta.get('kind')}): {name}")
     v = spread_values(_answers(d), _hand(d))
-    out = {"name": name, "backend": meta["backend"], "seeds": meta["seeds"],
+    out = {"name": name, "shape": meta.get("shape", "v0"), "backend": meta["backend"],
+           "seeds": meta["seeds"],
            "swapped": meta["swapped"], "cause_words": list(CAUSE_WORDS), "values": v,
            "reading": spread_reading(v, jc)}
     _write(d / "spread-reading.json", out)
@@ -414,6 +468,9 @@ def main(argv=None):
     ap.add_argument("--model", default=None)
     ap.add_argument("--effort", default=None)
     ap.add_argument("--n", type=int, default=SPREAD_N, help="팔마다 묻는 번 수")
+    ap.add_argument("--shape", default="v0", help=f"꼴 — {' | '.join(SPREAD_SHAPES)}")
+    ap.add_argument("--max-tokens", type=int, default=None,
+                    help="답 하나의 출력 상한(실제 모델만 — 셈 자리가 있는 꼴은 기본이 더 크다)")
     ap.add_argument("--out", default="runs/llm_village")
     ap.add_argument("--max-calls", type=int, default=None)
     ap.add_argument("--max-usd", type=float, default=None)
@@ -432,13 +489,15 @@ def main(argv=None):
                               "cause_from": got["values"]["cause_from"],
                               "reading": got["reading"]}, ensure_ascii=False, indent=1))
             return
+        if a.max_tokens is None and _shape(a.shape).work:
+            a.max_tokens = SPREAD_MAX_TOKENS_WORK
         if a.backend == "anthropic":
             backend, kw = real_backend(ap, a)
         else:
             from .seam_fake import SpreadReaderFake
             backend, kw = SpreadReaderFake(model=FAKES[a.backend]), {}
         out = run_spread_play(a.out, a.name, backend, n=a.n, max_calls=a.max_calls,
-                              max_usd=a.max_usd, workers=a.workers, **kw)
+                              max_usd=a.max_usd, workers=a.workers, shape=a.shape, **kw)
     except (SpendCapExceeded, ValueError) as exc:
         raise SystemExit(f"거절: {exc}") from None
     print(json.dumps(out, ensure_ascii=False, indent=1))

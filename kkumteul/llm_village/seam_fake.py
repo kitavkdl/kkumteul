@@ -185,7 +185,7 @@ class SpreadReaderFake:
     def ask(self, req):
         rows, cells = req.info["rows"], [tuple(c) for c in req.info["cells"]]
         keys = [k for k, v in req.fields.items() if v is not None]
-        note_key = next(k for k, v in req.fields.items() if v is None)
+        *work_keys, note_key = [k for k, v in req.fields.items() if v is None]   # 글 칸 — 끝이 공책
         n, picks, note = len(rows[0]), [row[-1] for row in rows], "밭마다 빛이 고르게 든다."
         src = next((i for i, row in enumerate(rows)
                     if all(row[d] == row[d - PERIOD] for d in range(PERIOD, n))), None)
@@ -204,5 +204,6 @@ class SpreadReaderFake:
                     note = (f"{coord(cells[src])} 밭의 빛이 {coord(cells[i])} 밭으로 번져 왔고 "
                             f"내일은 {coord(nxt)} 밭으로 번진다.")
                 break
-        answer = {k: req.fields[k][p] for k, p in zip(keys, picks)}
-        return Reply(text=json.dumps({**answer, note_key: note}, ensure_ascii=False))
+        answer = {**{k: req.fields[k][p] for k, p in zip(keys, picks)}, note_key: note,
+                  **{k: "줄마다 닷새 앞의 빛과 견주었다." for k in work_keys}}
+        return Reply(text=json.dumps({k: answer[k] for k in req.fields}, ensure_ascii=False))
