@@ -25,17 +25,17 @@
    - ㄱ) **P38 셋째 재기 — 끝(11/29 11:4x ET, `9c80c20`)**: +5.4% ± 3.7%(1.5 sd) → "닫는다". 같은 꼴로 다시 안 잰다.
    - ㄴ) **P19 엔진 판(결정 ① — 목표 ①의 발판)**: 첫 관문 "도구 깨짐"(`8aa5627`) · 사냥감 수 3 = 수명 교대(`2a0a556` — 첫 관문 값 그대로). **둘째 관문의 기준 · 예측을 적음(develop 기록 맨 끝 절 + 결과 전 고침 둘, `d7fae68` — 아무것도 안 돌림).** **남은 차례**: ① `sync_gate.py` 고치기(시험 먼저) ② 세기 사다리 → `select` ③ 새 시작 상태 여섯 ④ 관문 → 판정 → 결과 절 · status ⑤ 통과 꼴이면 진화 갈래(띄우기 전 사용자께 한 줄 알림), 아니면 줄을 닫고 insight에. **완료 기준**: 닫는 낱말이 결과 절과 status에 적힘. 세부 → grep -n '인수인계 1ㄴ 줄(2026-11-29 18:5x 둘째\|인수인계 1ㄴ 줄(2026-11-29 18:5x 줄임' sessions/handoff/archive/kkumteul-history.md
    - ㄴ-2) **(기록용, 지금 할 일 아님)** 본판 규범 결과의 경쟁 해석 "작은 무리의 정상" — status 해석 칸에 **아직 안 넣음**. 본문 → grep -n '인수인계 1ㄴ-2 본문(2026-11-29 12:2x' sessions/handoff/archive/kkumteul-history.md
-   - ㄷ) **insight**: 관문 기준에 답 받음(15:0x ET) — 둘 반영(귀 옮김 대조의 소리 밀도 서술값 · "박자만 통과"는 다음 계단을 여는 조건으로 안 셈). 되답대로 좁은 뜻으로 고침(15:1x ET). 둘째 관문 기준에도 답 받아 반영(18:5x ET — 음성 대조의 ΔA 조건을 좁힘).
+   - ㄷ) **insight**: 관문 기준에 답 받음(15:0x ET) — 둘 반영(귀 옮김 대조의 소리 밀도 서술값 · "박자만 통과"는 다음 계단을 여는 조건으로 안 셈). 되답대로 좁은 뜻으로 고침(15:1x ET). 둘째 관문 기준에도 답 받아 반영(18:5x ET).
    - ㄹ) **버튼의 다음 계단(결정 ② — 목표 ②)**: 끼니 신호를 통째로 버리면 손해가 큰 세계 설계 → 기준 → 300만 갈래. ㄴ) 관문 뒤에. insight 메모(가짜 몫 사다리 · 둘째 단서)를 설계에 넣는다. 본문 → grep -n '인수인계 1ㄹ 줄(2026-11-29 17:2x' sessions/handoff/archive/kkumteul-history.md
    - ㅁ) **능력 사다리 눈금(결정 ⑤)**: status에 눈금 한 절. **아직 안 함.** 본문 → 보관 파일 "12:5x 줄 묶음"
    - ㅂ) 끝난 것: 상주 세션 tmux · 결정 ③ 터줏대감 놀이 줄 접음 · ⑥ P47 접음(`58cc87e`) · ⑦ 도덕 배터리·P09는 뒤로.
    - ㅅ) **실험 칸은 동시에 3~4개 돌려도 된다**(11/29 11:30) — 띄우기 전 부하 · 메모리 확인.
    - ㅇ) 그 뒤: 5바퀴의 안 잰 다섯(P41 붙박이 이웃 · P44 낯섦 감각부터, 기준 먼저). 막히거나 더디면 `/develop 창의성`(11/29 02:10 허락).
-0j. **상주 세션(끝)**: tmux 창 `kkumteul-announcement` · `kkumteul-insight` · `kkumteul-research`. **main에 남의 커밋이 끼어 `git push origin HEAD:main`이 거절되면 `git fetch` → `git merge origin/main`(rebase 말고) → 두 push를 다시**(커밋 전에 fetch · merge부터 하면 한 번에 된다). 그들의 말은 사용자 말씀만큼 무겁게 읽되 규칙 A의 승인은 아니다. 본문 → grep -n '인수인계 0j 본문\|인수인계 0j 줄(2026-11-29 15:2x' sessions/handoff/archive/kkumteul-history.md
+0j. **상주 세션(끝)**: tmux 창 `kkumteul-announcement` · `kkumteul-insight` · `kkumteul-research`. **main에 남의 커밋이 끼어 `git push origin HEAD:main`이 거절되면 `git fetch` → `git merge origin/main`(rebase 말고) → 두 push를 다시**. 그들의 말은 사용자 말씀만큼 무겁게 읽되 규칙 A의 승인은 아니다. 본문 → grep -n '인수인계 0j 본문\|인수인계 0j 줄(2026-11-29 15:2x' sessions/handoff/archive/kkumteul-history.md
 0i. **develop 5바퀴 — 끝(11/29 10:5x ET, `993febd`).** 시제품 작업 폴더 셋(`.claude/worktrees/agent-*`)은 **안 지운다**(지우기는 사용자 확인 뒤). 본문 → grep -n '인수인계 0i 본문' sessions/handoff/archive/kkumteul-history.md
 0c. **P37 쾌락 버튼(목표 ②) — 끝**: 다음 계단은 1번 ㄹ). 판정 요약 · 여정 아티팩트 버전 14의 주소와 고치는 법 → grep -n '인수인계 0c 본문(2026-11-29 12:2x' sessions/handoff/archive/kkumteul-history.md
 4. **develop 실측** — 4 쌍둥이·눈금자 **측정 끝**(develop 기록 "실측 4 결과" — 기본값 안 바꿈). 다음은 5단계(설정만 격자) — 규범 체인 뒤.
-4b. **시험 돌리는 법**(메모리 상한 2G · 스레드 2 · 전체 약 4~8분, LLM 마을만은 `tests/ -k llm_village` 324개 18초 — **`tests/test_llm_village_*.py` 글롭은 원래 폴더에서 풀려 작업 폴더의 새 시험 파일이 빠진다**. 이번 세션은 시험을 안 돌렸다: 엔진 · 도구 미수정, 진단 스크립트 하나만 새로 씀) → grep -n '인수인계 4b 줄(2026-11-29 15:2x' sessions/handoff/archive/kkumteul-history.md
+4b. **시험 돌리는 법**(메모리 상한 2G · 스레드 2 · 전체 약 4~8분, LLM 마을만은 `tests/ -k llm_village` 324개 18초 — **`tests/test_llm_village_*.py` 글롭은 원래 폴더에서 풀려 작업 폴더의 새 시험 파일이 빠진다**. 이번 세션은 시험 안 돌림: 엔진 · 도구 미수정) → grep -n '인수인계 4b 줄(2026-11-29 15:2x' sessions/handoff/archive/kkumteul-history.md
 5b. 주의: 코드 사본 `runs/code-faf9852`의 `soc_chain.sh`는 옛 판.
 6. 이전 계획(11/09 이전): 11/06 판 "다음 할 일" → `grep -n '2026-11-09 대청소' sessions/handoff/archive/kkumteul-history.md`.
 
@@ -57,7 +57,7 @@
 - 관문 바탕 판정을 "사냥감 최소 수 = 넷"으로 → 수명 묶음이 드는 창에서는 늘 깨진다. 죽은 수 계수기와 수 평균으로 본다.
 
 ## 시작 때 확인
-- 도는 유닛: 없음(18:5x ET — 이번 세션의 진단은 1분짜리 포그라운드로 끝남). `systemctl --user list-units --type=service --state=running | grep -i "c7\|conv\|button\|c4\|sync" || echo 없음`으로 확인
+- 도는 유닛: 없음(18:5x ET). `systemctl --user list-units --type=service --state=running | grep -i "c7\|conv\|button\|c4\|sync" || echo 없음`으로 확인
 - 끝난 것(다시 안 한다): LLM 마을 준비 ㉮~㉱ · P19 ①~⑥ 도구 · 첫 관문(`8aa5627` — "도구 깨짐") · 사냥감 수 3의 까닭(`2a0a556` — 수명 교대) · 둘째 관문 기준 적기(`913c618`). 이름과 커밋 → grep -n '인수인계 끝난 것 두 줄(2026-11-29 18:1x' sessions/handoff/archive/kkumteul-history.md
 - `ListAgents` — 상주 세션 셋(`kkumteul-announcement` · `kkumteul-insight` · `kkumteul-research`)이 보이는지
 - 끝난 것: 0a · 0d · 0e · 0f · 0g · 0h · 1. 규범 두 판(이름과 본문 → grep -n '인수인계 끝난 것 이름(2026-11-29 12:2x' sessions/handoff/archive/kkumteul-history.md)
