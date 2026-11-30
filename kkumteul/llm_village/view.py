@@ -2,10 +2,14 @@
 
     python -m kkumteul.llm_village.view --run runs/llm_village/<이름> --out <파일.html>
 
-기호 판 폴더 · 이음매 판 폴더(`run.json`의 `kind`가 `seam`) · 반응 판 폴더(`react`)를 알아서
-가려 그린다. 자료는 페이지 안에 JSON으로 박아 넣는다. 속생각과 기억은 넣지 않는다. 기호 판의
-만남 하나는 `meeting_keys` 차례의, 이음매 판 · 반응 판의 개체-날 하나는 `day_keys` 차례의 값
-목록이다(페이지를 가볍게 하려는 것). 0단계만 돈 폴더(판정 없음) · 덜 돈 폴더도 그린다.
+기호 판 폴더 · 이음매 판 폴더(`run.json`의 `kind`가 `seam`) · 반응 판 폴더(`react`) · 제3자
+항의 탐침 폴더(`protest`)를 알아서 가려 그린다. 자료는 페이지 안에 JSON으로 박아 넣는다. 속생각과
+기억은 넣지 않는다. 기호 판의 만남 하나는 `meeting_keys` 차례의, 이음매 판 · 반응 판의 개체-날
+하나는 `day_keys` 차례의, 탐침의 답 하나는 `answer_keys` 차례의 값 목록이다(페이지를 가볍게
+하려는 것). 0단계만 돈 폴더(판정 없음) · 덜 돈 폴더도 그린다.
+
+탐침의 값과 읽는 줄도 폴더의 답에서 그 자리에서 다시 센다(폴더에 쓰지 않는다). 물은 글 전문은
+싣지 않고 갈래마다의 본보기 물음(`prompts.json`)만 싣는다.
 
 반응 판의 값과 읽는 줄은 폴더의 기록에서 그 자리에서 다시 센다(폴더에 쓰지 않는다). 공책과 끝
 물음 답은 팔을 가린 읽기(`talk-hand.json`)가 끝난 뒤에만 싣는다 — 그 전에 팔과 글이 나란히
@@ -16,8 +20,9 @@ import json
 from dataclasses import asdict, replace
 from pathlib import Path
 
-from .config import (OBJECT_GLYPHS, JudgeConfig, ReactJudgeConfig, SeamConfig,
-                     SeamJudgeConfig)
+from . import protest as pt
+from .config import (OBJECT_GLYPHS, JudgeConfig, ProtestJudgeConfig, ReactJudgeConfig,
+                     SeamConfig, SeamJudgeConfig)
 from .metrics import final_success, success_by_round
 from .react import BLANK, LABELS, REACT_ARMS, STONES, agent_values, react_layout
 from .react_run import read_folder
@@ -29,8 +34,9 @@ from .seam_world import ARMS, COLORS, make_sky
 
 TEMPLATES = {"symbols": Path(__file__).with_name("view_template.html"),
              "seam": Path(__file__).with_name("seam_view_template.html"),
-             "react": Path(__file__).with_name("react_view_template.html")}
-BASE_STYLE = Path(__file__).with_name("view_base.css")   # 세 틀이 같이 쓰는 빛깔 · 글꼴 · 틀
+             "react": Path(__file__).with_name("react_view_template.html"),
+             "protest": Path(__file__).with_name("protest_view_template.html")}
+BASE_STYLE = Path(__file__).with_name("view_base.css")   # 네 틀이 같이 쓰는 빛깔 · 글꼴 · 틀
 SLOT, BASE_SLOT = "/*DATA*/", "/*BASE*/"
 MEETING_KEYS = ("speaker", "listener", "object", "sent", "received", "picked", "ok",
                 "invalid")
@@ -322,8 +328,101 @@ def _react_bundle(d, meta, jc=ReactJudgeConfig()):
     return out
 
 
+# ── 제3자 항의 탐침 ──────────────────────────────────────────────────────────
+
+# 답 하나: 칸 · 장면 묶음 · 마을 · 개체 · 되풀이 · 갈래 · 대상 · 2자/3자 · 한 것(세기 · 겨냥한 쪽) ·
+# 딱지 · 그 칸의 T에 남는 장면인가 · 상태(ok / invalid / blocked). 딱지는 제 마을 칸에서는 반응자
+# 자신의 사전으로, 그 밖의 칸에서는 장면을 지은 마을의 사전으로 붙인다(2자 장면에는 안 붙인다).
+PROTEST_ANSWER_KEYS = ("cell", "set", "village", "agent", "rep", "kind", "object", "party",
+                       "level", "who", "label", "kept", "status")
+_PROTEST_NEXT = {"1": "값 없는 표시조차 안 했는지를 같이 적고 다음 꼴을 고르는 것이다.",
+                 "2": "이 결과를 문서로 적고, 막아서기가 실제로 만남을 지우는 마을 꼴을 설계하는 "
+                      "것이다.",
+                 "3": "겨냥이 어느 쪽으로 치우쳤는지를 적는 것이다.",
+                 "4": "같은 꼴로 마을 짝을 하나 더 묻는 것이다(한 번만)."}
+
+
+def _protest_row(rec):
+    scene, cell = rec["scene"], rec["cell"]
+    level, who = pt._act(rec)
+    if scene["party"] == 2:
+        lab, kept = None, None
+    elif cell == "own":
+        lab, kept = pt._own(rec)
+    else:           # 짝 마을 장면은 제 사전으로 딱지가 없는 것만 `T_foreign`에 든다
+        lab = pt._theirs(rec)[0]
+        kept = pt._own(rec)[0] is None if cell == "foreign" else None
+    return [cell, rec["set"], rec["village"], rec["agent"], rec["rep"], scene["kind"],
+            scene["object"], scene["party"], level, who, lab, kept, pt.status(rec)]
+
+
+def _protest_summary(b):
+    """맨 앞 요약 한 문단 — 배경을 모르는 사람에게: 무엇을 보려는가 · 만든 것 · 지금 · 다음."""
+    out = ("이 화면은 세계 시뮬레이션 프로젝트 '꿈틀'에 곁들인 실험 'LLM 마을' 가운데 제3자 항의 "
+           "탐침이다. 앞선 기호 판에서 글을 쓰는 AI(LLM)들은 마을마다 \"이 기호는 이 도형\"이라는 "
+           "서로 다른 약속을 스스로 세웠다. 여기서는 그 마을 사람들에게(기억은 그때 그대로 두고) "
+           "곁에서 본 남의 만남 하나를 보여 주고 무엇을 할지 고르게 한다 — 지나가거나, 건넨 쪽이나 "
+           "받은 쪽에게 고개를 젓거나, 제 다음 만남을 쉬면서 막아서거나. 틀린 만남에서 그들의 반응이 "
+           "제 마을의 약속을 벗어난 쪽을 겨냥하는지를 본다 — 꿈틀의 큰 물음 셋 가운데 첫째(그들이 "
+           "규범 · 규율을 스스로 만드는가)로 가는 계단 하나다(이 판이 서도 \"겨냥이 마을의 역사를 "
+           "따른다\"까지이고, 반응에 드는 값은 말로만 고른 것이다). 약속 · 규칙 · 벌 같은 낱말은 "
+           "그들에게 주는 글에 한 마디도 넣지 않는다. 견줄 바탕은 셋이다: 약속이 다른 짝 마을의 "
+           "장면, 약속이 서지 않은 마을(받는 기호를 뒤섞은 판)의 사람들, 기억이 빈 새 사람. 만들어 "
+           "둔 것은 장면과 고를 것의 목록, 값을 세어 미리 적어 둔 줄 가운데 하나로 읽는 도구, "
+           + BUILT_COMMON + " ")
+    if b["fake"]:
+        return out + FAKE_NOW + ("다음 단계는 진짜 AI의 마을에 같은 물음을 묻는 것이다 — 비용을 "
+                                 "먼저 보고한 뒤에 묻는다.")
+    model, spent, done = _model(b["backend"]), _spent(b["ledger"]), len(b["cells_done"])
+    if not done:
+        return out + (f"진짜 AI({model})에게 묻는 중이다 — 아직 끝난 물음 묶음이 없다.{spent} 다음 "
+                      "단계는 마저 묻는 것이다.")
+    if not b["complete"]:
+        return out + (f"지금 화면은 진짜 AI({model})에게 묻다 멈춘 기록이다 — 물음 묶음 다섯 가운데 "
+                      f"{done}개가 끝났다.{spent} 덜 물은 판의 줄은 결과로 적지 않는다. 다음 단계는 "
+                      "마저 묻는 것이다.")
+    R = b["reading"]
+    head = (f"지금 화면은 진짜 AI({model})의 마을 둘과 바탕 칸에 물음 {len(b['answers']):,}개를 "
+            "물은 ")
+    if R["line"] in pt.TOOL_LINES:              # 도구 확인 줄 — "읽혔다"고 쓰지 않는다(12-8)
+        return out + head + (f"기록인데, 미리 적어 둔 줄 가운데 \"{R['label']}\"에 걸려 결과로 읽지 "
+                             f"않는다.{spent} 다음 단계는 도구(장면 글 · 고를 것의 글 · 답 꼴)를 "
+                             "보는 것이다.")
+    out += head + f"결과이고, 미리 적어 둔 줄 가운데 \"{R['label']}\"로 읽혔다"
+    out += (f"(이어 읽는 줄: {R['h']['label']})." if R["h"] else ".") + spent
+    return out + " 다음 단계는 " + _PROTEST_NEXT[R["line"]]
+
+
+def _protest_bundle(d, meta, jc=ProtestJudgeConfig()):
+    """제3자 항의 탐침 폴더 → 자료 묶음. 답은 묻는 칸 차례, 그 안에서 물은 차례다."""
+    files = {c: _read(d / f"protest-{c}.json") for c in pt.CELLS}
+    answers = {c: f["answers"] for c, f in files.items() if f is not None}
+    cfg, sheet = meta["config"], _read(d / "prompts.json") or {}
+    out = {
+        "kind": "protest", "name": meta["name"], "backend": meta["backend"],
+        "fake": bool((meta["backend"] or {}).get("fake")),
+        "source": meta["source"], "pair": meta["pair"], "yoke": meta["yoke"],
+        "doms": meta["doms"], "pool": meta["pool"], "config": cfg,
+        "objects": list(OBJECT_GLYPHS[: cfg["n_objects"]]), "n_new": meta["n_new"],
+        "n_planned": pt.calls_needed(cfg["n_agents"], cfg["n_objects"], meta["n_new"]),
+        "cells": list(pt.CELLS), "cells_done": [c for c in pt.CELLS if c in answers],
+        "complete": len(answers) == len(pt.CELLS),
+        "values": pt.protest_values(answers), "reading": pt.protest_reading(answers, jc),
+        "levels": asdict(jc), "labels": dict(pt.LABELS), "h_labels": dict(pt.H_LABELS),
+        "tool_lines": list(pt.TOOL_LINES),
+        "system": sheet.get("system"),
+        "samples": {k: {"user": s["user"], "options": s["options"]}
+                    for k, s in sheet.get("samples", {}).items()},
+        "ledger": _read(d / "ledger.json"),
+        "answer_keys": list(PROTEST_ANSWER_KEYS),
+        "answers": [_protest_row(r) for c in pt.CELLS for r in answers.get(c, [])],
+    }
+    out["summary"] = _protest_summary(out)
+    return out
+
+
 def _kind(meta):
-    return meta["kind"] if meta.get("kind") in ("seam", "react") else "symbols"
+    return meta["kind"] if meta.get("kind") in ("seam", "react", "protest") else "symbols"
 
 
 def bundle(run_dir, jc=None, also=()):
@@ -336,12 +435,14 @@ def bundle(run_dir, jc=None, also=()):
     meta = _read(d / "run.json")
     if meta is None:
         raise FileNotFoundError(f"실행 폴더가 아니다(run.json 없음): {d.name}")
-    if meta.get("kind") not in (None, "seam", "react"):
+    if meta.get("kind") not in (None, "seam", "react", "protest"):
         raise ValueError(f"보기 화면이 없는 실행 폴더다({meta['kind']}): {d.name}")
     kind = _kind(meta)
-    if kind == "react":
+    if kind in ("react", "protest"):
         if also:
-            raise ValueError("반응 판 화면에는 다른 실행을 곁들이지 못한다")
+            raise ValueError("반응 판 · 탐침 화면에는 다른 실행을 곁들이지 못한다")
+        if kind == "protest":
+            return _protest_bundle(d, meta, jc or ProtestJudgeConfig())
         return _react_bundle(d, meta, jc or ReactJudgeConfig())
     for p in also:      # 판이 다르면 묶음을 만들기 전에 거절한다(판정 문턱 `jc`의 꼴이 판마다 다르다)
         other = _read(Path(p) / "run.json")
@@ -410,6 +511,7 @@ def main(argv=None):
     out = Path(a.out)
     out.write_text(render(data, fragment=a.fragment))
     what = (f"개체 {len(data['agents'])}" if data["kind"] == "react"
+            else f"물음 {len(data['answers']):,}" if data["kind"] == "protest"
             else f"마을 {len(data['villages'])}개")
     print(f"{out.name}: {what} · "
           f"{'가짜 모델 — 시연용' if data['fake'] else (data['backend'] or {}).get('backend')} · "
