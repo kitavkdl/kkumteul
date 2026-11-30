@@ -94,4 +94,6 @@ def make_sky(cfg):
         sky = [sky[d if d < cfg.rewind else d - cfg.rewind] for d in range(cfg.n_days)]
     elif cfg.rewind:                     # 되감기 — 첫 토막의 하늘이 그대로 되풀이된다(21절)
         sky = [sky[d % cfg.rewind] for d in range(cfg.n_days)]
+    if cfg.sky_cycle:                    # 사로스 일지 — 하늘만 통째로 되풀이된다(33절 · 날마다 따로 든 판)
+        sky = [[row[:] for row in sky[d % cfg.sky_cycle]] for d in range(cfg.n_days)]
     return sky

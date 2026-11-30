@@ -131,6 +131,10 @@ class SeamConfig:
     renew: int = 0
     renew_keep: bool = False
     renew_quiet: bool = False
+    # 사로스 일지(설계 노트 33절): 이 날 수를 주기로 밭 전체의 하늘이 한 칸도 안 틀리고 되풀이된다
+    # (첫 주기의 하늘은 끈 꼴과 글자 그대로 같다 — 자리 · 바구니 · 기억은 그대로 흐른다). 0이면 끈다.
+    # 주민이 하늘을 고치는 손잡이(`paint` · `decree`)와 같이 켜면 주기가 깨진다
+    sky_cycle: int = 0
 
 
 @dataclass(frozen=True)

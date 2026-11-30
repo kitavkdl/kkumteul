@@ -364,6 +364,12 @@ def main(argv=None):
                     help="새로 온 이가 떠난 이의 공책을 제 공책으로 그대로 받는다(32절)")
     ap.add_argument("--renew-quiet", action="store_true", default=None,
                     help="떠남 · 새로 옴을 아무에게도 알리지 않는다(32절)")
+    ap.add_argument("--board-max", type=int, default=None, metavar="글자",
+                    help="돌판 한 줄의 글자 상한(없으면 폴더에 적힌 것, 새 폴더는 60 · 33절)")
+    ap.add_argument("--sky-cycle", type=int, default=None, metavar="주기",
+                    help="사로스 일지: 이 날 수를 주기로 밭 전체의 하늘이 그대로 되풀이된다 — 0이면 끔(33절)")
+    ap.add_argument("--days", type=int, default=None,
+                    help="마을의 날 수(없으면 폴더에 적힌 것, 새 폴더는 30)")
     ap.add_argument("--replay", nargs=2, default=None, metavar=("폴더", "날수"),
                     help="같은 --out 아래 옛 실행 폴더의 기록에서 첫 날수만큼은 답을 그대로 되살리고 "
                          "그 뒤부터 모델에 묻는다(같은 자리에서 갈라 견주기 · 30절)")
@@ -426,7 +432,10 @@ def main(argv=None):
                      renew_keep=had.get("renew_keep", False) if a.renew_keep is None
                      else a.renew_keep,
                      renew_quiet=had.get("renew_quiet", False) if a.renew_quiet is None
-                     else a.renew_quiet)
+                     else a.renew_quiet,
+                     board_max=had.get("board_max", 60) if a.board_max is None else a.board_max,
+                     sky_cycle=had.get("sky_cycle", 0) if a.sky_cycle is None else a.sky_cycle,
+                     n_days=had.get("n_days", 30) if a.days is None else a.days)
     if a.backend == "anthropic":
         backend, kw = real_backend(ap, a)
     else:

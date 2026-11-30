@@ -394,3 +394,21 @@ def test_board_keeps_one_line_each_and_renew_swaps_a_seat_for_a_newcomer(tmp_pat
     got = _read(next((tmp_path / "board0").glob("none-*.json")))["log"]
     assert got["config"]["board"] and got["config"]["renew"] == 9 and got["config"]["renew_keep"]
     assert got["config"]["renew_quiet"] and [r[:2] for r in got["renewed"]] == [[9, 1], [18, 2], [27, 3]]
+
+
+def test_sky_cycle_repeats_the_whole_sky_and_leaves_places_and_memory_alone(tmp_path, capsys):
+    """사로스 일지(33절) — 하늘만 주기로 되풀이된다 · 첫 주기는 끈 꼴과 같다 · 돌판 줄 상한 · 날 수."""
+    cfg = replace(CFG, n_days=9, sky_cycle=4, board=True, board_max=200)
+    flat, sky = make_sky(replace(cfg, sky_cycle=0)), make_sky(cfg)
+    assert sky[:4] == flat[:4] and all(sky[d] == sky[d - 4] for d in range(4, 9))
+    assert sky[4:] != flat[4:] and sky[4] is not sky[0] and sky[4][0] is not sky[0][0]
+    log, off = play_seam_village(cfg, Carver()), play_seam_village(replace(cfg, sky_cycle=0), Carver())
+    assert [[r["ask"] for r in day] for day in log["days"][:4]] == \
+        [[r["ask"] for r in day] for day in off["days"][:4]]
+    assert "(200자 안)" in log["days"][0][0]["ask"] and "[돌판]" in log["days"][8][0]["ask"]
+    assert system_text(cfg) == system_text(CFG)
+    main(["--name", "saros0", "--stage", "0", "--arms", "none", "--board", "--board-max", "200",
+          "--sky-cycle", "13", "--days", "40", "--backend", "fake-settler", "--out", str(tmp_path)])
+    got = _read(next((tmp_path / "saros0").glob("none-*.json")))["log"]
+    assert got["config"]["sky_cycle"] == 13 and got["config"]["board_max"] == 200
+    assert len(got["days"]) == 40 and _read(tmp_path / "saros0" / "run.json")["config"]["n_days"] == 40
