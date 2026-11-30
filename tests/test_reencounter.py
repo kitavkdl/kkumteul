@@ -185,6 +185,7 @@ def test_kin_share_of_novel_and_familiar_neighbours():
     sg = tr.close_segment()
     # 2 → 4(낯선 · 남) · 3 → 2(낯익은 · 형제) · 4 → 2(낯선 · 남)
     assert sg["kin"] == {"novel": [0, 2], "fam": [1, 1]}
+    assert sg["kin_known"] == [2, 3]                     # 2 · 3은 어미를 알고 4는 모른다
     r = re_.ratios(sg)
     assert r["kin_gap"] == pytest.approx(1.0)
 
@@ -249,6 +250,20 @@ def test_chance_and_kappa():
     assert sg["c"] == [1, 12] and sg["kappa"] == [1, 6]
     r = re_.ratios(sg)
     assert r["c"] == pytest.approx(1 / 12) and r["kappa"] == pytest.approx(1 / 6) and r["near_mean"] == pytest.approx(0.25)
+
+
+def test_kappa_and_pruning_run_when_steps_are_not_multiples_of_the_period():
+    tr = _tr(kappa_every=100)
+    _snap(tr, 57, _apart(1, 2, 3, 4), count=False)       # world4 체크포인트처럼 끝자리가 어긋난 스텝
+    tr.old = set()
+    _snap(tr, 147, _together(1, 2, rest=(3, 4)))         # 90스텝 — 아직
+    _snap(tr, 157, _apart(1, 3, 4))                      # 100스텝 — 센다(2는 죽어 1-2 짝이 치워진다)
+    sg = tr.close_segment()
+    assert sg["kappa"] == [0, 3] and tr.pairs == {}
+    _snap(tr, 247, _apart(1, 3, 4))
+    assert tr.close_segment()["kappa"] == [0, 0]         # 157에서 90스텝 — 아직
+    _snap(tr, 257, _apart(1, 3, 4))
+    assert tr.close_segment()["kappa"] == [0, 3]
 
 
 def test_dead_pairs_are_pruned_and_lifetime_faces_are_closed():
@@ -359,7 +374,7 @@ def _segs(rho, u, w_over_c=10.0, kin_gap=0.0, act=None):
     for i, (r, v) in enumerate(zip(rho, u)):
         sg = {"rho": r, "u": v, "c": 0.01, "kappa": 0.1, "near_mean": 5.0, "pop_mean": 1000.0, "rho_over_kappa": r / 0.1,
               "w_big_over_c": w_over_c, "rho_act": None, "rho_act_over_c": None, "kin_novel": 0.1, "kin_fam": 0.1 + kin_gap,
-              "kin_gap": kin_gap, "meets": 100, "nn_n": 100, "hits": 0, "rho_act_minus_c": None if act is None else act[i],
+              "kin_gap": kin_gap, "kin_known": 0.9, "meets": 100, "nn_n": 100, "hits": 0, "rho_act_minus_c": None if act is None else act[i],
               "rho_act_minus_touch": None, "w": {"1000": 0.1}, "w_act": {"1000": None}, "w_touch": {"1000": None},
               "age": {b: 0.3 for b in re_.AGE_BINS}, "ep": {"n": 0}, "life": {"n": 0}}
         out.append(sg)
@@ -416,6 +431,7 @@ def test_verdict_act_words():
     assert _v(SIX(0.3), SIX(0.5), act=SIX(0.2), hit_match=1.0)["act"] == "해 준 상대를 다시 만난다"
     assert _v(SIX(0.3), SIX(0.5), act=SIX(0.002, 0.01), hit_match=1.0)["act"].startswith("되갚을 기회가 없다")
     assert _v(SIX(0.3), SIX(0.5), act=SIX(-0.2), hit_match=1.0)["act"].startswith("되갚을 기회가 없다")
+    assert any("음으로 가름" in n for n in _v(SIX(0.3), SIX(0.5), act=SIX(-0.2), hit_match=1.0)["notes"])
     assert _v(SIX(0.3), SIX(0.5), hit_match=1.0)["act"] == "셈 없음"
 
 
