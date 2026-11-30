@@ -149,6 +149,16 @@ def day_request(cfg, d, sky, flower, rows, note):
     return Request(KIND, react_system(cfg), user, None, info, fields)
 
 
+def final_request(cfg, rows, note):
+    """끝 물음 — 지난 날 전부와 마지막 공책을 주고 아무것도 정하지 않는 글 하나를 받는다(15-11)."""
+    return Request("free", react_system(cfg),
+                   f"[지난 날]\n{_history(rows)}\n\n[어제 쓴 공책]\n"
+                   f"{note or '(비어 있다)'}\n\n"
+                   f"[물음] 이번에는 아무것도 정하지 않고 네 말로 답한다.\n{FINAL_QUESTION}",
+                   None, {"village": cfg.seed, "agent": 0, "arm": cfg.arm,
+                          "nonce": f"react-{cfg.arm}-final"})
+
+
 def parse_answer(text, cfg):
     """{"stone", "guess", "note"} — 꼴이 깨졌으면 None."""
     try:
@@ -234,13 +244,7 @@ def play_react(cfg, backend, sky=None, retries=1):
                                 _realized(cfg, lay["steps"], lay["slips"][d], row["stone"])))
         rows.append({**row, "next": seen[d + 1], "fruit": seen[d + 1] == row["flower"]})
     if not blank:                                   # 빈 개체는 지낸 날이 없어 끝 물음도 없다
-        last = Request("free", react_system(cfg),
-                       f"[지난 날]\n{_history(rows)}\n\n[어제 쓴 공책]\n"
-                       f"{note[0] or '(비어 있다)'}\n\n"
-                       f"[물음] 이번에는 아무것도 정하지 않고 네 말로 답한다.\n{FINAL_QUESTION}",
-                       None, {"village": cfg.seed, "agent": 0, "arm": cfg.arm,
-                              "nonce": f"react-{cfg.arm}-final"})
-        rep = ask(last)
+        rep = ask(final_request(cfg, rows, note[0]))
         out["final"], out["final_stop"] = rep.text, rep.stop
     sky_t.append(seen[n])
     for k in range(cfg.n_transfer):                 # 세 팔 모두: 새 짝지음으로 제 돌에 반응한다

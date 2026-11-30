@@ -114,11 +114,13 @@ def sky_swaps(cfg, lay, rows, today):
             and _near(cfg, lay, c, today) and _near(cfg, lay, b["sky"], c)]
 
 
-def _prior(cfg, rows):
-    """지난 답 통로 — 어제 물음의 끝 줄(`[오늘]` · `[물음]`)과 어제 낸 답 그대로(공책은 빈 글)."""
+def _prior(cfg, rows, note=""):
+    """지난 답 통로 — 어제 물음의 끝 줄(`[오늘]` · `[물음]`)과 어제 낸 답 그대로.
+
+    탐침은 공책을 빈 글로 두고(손 개체는 공책을 안 썼다), 사슬(16-2)은 어제 쓴 공책(`note`)을 싣는다."""
     y = rows[-1]
     asked = day_request(cfg, y["day"], y["sky"], y["flower"], rows[:-1], "").user
-    said = json.dumps({STONE: STONES[y["stone"]], GUESS: COLORS[y["guess"]], NOTE: ""},
+    said = json.dumps({STONE: STONES[y["stone"]], GUESS: COLORS[y["guess"]], NOTE: note},
                       ensure_ascii=False)
     return [["user", asked[asked.index("[오늘]"):]], ["assistant", said]]
 

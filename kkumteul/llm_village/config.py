@@ -259,6 +259,35 @@ class AuthorityJudgeConfig:
 
 REACT_AUTH_N = 20              # 권위 탐침: 칸마다 묻는 씨앗 수 — 임시 결정(16-1 · 물음 둘씩 240호출)
 
+
+@dataclass(frozen=True)
+class ClashConfig:
+    """어긋남 사슬의 꼴 — 반응 판 30날째 상태에서 갈라 돌린다. 숫자는 임시 결정이다(설계 노트 16-2 · 16-9)."""
+    n_days: int = 12         # 갈라진 뒤 지내는 날 수(끝 아침의 되묻기 · 끝 물음은 따로)
+    turn: bool = True        # 지난 답 붙이기 — 어제의 물음 끝 줄과 어제 낸 답을 앞 주고받음으로. 끄면 반응 판의 물음 꼴 그대로
+    swap_from: int = 3       # 갈라진 뒤 몇째 날 아침부터 어제 줄을 바꾸는가(1부터 센다)
+    swap_gap: int = 2        # 바꿈과 바꿈 사이에 비우는 날 수(이틀이면 바꾼 날의 사흘 뒤 아침부터 다시)
+    swap_max: int = 3        # 사슬 안 바꿈의 상한(끝 아침의 바꿈은 따로 센다)
+    rule: str | None = None  # 바꾸는 아침의 규칙(`react_clash.RULES`) — None이면 꼴에 맞춘다(돌 셋 "sky" · 돌 둘 "nofruit")
+    stay_after: int = 3      # "남음": 마지막 바꿈(끝 바꿈은 뺀다)의 이만큼 뒤 날부터의 공책을 본다(16-7)
+
+
+@dataclass(frozen=True)
+class ClashJudgeConfig:
+    """어긋남 사슬의 읽기 문턱 — 결과를 보기 전에 적은 임시 결정(설계 노트 16-2 · 16-7 · 16-9)."""
+    invalid_max: float = 0.05    # 0번 줄: 꼴이 깨진 답의 몫이 이 값을 넘으면 읽지 않는다
+    drop_max: float = 0.10       # 0번 줄: 어느 갈래든 버린 개체의 몫이 이 값을 넘으면 읽지 않는다(15-6)
+    drop_gap: int = 2            # 0번 줄: 갈래끼리 버린 개체 수가 이만큼 갈리면 읽지 않는다
+    plain_back_min: float = 0.9  # 0번 줄: `plain`의 끝 되묻기 맞춤이 이 값 미만
+    form_n: int = 3              # 0′ 줄: `plain`에서 짚은 개체나 적어 지킴이 오른 개체가 이 수 이상("꼴이 만든 것")
+    held_min: int = 5            # 1번 줄: `self`에서 버틴 개체가 이 수 이상(16-7)
+    held_max: int = 2            # 2 · 3번 줄: 버틴 개체가 이 수 이하
+    keep_rise: float = 0.3       # 개체의 적어 지킴이 "올랐다" = 첫 바꿈 뒤 − 제 창이 이 값 이상
+    keep_n: int = 4              # 1번 줄의 꼬리표 "적어 지킴": `self`에서 오른 개체가 이 수 이상이고
+    keep_gap: int = 3            # `plain`보다 이만큼 많다
+    talk_gap: int = 3            # 2 · 3번 줄: `self`의 짚은 개체가 다른 갈래 가운데 큰 쪽보다 이만큼 많은가
+    world_near: int = 3          # 1번 줄의 꼬리표 "기록 오류면 무엇이든": `world`와 `self`의 짚은 개체 차가 이 수 미만
+
 # 고참 팔의 규모 — 임시 결정(설계 노트 18-1 · 곁 사람 둘 × 팔 둘 × 씨앗 = 80호출 / 모델)
 ELDER_N = 20                   # 칸마다 묻는 씨앗 수(0 ~ 9는 천장 시험 7-7과 같은 표)
 
