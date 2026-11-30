@@ -197,6 +197,8 @@ def test_say_shape_controls_are_short_hand_written_and_do_not_copy_the_examples(
     assert any("누가" in t for t in asks(by["none"])) and asks(by["open"])
     assert not [t for t in asks(by["open"]) if "누가" in t or "왜" in t]
     assert [t for t in by["none"] if "?" not in t]                              # 본 것만 말한 줄도 있다
+    # `open` 줄은 자리를 넌지시 가리키는 낱말도 안 쓴다 — 본 기준 길이 셋 모두라 낱말 하나가 대조를 막는다
+    assert not [t for t in by["open"] if any(w in t for w in ("뒤에서", "위에서", "멀리서", "숨어"))]
     old = [t for _, t in control_texts() + ceiling_control_texts()]
     assert not [t for _, t in texts if t in old]
     assert say_controls_id() == say_controls_id() and len(say_controls_id()) == 12
