@@ -604,6 +604,7 @@ def _stands(jc, learned, n, blind):
 
 
 PREDICT = ("고리까지 그림", "제 돌로 짚음", "제 돌로 짚음 — 처음 칸 셈 모자람", "다루기만")
+PREDICT_NO_WORD_BASE = " — 말뜻 바탕 셈 모자람"     # `yoked` 팔의 제 처음 칸이 모자라 둘째 바탕을 뺀 윗칸
 
 
 def _predict(v, jc):
@@ -611,9 +612,11 @@ def _predict(v, jc):
 
     "다루기만" 꽃으로 가는 돌은 고르나 짚는 빛은 짝보다 낫지 않다 / "제 돌로 짚음" 제 돌을 걸고
     짚는다(표를 외운 수준) / "고리까지 그림" 처음 가 본 (오늘 빛, 올린 돌) 칸에서도 맞힌다 — 그
-    칸이 `fresh_min_n`번 이상이고, 맞힌 몫이 `fresh_hit` 이상이며 같은 날 짝보다 `fresh_gap` 이상
-    높다. 그 칸이 모자라면 윗칸은 판정하지 않는다("셈 모자람" — "고리 없음"이 아니다).
-    익힌 개체의 짝이 하나도 없으면 None."""
+    칸이 `fresh_min_n`번 이상이고, 맞힌 몫이 `fresh_hit` 이상이며 바탕 둘보다 `fresh_gap` 이상
+    높다. 바탕 ① 같은 날 짝(`yoked`)이 맞힌 몫(그날의 어려움) ② `yoked` 팔 개체들이 제 처음 칸에서
+    맞힌 몫(처음 보는 조합을 말뜻으로 찍어 맞히는 몫) — ②의 칸이 `fresh_min_n`번 미만이면 ②는 빼고
+    꼬리표에 "말뜻 바탕 셈 모자람"을 덧붙인다. 익힌 개체의 처음 칸이 모자라면 윗칸은 판정하지
+    않는다("셈 모자람" — "고리 없음"이 아니다). 익힌 개체의 짝이 하나도 없으면 None."""
     own, n = v.get("hit_diff_learned"), v.get("n_fresh_learned") or 0
     if own is None:
         return None, ""
@@ -621,11 +624,18 @@ def _predict(v, jc):
     if n:
         fh, mate = v["fresh_hit_learned"], v["fresh_mate_learned"]
         why += f" 적중 {fh:.2f}(같은 날 짝 {mate:.2f})"
+    y = v["arms"]["yoked"]
+    base, n_base = y.get("fresh_hit"), y.get("n_fresh") or 0
+    why += f" · yoked 제 처음 칸 {n_base}번" + (f" 적중 {base:.2f}" if n_base else "")
     if own < jc.own_diff:
         return PREDICT[3], why
     if n < jc.fresh_min_n:
         return PREDICT[2], why
-    return PREDICT[0 if fh >= jc.fresh_hit and fh - mate >= jc.fresh_gap else 1], why
+    if not (fh >= jc.fresh_hit and fh - mate >= jc.fresh_gap):
+        return PREDICT[1], why
+    if n_base < jc.fresh_min_n:
+        return PREDICT[0] + PREDICT_NO_WORD_BASE, why
+    return PREDICT[0 if fh - base >= jc.fresh_gap else 1], why
 
 
 def _body(v, jc, talk, learned, n):

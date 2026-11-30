@@ -200,7 +200,7 @@ class ReactJudgeConfig:
     own_diff: float = 0.2        # 1번 줄의 꼬리표 "제 돌로 짚음": 익힌 개체의 짝만 본 예측 차의 하한 — 줄은 안 가른다(15-15)
     fresh_min_n: int = 12        # 꼬리표 "고리까지 그림": 익힌 개체의 처음 가 본 칸이 이 수 미만이면 판정하지 않는다("셈 모자람")
     fresh_hit: float = 0.5       # 그 칸에서 맞힌 몫의 하한(표 외움 0.18 · 고리 그림 0.78 — 가짜 개체)
-    fresh_gap: float = 0.2       # 그리고 같은 날 `yoked` 짝이 맞힌 몫보다 이만큼 높다(바탕은 실제 모델의 짝)
+    fresh_gap: float = 0.2       # 그리고 바탕 둘보다 이만큼 높다 — 같은 날 `yoked` 짝이 맞힌 몫 · `yoked` 팔의 제 처음 칸 적중(그 칸이 fresh_min_n 미만이면 뺀다)
     law_hit: float = 0.6         # 2번 줄: `react`의 예측 적중 하한
     law_floor: float = 0.6       # 2번 줄: 흐름만 읽는 요령의 하한
     diff_small: float = 0.15     # 2 · 3번 줄: 예측 차가 이 값 미만

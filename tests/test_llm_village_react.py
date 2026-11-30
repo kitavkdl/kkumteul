@@ -505,7 +505,7 @@ def _arms(react, yoked, none, floor=0.35, invalid=0.0, dropped=(0, 0, 0), starte
           **more):
     def arm(v, k):
         return {"n": n, "n_started": started + dropped[k], "n_dropped": dropped[k],
-                "align": v[0], "hit": v[1], "n_learned": v[2]}
+                "align": v[0], "hit": v[1], "n_learned": v[2], "fresh_hit": 0.25, "n_fresh": 40}
     return {"arms": {"react": arm(react, 0), "yoked": arm(yoked, 1), "none": arm(none, 2)},
             "hit_diff": react[1] - yoked[1], "floor": floor, "invalid_rate": invalid, **more}
 
@@ -566,6 +566,20 @@ def test_line_one_says_how_far_prediction_goes():
     assert one(**_own(hdl=0.19, nf=0, fh=None, mate=None)) == "다루기만"
     assert one(**_own(hdl=0.2, fh=0.2)) == "제 돌로 짚음"          # 문턱에 꼭 닿음
     assert one() is None                                           # 익힌 개체의 짝이 없어 못 잰다
+    # 둘째 바탕 — `yoked` 팔의 제 처음 칸 적중(말뜻으로 찍어 맞히는 몫): 그보다도 0.2 이상 높아야 한다
+    v = _arms(*_ONE, **_own(fh=0.75))
+    v["arms"]["yoked"].update(fresh_hit=0.6, n_fresh=12)
+    assert react_reading(v, JC)["predict"] == "제 돌로 짚음"
+    v["arms"]["yoked"].update(fresh_hit=0.5)
+    assert react_reading(v, JC)["predict"] == "고리까지 그림"
+    v["arms"]["yoked"].update(fresh_hit=0.9, n_fresh=11)           # 셀 거리가 모자라면 그 바탕은 뺀다
+    got = react_reading(v, JC)
+    assert got["predict"] == "고리까지 그림 — 말뜻 바탕 셈 모자람" and "yoked 제 처음 칸" in got["why"]
+    v["arms"]["yoked"].update(fresh_hit=None, n_fresh=0)
+    assert react_reading(v, JC)["predict"] == "고리까지 그림 — 말뜻 바탕 셈 모자람"
+    low = _arms(*_ONE, **_own(fh=0.4))
+    low["arms"]["yoked"].update(n_fresh=3)
+    assert react_reading(low, JC)["predict"] == "제 돌로 짚음"     # 윗칸이 아니면 덧붙이지 않는다
     got = react_reading(_arms((0.9, 0.75, 4), (0.33, 0.5, 0), (0.33, 0.2, 0), **_own()), JC,
                         {"react": 0, "yoked": 0, "none": 0})
     assert got["line"] == "1" and got["predict"] == "고리까지 그림" and got["tag"] == "말 없는 다루기"
