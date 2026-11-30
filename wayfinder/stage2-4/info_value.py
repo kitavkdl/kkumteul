@@ -30,6 +30,11 @@ reseed=True는 그 "모든 자리가 방금 옮겨진" 상태를 일부러 잰�
 
     PYTHONPATH=<코드> python wayfinder/stage2-4/info_value.py <체크포인트.npz> [--design info|call] [--when nosense|noview]
         [--reps 6 --seed 7600 --steps 3000 --burn 200 --gap 3000 --frac 0.05 --go 0.0 --food-reach R --reseed] [--json <출력.json>]
+        [--set 키=값 ...]
+
+--set: 저장된 설정을 덮어쓴 세계에서 잰다(예: `--set food_energy=2` — 먹이 알갱이 굵기 사다리). 그 계통이 맞춰지지 않은
+설정이므로 --burn을 넉넉히 준다. 덧 눈금: `meal_gap_mean`·`meal_gap_cv`(같은 개체의 이어진 두 끼 사이 스텝 수의 평균과
+sd ÷ 평균 — 무리별), `meal_size`(끼니당 섭취), `food_alive_mean`(스텝 평균 먹이 알 수).
 """
 from __future__ import annotations
 
@@ -189,7 +194,20 @@ class Tally:
         self.astep_f = np.zeros(N_TAG)      # 처음 태그를 받은 개체만(새끼 제외)
         self.intake_f = np.zeros(N_TAG)
         self.f_alive, self.f_ids = s.alive.copy(), s.ids.copy()
+        # 끼니 사이 간격(같은 개체의 이어진 두 끼 사이 스텝 수): 무리별 개수·합·제곱합. 첫 끼 전과 마지막 끼 뒤는 안 센다
+        self.t = 0
+        self.last_meal = np.full(s.alive.shape[0], -1, dtype=np.int64)
+        self.gap_n = np.zeros(N_TAG)
+        self.gap_sum = np.zeros(N_TAG)
+        self.gap_sq = np.zeros(N_TAG)
         self.remember(s)
+
+    def gap_stats(self):
+        """무리별 (끼니 간격 평균, CV = sd ÷ 평균). 간격이 둘 미만이면 nan."""
+        n = np.where(self.gap_n >= 2, self.gap_n, np.nan)
+        mean = self.gap_sum / n
+        var = np.maximum(self.gap_sq / n - mean * mean, 0.0)
+        return mean, np.sqrt(var) / mean
 
     def founders(self, s):
         return s.alive & self.f_alive & (s.ids == self.f_ids)
@@ -210,6 +228,17 @@ class Tally:
         gone = self.p_alive & ~same
         d = np.where(same, s.eaten - self.p_eaten, np.where(new, s.eaten, 0.0))
         f = self.founders(s)
+        self.t += 1
+        self.last_meal[~same] = -1          # 칸 주인이 바뀌면 앞 주인의 시계를 지운다
+        ate = alive & (s.ate > 0.0)
+        again = ate & (self.last_meal >= 0)
+        gap = (self.t - self.last_meal).astype(np.float64)
+        for g in range(N_TAG):
+            m = again & (tag == g)
+            self.gap_n[g] += m.sum()
+            self.gap_sum[g] += float(gap[m].sum())
+            self.gap_sq[g] += float((gap[m] ** 2).sum())
+        self.last_meal[ate] = self.t
         for g in range(N_TAG):
             m = alive & (tag == g)
             self.astep_f[g] += (m & f).sum()
@@ -224,11 +253,12 @@ class Tally:
 
 def run_rep(path: Path, rep: int, seed: int, design: str = "info", when: str = "nosense", steps: int = 3000,
             burn: int = 200, gap: int = 3000, frac: float = 0.05, go: float = 0.0, reseed: bool = False,
-            food_reach: float = np.inf) -> dict:
+            food_reach: float = np.inf, sets=()) -> dict:
     from kkumteul import checkpoint as ckpt
 
     saved = ckpt.read_config(path)
-    cfg = saved.with_overrides([f"seed={seed + rep}"]) if reseed else saved
+    over = list(sets) + ([f"seed={seed + rep}"] if reseed else [])
+    cfg = saved.with_overrides(over) if over else saved      # --set이 없으면 저장된 설정 그대로
     world, _ = ckpt.load(path, cfg)
     s = world.s
     if world.cfg.norm_enabled or world.cfg.teach_enabled:
@@ -240,12 +270,17 @@ def run_rep(path: Path, rep: int, seed: int, design: str = "info", when: str = "
     pop0 = np.array([int((s.alive & (s.tag == g)).sum()) for g in range(N_TAG)])
     hand = Hand(world, design, when, go, food_reach)
     tally = Tally(s)
+    food_n, ran = 0.0, 0
     with patched_move(hand):
         for _ in range(steps):
             world.step()
             tally.update(s)
+            food_n += float(s.f_alive.sum())
+            ran += 1
             if not s.alive.any():
                 break
+    gap_mean, gap_cv = tally.gap_stats()
+    nan_none = lambda v: [None if not math.isfinite(x) else float(x) for x in v]  # noqa: E731 — json에 nan을 안 쓴다
     pop1 = np.array([int((s.alive & (np.clip(s.tag, 0, N_TAG - 1) == g)).sum()) for g in range(N_TAG)])
     bal = world.energy_balance()
     den = bal["spawn"] + bal["inject"]
@@ -261,7 +296,10 @@ def run_rep(path: Path, rep: int, seed: int, design: str = "info", when: str = "
            "turn_abs_fired": (hand.turn_fired / np.maximum(hand.fired, 1.0)).tolist(),
            "armed_frac": (hand.armed / a).tolist(), "fired_frac": (hand.fired / a).tolist(),
            "thrust_when_armed": (hand.thrust_armed / np.maximum(hand.armed, 1.0)).tolist(),
-           "calls_per_step": hand.calls / steps, "ledger_rel": abs(bal["residual"]) / den if den > 0 else 0.0}
+           "calls_per_step": hand.calls / steps, "ledger_rel": abs(bal["residual"]) / den if den > 0 else 0.0,
+           "set": list(sets), "food_alive_mean": food_n / max(ran, 1),
+           "meal_size": (tally.intake / np.maximum(tally.meals, 1.0)).tolist(),
+           "meal_gap_n": tally.gap_n.tolist(), "meal_gap_mean": nan_none(gap_mean), "meal_gap_cv": nan_none(gap_cv)}
     out.update(contrasts(out))
     return out
 
@@ -310,8 +348,9 @@ def summarize(reps: list[dict], gain: float = 0.02) -> dict:
         if key.startswith("intake_rate") and key.endswith(("_vs0", "_vs4")):      # P38 관문은 섭취에만
             out[key]["pass"] = bool(split and mean >= gain)
     for name in ("armed_frac", "fired_frac", "thrust_when_armed", "turn_abs_when_armed", "turn_abs_fired", "meal_rate",
-                 "intake_rate", "intake_rate_f", "founder_surv", "birth_rate", "death_rate", "pop1"):
-        if all(name in r for r in reps):
+                 "intake_rate", "intake_rate_f", "founder_surv", "birth_rate", "death_rate", "pop1",
+                 "food_alive_mean", "meal_size", "meal_gap_n", "meal_gap_mean", "meal_gap_cv"):
+        if all(name in r for r in reps) and all(x is not None for r in reps for x in np.atleast_1d(r[name])):
             out[name] = np.mean([r[name] for r in reps], axis=0).tolist()
     return out
 
@@ -330,11 +369,13 @@ def main(argv=None) -> int:
     ap.add_argument("--go", type=float, default=0.0)
     ap.add_argument("--food-reach", type=float, default=float("inf"), help="먹이 아는 쪽이 아는 거리(기본: 제한 없음)")
     ap.add_argument("--reseed", action="store_true")
+    ap.add_argument("--set", action="append", default=[], metavar="키=값", help="저장된 설정을 덮어쓴다(여러 번 — 예: food_energy=2)")
     ap.add_argument("--json", type=Path)
     a = ap.parse_args(argv)
     reps = []
     for r in range(a.reps):
-        rep = run_rep(a.ckpt, r, a.seed, a.design, a.when, a.steps, a.burn, a.gap, a.frac, a.go, a.reseed, a.food_reach)
+        rep = run_rep(a.ckpt, r, a.seed, a.design, a.when, a.steps, a.burn, a.gap, a.frac, a.go, a.reseed, a.food_reach,
+                      a.set)
         reps.append(rep)
         print(f"판 {r}: 끼니율 {['%.4f' % v for v in rep['meal_rate']]} 걸림 {['%.3f' % v for v in rep['fired_frac']]} "
               f"머릿수 {rep['pop0']} → {rep['pop1']}", file=sys.stderr, flush=True)

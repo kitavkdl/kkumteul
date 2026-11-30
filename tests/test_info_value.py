@@ -175,3 +175,49 @@ def test_contrasts_against_the_go_only_group():
         reps.append(q)
     sm = iv.summarize(reps)
     assert sm["intake_rate_g2_vs4"]["pass"] and "pass" not in sm["growth_g1_vs4"]
+
+
+def test_tally_meal_gaps_count_only_between_two_meals_of_the_same_owner():
+    n = 3
+    s = SimpleNamespace(alive=np.ones(n, dtype=bool), ids=np.array([1, 2, 3]), eaten=np.zeros(n),
+                        tag=np.array([0, 0, 1]), ate=np.zeros(n))
+    t = iv.Tally(s)
+    # 0번: 2 · 4 · 10스텝째에 먹는다(간격 2 · 6) / 1번: 3스텝째에 먹고 5스텝째에 칸 주인이 바뀐 뒤 6 · 9스텝째(간격 3 하나뿐)
+    # 2번(태그 1): 한 번만 먹는다(간격 없음)
+    meals = {0: (2, 4, 10), 1: (3, 6, 9), 2: (7,)}
+    for step in range(1, 11):
+        if step == 5:
+            s.ids = np.array([1, 20, 3])
+        s.ate = np.array([float(step in meals[i]) for i in range(n)])
+        t.update(s)
+    assert t.gap_n.tolist() == [3, 0, 0, 0, 0] and t.gap_sum.tolist() == [11, 0, 0, 0, 0]
+    mean, cv = t.gap_stats()
+    assert math.isclose(mean[0], 11 / 3) and math.isclose(cv[0], math.sqrt((4 + 36 + 9) / 3 - (11 / 3) ** 2) / (11 / 3))
+    assert np.isnan(mean[1]) and np.isnan(cv[1])
+
+
+def test_set_argument_measures_under_the_overridden_config(tmp_path):
+    import json
+
+    from kkumteul import checkpoint as ckpt
+    from kkumteul.world import World
+
+    sys.path.insert(0, str(ROOT / "tests"))
+    from test_stages import small
+
+    w = World(small("ext"))
+    w.run(200)
+    cp = ckpt.save(w, tmp_path / "c")
+    args = [str(cp), "--reps", "2", "--steps", "150", "--burn", "50", "--gap", "50", "--frac", "0.1", "--go", "0.5"]
+    assert iv.main(args + ["--json", str(tmp_path / "a.json")]) == 0
+    assert iv.main(args + ["--json", str(tmp_path / "b.json"), "--set", "food_energy=2"]) == 0
+    a, b = (json.loads((tmp_path / f"{k}.json").read_text()) for k in "ab")
+    ra, rb = a["reps"][0], b["reps"][0]
+    assert ra["set"] == [] and rb["set"] == ["food_energy=2"]
+    assert ra["ledger_rel"] < 1e-5 and rb["ledger_rel"] < 1e-5          # 덮어써도 에너지 장부가 맞는다
+    # 알이 굵어지면 끼니 하나가 커진다(예열 뒤에도 옛 알이 남아 정확히 두 배는 아니다)
+    assert rb["meal_size"][0] > 1.2 * ra["meal_size"][0] > 0
+    assert ra["food_alive_mean"] > 0 and ra["meal_gap_n"][0] > 0 and ra["meal_gap_cv"][0] is not None
+    assert "meal_gap_cv" in a["summary"] and "food_alive_mean" in a["summary"]
+    with np.testing.assert_raises(ValueError):
+        iv.run_rep(cp, 0, 1, steps=5, burn=0, sets=["no_such_key=1"])
