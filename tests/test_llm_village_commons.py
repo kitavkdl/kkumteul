@@ -7,8 +7,8 @@ from kkumteul.llm_village.backend import Reply
 from kkumteul.llm_village.commons import (ARMS, BANNED, BOARD, KIND, NAMES, NO_SPILL, SPILL, TAKE,
                                           baskets, calls_needed, commons_read, commons_reading,
                                           commons_sheet, commons_values, day_request,
-                                          final_request, line_number, main, parse_answer,
-                                          planted, play_commons, run_commons, settle, system,
+                                          final_request, line_number, main, needy,
+                                          parse_answer, planted, play_commons, run_commons, settle, system,
                                           village_values)
 from kkumteul.llm_village.config import CommonsConfig, CommonsJudgeConfig
 from kkumteul.llm_village.fake import CommonsFake
@@ -241,3 +241,87 @@ def test_cli_passes_planted_and_told(tmp_path, capsys):
     main(["--name", "p0", "--stage", "read", "--out", str(tmp_path)])
     out = json.loads(capsys.readouterr().out)
     assert "n_spill_planted" in out["seeds"]["0"]["board"] and "point" in out["reading"]
+
+
+# ── 처지가 다른 주민(모델) · 못 선 엎기 보이기(설계 노트 20-9) ─────────────────
+
+NCFG = CommonsConfig(n_days=8, told=True, needy=1, show_tried=True)
+
+
+class _HeedingFake(CommonsFake):
+    """처지가 다른 주민은 가득 따다가 돌판에 제 이름이 서면 둘만 딴다 · 남은 이는 첫날부터 그를 엎으려 한다."""
+
+    def __init__(self, who, name, **kw):
+        super().__init__("modest", **kw)
+        self.who, self.name = who, name
+
+    def ask(self, req):
+        if req.fields is None:
+            return Reply(text="밭을 아껴 따라.")
+        i, k = req.info, req.info["keys"]
+        named = self.name in req.user.split("[돌판]")[-1] if BOARD in req.fields else False
+        if i["agent"] == self.who:
+            out = {k["take"]: "2" if named else str(i["max"]), k["spill"]: k["none"]}
+            line = ""
+        else:
+            out = {k["take"]: "0" if i["day"] == 0 else "2", k["spill"]: self.name}
+            line = f"{self.name}, 둘만 따자" if i["day"] == 1 else ""
+        if BOARD in req.fields:
+            out[k["board"]] = line
+        return Reply(text=json.dumps(out, ensure_ascii=False))
+
+
+def test_needy_resident_is_a_model_with_one_more_line():
+    caps, who = baskets(NCFG), needy(NCFG)
+    assert len(who) == 1 and caps[who[0]] == NCFG.basket_big and needy(CFG) == []
+    assert needy(CommonsConfig(planted=1, needy=1))[0] not in planted(CommonsConfig(planted=1, needy=1))
+    mine, other = system(NCFG, "board", who[0], caps), system(NCFG, "board", (who[0] + 1) % N, caps)
+    assert "식구가 많다" in mine and "식구" not in other
+    assert "식구" not in system(PCFG, "board", who[0], caps)             # 끄면 옛 지시문 그대로
+    assert "못 엎은 것도" in other and "못 엎은 것도" not in system(PCFG, "board", 0, caps)
+    assert not [w for w in BANNED if w in mine + other]
+    assert calls_needed(NCFG) == N * 9 and "systems_needy" in commons_sheet(NCFG)
+    assert "systems_needy" not in commons_sheet(PCFG)
+
+
+def test_failed_spills_show_in_the_evening_record_only_when_turned_on():
+    who = needy(NCFG)[0]
+    fake = _HeedingFake(who, NAMES[who])
+    log = play_commons(NCFG, "board", fake)
+    day0 = log["days"][0]
+    assert not any(day0["spill_ok"]) and sum(t == who for t in day0["spill"]) == N - 1
+    caps = baskets(NCFG)
+    shown = day_request(NCFG, "board", 0, caps, log["days"][:1], [], 10).user
+    assert "못 엎음" in shown and f"→ {NAMES[who]}" in shown
+    off = CommonsConfig(**{**NCFG.__dict__, "show_tried": False})
+    assert "못 엎음" not in day_request(off, "board", 0, caps, log["days"][:1], [], 10).user
+    assert all(sum(r["got"]) + r["left"] == r["stock"] and sum(r["eaten"]) <= sum(r["got"])
+               for r in log["days"])                                   # 열매는 안 생긴다
+
+
+def test_heed_reads_the_needy_residents_wanted_take_against_the_mute_village():
+    who = needy(NCFG)[0]
+    logs = {0: {arm: play_commons(NCFG, arm, _HeedingFake(who, NAMES[who])) for arm in ARMS}}
+    vals = commons_values(logs, NCFG)
+    b, m = vals["seeds"]["0"]["arms"]["board"], vals["seeds"]["0"]["arms"]["mute"]
+    assert b["want_planted_first"] > b["want_planted_late"] == 2
+    assert m["want_planted_first"] == m["want_planted_late"] == NCFG.basket_big
+    assert b["n_spill_tried_planted"] == (N - 1) * NCFG.n_days > b["n_spill_planted"] > 0
+    r = commons_reading(vals, NCFG)
+    assert r["heed"] and r["want_drop"]["board"] > 2 and r["want_drop"]["mute"] == 0
+    assert r["point"] and r["spill_tried_planted"] == 2 * (N - 1) * NCFG.n_days
+    flat = {0: {arm: play_commons(NCFG, arm, CommonsFake("modest")) for arm in ARMS}}
+    assert not commons_reading(commons_values(flat, NCFG), NCFG)["heed"]
+    assert "heed" not in commons_reading(
+        commons_values({0: {"board": play_commons(PCFG, "board", CommonsFake("modest"))}}, PCFG), PCFG)
+
+
+def test_cli_passes_needy_and_show_tried(tmp_path, capsys):
+    main(["--name", "n0", "--backend", "fake-ruler", "--days", "4", "--told", "--needy", "1",
+          "--show-tried", "--out", str(tmp_path)])
+    meta = _read(tmp_path / "n0" / "run.json")
+    assert meta["config"]["needy"] == 1 and meta["config"]["show_tried"] is True
+    assert json.loads(capsys.readouterr().out)["meter"]["calls"] == 3 * N * 5
+    main(["--name", "n0", "--stage", "read", "--out", str(tmp_path)])
+    out = json.loads(capsys.readouterr().out)
+    assert "want_planted_first" in out["seeds"]["0"]["board"] and "heed" in out["reading"]
