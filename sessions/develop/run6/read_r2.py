@@ -14,6 +14,8 @@ SEL = rt.SEL
 
 def m(vals):
     v = rt.with_t(ps.msd(vals, True))
+    if v.get("mean") is None:
+        return "—"
     s = f"{v['mean']:+.4f} ± {v.get('sd', 0):.4f} ({'가름' if v.get('split') else '못 가름'} {v.get('pos')}/{v.get('n')}양"
     return s + (f" t {v['t']:+.2f} p {v['p']:.3f})" if "t" in v else ")")
 
