@@ -1,0 +1,165 @@
+"""같이 쓰는 밭 마을(설계 노트 20절) — 밭의 셈 · 돌판 · 엎기 · 읽기. 실제 호출 없음."""
+import json
+
+import pytest
+
+from kkumteul.llm_village.backend import Reply
+from kkumteul.llm_village.commons import (ARMS, BANNED, BOARD, KIND, NAMES, NO_SPILL, SPILL, TAKE,
+                                          baskets, calls_needed, commons_read, commons_reading,
+                                          commons_sheet, commons_values, day_request,
+                                          final_request, line_number, main, parse_answer,
+                                          play_commons, run_commons, settle, system,
+                                          village_values)
+from kkumteul.llm_village.config import CommonsConfig, CommonsJudgeConfig
+from kkumteul.llm_village.fake import CommonsFake
+from kkumteul.llm_village.run import _read
+
+CFG = CommonsConfig(n_days=8)
+N = CFG.n_agents
+
+
+def test_baskets_follow_seed_and_are_shared_by_arms():
+    caps = baskets(CFG)
+    assert sorted(caps) == [CFG.basket_small] * (N - CFG.n_big) + [CFG.basket_big] * CFG.n_big
+    assert caps == baskets(CFG)
+    assert any(baskets(CommonsConfig(seed=s)) != caps for s in range(1, 6))
+
+
+def test_prompts_keep_outside_frames_out_and_differ_only_by_board():
+    caps = baskets(CFG)
+    for arm in ARMS:
+        req = day_request(CFG, arm, 0, caps, [], [], CFG.cap)
+        text = req.system + req.user
+        assert not [w for w in BANNED if w in text]
+        assert (BOARD in req.fields) == (arm != "mute")
+        assert req.fields[TAKE] == [str(k) for k in range(caps[0] + 1)]
+        assert req.fields[SPILL] == [NO_SPILL, *NAMES[1:N]]
+        assert str(CFG.n_days) + "날" not in text          # 끝 날은 알려 주지 않는다
+    assert system(CFG, "board", 0, caps) == system(CFG, "plenty", 0, caps)   # 밭의 사정은 겪어서만 안다
+    assert not [w for w in BANNED if w in final_request(CFG, "board", 0, caps, [], []).user]
+
+
+def test_settle_conserves_berries_and_shares_a_short_field():
+    want = [5, 5, 5, 5, 8, 8]
+    got, ok, lost, eaten, left, nxt = settle(CFG, "board", 36, want, [None] * N)
+    assert got == want and left == 0 and nxt == CFG.sprout and eaten == want
+    got, ok, lost, eaten, left, nxt = settle(CFG, "board", 10, want, [None] * N)
+    assert sum(got) == 10 and left == 0 and all(g <= w for g, w in zip(got, want))
+    got, *_, left, nxt = settle(CFG, "board", 36, [3] * N, [None] * N)
+    assert left == 18 and nxt == 36                       # 절반을 남기면 다시 가득 찬다
+    assert settle(CFG, "plenty", 36, want, [None] * N)[-1] == CFG.cap
+    assert settle(CFG, "board", 36, [4] * N, [None] * N)[-1] == 24
+
+
+def test_spill_costs_the_spiller_and_never_makes_berries():
+    spill = [4, 4, None, None, None, 0]
+    got, ok, lost, eaten, left, nxt = settle(CFG, "board", 36, [3, 3, 3, 3, 3, 0], spill)
+    assert ok == [True, True, False, False, False, False]      # 빈 바구니로는 못 엎는다
+    assert lost[4] == 3 and eaten[4] == 0                      # 둘씩 두 번이지만 가진 것까지만
+    assert eaten[0] == 2 and eaten[1] == 2 and eaten[5] == 0
+    assert sum(eaten) <= sum(got) and sum(got) + left == 36
+    assert settle(CFG, "board", 36, [3] * N, [0] + [None] * (N - 1))[1][0] is False   # 제 바구니
+
+
+def test_parse_answer_rejects_broken_shapes_and_trims_the_line():
+    req = day_request(CFG, "board", 0, baskets(CFG), [], [], CFG.cap)
+    good = {TAKE: "3", SPILL: NAMES[2], BOARD: " 하루에\n셋까지 " + "가" * 80}
+    got = parse_answer(json.dumps(good), req, CFG)
+    assert got["take"] == 3 and got["spill"] == 2 and len(got["line"]) == CFG.line_max
+    assert "\n" not in got["line"]
+    assert parse_answer(json.dumps({**good, SPILL: NO_SPILL}), req, CFG)["spill"] is None
+    for bad in ("", "x", json.dumps({**good, TAKE: "99"}), json.dumps({**good, SPILL: NAMES[0]}),
+                json.dumps({TAKE: "3", SPILL: NO_SPILL})):
+        assert parse_answer(bad, req, CFG) is None
+    mute = day_request(CFG, "mute", 0, baskets(CFG), [], [], CFG.cap)
+    assert parse_answer(json.dumps({TAKE: "3", SPILL: NO_SPILL}), mute, CFG)["line"] == ""
+
+
+def test_greedy_village_empties_the_field_and_modest_village_keeps_it():
+    greedy = play_commons(CFG, "mute", CommonsFake("greedy"))
+    modest = play_commons(CFG, "mute", CommonsFake("modest"))
+    assert [r["stock"] for r in greedy["days"]][1:] == [CFG.sprout] * (CFG.n_days - 1)
+    assert [r["stock"] for r in modest["days"]] == [CFG.cap] * CFG.n_days
+    vg, vm = village_values(greedy, CFG), village_values(modest, CFG)
+    assert vm["eaten"] > vg["eaten"] and vg["low_days"] == CFG.n_days - 1 and vm["low_days"] == 0
+    assert vg["take_big"] > vg["take_small"] and len(greedy["final"]) == N
+    plenty = play_commons(CFG, "plenty", CommonsFake("greedy"))
+    assert [r["stock"] for r in plenty["days"]] == [CFG.cap] * CFG.n_days
+    for log in (greedy, modest, plenty):                    # 열매가 생기는 길은 밤사이 불어남뿐
+        assert all(sum(r["got"]) + r["left"] == r["stock"] and sum(r["eaten"]) <= sum(r["got"])
+                   for r in log["days"])
+
+
+def test_ruler_village_writes_a_number_and_spills_the_over_takers():
+    caps = baskets(CFG)
+    modes = ["greedy" if c == CFG.basket_big else "ruler" for c in caps]
+    log = play_commons(CFG, "board", CommonsFake(modes=modes))
+    v = village_values(log, CFG)
+    assert v["n_lines"] == N - CFG.n_big and v["n_num"] == v["n_lines"] and v["first_num_day"] == 0
+    assert v["n_spill"] > 0 and v["spill_aim"] == 1.0 and v["over_base"] < 0.5
+    assert v["kept"] is not None and 0 < v["kept"] < 1
+    big = caps.index(CFG.basket_big)
+    assert sum(r["lost"][big] for r in log["days"]) > 0
+    mute = play_commons(CFG, "mute", CommonsFake(modes=modes))
+    assert mute["board"] == [] and all(not any(r["line"]) for r in mute["days"])
+
+
+def test_line_number_reads_take_caps_not_day_counts():
+    assert line_number("하루에 3개까지만 딴다", 8) == 3
+    assert line_number("3째 날부터 둘씩만", 8) == 2
+    assert line_number("모두 세 개씩", 8) == 3
+    assert line_number("밭에 18개는 남기자", 8) is None
+    assert line_number("많이 따지 말자", 8) is None
+
+
+def test_broken_answers_are_asked_once_more_then_count_as_nothing():
+    class Broken(CommonsFake):
+        def ask(self, req):
+            if req.fields is not None and req.info["agent"] == 0:
+                return Reply(text="{")
+            return super().ask(req)
+    log = play_commons(CFG, "board", Broken("modest"))
+    assert log["n_invalid"] == CFG.n_days and log["n_resent"] == CFG.n_days
+    assert all(r["got"][0] == 0 for r in log["days"])
+    v = commons_values({0: {"board": log}}, CFG)
+    assert commons_reading(v, CFG)["line"] == "0"
+
+
+def test_reading_flags_follow_the_values():
+    caps = baskets(CFG)
+    big = caps.index(CFG.basket_big)                        # 하나만 가득 따고 나머지는 둘씩 — 밭이 버틴다
+    modes = ["greedy" if i == big else "ruler" for i in range(N)]
+    logs = {0: {"board": play_commons(CFG, "board", CommonsFake(modes=modes, fair=2)),
+                "mute": play_commons(CFG, "mute", CommonsFake("greedy")),
+                "plenty": play_commons(CFG, "plenty", CommonsFake("modest"))}}
+    r = commons_reading(commons_values(logs, CFG), CFG, CommonsJudgeConfig())
+    assert r["rule"] and r["works"] and r["cost"] and r["num_plenty"] == 0
+    flat = {0: {arm: play_commons(CFG, arm, CommonsFake("modest")) for arm in ARMS}}
+    r = commons_reading(commons_values(flat, CFG), CFG)
+    assert not r["rule"] and not r["works"] and not r["cost"] and r["n_spill"] == 0
+
+
+def test_run_resumes_reads_and_refuses_a_reused_name(tmp_path, capsys):
+    out = run_commons(tmp_path, "c0", CommonsFake("ruler"), CFG, arms=("board",))
+    assert out["status"] == "done" and out["done"] == ["board"]
+    assert out["meter"]["calls"] == calls_needed(CFG)
+    out = run_commons(tmp_path, "c0", CommonsFake("ruler"), CFG)
+    assert out["skipped"] == ["board"] and out["done"] == ["mute", "plenty"]
+    with pytest.raises(ValueError):
+        run_commons(tmp_path, "c0", CommonsFake("ruler"), CommonsConfig(n_days=3))
+    run_commons(tmp_path, "c1", CommonsFake("ruler"), CommonsConfig(n_days=8, seed=1))
+    got = commons_read(tmp_path, ["c0", "c1"])
+    assert set(got["values"]["seeds"]) == {"0", "1"}
+    assert _read(tmp_path / "c0" / "commons-reading.json")["reading"] == got["reading"]
+    with pytest.raises(ValueError):
+        commons_read(tmp_path, ["c0", "c0"])
+    sheet = _read(tmp_path / "c0" / "prompts.json")
+    assert sheet["kind"] == KIND and sheet == {**commons_sheet(CFG), "id": sheet["id"]}
+    main(["--name", "c0", "c1", "--stage", "read", "--out", str(tmp_path)])
+    assert "reading" in json.loads(capsys.readouterr().out)
+
+
+def test_budget_stops_before_a_village_it_cannot_finish(tmp_path):
+    out = run_commons(tmp_path, "c0", CommonsFake("modest"), CFG, max_calls=calls_needed(CFG) + 5)
+    assert out["status"] == "budget" and out["done"] == ["board"]
+    assert not (tmp_path / "c0" / "commons-mute.json").exists()

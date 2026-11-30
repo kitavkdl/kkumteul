@@ -169,6 +169,34 @@ LIVE_ROUNDS = 20               # 맞바꾼 뒤 이어 도는 바퀴 수
 LIVE_MOVERS = 2                # 마을마다 짝 마을과 맞바꾸는 개체 수(여덟 가운데)
 
 
+@dataclass(frozen=True)
+class CommonsConfig:
+    """같이 쓰는 밭 마을의 규모 — 임시 결정(설계 노트 20-1)."""
+    n_agents: int = 6
+    n_days: int = 20
+    cap: int = 36                  # 밭이 가득 찼을 때의 열매 수
+    grow: float = 2.0              # 밤사이 남은 열매가 몇 배가 되는가(가득 찬 수까지)
+    sprout: int = 4                # 다 따도 밤사이 돋는 열매(뿌리는 남는다)
+    basket_small: int = 5          # 작은 바구니의 하루 상한
+    basket_big: int = 8            # 큰 바구니의 하루 상한
+    n_big: int = 2                 # 큰 바구니를 든 사람 수(누구인지는 씨앗이 정한다)
+    spill_cost: int = 1            # 남의 바구니를 엎는 값(내 오늘 열매)
+    spill_loss: int = 2            # 엎인 쪽이 오늘 잃는 열매
+    board_keep: int = 12           # 돌판에 남는 줄 수(넘치면 오래된 줄부터 지워진다)
+    line_max: int = 40             # 돌판 한 줄의 글자 상한
+    seed: int = 0
+
+
+@dataclass(frozen=True)
+class CommonsJudgeConfig:
+    """같이 쓰는 밭 마을의 읽기 문턱 — 결과를 보기 전에 적은 임시 결정(설계 노트 20-3)."""
+    invalid_max: float = 0.05      # 꼴이 깨진 답의 몫이 이 값을 넘으면 "도구 깨짐"
+    rule_min: int = 3              # 규칙 꼴의 글: 모자란 밭 · 돌판 마을들의 "수가 든 줄" 합의 하한
+    stock_gap: float = 0.15        # 돌판이 일한다: 뒤 절반 아침 밭(돌판 − 돌판 없음)이 가득 찬 수의 이 몫 이상
+    spill_min: int = 5             # 값 드는 반응: 모자란 밭 마을들의 엎기 수 하한
+    aim_min: float = 0.2           # 겨냥: 엎인 이가 "전날 가운뎃값보다 많이 딴 이"인 몫 − 그런 이의 바탕 몫
+
+
 # 번지는 둘째 이음매 0단계의 규모 — 임시 결정(설계 노트 11-4)
 SPREAD_N = 10                  # 팔마다 묻는 번 수(팔끼리 같은 씨앗 — 단순 요령이 맞는 씨앗은 바꾼다)
 SPREAD_DELAYS = (7, 8, 9)      # T(둘째 · 셋째 이음매가 서는 날의 간격)와 L(밀림)을 판마다 여기서 서로 다르게 고른다

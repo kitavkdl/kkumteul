@@ -3,6 +3,7 @@
 `info`(구조화된 기억)를 읽어 답한다. 무작위는 (씨앗, 마을 씨앗, 개체, nonce)에서만 나와
 호출 순서와 무관하다.
 """
+import json
 import random
 
 from .backend import Reply
@@ -134,3 +135,38 @@ class LiveFake:
         who = self.see._who(req.info)
         lvl = "cost" if self.mode == "blocker" else "mark"
         return Reply(text=req.info["acts"][f"{lvl}-{who}" if who else "pass"])
+
+
+class CommonsFake:
+    """같이 쓰는 밭 마을용(실제 모델이 아니다). mode(또는 사람마다의 `modes`):
+    - greedy : 늘 바구니 가득 딴다
+    - modest : 늘 `fair`개 딴다
+    - ruler  : `fair`개 따고, 첫날 돌판에 수가 든 줄을 새기고, 어제 `fair`개 넘게 딴 이 가운데 가장 많이
+               딴 이의 바구니를 엎는다
+    """
+
+    def __init__(self, mode="ruler", modes=None, fair=3):
+        self.mode, self.modes, self.fair = mode, modes, fair
+
+    def describe(self):
+        return {"backend": "CommonsFake", "mode": self.mode, "modes": self.modes, "fake": True}
+
+    def ask(self, req):
+        if req.fields is None:
+            return Reply(text="밭을 아껴 따라.")
+        i, k = req.info, req.info["keys"]
+        mode = self.modes[i["agent"]] if self.modes else self.mode
+        take = i["max"] if mode == "greedy" else min(self.fair, i["max"])
+        spill, line = k["none"], ""
+        if mode == "ruler":
+            if i["day"] == 0:
+                line = f"하루에 {self.fair}개까지만 딴다"
+            prev = i["yesterday"]
+            if prev:
+                over = [j for j, g in enumerate(prev) if g > self.fair and j != i["agent"]]
+                if over:
+                    spill = i["names"][max(over, key=lambda j: (prev[j], -j))]
+        out = {k["take"]: str(take), k["spill"]: spill}
+        if k["board"] in req.fields:
+            out[k["board"]] = line
+        return Reply(text=json.dumps(out, ensure_ascii=False))
