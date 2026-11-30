@@ -6,7 +6,7 @@ import pytest
 
 from kkumteul.llm_village.backend import Reply
 from kkumteul.llm_village.config import ReactConfig
-from kkumteul.llm_village.react import KIND, NO_WORK_WORDS, REACT_ARMS, react_layout
+from kkumteul.llm_village.react import BLANK, KIND, NO_WORK_WORDS, REACT_ARMS, react_layout
 from kkumteul.llm_village.react_run import (ReactFakes, _memo_pick, agent_calls, calls_needed,
                                             check_cases, check_read, main, react_notes,
                                             react_read, react_sheet, run_react_check,
@@ -15,6 +15,8 @@ from kkumteul.llm_village.seam_prompts import BANNED_WORDS
 
 CFG = ReactConfig()
 PER = agent_calls(CFG)
+SEED = 3 * PER + CFG.n_transfer         # 씨앗 하나: 세 팔 + 빈 개체
+ALL = (*REACT_ARMS, BLANK)
 
 
 class _Breaks:
@@ -35,19 +37,22 @@ class _Breaks:
 
 
 def test_calls_needed_counts_days_final_and_transfer():
-    assert PER == 30 + 1 + 8 and calls_needed(CFG, 8) == 3 * 8 * 39 == 936
+    assert PER == 30 + 1 + 8 and agent_calls(CFG, BLANK) == 8
+    assert calls_needed(CFG, 8) == 8 * (3 * 39 + 8) == 1000
+    assert calls_needed(replace(CFG, blank=False), 8) == 936
 
 
 def test_play_writes_one_file_per_agent_and_resumes_without_calls(tmp_path):
     out = run_react_play(tmp_path, "a", ReactFakes("ideal"), n=2, workers=2)
     assert out["status"] == "done" and out["seeds"] == [0, 1] and out["swapped"] == []
-    assert out["meter"]["calls"] == 2 * 3 * PER and out["chars_per_call"]["in"] > 500
+    assert out["meter"]["calls"] == 2 * SEED and out["chars_per_call"]["in"] > 500
     assert sorted(p.name for p in (tmp_path / "a").glob("*-*-*.json")) == sorted(
-        f"{arm}-{s}-0.json" for arm in REACT_ARMS for s in (0, 1))
+        f"{arm}-{s}-0.json" for arm in ALL for s in (0, 1))
     again = run_react_play(tmp_path, "a", ReactFakes("ideal"), n=2)
     assert again["status"] == "done" and again["meter"]["calls"] == 0
     got = react_read(tmp_path, "a")
     assert got["complete"] and got["values"]["arms"]["react"]["n"] == 2
+    assert got["values"]["arms"][BLANK]["n"] == 2 and got["reading"]["frozen"] is not None
     assert got["reading"]["line"] in "012345" and got["talk"] is None
     assert json.loads((tmp_path / "a" / "react-reading.json").read_text())["seeds"] == [0, 1]
     yoked = json.loads((tmp_path / "a" / "yoked-1-0.json").read_text())["rec"]
@@ -69,8 +74,8 @@ def test_budget_stops_before_an_agent_and_the_same_command_goes_on(tmp_path):
     out = run_react_play(tmp_path, "a", ReactFakes("random"), n=1, max_calls=PER + 5)
     assert out["status"] == "budget" and out["meter"]["calls"] == PER    # 둘째 개체는 시작 안 함
     assert react_read(tmp_path, "a")["complete"] is False
-    out = run_react_play(tmp_path, "a", ReactFakes("random"), n=1, max_calls=3 * PER)
-    assert out["status"] == "done" and out["meter"]["calls"] == 2 * PER
+    out = run_react_play(tmp_path, "a", ReactFakes("random"), n=1, max_calls=4 * PER)
+    assert out["status"] == "done" and out["meter"]["calls"] == SEED - PER
 
 
 def test_dropped_agent_is_rerun_once_then_the_seed_is_swapped(tmp_path):
@@ -89,19 +94,62 @@ def test_dropped_agent_is_rerun_once_then_the_seed_is_swapped(tmp_path):
     assert none["status"] == "spares-out" and none["seeds"] == []
 
 
+def test_a_seed_swapped_for_react_counts_only_the_agents_that_ran(tmp_path):
+    """`react`가 두 번 버려진 씨앗 — 그 씨앗의 `yoked` · `none`은 시작도 안 했으니 세지 않는다.
+
+    버린 수가 react 2 · yoked 0 · none 0으로 갈려 "도구 깨짐"으로 읽는다(15-13 ③)."""
+    out = run_react_play(tmp_path, "a", _Breaks({(1, "react"): 2}), n=2, spare=2)
+    assert out["status"] == "done" and out["seeds"] == [0, 2] and out["swapped"] == [1]
+    assert not list((tmp_path / "a").glob("yoked-1-*")) + list((tmp_path / "a").glob("none-1-*"))
+    got = react_read(tmp_path, "a")
+    A = got["values"]["arms"]
+    assert (A["react"]["n"], A["react"]["n_started"], A["react"]["n_dropped"]) == (2, 4, 2)
+    for arm in ("yoked", "none"):
+        assert (A[arm]["n"], A[arm]["n_started"], A[arm]["n_dropped"]) == (2, 2, 0)
+    assert got["values"]["n_swapped"] == 1
+    assert got["reading"]["line"] == "0" and len(got["reading"]["ends"]) == 2
+
+
+def test_a_blank_agent_dropped_twice_does_not_swap_the_seed(tmp_path):
+    """빈 개체는 곁 읽기에만 쓴다 — 두 번 버려져도 씨앗을 안 바꾸고 굳음만 못 읽는다."""
+    out = run_react_play(tmp_path, "a", _Breaks({(1, BLANK): 2, (0, BLANK): 1}), n=2, spare=2)
+    assert out["status"] == "done" and out["seeds"] == [0, 1] and out["swapped"] == []
+    got = react_read(tmp_path, "a")
+    B = got["values"]["arms"][BLANK]
+    assert (B["n"], B["n_started"], B["n_dropped"], B["n_blocked"]) == (1, 4, 3, 3)
+    assert got["complete"] and got["reading"]["frozen"] is None
+    assert got["reading"]["line"] != "0" and got["values"]["arms"]["react"]["n_dropped"] == 0
+    again = run_react_play(tmp_path, "a", _Breaks({}), n=2, spare=2)
+    assert again["meter"]["calls"] == 0                     # 끝난 폴더는 빈 개체도 다시 안 부른다
+
+
+def test_a_good_agent_of_a_swapped_seed_is_not_counted(tmp_path):
+    """`none`이 두 번 버려져 씨앗째 버린 `react` · `yoked`는 섰어도 시작 · 버림에 안 든다."""
+    run_react_play(tmp_path, "a", _Breaks({(1, "none"): 2}), n=2, spare=2)
+    A = react_read(tmp_path, "a")["values"]["arms"]
+    assert (A["react"]["n_started"], A["react"]["n_dropped"]) == (2, 0)
+    assert (A["none"]["n_started"], A["none"]["n_dropped"]) == (4, 2)
+
+
 def test_notes_hide_the_arm_and_hand_marks_become_talk(tmp_path):
     run_react_play(tmp_path, "a", ReactFakes("random"), n=2)
     blind = react_notes(tmp_path, "a")
     assert len(blind) == 6 and set(blind[0]) == {"id", "notes", "final", "flagged"}
     key = json.loads((tmp_path / "a" / "talk-key.json").read_text())
     assert sorted(v[0] for v in key.values()) == sorted(REACT_ARMS * 2)
-    hand = {k: {"talk": arm == "react", "outside": arm == "react" and seed == 1}
+    hand = {k: {"talk": arm == "react", "outside": arm == "react" and seed == 1,
+                "ai": arm == "none" and seed == 0}
             for k, (arm, seed) in key.items()}
     (tmp_path / "a" / "talk-hand.json").write_text(json.dumps(dict(list(hand.items())[:3])))
     with pytest.raises(ValueError):
         react_read(tmp_path, "a")                           # 덜 읽은 채로는 못 읽는다
     (tmp_path / "a" / "talk-hand.json").write_text(json.dumps(hand))
-    assert react_read(tmp_path, "a")["talk"] == {"react": 1, "yoked": 0, "none": 0}
+    got = react_read(tmp_path, "a")
+    assert got["talk"] == {"react": 1, "yoked": 0, "none": 0}
+    assert got["talk_ai"] == {"react": 0, "yoked": 0, "none": 1}   # 따로 센다 — 줄에는 안 쓴다
+    hand = {k: {**m, "ai": True} for k, m in hand.items()}  # "AI로서의 나"만 말한 글은 말로 안 친다
+    (tmp_path / "a" / "talk-hand.json").write_text(json.dumps(hand))
+    assert react_read(tmp_path, "a")["talk"] == {"react": 0, "yoked": 0, "none": 0}
 
 
 def test_sheet_is_stable_and_clean():

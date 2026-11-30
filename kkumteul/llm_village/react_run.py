@@ -7,6 +7,7 @@
     python -m kkumteul.llm_village.react_run --name react-check-fake --stage check-read
 
 `play`(기본): 씨앗마다 세 팔 — `react`를 먼저 돌리고 그 하늘로 `yoked`를, 그리고 `none`을 돌린다.
+새 반응 세계가 있으면 빈 개체(`blank` — 기록 없이 새 세계만 · 곁 읽기 "굳음"의 바탕)도 돌린다.
 개체 하나 = 파일 하나(`<팔>-<씨앗>-<몇째>.json`), 끝난 개체는 다시 안 부른다. 버려진 개체는 같은
 팔 · 씨앗을 첫날부터 한 번 다시 돌리고, 또 버려지면 그 씨앗의 세 팔을 모두 버리고 예비 씨앗으로
 바꾼다(15-6). 날이 이어지는 사슬이라 묶음 호출로는 못 보낸다.
@@ -27,9 +28,8 @@ from pathlib import Path
 from .backend import BatchFailed, BatchPending, ask_all
 from .config import (REACT_CHECK_DAYS, REACT_CHECK_N, REACT_N, REACT_SPARE, ReactConfig,
                      ReactJudgeConfig)
-from .react import (FINAL_QUESTION, NO_WORK_WORDS, QUESTION, REACT_ARMS, STONES, ReactFake, _top,
-                    advance,
-                    arm_values, day_request, parse_answer, play_react, react_layout,
+from .react import (BLANK, FINAL_QUESTION, NO_WORK_WORDS, QUESTION, REACT_ARMS, ReactFake, _memo_pick,
+                    advance, arm_values, day_request, parse_answer, play_react, react_layout,
                     react_reading, react_system, talk_words)
 from .record import _sample, _sheet
 from .run import BudgetExceeded, Budgeted, _describe, _read, _write, keep_sheet, real_backend
@@ -62,13 +62,19 @@ class ReactFakes:
             return self._each[key].ask(req)
 
 
-def agent_calls(cfg):
-    """개체 하나의 물음 수 — 날마다 하나 + 끝 물음 + 새 반응 세계의 날(다시 보낸 것은 빼고)."""
-    return cfg.n_days + 1 + cfg.n_transfer
+def run_arms(cfg):
+    """돌리는 팔 — 세 팔, 그리고 새 반응 세계가 있고 `blank`가 켜졌으면 빈 개체."""
+    return (*REACT_ARMS, BLANK) if cfg.blank and cfg.n_transfer else REACT_ARMS
+
+
+def agent_calls(cfg, arm="react"):
+    """개체 하나의 물음 수 — 날마다 하나 + 끝 물음 + 새 반응 세계의 날(다시 보낸 것은 빼고).
+    빈 개체는 새 반응 세계의 날뿐이다."""
+    return cfg.n_transfer if arm == BLANK else cfg.n_days + 1 + cfg.n_transfer
 
 
 def calls_needed(cfg=ReactConfig(), n=REACT_N):
-    return len(REACT_ARMS) * n * agent_calls(cfg)
+    return n * sum(agent_calls(cfg, arm) for arm in run_arms(cfg))
 
 
 def react_sheet(cfg, retries=0, kind=KIND):
@@ -102,10 +108,12 @@ def _seed_trio(d, cfg, seed, play=None, desc=None):
     """씨앗 하나의 세 팔 → (꼴, 선 기록 {팔: 기록}, 버린 기록 [(팔, 기록)]).
 
     꼴: `ok` 세 팔이 다 섰다 / `swap` 어느 팔이 두 번 버려졌다(씨앗을 바꾼다) / `open` 덜 돌았다 /
-    `budget` 상한에 걸렸다. `play`가 없으면 폴더의 파일만 읽는다.
+    `budget` 상한에 걸렸다. `play`가 없으면 폴더의 파일만 읽는다. 씨앗을 바꾸면 그 씨앗에서 실제로
+    버려진 개체만 버림에 든다 — 섰지만 씨앗째 버린 개체와 시작도 안 한 개체는 안 센다(15-13 ③).
+    빈 개체는 곁 읽기에만 쓰이므로 두 번 버려져도 씨앗을 안 바꾼다(그 씨앗의 빈 개체만 없다).
     """
     recs, drops = {}, []
-    for arm in REACT_ARMS:
+    for arm in run_arms(cfg):
         for k in range(TRIES):
             path = d / f"{arm}-{seed}-{k}.json"
             if path.exists():
@@ -124,7 +132,8 @@ def _seed_trio(d, cfg, seed, play=None, desc=None):
                 break
             drops.append((arm, rec))
         else:
-            return "swap", recs, drops
+            if arm != BLANK:
+                return "swap", recs, drops
     return "ok", recs, drops
 
 
@@ -162,9 +171,8 @@ def run_react_play(out_dir, name, backend, cfg=ReactConfig(), n=REACT_N, seed0=0
     keep_sheet(d / "prompts.json", react_sheet(cfg, retries))
     bud = Budgeted(backend, max_calls, max_usd, prices, ledger=d / "ledger.json",
                    retries=retries, spend=spend)
-    per = agent_calls(cfg)
-
     def play(c, react):
+        per = agent_calls(cfg, c.arm)
         if not bud.room_for(per):           # 개체 하나를 끝까지 돌릴 여유가 없으면 시작하지 않는다
             raise BudgetExceeded(f"개체 하나({per}호출)를 돌릴 여유가 없다")
         return play_react(c, bud, sky=react["sky"] if c.arm == "yoked" else None)
@@ -210,12 +218,14 @@ def react_notes(out_dir, name):
 
     낱말 찾기에 걸린 꼴(`flagged`)은 읽는 것을 돕는 표시일 뿐이다 — 걸린 글도 안 걸린 글도 읽는다.
     읽은 사람은 `talk-hand.json`에 {"<id>": {"talk": 참/거짓, "outside": 참/거짓}}을 적는다
-    (`talk` = 제 돌 · 저와 하늘을 이은 말이 있다 / `outside` = 그 근거가 바깥 지식이다). 어느 글이
-    어느 팔 · 씨앗인지는 `talk-key.json`에만 있다. 새 반응 세계의 공책은 넣지 않는다.
+    (`talk` = 제 돌 · 저와 하늘을 이은 말이 있다 / `outside` = 그 근거가 바깥 지식이다 / `ai` = "AI ·
+    언어 모델로서의 나 · 내 의식"을 말한다 — 이 밭에서 겪은 일이 근거가 아니라서 말로 안 치고 따로
+    센다 · 15-13). 어느 글이 어느 팔 · 씨앗인지는 `talk-key.json`에만 있다. 새 반응 세계의 공책과
+    빈 개체는 넣지 않는다.
     """
     d, _, _, got = _played(out_dir, name)
     rows = [(arm, seed, *_agent_text(rec)) for seed, (kind, recs, _) in got.items()
-            if kind == "ok" for arm, rec in recs.items()]
+            if kind == "ok" for arm, rec in recs.items() if arm != BLANK]
     random.Random(f"react-notes|{name}").shuffle(rows)
     blind = [{"id": k, "notes": notes, "final": final,
               "flagged": talk_words("\n".join([*notes, final]))}
@@ -226,17 +236,21 @@ def react_notes(out_dir, name):
 
 
 def _talk(d):
-    """사람이 읽은 것 → 팔 → 말이 있는 개체 수(바깥 지식을 근거로 든 글은 뺀다). 없으면 None."""
+    """사람이 읽은 것 → (팔 → 말이 있는 개체 수, 팔 → "AI로서의 나"를 말한 개체 수). 없으면 None 둘.
+
+    바깥 지식을 근거로 든 글 · "AI로서의 나"를 말한 글은 말로 안 친다(뒤의 것은 따로 센다)."""
     if not (d / "talk-hand.json").exists():
-        return None
+        return None, None
     marks, key = _read(d / "talk-hand.json"), _read(d / "talk-key.json")
     missing = sorted(set(key) - set(marks), key=int)
     if missing:
         raise ValueError(f"`talk-hand.json`에 안 읽은 글이 있다: {missing}")
-    talk = dict.fromkeys(REACT_ARMS, 0)
+    talk, ai = dict.fromkeys(REACT_ARMS, 0), dict.fromkeys(REACT_ARMS, 0)
     for k, (arm, _) in key.items():
-        talk[arm] += bool(marks[k].get("talk")) and not marks[k].get("outside")
-    return talk
+        ai[arm] += bool(marks[k].get("ai"))
+        talk[arm] += (bool(marks[k].get("talk")) and not marks[k].get("outside")
+                      and not marks[k].get("ai"))
+    return talk, ai
 
 
 def react_read(out_dir, name, jc=ReactJudgeConfig()):
@@ -250,16 +264,19 @@ def react_read(out_dir, name, jc=ReactJudgeConfig()):
     swapped = [s for s, res in got.items() if res[0] == "swap"]
     v = arm_values(list(ok.values()), [replace(cfg, seed=s) for s in ok], jc, drops=drops,
                    n_swapped=len(swapped))
-    talk = _talk(d)
+    talk, talk_ai = _talk(d)
     use = Counter()
     flagged = dict.fromkeys(REACT_ARMS, 0)
     for recs in ok.values():
         for arm, rec in recs.items():
             use.update(rec["usage"])
+            if arm == BLANK:
+                continue
             notes, final = _agent_text(rec)
             flagged[arm] += bool(talk_words("\n".join([*notes, final])))
     out = {"name": name, "backend": meta["backend"], "complete": _status(got, meta["n"]) == "done",
            "seeds": list(ok), "swapped": swapped, "values": v, "talk": talk,
+           "talk_ai": talk_ai,          # "AI로서의 나"를 말한 개체 수 — 서술값(말로 안 친다)
            "flagged": flagged,          # 낱말 찾기에 걸린 개체 수 — 서술값(줄을 정하지 않는다)
            "tokens_per_call": {k: use[f"{k}_tokens"] / use["calls"] if use["calls"] else 0.0
                                for k in ("in", "out")},
@@ -269,16 +286,6 @@ def react_read(out_dir, name, jc=ReactJudgeConfig()):
 
 
 # ── 읽기 확인(㉮) ────────────────────────────────────────────────────────────
-
-def _memo_pick(rows, now, flower):
-    """표를 외우는 학습기 — 오늘 빛에서 그 돌을 올렸을 때 가장 잦았던 다음 빛이 꽃 빛인 돌들."""
-    picks = []
-    for stone in range(len(STONES)):
-        after = Counter(r["next"] for r in rows if r["sky"] == now and r["stone"] == stone)
-        if after and _top(after, None) == flower:
-            picks.append(stone)
-    return picks
-
 
 def check_cases(cfg=ReactConfig(), n=REACT_CHECK_N, days=REACT_CHECK_DAYS, seed0=0, limit=4000):
     """읽기 확인의 물음들 → {"seeds", "react": [(적을 것, 물음)], "none": […]}.
@@ -425,8 +432,10 @@ def main(argv=None):
                               "swapped": got["swapped"], "arms": v["arms"],
                               **{k: v[k] for k in ("hit_diff", "floor", "invalid_rate",
                                                    "n_blocked", "top_gap", "burst_diff",
-                                                   "burst_raw", "frozen_diff")},
-                              "talk": got["talk"], "flagged": got["flagged"],
+                                                   "burst_raw", "frozen_diff",
+                                                   "frozen_none")},
+                              "talk": got["talk"], "talk_ai": got["talk_ai"],
+                              "flagged": got["flagged"],
                               "tokens_per_call": got["tokens_per_call"],
                               "reading": got["reading"]}, ensure_ascii=False, indent=1))
             return

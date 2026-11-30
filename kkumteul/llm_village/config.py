@@ -178,6 +178,8 @@ class ReactConfig:
     note_max: int = 500      # 공책의 글자 상한(넘으면 자른다)
     n_transfer: int = 8      # 끝의 새 반응 세계 날 수 — 세 팔 모두 짝지음을 새로 뽑아 반응한다. 0이면 끈다(15-12)
     burst_days: int = 3      # 짝지음이 바뀐 뒤 돌 바꿈을 세는 날 수
+    t_ring: str = "same"     # 새 반응 세계의 고리 — "same" 그대로 | "new" 모든 빛의 이웃이 바뀐다(15-13)
+    blank: bool = True       # 빈 개체 팔 — 기록 없이 새 반응 세계 첫날부터(굳음의 바탕 · 15-13). 새 세계가 꺼지면 없다
 
 
 @dataclass(frozen=True)

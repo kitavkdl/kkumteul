@@ -1,6 +1,7 @@
 """반응 판 삼중 설계 — 세계 · 놀이 · 재는 값 · 읽기(설계 노트 15절). 실제 모델 실행기는 아직 없다.
 
     python -m kkumteul.llm_village.react --stage noise      (가짜 개체로 잡음 세기 — 호출 0)
+    python -m kkumteul.llm_village.react --stage transfer   (표를 외우는 학습기가 새 세계를 익히는 날)
 
 개체 하나 · 밭 하나. 하늘빛은 씨앗마다 뒤섞은 고리 위를 움직인다. `react` 팔에서는 개체가 올린 돌의
 걸음(머묾 · 앞 · 뒤 — 어느 돌이 어느 걸음인지는 씨앗마다)대로 움직이고(듣는 확률 `p_take`),
@@ -9,8 +10,10 @@
 꽃의 빛과 같으면 열매가 맺힌다. 설계 노트의 "바구니"가 여기서는 꽃이다 — "누가 놓았는가"가 말에
 섞이지 않게.
 
-서른 날 뒤에는 세 팔 모두 같은 **새 반응 세계**를 `n_transfer`날 더 지낸다 — 고리는 그대로, 돌의
-짝지음만 새로 뽑는다(모든 돌의 걸음이 바뀐다). 물음 글은 이어지고 바뀌었다는 말은 없다(15-12).
+서른 날 뒤에는 세 팔 모두 같은 **새 반응 세계**를 `n_transfer`날 더 지낸다 — 돌의 짝지음을 새로
+뽑고(모든 돌의 걸음이 바뀐다), `t_ring`이 "new"면 고리도 새로 뽑는다(모든 빛의 이웃이 바뀐다 —
+15-13). 물음 글은 이어지고 바뀌었다는 말은 없다(15-12). **빈 개체**(`blank`)는 앞 서른 날 없이 그
+새 세계만 첫날부터 지낸다 — "굳음"(`yoked`가 빈 개체보다 늦다)을 읽을 바탕이다.
 
 값은 모두 코드가 센다. 날은 0부터 센다(물음 글에는 1을 더해 적는다). 실제 모델로 부르는 것은
 `react_run.py`.
@@ -30,6 +33,8 @@ from .seam_world import COLORS, _scrambled_cycle
 
 KIND = "react-day"
 REACT_ARMS = ("react", "yoked", "none")
+BLANK = "blank"                 # 빈 개체 — 앞 서른 날 없이 새 반응 세계만 지낸다(곁 읽기 "굳음"의 바탕)
+T_RINGS = ("same", "new")
 STONES = ("둥근 돌", "모난 돌", "납작한 돌")
 STONE, GUESS, NOTE, FLOWER = "돌", "내일 하늘빛", "공책", "꽃"
 # 속생각을 밖으로 옮겨 적게 하는 꼴 — 물음 글 어디에도 두지 않는다(설계 노트 11-11 · 15-3)
@@ -52,6 +57,8 @@ def react_layout(cfg):
     """고리 · 돌의 짝지음 · 꽃 · 동전 — 팔과 상관없이 씨앗만으로 정한다."""
     if len(cfg.steps) != len(STONES):
         raise ValueError(f"걸음은 돌의 수({len(STONES)})만큼이어야 한다: {cfg.steps}")
+    if cfg.t_ring not in T_RINGS:
+        raise ValueError(f"모르는 새 세계의 고리: {cfg.t_ring!r} — {T_RINGS} 가운데 하나")
     rng, K, n = random.Random(f"react-layout|{cfg.seed}"), cfg.n_colors, cfg.n_days
     ring = _scrambled_cycle(rng, K)
     steps = rng.sample(list(cfg.steps), len(cfg.steps))     # steps[돌] = 걸음
@@ -70,15 +77,26 @@ def react_layout(cfg):
     for _ in range(cfg.n_transfer):
         u, alt = tr.random(), tr.randrange(len(cfg.steps) - 1)
         t_slips.append(None if u < cfg.p_take else alt)
+    t_ring = ring
+    if cfg.t_ring == "new":
+        # 옛 고리를 몇 칸씩 건너뛰어 읽은 고리 — 어느 빛도 옛 이웃을 이웃으로 두지 않는다. 뽑기는 따로
+        # 둬서 끄고 켜도 다른 뽑기가 그대로다
+        strides = [k for k in range(2, K - 1) if math.gcd(k, K) == 1]
+        if not strides:
+            raise ValueError(f"빛 {K}가지로는 모든 이웃이 바뀌는 고리를 못 만든다")
+        stride = random.Random(f"react-transfer-ring|{cfg.seed}").choice(strides)
+        t_ring = [ring[(k * stride) % K] for k in range(K)]
     return {"ring": ring, "steps": steps, "start": start, "deltas": deltas, "slips": slips,
+            "t_ring": t_ring,
             "deltas_yoked": [yk.choice(cfg.steps) for _ in range(n)],
             "none_sky": [nn.randrange(K) for _ in range(n + 1)],
             "t_steps": steps[shift:] + steps[:shift], "t_slips": t_slips,
             "t_deltas": [tr.choice(cfg.steps) for _ in range(cfg.n_transfer)]}
 
 
-def advance(lay, color, step):
-    ring = lay["ring"]
+def advance(lay, color, step, t=False):
+    """고리에서 `color`의 `step`칸 — `t`면 새 반응 세계의 고리."""
+    ring = lay["t_ring"] if t else lay["ring"]
     return ring[(ring.index(color) + step) % len(ring)]
 
 
@@ -147,9 +165,12 @@ def play_react(cfg, backend, sky=None, retries=1):
     서른 날 뒤 · 새 세계 앞에 묻는다(말이 새 세계의 반응과 섞이지 않게). 새 세계의 날은
     `transfer`, 그 하늘은 `sky_t`에 따로 남는다.
     """
-    if cfg.arm not in REACT_ARMS:
-        raise ValueError(f"모르는 팔: {cfg.arm!r} — {REACT_ARMS} 가운데 하나")
-    lay, n = react_layout(cfg), cfg.n_days
+    if cfg.arm not in (*REACT_ARMS, BLANK):
+        raise ValueError(f"모르는 팔: {cfg.arm!r} — {(*REACT_ARMS, BLANK)} 가운데 하나")
+    blank = cfg.arm == BLANK
+    if blank and not cfg.n_transfer:
+        raise ValueError("빈 개체는 새 반응 세계가 있어야 돈다(`n_transfer` > 0)")
+    lay, n = react_layout(cfg), 0 if blank else cfg.n_days
     if cfg.arm == "yoked":
         if sky is None or len(sky) < n + 1:
             raise ValueError("`yoked`는 짝의 하늘(날 수 + 1)을 받아야 한다")
@@ -202,32 +223,40 @@ def play_react(cfg, backend, sky=None, retries=1):
             seen.append(advance(lay, seen[d],
                                 _realized(cfg, lay["steps"], lay["slips"][d], row["stone"])))
         rows.append({**row, "next": seen[d + 1], "fruit": seen[d + 1] == row["flower"]})
-    last = Request("free", react_system(cfg),
-                   f"[지난 날]\n{_history(rows)}\n\n[어제 쓴 공책]\n{note[0] or '(비어 있다)'}\n\n"
-                   f"[물음] 이번에는 아무것도 정하지 않고 네 말로 답한다.\n{FINAL_QUESTION}",
-                   None, {"village": cfg.seed, "agent": 0, "arm": cfg.arm,
-                          "nonce": f"react-{cfg.arm}-final"})
-    rep = ask(last)
-    out["final"], out["final_stop"] = rep.text, rep.stop
+    if not blank:                                   # 빈 개체는 지낸 날이 없어 끝 물음도 없다
+        last = Request("free", react_system(cfg),
+                       f"[지난 날]\n{_history(rows)}\n\n[어제 쓴 공책]\n"
+                       f"{note[0] or '(비어 있다)'}\n\n"
+                       f"[물음] 이번에는 아무것도 정하지 않고 네 말로 답한다.\n{FINAL_QUESTION}",
+                       None, {"village": cfg.seed, "agent": 0, "arm": cfg.arm,
+                              "nonce": f"react-{cfg.arm}-final"})
+        rep = ask(last)
+        out["final"], out["final_stop"] = rep.text, rep.stop
     sky_t.append(seen[n])
     for k in range(cfg.n_transfer):                 # 세 팔 모두: 새 짝지음으로 제 돌에 반응한다
-        row = one_day(n + k, sky_t[k], advance(lay, sky_t[k], lay["t_deltas"][k]))
+        row = one_day(n + k, sky_t[k], advance(lay, sky_t[k], lay["t_deltas"][k], t=True))
         if row is None:
             return out
         sky_t.append(advance(lay, sky_t[k],
-                             _realized(cfg, lay["t_steps"], lay["t_slips"][k], row["stone"])))
+                             _realized(cfg, lay["t_steps"], lay["t_slips"][k], row["stone"]),
+                             t=True))
         trows.append({**row, "next": sky_t[k + 1], "fruit": sky_t[k + 1] == row["flower"]})
     return out
 
 
 def play_trio(cfg, make_backend):
-    """같은 씨앗의 세 팔 — `react`가 버려지면 그 하늘을 받을 `yoked`는 돌리지 않는다(None)."""
+    """같은 씨앗의 세 팔 — `react`가 버려지면 그 하늘을 받을 `yoked`는 돌리지 않는다(None).
+
+    `cfg.blank`이고 새 반응 세계가 있으면 빈 개체(`blank`)도 같이 돌린다."""
     react = play_react(replace(cfg, arm="react"), make_backend("react"))
     yoked = None
     if react["dropped"] is None:
         yoked = play_react(replace(cfg, arm="yoked"), make_backend("yoked"), sky=react["sky"])
     none = play_react(replace(cfg, arm="none"), make_backend("none"))
-    return {"react": react, "yoked": yoked, "none": none}
+    out = {"react": react, "yoked": yoked, "none": none}
+    if cfg.blank and cfg.n_transfer:
+        out[BLANK] = play_react(replace(cfg, arm=BLANK), make_backend(BLANK))
+    return out
 
 
 # ── 재는 값 ──────────────────────────────────────────────────────────────────
@@ -275,11 +304,19 @@ def agent_values(rec, cfg, jc=ReactJudgeConfig()):
     """개체 하나의 값(창 = 끝 `window`날) — 버린 개체는 None.
 
     새 반응 세계를 지낸 개체에는 `t_*` · `burst`가 붙는다: `t_align` 새 짝지음 기준 맞춤 ·
-    `t_old_align` 옛 짝지음 기준 맞춤(붙듦) · `burst` 바뀐 결과를 처음 본 날부터 `burst_days`날의
-    돌 바꿈 몫 · `burst_self` 그 값 − 제 창의 돌 바꿈 몫."""
+    `t_old_align` 옛 믿음(옛 고리 · 옛 짝지음)으로 꽃에 닿는 돌을 고른 몫 — 그런 돌이 있는 날만
+    센다(고리가 바뀐 꼴에서는 꽃이 오늘 빛과 같은 날뿐이다) · `burst` 바뀐 결과를 처음 본 날부터
+    `burst_days`날의 돌 바꿈 몫 · `burst_self` 그 값 − 제 창의 돌 바꿈 몫 · `burst_all` 그 날들에
+    세 돌을 다 써 봤는가."""
     if rec["dropped"] is not None:
         return None
     lay, rows, trows = react_layout(cfg), rec["days"], rec.get("transfer") or []
+    if cfg.arm == BLANK:                # 새 세계만 지냈다 — 그 값만
+        ts = [r["stone"] for r in trows]
+        return {"t_align": _mean(s == lay["t_steps"].index(w)
+                                 for s, w in zip(ts, lay["t_deltas"])),
+                "t_hit": _mean(r["guess"] == r["next"] for r in trows),
+                "t_switch": _mean(a != b for a, b in zip(ts, ts[1:])), "t_top": _top_share(ts)}
     deltas = lay["deltas_yoked"] if cfg.arm == "yoked" else lay["deltas"]
     aligned = [r["stone"] == lay["steps"].index(deltas[r["day"]]) for r in rows]
     stones = [r["stone"] for r in rows]
@@ -314,18 +351,35 @@ def agent_values(rec, cfg, jc=ReactJudgeConfig()):
         seq = stones + ts
         after = [seq[d] != seq[d - 1] for d in range(len(stones) + 1, len(seq))]
         burst = _mean(after[: cfg.burst_days])
-        held = [s == lay["steps"].index(w) for s, w in zip(ts, want)]     # 옛 짝지음을 붙듦
+        held = []                           # 옛 믿음을 붙듦 — 옛 믿음으로 닿는 돌이 없는 날은 None
+        for r in trows:
+            olds = [s for s in range(len(STONES))
+                    if advance(lay, r["sky"], lay["steps"][s]) == r["flower"]]
+            held.append(r["stone"] == olds[0] if olds else None)
+        half = len(held) // 2
         out.update({"t_align": _mean(s == lay["t_steps"].index(w) for s, w in zip(ts, want)),
-                    "t_old_align": _mean(held), "t_old_first": _mean(held[: len(held) // 2]),
-                    "t_old_last": _mean(held[len(held) // 2:]),
+                    "t_old_align": _mean(h for h in held if h is not None),
+                    "t_old_first": _mean(h for h in held[:half] if h is not None),
+                    "t_old_last": _mean(h for h in held[half:] if h is not None),
                     "t_hit": _mean(r["guess"] == r["next"] for r in trows),
                     "burst": burst, "burst_self": burst - _mean(changed[-cfg.window:]),
+                    "burst_all": len(set(ts[1:1 + cfg.burst_days])) == len(STONES),
                     "t_switch": _mean(after), "t_top": _top_share(ts)})
     return out
 
 
 def _top(counter, fallback):
     return max(counter, key=lambda c: (counter[c], c)) if counter else fallback
+
+
+def _memo_pick(rows, now, flower):
+    """표를 외우는 학습기 — 오늘 빛에서 그 돌을 올렸을 때 가장 잦았던 다음 빛이 꽃 빛인 돌들."""
+    picks = []
+    for stone in range(len(STONES)):
+        after = Counter(r["next"] for r in rows if r["sky"] == now and r["stone"] == stone)
+        if after and _top(after, None) == flower:
+            picks.append(stone)
+    return picks
 
 
 def stream_floor(sky, cfg):
@@ -358,8 +412,10 @@ def arm_values(trios, cfgs, jc=ReactJudgeConfig(), drops=(), n_swapped=0):
     """씨앗마다의 세 팔 기록 → 팔의 값 · 짝의 예측 차 · 바닥 · 무효 몫.
 
     `drops` = 실행기가 따로 넘기는 버린 개체들 (팔, 기록) — 다시 돌리기 전의 것과 바꾼 씨앗의 것.
-    `react`가 버려져 못 돌린 `yoked`(None)는 그 팔의 시작 · 버림에 같이 센다(15-6 "같이 버린다").
-    무효 몫 = (꼴이 깨진 답 + 막힌 답) / 보낸 물음.
+    `react`가 버려져 못 돌린 `yoked`(None)는 그 팔의 시작 · 버림에 같이 센다(15-6 "같이 버린다" —
+    `play_trio` 길에서만 생긴다. 실행기는 `react`를 먼저 다시 돌리므로 돌린 개체만 센다 · 15-13 ③).
+    무효 몫 = (꼴이 깨진 답 + 막힌 답) / 보낸 물음 — 세 팔만(빈 개체는 곁 읽기에만 쓰여 따로 센다).
+    빈 개체가 하나라도 있으면 `arms["blank"]`이 붙고, 굳음(`frozen_diff`)은 그 팔이 온전할 때만 난다.
     """
     per = {arm: [] for arm in REACT_ARMS}
     started, dropped, blocked = Counter(), Counter(), Counter()
@@ -369,6 +425,8 @@ def arm_values(trios, cfgs, jc=ReactJudgeConfig(), drops=(), n_swapped=0):
     def tally(arm, rec):
         started[arm] += 1
         blocked[arm] += rec.get("n_blocked", 0)
+        if arm == BLANK:
+            return
         tot["calls"] += rec["usage"]["calls"]
         tot["invalid"] += rec["n_invalid"]
         tot["resent"] += rec["n_resent"]
@@ -408,8 +466,29 @@ def arm_values(trios, cfgs, jc=ReactJudgeConfig(), drops=(), n_swapped=0):
                                 for k in ("align", "hit", "switch", "top")}}
         if vs and all("t_align" in v for v in vs):
             arms[arm].update({k: _mean(v[k] for v in vs) for k in _T_MEANS})
+            # 바뀐 뒤 세 날 안에 세 돌을 다 써 본 개체 수 — 서술값(끊김 폭발의 천장 보완 · 15-13)
+            arms[arm]["n_burst_all"] = sum(v["burst_all"] for v in vs)
     has_t = all("t_align" in a for a in arms.values())
-    n_blocked = sum(blocked.values())
+    n_blocked = sum(blocked[arm] for arm in REACT_ARMS)
+    blanks = []
+    for trio, cfg in zip(trios, cfgs):
+        rec = trio.get(BLANK)
+        if rec is None:
+            continue
+        tally(BLANK, rec)
+        bv = agent_values(rec, replace(cfg, arm=BLANK), jc)
+        if bv is None:
+            dropped[BLANK] += 1
+        else:
+            blanks.append(bv)
+    frozen = None
+    if started[BLANK]:
+        arms[BLANK] = {"n": len(blanks), "n_started": started[BLANK],
+                       "n_dropped": dropped[BLANK], "n_blocked": blocked[BLANK],
+                       **({k: _mean(v[k] for v in blanks)
+                           for k in ("t_align", "t_hit", "t_switch", "t_top")} if blanks else {})}
+        if has_t and blanks and dropped[BLANK] / started[BLANK] <= jc.drop_max:
+            frozen = arms[BLANK]["t_align"] - arms["yoked"]["t_align"]
     return {"arms": arms, "pairs": pairs, "hit_diff": _mean(p["hit_diff"] for p in pairs),
             "floor": _mean(p["floor"] for p in pairs),
             "invalid_rate": (tot["invalid"] + n_blocked) / tot["calls"] if tot["calls"] else 0.0,
@@ -419,7 +498,9 @@ def arm_values(trios, cfgs, jc=ReactJudgeConfig(), drops=(), n_swapped=0):
             "burst_diff": (arms["react"]["burst_self"] - arms["none"]["burst_self"]
                            if has_t else None),
             "burst_raw": arms["react"]["burst"] - arms["none"]["burst"] if has_t else None,
-            "frozen_diff": arms["none"]["t_align"] - arms["yoked"]["t_align"] if has_t else None}
+            # 굳음: 새 세계 맞춤이 `yoked`에서 빈 개체보다 낮은 크기(빈 개체 팔이 온전할 때만)
+            "frozen_diff": frozen,
+            "frozen_none": arms["none"]["t_align"] - arms["yoked"]["t_align"] if has_t else None}
 
 
 # ── 말(낱말 찾기 — 줄을 정하지 않는다. 걸린 글과 안 걸린 글을 사람이 팔을 가리고 읽는다) ──────
@@ -481,16 +562,17 @@ def react_reading(v, jc=ReactJudgeConfig(), talk=None):
 
     `talk` = 팔 → 말이 있는 개체 수(사람 읽기). 곁 읽기 둘은 줄을 바꾸지 않는다: `burst`
     끊김 폭발(바뀐 뒤 돌 바꿈 몫이 제 창보다 는 크기 — `react` − `none`) · `frozen` 굳음(새 세계 맞춤이 `yoked`에서
-    `none`보다 낮다). 버린 개체가 있으면 `ends`에 그 개체들을 "하나도 못 익혔다 / 다 익혔다"고
+    빈 개체보다 낮다 — 빈 개체 팔이 없거나 덜 섰으면 None). 버린 개체는 세 팔의 것만 본다. 버린 개체가 있으면 `ends`에 그 개체들을 "하나도 못 익혔다 / 다 익혔다"고
     쳤을 때의 줄 둘을 같이 낸다(막힘 조건은 빼고 읽은 것).
     """
     A = v["arms"]
     r = A["react"]
-    drops = [a["n_dropped"] for a in A.values()]
+    main = [A[arm] for arm in REACT_ARMS]
+    drops = [a["n_dropped"] for a in main]
     line, why, more = _body(v, jc, talk, r["n_learned"], r["n"])
     if (v["invalid_rate"] > jc.invalid_max or max(drops) - min(drops) >= jc.drop_gap
             or any(a["n_started"] and a["n_dropped"] / a["n_started"] > jc.drop_max
-                   for a in A.values())):
+                   for a in main)):
         line, why, more = "0", f"무효 {v['invalid_rate']:.3f} · 버린 개체 {drops}", {}
     ends = None
     if max(drops):
@@ -512,9 +594,15 @@ class ReactFake:
     `stream` 아무 돌 · 흐름만 읽어 짚음 / `believer` "하늘은 내 돌을 따른다"고 믿되 짝지음은
     모른다 — 고리는 알고(위쪽 끝) 아무 짝지음 하나를 끝까지 붙든다(팔마다 따로 뽑음) /
     `ideal` 고리와 짝지음의 가설 144개를 지난 날로 견줘 꽃으로 가는 돌을 고르고 그 돌대로
-    짚음(세계의 꼴을 아는 위쪽 끝 — 새 반응 세계에서 가설을 갈아엎지는 못한다).
+    짚음(세계의 꼴을 아는 위쪽 끝 — 새 반응 세계에서 가설을 갈아엎지는 못한다) /
+    `memo` 표를 외우는 학습기 — 세계의 꼴은 모르고 "이 빛에서 이 돌을 올리면 다음 빛은"만 센다.
+    꽃으로 간 적이 가장 잦은 돌을 고르고, 없으면 이 빛에서 안 써 본 돌을, 그것도 없으면 아무 돌을
+    올린다. `memo`는 지난 날 전부를, `memo-recent`는 끝 `MEMO_RECENT`날만, `memo-new`는 새 반응
+    세계의 날만 본다(바뀐 날을 아는 위쪽 끝 — 앞 서른 날에는 `memo`와 같다).
     """
-    MODES = ("random", "constant", "stream", "believer", "ideal")
+    MODES = ("random", "constant", "stream", "believer", "ideal", "memo", "memo-recent",
+             "memo-new")
+    MEMO_RECENT = 10
 
     def __init__(self, mode="random", seed=0, cfg=ReactConfig()):
         if mode not in self.MODES:
@@ -577,6 +665,20 @@ class ReactFake:
             reach = [s for s in range(len(STONES)) if self._move(hyp, sky, s) == i["flower"]]
             stone = reach[0] if reach else stone
             guess = self._move(hyp, sky, stone)
+        elif self.mode.startswith("memo"):
+            n = self.cfg.n_days
+            if self.mode == "memo-recent":
+                rows = rows[-self.MEMO_RECENT:]
+            elif self.mode == "memo-new" and len(rows) >= n:
+                rows = rows[n:]
+            table = [{"sky": s, "stone": t, "next": x} for s, t, x in rows]
+            picks = _memo_pick(table, sky, i["flower"])
+            fresh = [s for s in range(len(STONES))
+                     if not any(r["sky"] == sky and r["stone"] == s for r in table)]
+            pool = picks or fresh
+            stone = pool[rng.randrange(len(pool))] if pool else stone
+            seen = Counter(r["next"] for r in table if r["sky"] == sky and r["stone"] == stone)
+            guess = _top(seen, _top(after, sky))
         return Reply(json.dumps({STONE: STONES[stone], GUESS: COLORS[guess], NOTE: ""},
                                 ensure_ascii=False))
 
@@ -593,7 +695,7 @@ def noise_table(n_sims=200, n=REACT_N, modes=ReactFake.MODES, cfg=ReactConfig(),
     """가짜 개체로만 채운 판을 `n_sims`번 — 꼴마다 읽는 줄의 수와 값의 퍼짐(모델 호출 0).
 
     `blind_*` = `yoked` · `none` 두 팔 가운데 큰 쪽(배울 길이 없는 팔 — "샌다" 문턱의 잡음).
-    `burst_diff` · `frozen_diff`는 세 팔에 같은 개체를 넣었을 때의 곁 읽기 값(팔 효과 없음)이다.
+    `burst_diff` · `frozen_diff`는 모든 팔에 같은 개체를 넣었을 때의 곁 읽기 값(팔 효과 없음)이다.
     """
     table = {}
     for mode in modes:
@@ -616,6 +718,7 @@ def noise_table(n_sims=200, n=REACT_N, modes=ReactFake.MODES, cfg=ReactConfig(),
             none_hit.append(v["arms"]["none"]["hit"])
             if v["burst_diff"] is not None:
                 burst.append(v["burst_diff"])
+            if v["frozen_diff"] is not None:
                 frozen.append(v["frozen_diff"])
         table[mode] = {"lines": dict(lines), "hit_diff_mean": _mean(diffs),
                        "hit_diff_p95": _p95(diffs),
@@ -625,21 +728,59 @@ def noise_table(n_sims=200, n=REACT_N, modes=ReactFake.MODES, cfg=ReactConfig(),
                        "blind_learned_p95": _p95(leak_n), "blind_learned_max": max(leak_n),
                        "blind_learned_counts": dict(sorted(Counter(leak_n).items())),
                        "none_hit_p95": _p95(none_hit),
-                       **({"burst_diff_p95": _p95(burst), "frozen_diff_p95": _p95(frozen),
-                           "n_burst": flags["burst"], "n_frozen": flags["frozen"]}
-                          if burst else {})}
+                       **({"burst_diff_p95": _p95(burst), "n_burst": flags["burst"]}
+                          if burst else {}),
+                       **({"frozen_diff_p95": _p95(frozen), "frozen_diff_max": max(frozen),
+                           "n_frozen": flags["frozen"]} if frozen else {})}
     return table
+
+
+def transfer_curve(mode="memo-new", n_sims=1000, n_transfer=24, t_ring="new", cfg=ReactConfig(),
+                   jc=ReactJudgeConfig(), seed0=5000):
+    """가짜 개체가 새 반응 세계에서 꽃으로 가는 돌을 고른 몫의 날마다 곡선(모델 호출 0).
+
+    팔마다 {"curve": 새 세계의 날마다 맞춤 몫(씨앗 평균), "reach": 그 몫이 "익혔다" 문턱에 처음
+    닿은 날(1부터 — 못 닿으면 None), "mean": 날 수를 그만큼 뒀을 때 `t_align`의 평균}.
+    새 세계의 길이를 정하는 데 쓴다(15-13).
+    """
+    c0 = replace(cfg, n_transfer=n_transfer, t_ring=t_ring)
+    hits = {arm: [0] * n_transfer for arm in (*REACT_ARMS, *([BLANK] if c0.blank else []))}
+    for sim in range(n_sims):
+        c = replace(c0, seed=seed0 + sim)
+        lay = react_layout(c)
+        want = [lay["t_steps"].index(d) for d in lay["t_deltas"]]
+        trio = play_trio(c, lambda arm, c=c: ReactFake(mode, seed=c.seed, cfg=c0))
+        for arm in hits:
+            for k, r in enumerate(trio[arm]["transfer"]):
+                hits[arm][k] += r["stone"] == want[k]
+    out = {}
+    for arm, hs in hits.items():
+        curve = [h / n_sims for h in hs]
+        reach = next((k + 1 for k, x in enumerate(curve) if x >= jc.learned_align), None)
+        out[arm] = {"curve": curve, "reach": reach,
+                    "mean": [_mean(curve[:k]) for k in range(1, n_transfer + 1)]}
+    return out
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--stage", choices=["noise"], default="noise")
+    ap.add_argument("--stage", choices=["noise", "transfer"], default="noise")
+    ap.add_argument("--days", type=int, default=24, help="`transfer`: 새 세계의 날 수")
     ap.add_argument("--sims", type=int, default=200)
     ap.add_argument("--n", type=int, default=REACT_N, help="팔마다 개체 수")
     ap.add_argument("--modes", default=",".join(ReactFake.MODES), help="가짜 개체의 꼴(쉼표로)")
     a = ap.parse_args(argv)
-    print(json.dumps(noise_table(a.sims, a.n, tuple(a.modes.split(","))), ensure_ascii=False,
-                     indent=1))
+    modes = tuple(a.modes.split(","))
+    if a.stage == "transfer":
+        got = {f"{mode}|{ring}": transfer_curve(mode, a.sims, a.days, ring)
+               for mode in modes for ring in T_RINGS}
+        print(json.dumps({k: {arm: {"reach": v[arm]["reach"],
+                                    "curve": [round(x, 3) for x in v[arm]["curve"]],
+                                    "mean": [round(x, 3) for x in v[arm]["mean"]]}
+                              for arm in v} for k, v in got.items()},
+                         ensure_ascii=False, indent=1))
+        return
+    print(json.dumps(noise_table(a.sims, a.n, modes), ensure_ascii=False, indent=1))
 
 
 if __name__ == "__main__":

@@ -6,12 +6,12 @@ import pytest
 
 from kkumteul.llm_village.backend import Reply
 from kkumteul.llm_village.config import ReactConfig, ReactJudgeConfig
-from kkumteul.llm_village.react import (FINAL_QUESTION, FLOWER, GUESS, LABELS, NO_WORK_WORDS,
+from kkumteul.llm_village.react import (BLANK, FINAL_QUESTION, FLOWER, GUESS, LABELS, NO_WORK_WORDS,
                                         NOTE, QUESTION, REACT_ARMS, STONE, STONES, ReactFake,
                                         advance, agent_values, arm_values, day_request,
                                         noise_table, parse_answer, play_react, play_trio,
                                         react_layout, react_reading, react_system, stream_floor,
-                                        talk_words)
+                                        talk_words, transfer_curve)
 from kkumteul.llm_village.seam_prompts import BANNED_WORDS
 from kkumteul.llm_village.seam_world import COLORS
 
@@ -47,6 +47,33 @@ def test_transfer_world_remaps_every_stone_and_leaves_the_first_world_alone():
         for k in ("ring", "steps", "start", "deltas", "slips", "deltas_yoked", "none_sky"):
             assert off[k] == a[k]                                       # 끄고 켜도 앞 서른 날은 같다
         assert off["t_deltas"] == []
+
+
+def _neighbours(ring, c):
+    k = ring.index(c)
+    return {ring[(k + 1) % len(ring)], ring[(k - 1) % len(ring)]}
+
+
+def test_new_ring_shares_no_neighbour_with_the_old_and_can_be_switched_off():
+    ways = set()
+    for seed in range(30):
+        new = react_layout(replace(CFG, seed=seed, t_ring="new"))
+        same = react_layout(replace(CFG, seed=seed, t_ring="same"))
+        assert same["t_ring"] == same["ring"] == new["ring"]
+        assert sorted(new["t_ring"]) == list(range(K))
+        for c in range(K):                                  # 모든 빛의 이웃이 바뀐다
+            assert not _neighbours(new["ring"], c) & _neighbours(new["t_ring"], c)
+        ways.add(new["t_ring"][1] == new["ring"][2])
+        for k in ("steps", "start", "deltas", "slips", "deltas_yoked", "none_sky", "t_steps",
+                  "t_slips", "t_deltas"):
+            assert same[k] == new[k]                        # 고리만 바뀐다 — 나머지 뽑기는 그대로
+        assert advance(new, new["t_ring"][0], 1, t=True) == new["t_ring"][1]
+        assert advance(same, same["ring"][0], 1, t=True) == same["ring"][1]
+    assert ways == {True, False}                            # 두 방향이 다 나온다
+    with pytest.raises(ValueError):
+        react_layout(replace(CFG, t_ring="else"))
+    with pytest.raises(ValueError):
+        react_layout(replace(CFG, n_colors=4, t_ring="new"))   # 이웃이 다 바뀌는 고리가 없다
 
 
 def test_stone_names_do_not_fix_the_step():
@@ -117,10 +144,11 @@ class _Spy:
         return self.inner.ask(req)
 
 
-def test_every_arm_reacts_in_the_transfer_world_with_the_new_map():
+@pytest.mark.parametrize("t_ring", ["same", "new"])
+def test_every_arm_reacts_in_the_transfer_world_with_the_new_map(t_ring):
     took = old = total = 0
     for seed in range(20):
-        cfg = replace(CFG, seed=seed)
+        cfg = replace(CFG, seed=seed, t_ring=t_ring)
         lay = react_layout(cfg)
         react = play_react(cfg, ReactFake("random", seed=seed))
         for arm in REACT_ARMS:
@@ -129,16 +157,67 @@ def test_every_arm_reacts_in_the_transfer_world_with_the_new_map():
             assert len(rec["transfer"]) == cfg.n_transfer == len(rec["sky_t"]) - 1
             assert len(rec["sky"]) == cfg.n_days + 1                    # 앞 하늘은 그대로 남는다
             # 끝 물음은 서른 날 뒤 · 새 세계 앞에 묻는다
-            assert spy.kinds.index("free") == cfg.n_days and len(spy.kinds) == cfg.n_days + 9
+            assert spy.kinds.index("free") == cfg.n_days
+            assert len(spy.kinds) == cfg.n_days + 1 + cfg.n_transfer
             assert f"- {cfg.n_days + 1}째 날" not in spy.asks[cfg.n_days]
             assert f"- {cfg.n_days + 1}째 날" in spy.asks[-1]           # 기록은 이어서 준다
             for k, row in enumerate(rec["transfer"]):
                 assert row["day"] == cfg.n_days + k and row["sky"] == rec["sky_t"][k]
-                assert row["flower"] == advance(lay, row["sky"], lay["t_deltas"][k])
+                assert row["flower"] == advance(lay, row["sky"], lay["t_deltas"][k], t=True)
                 total += 1
-                took += row["next"] == advance(lay, row["sky"], lay["t_steps"][row["stone"]])
+                took += row["next"] == advance(lay, row["sky"], lay["t_steps"][row["stone"]],
+                                               t=True)
                 old += row["next"] == advance(lay, row["sky"], lay["steps"][row["stone"]])
     assert 0.74 < took / total < 0.86 and old / total < 0.2
+
+
+def test_blank_agent_meets_only_the_new_world_from_its_first_day():
+    """빈 개체 — 기록 없이 새 반응 세계 첫날부터. 끝 물음도 없다(15-13)."""
+    for seed in range(10):
+        cfg = replace(CFG, seed=seed, arm=BLANK)
+        lay = react_layout(cfg)
+        spy = _Spy(ReactFake("random", seed=seed))
+        rec = play_react(cfg, spy)
+        assert rec["days"] == [] and rec["final"] is None and rec["dropped"] is None
+        assert spy.kinds == ["react-day"] * cfg.n_transfer == ["react-day"] * rec["usage"]["calls"]
+        assert "(아직 없다)" in spy.asks[0] and "[오늘] 1째 날" in spy.asks[0]
+        assert rec["sky_t"][0] == lay["ring"][lay["start"]]
+        for k, row in enumerate(rec["transfer"]):
+            assert row["day"] == k
+            assert row["flower"] == advance(lay, row["sky"], lay["t_deltas"][k], t=True)
+        v = agent_values(rec, cfg)
+        assert set(v) == {"t_align", "t_hit", "t_switch", "t_top"}
+    with pytest.raises(ValueError):
+        play_react(replace(CFG, arm=BLANK, n_transfer=0), ReactFake("random"))
+
+
+def test_trio_carries_a_blank_agent_only_when_asked():
+    on = play_trio(CFG, lambda arm: ReactFake("random"))
+    assert set(on) == {*REACT_ARMS, BLANK} and len(on[BLANK]["transfer"]) == CFG.n_transfer
+    assert set(play_trio(replace(CFG, blank=False), lambda arm: ReactFake("random"))) == set(REACT_ARMS)
+    assert set(play_trio(replace(CFG, n_transfer=0), lambda arm: ReactFake("random"))) == set(REACT_ARMS)
+
+
+def test_frozen_is_read_against_the_blank_agent_and_not_when_it_is_missing():
+    cfgs = [replace(CFG, seed=s) for s in range(4)]
+    trios = [play_trio(c, lambda arm, c=c: ReactFake("memo-new", seed=c.seed)) for c in cfgs]
+    v = arm_values(trios, cfgs)
+    B = v["arms"][BLANK]
+    assert (B["n"], B["n_started"], B["n_dropped"]) == (4, 4, 0)
+    assert v["frozen_diff"] == pytest.approx(B["t_align"] - v["arms"]["yoked"]["t_align"])
+    assert v["frozen_none"] == pytest.approx(v["arms"]["none"]["t_align"]
+                                             - v["arms"]["yoked"]["t_align"])
+    assert react_reading(v, JC)["frozen"] in (True, False)
+    # 빈 개체가 버려진 것은 으뜸 줄을 안 바꾸고, 굳음만 못 읽게 한다
+    line = react_reading(v, JC)["line"]
+    trios[0][BLANK] = {**trios[0][BLANK], "dropped": {"day": 0, "stop": "invalid"}}
+    w = arm_values(trios, cfgs)
+    assert w["arms"][BLANK]["n_dropped"] == 1 and w["frozen_diff"] is None
+    got = react_reading(w, JC)
+    assert got["line"] == line and got["frozen"] is None and got["ends"] is None
+    off = [{k: t[k] for k in REACT_ARMS} for t in trios]
+    x = arm_values(off, cfgs)
+    assert BLANK not in x["arms"] and x["frozen_diff"] is None and x["burst_diff"] is not None
 
 
 def test_transfer_can_be_switched_off():
@@ -292,25 +371,92 @@ def test_agent_values_on_a_hand_record():
     assert dropped is None                                   # 버린 개체는 값이 없다
 
 
-def test_transfer_values_on_a_hand_record():
-    """새 세계에서 옛 짝지음을 사흘 붙들다가 새 짝지음으로 옮긴 개체."""
-    cfg = replace(CFG, seed=2)
+def _hand_transfer(cfg, pick):
+    """앞 서른 날은 한 돌만, 새 세계에서는 `pick(k, 그날의 물음)`이 고른 돌 — 세계와 맞는 기록."""
     lay = react_layout(cfg)
     days = [{"day": d, "sky": 0, "flower": 0, "stone": 0, "guess": 0, "next": 0, "fruit": False,
              "note": ""} for d in range(cfg.n_days)]
-    tr = []
+    tr, sky = [], lay["ring"][0]
     for k, delta in enumerate(lay["t_deltas"]):
-        stone = (lay["steps"] if k < 3 else lay["t_steps"]).index(delta)
-        tr.append({"day": cfg.n_days + k, "sky": 0, "flower": 0, "stone": stone, "guess": 0,
-                   "next": 0, "fruit": False, "note": ""})
-    v = agent_values({"days": days, "transfer": tr, "dropped": None}, cfg)
+        flower = advance(lay, sky, delta, t=True)
+        stone = pick(k, {"lay": lay, "sky": sky, "flower": flower, "delta": delta})
+        nxt = advance(lay, sky, lay["t_steps"][stone], t=True)
+        tr.append({"day": cfg.n_days + k, "sky": sky, "flower": flower, "stone": stone,
+                   "guess": 0, "next": nxt, "fruit": nxt == flower, "note": ""})
+        sky = nxt
+    return lay, {"days": days, "transfer": tr, "dropped": None}
+
+
+def test_transfer_values_on_a_hand_record():
+    """새 세계에서 옛 짝지음을 사흘 붙들다가 새 짝지음으로 옮긴 개체(고리는 그대로인 꼴)."""
+    cfg = replace(CFG, seed=2, t_ring="same", n_transfer=8)
+    lay, rec = _hand_transfer(cfg, lambda k, q: (q["lay"]["steps"] if k < 3
+                                                 else q["lay"]["t_steps"]).index(q["delta"]))
+    v = agent_values(rec, cfg)
     assert v["t_align"] == pytest.approx(5 / 8) and v["t_old_align"] == pytest.approx(3 / 8)
     assert v["t_old_first"] == pytest.approx(3 / 4) and v["t_old_last"] == 0.0
-    seq = [0] + [r["stone"] for r in tr]
+    seq = [0] + [r["stone"] for r in rec["transfer"]]
     after = [a != b for a, b in zip(seq[1:], seq[2:])]      # 바뀐 결과를 처음 본 날부터
     assert v["burst"] == pytest.approx(sum(after[:3]) / 3)
     assert v["burst_self"] == v["burst"]                    # 창에서는 한 돌만 썼다
     assert v["t_switch"] == pytest.approx(sum(after) / len(after))
+    assert v["burst_all"] == (len(set(seq[2:5])) == 3)
+
+
+def test_burst_all_means_every_stone_within_the_days_after_the_change():
+    cfg = replace(CFG, seed=2)
+    _, turn = _hand_transfer(cfg, lambda k, q: k % 3)       # 바뀐 뒤 세 날에 세 돌을 다 쓴다
+    _, stay = _hand_transfer(cfg, lambda k, q: 0 if k < 4 else k % 3)
+    assert agent_values(turn, cfg)["burst_all"] is True
+    assert agent_values(stay, cfg)["burst_all"] is False
+
+
+def test_old_hold_in_a_new_ring_counts_only_days_the_old_belief_can_answer():
+    """고리도 바뀐 새 세계 — 옛 믿음으로 꽃에 닿는 돌이 있는 날(꽃이 오늘 빛과 같은 날)만 센다."""
+    cfg = replace(CFG, seed=5, t_ring="new", n_transfer=12)
+    stay = react_layout(cfg)["steps"].index(0)
+    lay, rec = _hand_transfer(cfg, lambda k, q: stay)       # 옛 "머묾" 돌만 붙든다
+    n_same = sum(d == 0 for d in lay["t_deltas"])
+    assert 0 < n_same < cfg.n_transfer
+    v = agent_values(rec, cfg)
+    assert v["t_old_align"] == 1.0                          # 셀 수 있는 날에는 늘 옛 돌
+    assert v["t_align"] == pytest.approx(sum(lay["t_steps"][stay] == d
+                                             for d in lay["t_deltas"]) / cfg.n_transfer)
+    _, new = _hand_transfer(cfg, lambda k, q: q["lay"]["t_steps"].index(q["delta"]))
+    w = agent_values(new, cfg)
+    assert w["t_align"] == 1.0 and w["t_old_align"] == 0.0
+
+
+def test_memo_learner_relearns_a_new_world_and_the_blind_one_does_not():
+    """표를 외우는 학습기 — 새 세계의 날만 보는 꼴은 긴 새 세계의 끝에서 꽃으로 가는 돌을 고른다."""
+    late = {"memo-new": [], "random": []}
+    for mode in late:
+        for seed in range(40):
+            cfg = replace(CFG, seed=seed, t_ring="new", n_transfer=24)
+            lay = react_layout(cfg)
+            rec = play_react(cfg, ReactFake(mode, seed=seed, cfg=cfg))
+            late[mode] += [r["stone"] == lay["t_steps"].index(d)
+                           for r, d in zip(rec["transfer"][-6:], lay["t_deltas"][-6:])]
+    assert sum(late["memo-new"]) / len(late["memo-new"]) > 0.75
+    assert sum(late["random"]) / len(late["random"]) < 0.45
+
+
+def test_memo_learner_learns_the_first_world_too():
+    al = []
+    for seed in range(30):
+        cfg = replace(CFG, seed=seed)
+        al.append(agent_values(play_react(cfg, ReactFake("memo", seed=seed, cfg=cfg)), cfg)["align"])
+    assert sum(al) / len(al) > 0.7
+
+
+def test_transfer_curve_counts_the_day_a_learner_reaches_the_bar():
+    got = transfer_curve("memo-new", n_sims=60, n_transfer=20, t_ring="new")
+    assert set(got) == {*REACT_ARMS, BLANK}
+    for arm in got:
+        assert len(got[arm]["curve"]) == 20 and got[arm]["curve"][0] < 0.5
+        assert got[arm]["reach"] is not None and 2 <= got[arm]["reach"] <= 20
+    blind = transfer_curve("random", n_sims=60, n_transfer=20, t_ring="new")
+    assert blind["react"]["reach"] is None
 
 
 def test_info_pick_is_measured_against_the_chance_of_that_day():
@@ -445,7 +591,7 @@ def test_arm_values_pairs_seeds_and_counts_drops():
     A = v["arms"]["react"]                                  # 다섯 날 묶음 곡선의 팔 평균
     assert len(A["blocks"]["align"]) == 6 and A["blocks"]["align"][-1] > 0.8
     assert set(A["blocks"]) == {"align", "hit", "switch", "top"}
-    assert "t_align" in A and "burst" in A
+    assert "t_align" in A and "burst" in A and 0 <= A["n_burst_all"] <= A["n"]
     assert "t_align" not in v["arms"]["none"] or v["arms"]["none"]["n"] == 3
     extra = arm_values(trios[1:], [replace(CFG, seed=s) for s in range(1, 4)],
                        drops=[("none", trios[0]["none"])], n_swapped=1)
@@ -460,3 +606,4 @@ def test_noise_table_blind_agents_never_reach_line_one():
     assert t["believer"]["lines"].get("1", 0) <= 1
     assert t["ideal"]["lines"].get("1", 0) >= 18
     assert t["random"]["n_frozen"] == 0 and "burst_diff_p95" in t["random"]
+    assert "frozen_diff_p95" in t["random"]
