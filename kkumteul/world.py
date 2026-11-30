@@ -7,9 +7,11 @@ import math
 import numpy as np
 
 from . import animals as an
+from . import body as bd
 from . import kernels as k
 from . import stages as st
-from .config import ACT_ATTACK, ACT_CARRY, EXT_CARRY, EXT_PREY, EXT_SEASON, WHEN_NEAR, Config, N_REWARD
+from .config import (ACT_ATTACK, ACT_CARRY, BOUT_JAW, EXT_CARRY, EXT_PREY, EXT_SEASON, N_NM, N_REFLEX_IN, WHEN_NEAR, Config,
+                     N_REWARD)
 
 # 2~4단계에서 새로 생긴 저장 필드. 옛 체크포인트에는 없어도 된다(그 밖의 필드가 없으면 깨진 것이다)
 NEW_SINCE_STAGE1 = frozenset({"rw", "eta", "alpha", "horm", "mod", "exp_r", "e_prev", "fatigue", "asleep",
@@ -96,6 +98,30 @@ class World:
             # 꺼지면 norm_* 패스가 안 불려 기억 감쇠가 멈추고, 다시 켜면 낡은 표시·기억이 되살아난다 → 산 개체에서 지운다.
             # 유전체가 아니므로 후손에게는 안 간다
             self.clear_norm_state()
+        self.s.body_p[:] = bd.pack_body_params(cfg)      # 저장 안 하는 몸 설정 묶음(kernels가 읽는다)
+        if cfg.body_enabled and not old.body_enabled:
+            self.init_body()        # 새로 켠다: 산 개체에 턱 편향·반사 처음 값을 넣는다(갈라 켜는 길)
+        elif old.body_enabled and not cfg.body_enabled:
+            self.clear_body()       # 끈다: 몸 상태와 반사를 지운다(다시 켜면 처음 값에서)
+
+    # ---- 몸 2.0 ----
+    def init_body(self) -> None:
+        """몸 2.0을 새로 켠 세계의 산 개체를 새 개체와 같게 맞춘다: 턱 출력 편향, 반사 처음 값, 평형 기준(지금 방향·빠르기),
+        몸의 평생 상태 0. 처음부터 켠 세계(World(cfg))는 random_genome이 하므로 안 부른다."""
+        s, cfg = self.s, self.cfg
+        self.clear_body()
+        a = s.alive
+        s.bout[a, cfg.body_out0 + BOUT_JAW] = cfg.body_jaw_bias
+        s.reflex[a] = s.body_p[k.BP_REFLEX0:k.BP_REFLEX0 + N_NM * N_REFLEX_IN].reshape(N_NM, N_REFLEX_IN).astype(np.float32)
+        s.bal[a, 0] = s.heading[a]
+        s.bal[a, 1] = np.hypot(s.vx[a], s.vy[a])
+
+    def clear_body(self) -> None:
+        """몸의 평생 상태·반사 유전자를 모두 0으로, 턱 문은 열림(1)으로. 유전체가 아닌 상태가 꺼진 세계에 남지 않게 한다."""
+        s = self.s
+        for name in ("musc_a", "musc_f", "nm", "reflex", "pain", "hurt", "temp_ref", "bal", "since", "da_avg"):
+            getattr(s, name)[...] = 0.0
+        s.jaw_ok[:] = 1
 
     # ---- 들기: 물건 칸 ----
     def recount_field(self) -> None:
@@ -251,11 +277,18 @@ class World:
             an.sense_animals(s.alive, s.x, s.y, s.heading, s.obs, cfg.ext_in0 + EXT_PREY, s.an_alive, s.an_kind,
                              s.an_x, s.an_y, an.ANIMAL_PREY, cfg.prey_radius, cfg.vision_range, cfg.vision_fov,
                              cfg.world_w, cfg.world_h)
+        body = cfg.body_enabled
+        if body:
+            bd.body_sense(t, s, fp, ip)             # 몸 2.0: 통증·온도·평형·고유감각·호르몬·시간 감각(감각들이 다 쓴 뒤)
         if mind:
             st.mind_update(s, fs, isp)
+            if body and cfg.body_da_learn:
+                bd.body_gate(s)                     # 임시: 학습 조절 신호를 도파민 수치의 변화로 덮는다(뇌 설계가 나오면 갈아 끼운다)
             st.think_plastic(t, s, fs, isp)
         else:
             k.think(s)
+        if body:
+            bd.body_act(t, s, fp, ip, basal)        # 몸 2.0: 뇌 출력을 근육·분비 명령으로 읽고 옛 행동 칸을 힘으로 덮는다
         if mind or social:
             st.after_think(s, fs, isp)
         if isp[st.I_NORM_ON]:
@@ -306,6 +339,8 @@ class World:
             self._take_deaths(nd)
         nb += k.reseed(t, s, fp, ip, nb)
         self._take_births(nb)
+        if body:
+            bd.body_inherit(t, s, fp, ip, basal)    # 몸 2.0: 새로 태어난 개체의 반사 변이·평형 맞춤, 추위 적어 두기
         self.step_no = t + 1
         s.counters[k.C_STEP] = self.step_no
 
@@ -609,6 +644,19 @@ class World:
                     # 표시당 집행 확률(만료·죽음으로 닫힌 에피소드 가운데 벌 받은 몫). 미지(종류 2: 이어 읽기 전에 붙은
                     # 표시)는 벌 여부를 몰라 뺀다
                     out["norm_punished_per_episode"] = float(tot[k.NT_MARK_EPIS_PUN0:k.NT_MARK_EPIS_PUN1 + 1].sum()) / epis
+        if self.cfg.body_enabled:
+            bt = s.body_tot
+            if n:
+                nmn = s.nm[a].mean(axis=0)
+                for g, name in enumerate(("da", "5ht", "na", "oxt", "cort")):
+                    out[f"body_nm_{name}"] = float(nmn[g])
+                out["body_fatigue_mean"] = float(s.musc_f[a].mean())       # 근육 아홉의 지친 몫 평균
+                out["body_pain_mean"] = float(s.pain[a].mean())
+                out["body_jaw_shut_frac"] = float((s.jaw_ok[a] == 0).mean())      # 지금 턱 문이 닫힌 개체 몫
+            # 누계(이 프로세스가 돈 것만 — 저장 안 함)
+            out["body_cost_muscle"] = float(bt[bd.BT_COST_MUSCLE])
+            out["body_cost_hormone"] = float(bt[bd.BT_COST_HORMONE])
+            out["body_cost_arousal"] = float(bt[bd.BT_COST_AROUSAL])
         if self.cfg.huddle_enabled:
             out["huddle_cut_mean"] = float(s.huddle_cut[a].mean()) if n else 0.0
         if self.cfg.prey_enabled:

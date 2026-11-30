@@ -339,6 +339,80 @@ class Config:
     # --- 대조 실행 (T14) ---
     passive: bool = False         # True면 자연 출생·사망을 끄고 기록된 사건을 무작위 개체에 적용
 
+    # --- 몸 2.0 물결 1 (기본은 꺼짐. 설계 docs/body2.md) ---
+    # 켜려면 입력·출력 크기 preset=body_size(대조 갈래도 같은 크기). 숫자는 모두 임시 결정이다.
+    # 칸마다 스위치는 body_enabled가 켜져 있을 때만 뜻이 있다(꺼진 칸의 입력은 0, 출력은 안 읽는다)
+    body_enabled: bool = False
+    body_muscle: bool = True          # 근육 세 칸 식. 끄면 뇌 출력이 옛날처럼 그대로 행동이 된다(근육 상태·턱 문도 없음)
+    body_jaw: bool = True             # 턱 문: 턱 근육이 문턱을 넘어야 먹는다(body_muscle이 켜져 있어야 뜻이 있다)
+    body_gland: bool = True           # 분비·호르몬 수치·호르몬 효과 전부. 끄면 호르몬 수치는 0에 머문다
+    body_reflex: bool = True          # 반사 항(감각 → 분비)
+    body_pain: bool = True            # 통증 감각
+    body_temp: bool = True            # 온도 감각(적응한 기준과의 차)과 반사의 추위
+    body_balance: bool = True         # 평형(제 회전·속도 변화)
+    body_proprio: bool = True         # 고유감각(근육 지친 몫·온몸의 힘)
+    body_clock: bool = True           # 시간 감각(끼니·아픔 뒤 시간)
+    body_da_learn: bool = True        # 도파민으로 배우기(body_gate). 임시 — 뇌 설계가 나오면 갈아 끼운다. 마음(mind_enabled)이 있을 때만
+    # 근육 세 칸 식: 지치는 속도 F · 회복 R(끝없이 온 힘을 쓰면 남는 힘 ≈ R ÷ (F + R)), 켜짐·꺼짐 속도 L_on · L_off
+    body_f_leg: float = 0.004         # 다리·돌기·쥐기. 33% — 물고기의 지속 속도 ÷ 돌진 속도쯤
+    body_r_leg: float = 0.002
+    body_f_jaw: float = 0.001         # 턱. 67% — 씹는 근육은 잘 안 지침
+    body_r_jaw: float = 0.002
+    body_f_strike: float = 0.05       # 치기. 9% — 빠른 근육: 몇 번 세게 치면 지침
+    body_r_strike: float = 0.005
+    body_f_voice: float = 0.004       # 소리
+    body_r_voice: float = 0.004
+    body_l_on: float = 0.7
+    body_l_off: float = 0.5
+    body_l_on_na: float = 0.3         # 노르아드레날린이 켜지는 빠르기를 (1 + 이 값 × 수치)배로(1까지)
+    body_rest_sleep: float = 3.0      # 자는 동안 회복 R의 배수
+    body_f_cort: float = 0.5          # 코르티솔이 F를 (1 − 이 값 × 수치)배로(근육이 덜 지침)
+    body_force_floor: float = 0.05    # 치기·쥐기는 힘이 이 아래면 0
+    body_gain_leg_da: float = 0.3     # 다리 힘 이득: 1 + 이 값 × 도파민 + 아래 값 × 노르아드레날린
+    body_gain_leg_na: float = 0.3
+    body_gain_strike_na: float = 0.3  # 치기 힘 이득: 1 + 이 값 × 노르아드레날린
+    body_strike_5ht: float = 0.8      # 치는 명령 × (1 − 이 값 × 세로토닌)
+    body_strike_cort: float = 0.8     # × (1 − 이 값 × 코르티솔) — 진 자 효과
+    body_repro_cort: float = 1.0      # 번식 명령 −= 이 값 × 코르티솔
+    body_jaw_theta: float = 0.3       # 턱 힘(일하는 몫)이 이 문턱을 넘어야 먹는다
+    body_jaw_bias: float = 1.5        # 턱 출력의 처음 편향(늘 물고 있는 쪽에서 출발 — 옛 뇌가 굶지 않게)
+    # 값(모두 에너지 장부에 적는다)
+    body_cost_jaw: float = 0.0003     # 턱 활성 × 이 값(장부의 이동 칸)
+    body_cost_grip: float = 0.0003    # 쥐기 활성 × 이 값(장부의 이동 칸)
+    body_cost_gland: float = 0.0005   # 분비량 × 이 값(샘마다, 장부의 뇌 칸)
+    body_arousal_na: float = 0.5      # 각성의 값 = (이 값 × 노르아드레날린 + 아래 값 × 코르티솔) × 기초 대사(장부의 기초 칸)
+    body_arousal_cort: float = 0.3
+    # 호르몬 수치: 수치 += 오름 × 분비량 × (1 − 수치) − 내림 × 수치
+    body_up_da: float = 0.5
+    body_dn_da: float = 0.3
+    body_up_5ht: float = 0.1
+    body_dn_5ht: float = 0.02
+    body_up_na: float = 0.5
+    body_dn_na: float = 0.2
+    body_up_oxt: float = 0.05
+    body_dn_oxt: float = 0.02
+    body_up_cort: float = 0.02
+    body_dn_cort: float = 0.005
+    body_oxt_cort: float = 2.0        # 옥시토신이 코르티솔 내림을 (1 + 이 값 × 수치)배로
+    body_oxt_social: float = 1.0      # 옥시토신이 사회 입력(닮음·듣기)에 (1 + 이 값 × 수치)를 곱함
+    # 감각
+    body_pain_decay: float = 0.1      # 통증은 스텝마다 이만큼씩 가라앉는다
+    body_pain_hit: float = 1.0        # 맞으면 통증 += 이 값 × (1 − 통증)
+    body_pain_poison: float = 0.5     # 독을 먹으면 통증 += 이 값 × (1 − 통증)
+    body_temp_rate: float = 0.01      # 온도 적응 기준이 따라가는 빠르기
+    body_since_scale: float = 200.0   # 시간 감각 = tanh(지난 스텝 ÷ 이 값)
+    # 도파민으로 배우기(body_gate): mod = tanh(이득 × (도파민 − 깔린 평균))
+    body_da_gain: float = 2.0
+    body_da_rate: float = 0.02        # 깔린 평균이 따라가는 빠르기
+    # 반사(유전): 처음 값 — 통증 → 코르티솔·노르아드레날린, 먹음 → 도파민·세로토닌, 닿음 → 옥시토신. 변이로 바뀐다
+    body_reflex_pain_cort: float = 2.0
+    body_reflex_pain_na: float = 2.0
+    body_reflex_eat_da: float = 1.5
+    body_reflex_eat_5ht: float = 0.5
+    body_reflex_touch_oxt: float = 0.3
+    body_reflex_sigma: float = 0.05   # 출생 때 반사 칸마다 정규 변이
+    body_reflex_clip: float = 3.0     # 반사 값은 ±이 값에서 자른다
+
     # --- 기록 ---
     stats_every: int = 5000
     frame_every: int = 500        # 드문 프레임(전체 흐름용)
@@ -400,6 +474,16 @@ class Config:
     def norm_in0(self) -> int:
         """규범 블록의 첫 입력 번호(맛 블록 바로 뒤)."""
         return self.taste_in0 + N_TASTE_IN
+
+    @property
+    def body_in0(self) -> int:
+        """몸 2.0 블록의 첫 입력 번호(규범 블록 바로 뒤)."""
+        return self.norm_in0 + N_NORM_IN
+
+    @property
+    def body_out0(self) -> int:
+        """몸 2.0 블록의 첫 출력 번호(확장 출력 바로 뒤)."""
+        return N_ACTIONS + N_STAGE_OUT + N_EXT_OUT
 
     @property
     def grid_w(self) -> int:
@@ -568,6 +652,7 @@ class Config:
         if self.feed_enabled and not self.juv_enabled:
             raise ValueError("feed_enabled는 미숙기(juv_enabled)가 켜져 있어야 쓸 수 있다")
         self._validate_norm()
+        self._validate_body()
         for name in ("give_loss", "deposit_loss", "path_bonus", "fert_frac", "sleep_basal", "trace_decay",
                      "hormone_rate_hunger", "hormone_rate_stress", "hormone_rate_dopamine",
                      "hormone_rate_boredom", "reward_baseline_rate", "proto_lr", "sleep_forget",
@@ -662,6 +747,27 @@ class Config:
                 raise ValueError("norm_mix_period는 들기(carry_enabled)와 같이 못 켠다(든 먹이 위치가 낡는다)")
             if self.teach_enabled:
                 raise ValueError("norm_mix_period는 보여 주기(teach_enabled)와 같이 못 켠다(곁 머무름이 깨진다)")
+
+    def _validate_body(self) -> None:
+        """몸 2.0 설정 검사. 의존 키는 body_enabled가 켜져 있을 때만 요구한다(기본값은 늘 있으므로 옛 설정이 통과하게)."""
+        unit = ("body_f_leg", "body_r_leg", "body_f_jaw", "body_r_jaw", "body_f_strike", "body_r_strike", "body_f_voice",
+                "body_r_voice", "body_l_on", "body_l_off", "body_f_cort", "body_force_floor", "body_strike_5ht",
+                "body_strike_cort", "body_jaw_theta", "body_pain_decay", "body_pain_hit", "body_pain_poison",
+                "body_temp_rate", "body_da_rate", "body_up_da", "body_dn_da", "body_up_5ht", "body_dn_5ht", "body_up_na",
+                "body_dn_na", "body_up_oxt", "body_dn_oxt", "body_up_cort", "body_dn_cort")
+        for name in unit:
+            if not (0.0 <= getattr(self, name) <= 1.0):
+                raise ValueError(f"{name}은 0과 1 사이여야 한다")
+        for name in ("body_l_on_na", "body_rest_sleep", "body_gain_leg_da", "body_gain_leg_na", "body_gain_strike_na",
+                     "body_repro_cort", "body_cost_jaw", "body_cost_grip", "body_cost_gland", "body_arousal_na",
+                     "body_arousal_cort", "body_oxt_cort", "body_oxt_social", "body_da_gain", "body_reflex_sigma"):
+            if getattr(self, name) < 0:
+                raise ValueError(f"{name}은 0 이상이어야 한다(음수 비용은 에너지를 만든다)")
+        if self.body_since_scale <= 0 or self.body_reflex_clip <= 0:
+            raise ValueError("body_since_scale·body_reflex_clip은 양수여야 한다")
+        if self.body_enabled:
+            if self.n_in < self.body_in0 + N_BODY_IN or self.n_out < self.body_out0 + N_BODY_OUT:
+                raise ValueError("body_enabled는 몸 블록 크기가 필요하다: preset=body_size")
 
     # ---- 입출력 ----
     def to_dict(self) -> dict:
@@ -785,6 +891,50 @@ FIGHT_MUTUAL, FIGHT_HAWK = 0, 1      # fight_extra가 걸리는 때(Config.fight
 FIGHT_RULES = {"mutual": FIGHT_MUTUAL, "hawk": FIGHT_HAWK}
 SYNC_SHAPES = {"lin": 0, "f75": 1, "s50": 2}      # 때 맞춤 값의 꼴(animals.sync_prey)
 FIRST_MEALS = 10     # 측정: 개체의 첫 이만큼 끼니에서 독 비율을 센다(n_poison10)
+# 몸 2.0 블록(설계 docs/body2.md): 입력은 규범 블록 바로 뒤(절대 번호 = Config.body_in0 + BIN_*),
+# 출력은 확장 출력 바로 뒤(절대 번호 = Config.body_out0 + BOUT_*). 칸이 꺼져 있으면 입력은 0, 출력은 안 읽는다
+N_BODY_IN = 48
+N_BODY_OUT = 12
+BIN_PAIN = 0         # 통증
+BIN_TEMP = 1         # 온도 차(적응한 기준과의 차)
+BIN_GUT = 2          # 위(물결 2)
+BIN_THIRST = 3       # 목마름(물결 2 — 세계에 물이 없어 비워 둠)
+BIN_INJURY = 4       # 상처(물결 2)
+BIN_SICK = 5         # 앓음(물결 2)
+BIN_LIGHT = 6        # 빛(물결 2)
+BIN_SPIN = 7         # 제 회전(방향 변화 ÷ 최대 회전)
+BIN_ACCEL = 8        # 제 가속(빠르기 변화 ÷ 최대 속도)
+BIN_NM = 9           # 호르몬 다섯(9~13)
+BIN_MELATONIN = 14   # 멜라토닌(물결 2)
+BIN_AROUSAL = 15     # 각성(= 노르아드레날린)
+BIN_FATIGUE = 16     # 근육 아홉의 지친 몫(16~24)
+BIN_FORCE = 25       # 온몸의 힘(일하는 몫 평균)
+BIN_FEAR = 26        # 두려움(물결 3)
+BIN_SURPRISE = 27    # 놀람(물결 3)
+BIN_GOOD_DIR = 28    # 좋은 곳 방향 둘(물결 3)
+BIN_BAD_DIR = 30     # 다친 곳 방향 둘(물결 3)
+BIN_NB_VALUE = 32    # 이웃의 기억된 값(물결 3)
+BIN_NB_FAMILIAR = 33  # 이웃의 낯익음(물결 3)
+BIN_SINCE_MEAL = 34  # 끼니 뒤 시간
+BIN_SINCE_PAIN = 35  # 아픔 뒤 시간
+BIN_GAZE = 36        # 시선 끝 넷(물결 3)
+BIN_CPG = 40         # 걷기 리듬 위상 둘(물결 3)
+BIN_GONAD = 42       # 생식 수치(물결 2)
+BIN_SPARE = 43       # 남김 다섯(43~47)
+BOUT_JAW = 0         # 턱
+BOUT_NM = 1          # 분비 다섯(1~5)
+BOUT_GAZE = 6        # 시선(물결 3)
+BOUT_WALK = 7        # 걷기 빠르기(물결 3)
+BOUT_SPARE = 8       # 남김 넷(8~11)
+# 근육 아홉(맞버팀 짝). 번호는 근육 상태 배열의 칸이다
+M_LEG_FWD, M_LEG_BACK, M_TURN_L, M_TURN_R, M_JAW, M_STRIKE, M_GRIP, M_VOICE0, M_VOICE1 = range(9)
+N_MUSCLE = 9
+# 신경조절물질·호르몬 다섯
+NM_DA, NM_5HT, NM_NA, NM_OXT, NM_CORT = range(5)
+N_NM = 5
+# 반사의 몸 감각 여섯(순서 고정): 통증 · 허기 · 먹음 · 닿음 · 피로 · 추위
+RS_PAIN, RS_HUNGER, RS_ATE, RS_TOUCH, RS_FATIGUE, RS_COLD = range(6)
+N_REFLEX_IN = 6
 N_REWARD = 8     # 보상 특징: 먹음, 에너지 변화, 닿음, 호기심, 허기*먹음, 스트레스, 이웃이 먹음, 상수
 
 
@@ -808,7 +958,11 @@ def preset(name: str) -> dict:
     # 규범 블록 크기만 올린다(모든 규범 갈래가 같은 크기를 쓴다: 변이 난수 자리와 시냅스 유지비가 같게)
     table["norm_size"] = {**table["taste_size"], "n_spare_in": N_STAGE_IN + N_EXT_IN + N_TASTE_IN + N_NORM_IN}
     table["norm"] = {**table["norm_size"], "norm_enabled": True}
+    # 몸 2.0 블록 크기만 올린다(대조 갈래용: 변이 난수 자리와 시냅스 유지비가 같게). 입력은 규범 블록 뒤, 출력은 확장 출력 뒤
+    table["body_size"] = {**table["norm_size"], "n_spare_in": table["norm_size"]["n_spare_in"] + N_BODY_IN,
+                          "n_spare_out": table["norm_size"]["n_spare_out"] + N_BODY_OUT}
+    table["body"] = {**table["body_size"], "body_enabled": True}
     if name not in table:
         raise ValueError(f"모르는 preset: {name} (stage1~stage4, conflict, kinds, ext, harsh, harsh2, taste, taste_size, "
-                         "norm_size, norm)")
+                         "norm_size, norm, body_size, body)")
     return table[name]

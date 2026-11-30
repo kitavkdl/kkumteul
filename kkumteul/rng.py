@@ -61,6 +61,7 @@ S_NORM_NOISE = 37   # 엉뚱한 표시 잡음: (step, id)
 S_NORM_MIX = 38     # 섞기의 옮김·위치: (step, 3 × id + k)
 S_NORM_BLIND = 39   # 삼가기 눈가림 동전
 S_ENERGY_NOISE = 40 # 제 에너지 감각 칸의 잡음: (개체 칸 i, step)
+S_BODY_GENE = 41    # 몸 2.0 반사 유전자의 변이: (개체 id, 반사 칸 번호 = 샘 × 6 + 감각)
 
 # 눈가림 동전의 (관찰자, 시연자) 묶음 키 = 관찰자 id × SOC_ID_STRIDE + 시연자 id. id < 2^32를 가정한다(상수는 이 한 곳에만 둔다)
 SOC_ID_STRIDE = 1 << 32

@@ -171,7 +171,8 @@ def test_norm_fields_registered():
     names = [f[0] for f in k.AGENT_FIELDS]
     info = {f[0]: f for f in k.AGENT_FIELDS}
     saved = [f[0] for f in k.AGENT_FIELDS if f[3]]
-    assert saved[-5:] == ["mark_t", "pun_t", "mem", "loot", "loot_t"]     # 노획물 털이 칸은 그 뒤에 덧붙였다
+    i0 = saved.index("mark_t")
+    assert saved[i0:i0 + 5] == ["mark_t", "pun_t", "mem", "loot", "loot_t"]     # 노획물 털이 칸은 그 뒤에 덧붙였다(몸 2.0 칸은 더 뒤)
     assert names.index("mark_t") == names.index("feed_g") + 1
     for name, (dt, dflt) in NORM_SAVED.items():
         assert info[name][1] is dt and info[name][2] == () and info[name][3] is True, name

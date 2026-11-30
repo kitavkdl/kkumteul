@@ -83,6 +83,17 @@ AGENT_FIELDS = [
     ("mem", np.float32, (), True),            # 삼가기 기억 [0, 1]
     ("loot", np.float64, (), True),           # 노획물 털이(norm_loot_steps): 쳐서 얻어 아직 창 안에 있는 에너지(몸의 에너지에 들어 있다)
     ("loot_t", np.int32, (), True),           # 그 노획물을 빈손에서 처음 얻은 스텝(−1이면 없음)
+    # 몸 2.0(body_enabled가 꺼져 있으면 늘 0 — 기본값이면 해시에 안 들어간다). reflex만 유전체, 나머지는 평생 상태
+    ("musc_a", np.float32, ("9",), True),     # 근육 아홉의 일하는 몫
+    ("musc_f", np.float32, ("9",), True),     # 근육 아홉의 지친 몫
+    ("nm", np.float32, ("5",), True),         # 호르몬 수치 다섯(도파민 · 세로토닌 · 노르아드레날린 · 옥시토신 · 코르티솔)
+    ("reflex", np.float32, ("5", "6"), True), # 반사 유전자: 분비샘 다섯 × 몸 감각 여섯(통증 · 허기 · 먹음 · 닿음 · 피로 · 추위)
+    ("pain", np.float32, (), True),           # 통증 수치
+    ("hurt", np.float32, (), True),           # eat가 적는 이번 스텝 독 아픔(다음 body_sense가 읽고 지운다)
+    ("temp_ref", np.float32, ("2",), True),   # [0] 온도 적응 기준, [1] 지난 스텝 끝에 적어 둔 추위
+    ("bal", np.float32, ("2",), True),        # 평형: 지난 방향 · 지난 빠르기
+    ("since", np.float32, ("2",), True),      # 끼니 뒤 · 아픔 뒤 스텝
+    ("da_avg", np.float32, (), True),         # 깔린 도파민 평균(body_gate)
     ("hnew", np.float32, ("H",), False),
     ("obs", np.float32, ("I",), False),
     ("act", np.float32, ("O",), False),
@@ -135,6 +146,7 @@ AGENT_FIELDS = [
     ("sync_take", np.float64, (), False),     # 이번 스텝에 얻은 한 입
     ("sync_take_id", np.int64, (), False),    # 그 한 입을 얻은 개체의 id(−1이면 없음 — 같은 스텝에 죽고 칸이 다시 쓰여도 가릴 수 있게)
     ("hand_sig", np.float32, ("2",), False),  # 손 신호 칸: 다음 스텝에 낼 신호(NaN이면 뇌 출력 그대로). sig_hand_enabled일 때만 읽는다
+    ("jaw_ok", np.int8, (), False),           # 이번 스텝 턱 문이 열렸는가(body_act가 적는다, 기본 1). 안 저장: 매 스텝 body_act가 다시 정한다
 ]
 FOOD_FIELDS = [
     ("fx", np.float64, True),
@@ -185,12 +197,14 @@ PERTURB_FLEX = ("elig_in", "elig_rec")
 # 이 필드가 없는 옛 체크포인트를 읽으면 기본값으로 둔다(alloc_state가 이 값으로 채운다). 새 저장 필드는 여기에 더한다.
 HASH_DEFAULTS = {"elig_in": 0, "elig_rec": 0, "a_held": -1, "f_holder": -1, "f_dropped": 0, "taste_m": 0, "taste_g": 0, "soc_g": 0,
                  "show_g": 0, "feed_g": 0, "know_age": -1, "mark_t": -1, "pun_t": -1, "mem": 0,
-                 "loot": 0, "loot_t": -1}
+                 "loot": 0, "loot_t": -1,
+                 "musc_a": 0, "musc_f": 0, "nm": 0, "reflex": 0, "pain": 0, "hurt": 0, "temp_ref": 0, "bal": 0, "since": 0,
+                 "da_avg": 0}
 # 저장하지 않는 필드 가운데 기본값이 0이 아닌 것(alloc_state가 채운다)
 UNSAVED_DEFAULTS = {"mark_vslot": -2, "mark_vid": -2, "pun_role": -1, "hitby_id": -1, "hitby_t": -1, "hitby_own": -1,
-                    "own_sig_id": -1, "sync_near": -1, "sync_take_id": -1, "hand_sig": np.nan}
+                    "own_sig_id": -1, "sync_near": -1, "sync_take_id": -1, "hand_sig": np.nan, "jaw_ok": 1}
 OTHER_SCRATCH = ["a_start", "a_items", "f_start", "f_items", "cursor", "bbuf", "dbuf", "dbuf_f", "grad_tab",
-                 "norm_tab", "norm_tab_role", "norm_hist", "norm_blind", "sync_tot"]
+                 "norm_tab", "norm_tab_role", "norm_hist", "norm_blind", "sync_tot", "body_p", "body_tot"]
 
 # ---- 졸업표(grad_tab[TAG_ROWS][N_GT], 저장하지 않는 세계 배열): 행은 태그(범위 밖은 접는다), 칸은 아래 GT_* ----
 TAG_ROWS = 8
@@ -477,6 +491,17 @@ def pack_params(cfg):
     return fp, ip
 
 
+# ---- 몸 2.0 설정 묶음 body_p(저장 안 하는 세계 배열, float64): 칸 수가 고정인 P_*·Q_*에 안 더하고 따로 둔다 ----
+# 이 파일이 읽는 머리 칸만 여기 둔다. 나머지 칸 번호와 채우는 함수(pack_body_params)는 body.py가 N_BP_HEAD부터 이어서 정한다.
+# World.set_config가 설정을 바꿀 때마다 다시 채운다
+BP_ON = 0            # body_enabled
+BP_JAW = 1           # 턱 문(body_jaw이고 body_muscle일 때만 1)
+BP_JAW_OUT = 2       # 턱 출력의 절대 번호
+BP_JAW_BIAS = 3      # 턱 출력의 처음 편향
+BP_REFLEX0 = 4       # 반사 처음 값 5 × 6 = 30칸(샘 × 6 + 몸 감각)
+N_BP_HEAD = 34
+
+
 def alloc_state(cfg) -> State:
     n = cfg.max_agents
     mind = cfg.mind_enabled
@@ -484,7 +509,8 @@ def alloc_state(cfg) -> State:
     dims = {"3": 3, "4": 4, "2": 2, "I": cfg.n_in, "H": cfg.h_max, "O": cfg.n_out, "NR": N_REWARD,
             "PI": cfg.n_in if mind else 1, "PH": cfg.h_max if mind else 1,
             "EI": cfg.n_in if perturb else 1, "EH": cfg.h_max if perturb else 1,
-            "NP": cfg.n_proto if mind else 1, "ND": 2 * cfg.vision_sectors if mind else 1}
+            "NP": cfg.n_proto if mind else 1, "ND": 2 * cfg.vision_sectors if mind else 1,
+            "9": 9, "5": 5, "6": 6}
     d = {}
     for name, dt, extra, _ in AGENT_FIELDS:
         d[name] = np.zeros((n,) + tuple(dims[e] for e in extra), dtype=dt)
@@ -518,6 +544,9 @@ def alloc_state(cfg) -> State:
     d["norm_blind"] = np.zeros(2, dtype=np.float64)
     # 때 맞춤의 누적(측정용): [바란 합, 빈 자리에 잘린 합, 사냥감 몸이 모자라 줄인 합, 얻은 합] (animals.ST_*)
     d["sync_tot"] = np.zeros(4, dtype=np.float64)
+    from .body import N_BT, pack_body_params    # 지연 import: body.py가 이 파일을 불러온다
+    d["body_p"] = pack_body_params(cfg)
+    d["body_tot"] = np.zeros(N_BT, dtype=np.float64)    # 몸 비용 누계(저장 안 함)
     for name, v in HASH_DEFAULTS.items():
         d[name][...] = v    # 옛 체크포인트에 없는 필드는 이 값 그대로 남는다(a_held가 0이면 0번 칸을 든 꼴이 된다)
     for name, v in UNSAVED_DEFAULTS.items():
@@ -1319,6 +1348,9 @@ def eat(step, s, fp, ip):
     juv_steps = ip[Q_JUV_STEPS]
     juv_count = ip[Q_JUV_COUNT] != 0
     kp = _poison_slot(step, ip)
+    bp = s.body_p
+    body_on = bp[BP_ON] != 0.0
+    jaw_gate = body_on and bp[BP_JAW] != 0.0
     for i in range(n):
         s.ate[i] = 0.0
         s.meal_o[i] = 0.0       # 이번 스텝의 끼니 기록(보고 배우기용). 죽은 칸·배불러 건너뛰는 개체도 비운다
@@ -1357,6 +1389,8 @@ def eat(step, s, fp, ip):
                 c_soc = soc_cost * rate_s
                 s.energy[i] -= c_soc
                 s.ledger[L_BRAIN] += c_soc
+        if jaw_gate and s.jaw_ok[i] == 0:
+            continue        # 몸 2.0: 턱 문이 닫혀 있으면 닿아도 못 먹는다(삼킬 수 없다)
         if s.energy[i] >= e_max:
             continue
         xi = s.x[i]
@@ -1416,6 +1450,8 @@ def eat(step, s, fp, ip):
                         s.ledger[L_LOST] += s.f_energy[j] + fp[P_POISON] * pm
                         s.counters[C_POISONED] += 1
                         s.ate[i] = 1.0
+                        if body_on:
+                            s.hurt[i] = 1.0     # 독의 아픔(다음 스텝 body_sense가 통증으로 읽는다)
                         continue
                     # 들판 알은 미숙기 효율 m을 곱해 얻고 못 얻은 몫은 L_LOST로 간다(장부). 사체·고기는 효율 1
                     gain = s.f_energy[j]
@@ -1949,6 +1985,20 @@ def _reset_body(s, j, aid, parent, gen, tag, step, px, py, hd, e):
     s.mark_vid[j] = -2
     s.mark_pun[j] = 0
     s.pun_role[j] = -1
+    # 몸 2.0: 평생 상태는 물려받지 않는다(반사 유전자는 random_genome·copy_genome이 채운다). 꺼진 세계에서도 0이라 해시가 같다
+    for m in range(9):
+        s.musc_a[j, m] = 0.0
+        s.musc_f[j, m] = 0.0
+    for m in range(5):
+        s.nm[j, m] = 0.0
+    for m in range(2):
+        s.temp_ref[j, m] = 0.0
+        s.bal[j, m] = 0.0
+        s.since[j, m] = 0.0
+    s.pain[j] = 0.0
+    s.hurt[j] = 0.0
+    s.da_avg[j] = 0.0
+    s.jaw_ok[j] = 1
     s.counters[C_NALIVE] += 1
 
 
@@ -1987,6 +2037,16 @@ def random_genome(s, j, aid, fp, ip):
     for c in range(3):
         s.color[j, c] = u01(seed, S_INIT_GENOME, aid, q)
         q += 1
+    # 몸 2.0 유전자(난수를 안 쓴다): 반사는 0, 몸이 켜져 있을 때만 처음 값과 턱 편향(늘 물고 있는 쪽에서 출발)
+    bp = s.body_p
+    for g in range(5):
+        for c in range(6):
+            s.reflex[j, g, c] = 0.0
+    if bp[BP_ON] != 0.0:
+        for g in range(5):
+            for c in range(6):
+                s.reflex[j, g, c] = bp[BP_REFLEX0 + g * 6 + c]
+        s.bout[j, int(bp[BP_JAW_OUT])] = bp[BP_JAW_BIAS]
     # 2단계 유전자. 타고난 보상: 먹으면 좋고, 에너지가 늘면 좋고, 새 연결이 생기면 조금 좋다
     for f in range(N_REWARD):
         s.rw[j, f] = 0.1 * normal(seed, S_INIT_GENOME, aid, q)
@@ -2145,6 +2205,10 @@ def copy_genome(s, i, j, cid, fp, ip):
         elif g4 > 1.0:
             g4 = 1.0
     s.feed_g[j] = g4
+    # 몸 2.0 반사 유전자: 변이 없이 그대로 베낀다(변이는 출생 뒤 body_inherit가 자기 난수 용도 S_BODY_GENE로)
+    for g in range(5):
+        for c in range(6):
+            s.reflex[j, g, c] = s.reflex[i, g, c]
 
 
 # ---- 죽음 ----
