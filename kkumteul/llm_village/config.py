@@ -67,6 +67,10 @@ class SeamConfig:
     rewind_color: int = -1
     rewind_days: str = ""    # "3,8" 꼴(쉼표로 이은 날 번호 — 기록 파일에서 그대로 되읽히게 글자로 둔다)
     show_lost: bool = False
+    # 한 개체에게 닥치는 사라짐(설계 노트 24절): "날:개체" 쌍을 쉼표로 이은 글자("3:1,5:1" —
+    # 둘 다 0부터 센 번호). 그날 아침 그 개체가 어젯밤 놓은 바구니만 사라진다 — 하늘 · 자리 ·
+    # 남의 바구니는 그대로(되감기 없음). 아침 글에 적으려면 `show_lost`를 같이 켠다
+    lose: str = ""
 
 
 @dataclass(frozen=True)

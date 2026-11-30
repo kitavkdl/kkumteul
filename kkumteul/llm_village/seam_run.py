@@ -323,6 +323,8 @@ def main(argv=None):
                     help="멍에 대조: 행동과 상관없이 이 날(1부터 센 날)들 아침에 첫날로(23절)")
     ap.add_argument("--show-lost", action="store_true", default=None,
                     help="되감겨 사라진 바구니를 아침 글에 '사라지고 없다'로 적는다(23절)")
+    ap.add_argument("--lose", nargs="+", default=None, metavar="날:개체",
+                    help="그날(1부터 센 날) 아침 그 개체(0부터 센 번호)의 바구니만 사라진다(24절)")
     ap.add_argument("--arms", nargs="+", choices=list(ARMS), default=None,
                     help="놀이: 이 팔만 논다(없으면 그 단계의 팔 모두)")
     a = ap.parse_args(argv)
@@ -338,7 +340,10 @@ def main(argv=None):
                      rewind_days=had.get("rewind_days", "") if a.rewind_days is None
                      else ",".join(str(d - 1) for d in a.rewind_days),
                      show_lost=had.get("show_lost", False) if a.show_lost is None
-                     else a.show_lost)
+                     else a.show_lost,
+                     lose=had.get("lose", "") if a.lose is None
+                     else ",".join(f"{int(x.split(':')[0]) - 1}:{int(x.split(':')[1])}"
+                                   for x in a.lose))
     if a.backend == "anthropic":
         backend, kw = real_backend(ap, a)
     else:

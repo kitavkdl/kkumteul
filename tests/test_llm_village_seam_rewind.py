@@ -93,3 +93,31 @@ def test_trigger_rewind_follows_the_basket_and_yoked_follows_the_days(tmp_path, 
     assert (had["rewind_color"], had["rewind_days"], had["show_lost"]) == (3, "3,8", True)
     assert {3, 8} <= set(_read(tmp_path / "r2" / "none-0.json")["log"]["rewound"])
     capsys.readouterr()
+
+
+def test_lose_takes_only_that_agents_basket_and_leaves_the_world(tmp_path, capsys):
+    fake = getattr(seam_fake, FAKES["fake-settler"])(seed=0)
+    plain_cfg = replace(CFG, rewind=0)
+    plain = play_seam_village(plain_cfg, fake)
+    assert "vanished" not in plain
+    cfg = replace(plain_cfg, lose="3:1,5:1,8:2", show_lost=True)
+    log = play_seam_village(cfg, fake)
+    assert log["vanished"] == [[3, 1], [5, 1], [8, 2]] and "rewound" not in log
+    for d, day in enumerate(log["days"]):
+        for r in day:
+            hit = [d, r["agent"]] in log["vanished"]
+            assert ("사라지고 없다" in r["ask"]) == hit
+            if hit:
+                assert r["basket_in"] is None and not r["harvested"]
+            elif d:
+                assert r["basket_in"] == log["days"][d - 1][r["agent"]]["basket"]
+    # 하늘은 그대로다 — 첫날 아침 글이 끈 마을과 같다
+    assert [r["ask"] for r in log["days"][0]] == [r["ask"] for r in plain["days"][0]]
+    assert system_text(cfg) == system_text(plain_cfg)
+    quiet = play_seam_village(replace(cfg, show_lost=False), fake)       # 끄면 옛 글
+    assert not any("사라지고 없다" in r["ask"] for day in quiet["days"] for r in day)
+    main(["--name", "r3", "--backend", "fake-settler", "--arms", "none", "--lose", "4:1", "9:2",
+          "--show-lost", "--out", str(tmp_path)])
+    assert _read(tmp_path / "r3" / "run.json")["config"]["lose"] == "3:1,8:2"
+    assert _read(tmp_path / "r3" / "none-0.json")["log"]["vanished"] == [[3, 1], [8, 2]]
+    capsys.readouterr()

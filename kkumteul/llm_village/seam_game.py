@@ -56,6 +56,9 @@ def play_seam_village(cfg, backend, workers=1):
     yoked = {int(x) for x in cfg.rewind_days.split(",") if x}
     dyn = cfg.rewind_color >= 0 or bool(yoked)
     base, clock, rewound = list(sky), 0, []
+    # 한 개체에게 닥치는 사라짐(24절) — (날, 개체) 쌍 · 실제로 사라진 것만 `vanished`에 적는다
+    lose = {tuple(map(int, x.split(":"))) for x in cfg.lose.split(",") if x}
+    vanished = []
 
     with ThreadPoolExecutor(max_workers=workers) as ex:
         for d in range(cfg.n_days):
@@ -68,6 +71,10 @@ def play_seam_village(cfg, backend, workers=1):
                 lost = [cfg.show_lost and b is not None for b in baskets]
             if back:
                 pos, baskets, cells = list(lay["starts"]), [None] * n, [None] * n
+            for a in range(n):
+                if (d, a) in lose and baskets[a] is not None:
+                    lost[a], baskets[a], cells[a] = cfg.show_lost, None, None
+                    vanished.append([d, a])
             if dyn:
                 sky[d], clock = base[clock], clock + 1
             reqs = [day_request(cfg, sky, d, a, pos[a], baskets[a], hist[a], notes[a], heard,
@@ -128,4 +135,6 @@ def play_seam_village(cfg, backend, workers=1):
            "usage": usage}
     if dyn:
         out["rewound"] = rewound        # 되감긴 날(0부터 센 날 번호)
+    if lose:
+        out["vanished"] = vanished      # 실제로 사라진 [날, 개체](둘 다 0부터)
     return out
