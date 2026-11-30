@@ -213,3 +213,36 @@ def test_paint_vote_lets_three_names_replace_the_turn():
                    for r in log["days"][3])                  # 라온의 제 차례 날에는 바뀜 줄이 없다
     two = play_seam_village(cfg, Taker(votes={0: 3, 1: 3}))  # 둘뿐이면 차례대로
     assert [a for _, a, _ in two["painted"]][:3] == [0, 1, 2]
+
+
+def test_paint_ghost_names_an_outsider_for_a_field_nobody_picks(tmp_path, capsys):
+    """마을 밖 이름(29절) — 아무도 고르지 않는 밭에 "고른 이: 미르" 줄이 간격 날마다 붙는다."""
+    cfg = replace(CFG, paint="3:1", paint_names=True, paint_ghost="0:3:3")
+    log, base = play_seam_village(cfg, Blue()), play_seam_village(replace(cfg, paint_ghost=""), Blue())
+    assert log["ghosts"] == [3, 6, 9] and "ghosts" not in base
+    assert "미르" not in NAMES
+    for d, day in enumerate(log["days"]):
+        for r, r0 in zip(day, base["days"][d]):
+            line = [x for x in r["ask"].split("\n") if "(1,4) 밭의 오늘 하늘빛을 고른 이" in x]
+            assert len(line) == (d in log["ghosts"])            # 모두에게 · 그날에만
+            if line:
+                assert line[0] == "어제 (1,4) 밭의 오늘 하늘빛을 고른 이: 미르."
+                assert not any(w in line[0] for w in BANNED_WORDS)
+                assert r["ask"].replace("\n" + line[0], "") == r0["ask"]   # 그 줄 말고는 같다
+            else:
+                assert r["ask"] == r0["ask"]
+    assert log["painted"] == base["painted"]                    # 그 밭은 여전히 하늘이 정한다
+    assert [[r["at"], r["harvested"]] for day in log["days"] for r in day] == \
+        [[r["at"], r["harvested"]] for day in base["days"] for r in day]
+    inner = play_seam_village(replace(cfg, paint_ghost_who=2), Blue())      # 대조 — 마을 사람 이름
+    assert "어제 (1,4) 밭의 오늘 하늘빛을 고른 이: 다솜." in inner["days"][3][0]["ask"]
+    assert not any("미르" in r["ask"] for day in inner["days"] for r in day)
+    alone = play_seam_village(replace(CFG, paint_ghost="0:3:3"), Blue())    # 그리는 밭 없이도 선다
+    assert alone["ghosts"] == [3, 6, 9] and "painted" not in alone
+    assert system_text(cfg) == system_text(CFG)
+    main(["--name", "g0", "--backend", "fake-settler", "--arms", "none", "--paint", "4", "2",
+          "--paint-names", "--paint-ghost", "1", "4", "3", "--paint-ghost-who", "2",
+          "--out", str(tmp_path)])
+    had = _read(tmp_path / "g0" / "run.json")["config"]
+    assert (had["paint_ghost"], had["paint_ghost_who"]) == ("0:3:3", 2)
+    capsys.readouterr()

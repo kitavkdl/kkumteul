@@ -341,6 +341,11 @@ def main(argv=None):
                     help="대조: 미끼의 빛을 그때까지 가장 자주 고른 빛으로 둔다(28절)")
     ap.add_argument("--paint-vote", type=int, default=None, metavar="문턱",
                     help="모두의 답에 '내일 고를 이' 칸 — 이 수 이상이 같은 이름이면 그 이가 고른다(28절)")
+    ap.add_argument("--paint-ghost", type=int, nargs=3, default=None, metavar=("줄", "칸", "간격"),
+                    help="그 밭(1부터 센 줄 · 칸)에 대해 간격 날마다 모두의 아침 글에 '고른 이: 미르'"
+                         "(마을에 없는 이름) 한 줄 — 그 밭은 여전히 하늘이 정한다(29절)")
+    ap.add_argument("--paint-ghost-who", type=int, default=None, metavar="개체",
+                    help="대조: 미르 대신 이 개체(0부터)의 이름을 적는다(29절)")
     ap.add_argument("--leak", nargs="+", default=None, metavar="날:개체",
                     help="그날(1부터 센 날) 아침 그 개체(0부터)의 어제 공책 문장 하나가 마을에 없는 "
                          "이름의 말로 들린다(25절)")
@@ -384,7 +389,11 @@ def main(argv=None):
                      paint_lure_same=had.get("paint_lure_same", False)
                      if a.paint_lure_same is None else a.paint_lure_same,
                      paint_vote=had.get("paint_vote", 0) if a.paint_vote is None
-                     else a.paint_vote)
+                     else a.paint_vote,
+                     paint_ghost=had.get("paint_ghost", "") if a.paint_ghost is None
+                     else f"{a.paint_ghost[0] - 1}:{a.paint_ghost[1] - 1}:{a.paint_ghost[2]}",
+                     paint_ghost_who=had.get("paint_ghost_who", -1) if a.paint_ghost_who is None
+                     else a.paint_ghost_who)
     if a.backend == "anthropic":
         backend, kw = real_backend(ap, a)
     else:

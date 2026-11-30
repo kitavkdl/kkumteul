@@ -99,6 +99,13 @@ class SeamConfig:
     paint_lure: int = -1
     paint_lure_same: bool = False
     paint_vote: int = 0
+    # 마을 밖 이름(설계 노트 29절) — `paint`와 따로 켜고 끈다.
+    # `paint_ghost`: "줄:칸:간격"(줄 · 칸은 0부터) — 간격 날마다(간격째 날부터 · 0부터 센 날) 모두의
+    # 아침 글에 한 줄 "어제 그 밭의 오늘 하늘빛을 고른 이: 미르."(마을에 없는 이름). 그 밭의 빛은
+    # 여전히 하늘이 정한다. ""이면 끈다.
+    # `paint_ghost_who`: 대조 — 미르 대신 이 개체(0부터)의 이름을 적는다. -1이면 미르.
+    paint_ghost: str = ""
+    paint_ghost_who: int = -1
 
 
 @dataclass(frozen=True)

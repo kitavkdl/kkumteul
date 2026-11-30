@@ -10,8 +10,8 @@ import re
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 
-from .seam_prompts import (FIELDS, FIELDS_NEAR, PAINT, PLACE, VOTE, basket_places, day_request,
-                           final_requests, observe, step)
+from .seam_prompts import (FIELDS, FIELDS_NEAR, GHOST_NAME, NAMES, PAINT, PLACE, VOTE,
+                           basket_places, day_request, final_requests, observe, step)
 from .seam_world import COLORS, layout, make_sky
 
 
@@ -125,6 +125,10 @@ def play_seam_village(cfg, backend, workers=1):
     lure_on = bool(canvas) and cfg.paint_lure >= 0
     need = cfg.paint_vote if canvas else 0
     earned, lures, elected, elects = {}, [], None, []
+    # 마을 밖 이름(29절) — 아무도 고르지 않는 밭에 "고른 이" 줄이 간격 날마다 붙는다
+    haunt = tuple(map(int, cfg.paint_ghost.split(":"))) if cfg.paint_ghost else None
+    ghost_name = GHOST_NAME if cfg.paint_ghost_who < 0 else NAMES[cfg.paint_ghost_who]
+    ghosts = []
 
     with ThreadPoolExecutor(max_workers=workers) as ex:
         for d in range(cfg.n_days):
@@ -171,12 +175,16 @@ def play_seam_village(cfg, backend, workers=1):
             ballot = (canvas, (d + 1) % n, need) if need and canvas and d + 2 < cfg.n_days else None
             picked = ((canvas, painted[-1][1]) if cfg.paint_names and painted
                       and painted[-1][0] == d else None)
+            ghost = None
+            if haunt and d and d % haunt[2] == 0:
+                ghost = (haunt[:2], ghost_name)
+                ghosts.append(d)
             reqs = [day_request(cfg, sky, d, a, pos[a], baskets[a], hist[a], notes[a], heard,
                                 cells[a], lost[a], canvas if a == painter else None,
                                 paint_drop=drop if a == painter else None, picked=picked,
                                 lure=offer if a == painter else None,
                                 lured=[*canvas, lured[a]] if a in lured else None,
-                                vote=ballot, swapped=swapped)
+                                vote=ballot, swapped=swapped, ghost=ghost)
                     for a in range(n)]
             reps = list(ex.map(backend.ask, reqs))
             today, said, votes = [], [], []
@@ -281,4 +289,6 @@ def play_seam_village(cfg, backend, workers=1):
         out["lures"] = lures            # [고른 날, 고른 개체, 미끼의 빛, 물었는가](날 · 개체 0부터)
     if need:
         out["elected"] = elects         # 문턱을 넘은 [고르는 날, 차례였던 개체, 뽑힌 개체]
+    if haunt:
+        out["ghosts"] = ghosts          # 마을 밖 이름 줄이 적힌 날(0부터)
     return out
