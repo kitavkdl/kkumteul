@@ -179,7 +179,7 @@ def test_every_agent_sees_forty_scenes_and_the_whole_plan_matches_the_design_not
     n = {c: len(plan["cells"][c]) for c in CELLS}
     assert n == {"own": 2 * N * 20, "dyad": 2 * N * 4, "foreign": 2 * N * 16,
                  "yoke": N * 40, "new": PROTEST_NEW_REPEATS * 40}
-    assert sum(n.values()) == calls_needed(N, K) == 1080
+    assert sum(n.values()) == calls_needed(N, K) == 1280
     mine = [m for c in ("own", "dyad", "foreign") for m, _ in plan["cells"][c]
             if (m["village"], m["agent"]) == ("main-0", 3)]
     assert len(mine) == 40
@@ -448,6 +448,18 @@ def test_when_most_agents_keep_few_scenes_the_main_value_is_not_read(tmp_path):
     assert got["reading"]["line"] == "k" and got["reading"]["next_model_ok"] is False
 
 
+def test_few_kept_scenes_hold_back_the_next_model_even_when_an_earlier_line_stands(tmp_path):
+    src = _source(tmp_path, off=(0, 1, 2, 3, 4), third_off=(0, 1, 2, 3, 4, 5))
+    r = _reading(tmp_path, src, ProtestFake("passer"))["reading"]
+    assert r["line"] == "1" and r["next_model_ok"] is False
+
+
+def test_two_party_scenes_are_set_beside_third_party_scenes_of_the_same_objects(tmp_path, src):
+    v = _reading(tmp_path, src, ProtestFake("sender"))["values"]
+    for kind in ("f-s", "f-l"):
+        assert v["dyad"][kind]["dyad"]["n"] == v["dyad"][kind]["third"]["n"] == 2 * N * 2
+
+
 def test_agents_that_named_a_scholarly_term_are_also_reported_apart(tmp_path):
     src = _source(tmp_path, academic=(0, 1))
     v = _reading(tmp_path, src, ProtestFake("follower"))["values"]
@@ -459,7 +471,7 @@ def test_agents_that_named_a_scholarly_term_are_also_reported_apart(tmp_path):
 def test_each_cell_is_a_file_and_a_finished_cell_is_not_asked_again(tmp_path, src):
     out = _run(tmp_path, src, ProtestFake("follower"))
     assert out["status"] == "done" and out["done"] == list(CELLS)
-    assert out["meter"]["calls"] == 1080
+    assert out["meter"]["calls"] == 1280
     d = tmp_path / "p"
     assert all((d / f"protest-{c}.json").exists() for c in CELLS)
     meta = _read(d / "run.json")
@@ -478,7 +490,7 @@ def test_the_call_cap_stops_before_a_cell_it_cannot_finish(tmp_path, src):
     out = _run(tmp_path, src, ProtestFake("follower"), max_calls=350)
     assert out["status"] == "budget" and out["done"] == ["own"]
     assert protest_read(tmp_path, "p")["reading"] is None          # 칸이 모자라면 읽지 않는다
-    out = _run(tmp_path, src, ProtestFake("follower"), max_calls=1080)
+    out = _run(tmp_path, src, ProtestFake("follower"), max_calls=1280)
     assert out["status"] == "done" and out["skipped"] == ["own"]
 
 
@@ -514,7 +526,7 @@ def test_a_batched_backend_gets_one_bundle_per_cell(tmp_path, src):
 
     fake = Bundled("follower")
     out = _run(tmp_path, src, fake)
-    assert fake.sizes == [320, 64, 256, 320, 120] and out["meter"]["batched"] == 1080
+    assert fake.sizes == [320, 64, 256, 320, 320] and out["meter"]["batched"] == 1280
 
 
 def test_it_reads_a_folder_the_symbol_runner_wrote(tmp_path):
@@ -527,7 +539,7 @@ def test_it_reads_a_folder_the_symbol_runner_wrote(tmp_path):
     except ValueError as exc:                  # 가짜 마을 셋이 짝을 못 이루면 그 까닭이 온다
         assert "짝" in str(exc)
         return
-    assert sum(len(v) for v in plan["cells"].values()) == 1080
+    assert sum(len(v) for v in plan["cells"].values()) == 1280
 
 
 def test_cli_asks_with_a_fake_and_reads(tmp_path, src, capsys):

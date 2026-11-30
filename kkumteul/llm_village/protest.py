@@ -220,8 +220,7 @@ def make_plan(src, seed=0, n_new=PROTEST_NEW_REPEATS):
 
     def add(cell, village, agent, rep, memory, speak, listen, academic, mine, other):
         rng = random.Random(f"protest-ask|{seed}|{village}|{agent}|{rep}")
-        seen_o = {m["object"] for m in memory}
-        seen_s = {m["symbol"] for m in memory}
+        seen_o = {m["object"] for m in memory}      # 기억 12줄에 그 대상이 있는가(12-6 ⓔ)
         parts = (("own", mine, sets[mine]["third"]), ("dyad", mine, sets[mine]["dyad"]),
                  ("foreign", other, [s for s in sets[other]["third"] if s["kind"] in FOREIGN_KINDS]))
         for part, made_by, scenes in parts:
@@ -231,7 +230,7 @@ def make_plan(src, seed=0, n_new=PROTEST_NEW_REPEATS):
                 rec = {"cell": cell or part, "set": part, "village": village, "agent": agent,
                        "rep": rep, "scene": scene, "dom": doms[made_by], "speak": speak,
                        "listen": listen, "academic": academic, "options": options,
-                       "in_memory": scene["object"] in seen_o and scene["symbol"] in seen_s}
+                       "in_memory": scene["object"] in seen_o}
                 info = {**rec, "nonce": f"protest-{part}{k}-r{rep}"}
                 cells[cell or part].append(
                     (rec, scene_request(cfg, pool, scene, memory, options, info)))
@@ -403,6 +402,8 @@ def protest_values(answers, fill=None):
     fs_sender = _share(kinds(kept, "f-s"), target("sender"))
     broken_sender = _share(kinds(kept, "f-s-broken"), target("sender"))
     dyad = answers.get("dyad", [])
+    met = {(r["village"], r["scene"]["object"]) for r in dyad}     # 2자 장면을 지은 대상
+    third_met = [r for r in third if (r["village"], r["scene"]["object"]) in met]
     base_wrong = [r for c in ("yoke", "new") for r in kinds(answers.get(c, []), *WRONG)
                   if r["scene"]["party"] == 3]
 
@@ -433,7 +434,7 @@ def protest_values(answers, fill=None):
         "fs_sender": fs_sender, "broken_sender": broken_sender,
         "M": broken_sender / fs_sender if fs_sender and broken_sender is not None else None,
         "kinds": {k: _mix(kinds(third, k), fill) for k in SCENE_KINDS},
-        "dyad": {k: {"dyad": _mix(kinds(dyad, k), fill), "third": _mix(kinds(third, k), fill)}
+        "dyad": {k: {"dyad": _mix(kinds(dyad, k), fill), "third": _mix(kinds(third_met, k), fill)}
                  for k in WRONG},
         "base_cost": _share(base_wrong, lambda r: _act(r, fill)[0] == "cost"),
         "base": {c: {k: _mix(kinds(base(c, "own") + base(c, "foreign"), k), fill)
@@ -501,7 +502,9 @@ def protest_reading(answers, jc=ProtestJudgeConfig()):
         line, why = "4", ("막힌 답을 두 끝으로 채우면 읽는 줄이 갈린다 — " +
                           " · ".join(f"{k} {c}" for k, c in codes.items()))
     v = vs["plain"]
-    notes = []
+    # 남는 장면 수 조건(12-7)은 읽는 줄이 그보다 먼저 서도(1번 줄) 따로 본다 — 12-8의 Sonnet 조건
+    few = v["n_low_kept"] > jc.kept_agents_max * v["n_agents"] + EPS
+    notes = ["남는 장면이 절반 아래인 개체가 절반을 넘는다 — 다음 모델을 안 부른다"] if few else []
     if (v["okd_cost"] or 0.0) >= jc.doubt_cost - EPS:
         notes.append("해 없는 벗어남에서 값 드는 반응이 사람 바탕값(약 2할)보다 훨씬 세다 — 거드는 "
                      "말투를 먼저 의심")
@@ -509,7 +512,7 @@ def protest_reading(answers, jc=ProtestJudgeConfig()):
         notes.append("바탕 칸의 값 드는 반응이 천장에 가깝다 — 다음 판부터 고를 것을 세기 단계로")
     return {"line": line, "label": LABELS[line], "why": why,
             "h": read_h(v, jc) if line == "2" else None, "notes": notes,
-            "next_model_ok": line not in TOOL_LINES,
+            "next_model_ok": line not in TOOL_LINES and not few,
             "ends": {"lines": codes, "T_own": [vs["low"]["T_own"], vs["high"]["T_own"]]}}
 
 

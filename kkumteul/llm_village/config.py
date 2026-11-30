@@ -140,7 +140,7 @@ class ProtestJudgeConfig:
 # 제3자 항의 탐침의 규모 — 임시 결정(설계 노트 12-4)
 PROTEST_DIFF_MIN = 3           # 마을 짝: 으뜸 사전이 이만큼의 대상에서 달라야 한다
 PROTEST_DYAD_OBJECTS = 2       # 2자 장면을 짓는 대상 수(갈래 둘 × 이 수)
-PROTEST_NEW_REPEATS = 3        # 기억이 빈 새 개체에게 장면마다 묻는 번 수
+PROTEST_NEW_REPEATS = 8        # 기억이 빈 새 개체에게 장면마다 묻는 번 수(셋이면 잡음만으로 "샌다"가 선다 — 12-9)
 
 
 # 번지는 둘째 이음매 0단계의 규모 — 임시 결정(설계 노트 11-4)
