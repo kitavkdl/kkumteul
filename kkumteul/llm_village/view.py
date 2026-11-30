@@ -295,7 +295,7 @@ def _react_summary(b):
         return out + head + (f"기록인데, 미리 적어 둔 줄 가운데 \"{R['label']}\"에 걸려 결과로 읽지 "
                              f"않는다.{spent} 다음 단계는 물음 글 · 답 꼴 · 돌 이름이 어디서 깨지거나 "
                              "새는지 보는 것이다.")
-    out += head + f"결과이고, 미리 적어 둔 줄 가운데 \"{R['label']}\"로 읽혔다"
+    out += head + f"결과이고, 미리 적어 둔 줄 가운데 \"{R['label']}\"{_ro(R['label'])} 읽혔다"
     tags = [t for t in (R["predict"], R["tag"]) if t]
     out += (f"(꼬리표: {' · '.join(tags)})." if tags else ".") + spent
     if R["line"] == "5":

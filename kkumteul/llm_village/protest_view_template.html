@@ -19,10 +19,14 @@
   background: var(--bg); box-shadow: 1px 0 0 var(--line); }
 .wrap-head thead th { white-space: normal; word-break: keep-all; min-width: 4.5em; vertical-align: bottom; }
 td.n, th.n { text-align: right; font-family: var(--mono); font-variant-numeric: tabular-nums; }
+/* 표 머리의 한글은 본문 글꼴로 — 고정폭 글꼴로 넘어가면 글자 사이가 벌어진다 */
+thead th.n { font-family: var(--font); }
 /* 묶음 머리 줄 — 붙박이 첫 열 규칙(.scroll td:first-child)보다 세게 적는다 */
 .scroll tr.split td { position: static; font-size: 12px; color: var(--ink-2); background: var(--wash);
   white-space: normal; box-shadow: none; }
 .said { font-size: 11px; color: var(--ink-3); font-weight: 400; }
+/* 표 머리의 꼬리표는 이름 아래 제 줄로 — 좁은 칸에서 이름과 한 덩어리로 꺾이지 않게 */
+thead .said { display: block; }
 .chart { padding: 10px 6px 4px; max-width: 560px; }
 .chart svg { display: block; width: 100%; height: auto; }
 .chart text { font-family: var(--mono); font-size: 11px; fill: var(--ink-2); }
@@ -41,10 +45,10 @@ td.n, th.n { text-align: right; font-family: var(--mono); font-variant-numeric: 
 .grid thead th:first-child, .grid tbody th { text-align: left; padding: 2px 8px 2px 0;
   font-family: var(--mono); font-size: 11px; white-space: nowrap; }
 .grid .k0 { padding-left: 9px; }
-.g { font: inherit; font-size: 11px; width: 22px; height: 22px; padding: 0; border-radius: 3px;
+.g { font: inherit; font-size: 12px; width: 26px; height: 26px; padding: 0; border-radius: 3px;
   border: 1.5px solid var(--line); background: none; color: var(--ink-3); cursor: pointer;
   display: block; line-height: 1; text-align: center; }
-span.g { display: inline-block; line-height: 19px; cursor: default; vertical-align: middle; }
+span.g { display: inline-block; line-height: 23px; cursor: default; vertical-align: middle; }
 .g.hit { border-color: var(--s0); color: var(--s0); }
 .g.off { border-color: var(--s7); color: var(--s7); }
 .g.stray { border-color: var(--ink-3); color: var(--ink-2); }
@@ -123,7 +127,7 @@ span.g { display: inline-block; line-height: 19px; cursor: default; vertical-ali
         <tbody id="kinds-table-body"></tbody>
       </table>
     </div>
-    <p class="axis-note">마을 사람의 줄은 제 마을 장면 전부(으뜸 값에 안 남은 장면도 든다). 바탕 칸의 줄은 두 마을의 장면 글을 합쳐 센 것이다.</p>
+    <p class="axis-note">마을 사람의 줄은 제 마을 장면 전부(으뜸 값에 안 남은 장면도 든다). 바탕 칸의 줄은 두 마을의 장면 글을 합쳐 센 것이다 — 깨진 기호 장면은 한 마을의 글로만 지어 물은 수가 절반이다.</p>
   </section>
 
   <section id="h-sec">

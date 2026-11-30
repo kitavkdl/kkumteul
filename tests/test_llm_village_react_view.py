@@ -269,7 +269,7 @@ def test_the_react_summary_next_step_follows_the_line(full_dir):
         s = _react_summary({**b, "reading": {**b["reading"], "line": line, "label": label}})
         assert "읽혔다" not in s and "결과로 읽지 않는다" in s and "문서로 적는" not in s
     s = _react_summary({**b, "reading": {**b["reading"], "line": "5", "label": "못 가름"}})
-    assert "\"못 가름\"로 읽혔다" in s and "한 번만 더" in s and "문서로 적는" not in s
+    assert "\"못 가름\"으로 읽혔다" in s and "한 번만 더" in s and "문서로 적는" not in s
     assert "내일 하늘빛을 짚게" in s and "새 세계" in s
 
 
