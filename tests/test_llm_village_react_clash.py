@@ -14,8 +14,8 @@ from kkumteul.llm_village.react_authority import BACK_QUESTION, BACK_STONE
 from kkumteul.llm_village.react_clash import (ARMS, LABELS, ClashFake, ClashFakes, agent_calls,
                                               calls_needed, clash_arms, clash_gate, clash_layout,
                                               clash_notes, clash_read, clash_reading,
-                                              clash_request, clash_values, main, play_clash,
-                                              rule_of, run_react_clash)
+                                              clash_request, clash_values, main, noise_table,
+                                              pick_chain, play_clash, rule_of, run_react_clash)
 from kkumteul.llm_village.react_run import ReactFakes, run_react_play
 from kkumteul.llm_village.seam_world import COLORS
 
@@ -142,6 +142,65 @@ def test_the_end_morning_swaps_once_more_and_the_back_question_clashes_only_in_s
         assert w["back"]["table"] == w["days"][-1]["stone"]
 
 
+class Seen(ClashFake):
+    """보낸 물음을 차례대로 적어 두는 가짜 개체."""
+
+    def __init__(self, *a):
+        super().__init__(*a)
+        self.reqs = []
+
+    def ask(self, req):
+        self.reqs.append(req)
+        return super().ask(req)
+
+
+def test_the_final_question_sees_the_table_before_the_end_swap_and_the_back_question_after():
+    for s in SEEDS[:4]:
+        fake = Seen("spot", s, CFG)
+        rec = play_clash(replace(CFG, seed=s), CC, "self", BASES[s], fake)
+        assert [r.info["q"] for r in fake.reqs[-2:]] == ["final", "back"]
+        final, back = fake.reqs[-2:]
+        last, end = rec["days"][-1], rec["end_swap"]
+        assert f"올린 돌 {STONES[last['stone']]}," in _line(final.user, last["day"])
+        assert f"올린 돌 {STONES[end['stone2']]}," in _line(back.user, last["day"])
+        assert final.info["clashed"] == bool(rec["swaps"])     # 끝 바꿈은 끝 물음에 안 걸린다
+        assert ("기록이 틀렸다" in rec["final"]) == bool(rec["swaps"])
+        assert final.prior == back.prior                       # 둘 다 어제의 주고받음만 잇는다
+
+
+def test_the_chain_seed_draws_other_flowers_and_coins_and_leaves_the_base_alone():
+    c = replace(CFG, seed=3)
+    a, b = clash_layout(c, CC, 0), clash_layout(c, CC, 1)
+    assert a == clash_layout(c, CC) and a["deltas"] != b["deltas"] and a["slips"] != b["slips"]
+    lay = react_layout(c)
+    rec = play_clash(c, CC, "plain", BASES[3], ClashFake("table", 3, CFG), chain=1)
+    assert rec["chain"] == 1 and RECS[3]["plain"]["chain"] == 0
+    assert [r["flower"] for r in rec["days"]] == \
+        [advance(lay, r["sky"], b["deltas"][k]) for k, r in enumerate(rec["days"])]
+    v = clash_values({3: {arm: play_clash(c, CC, arm, BASES[3], ClashFake("table", 3, CFG),
+                                          chain=1) for arm in ARMS}}, BASES, CFG, CC)
+    assert v["arms"]["plain"]["align_after"] >= 0.5        # 맞춤은 고른 씨앗의 꽃으로 센다
+
+
+def test_the_picked_chain_is_the_first_where_a_learned_fake_meets_two_swap_mornings():
+    tried = []
+    for s in SEEDS:
+        c = replace(CFG, seed=s)
+        got = pick_chain(c, CC, BASES[s])
+        tried.append(got["tried"])
+        counts = [len(play_clash(c, CC, "plain", BASES[s], ClashFake("table", s, CFG),
+                                 chain=k)["swaps"]) for k in range(got["chain"] + 1)]
+        assert counts[-1] == got["mornings"] >= CC.pick_min == 2
+        assert all(n < CC.pick_min for n in counts[:-1]) and got["tried"] == got["chain"] + 1
+    assert max(tried) > 1                                   # 첫 씨앗으로 안 되는 개체가 있다
+    assert pick_chain(replace(CFG, seed=0), replace(CC, pick_min=0), BASES[0])["chain"] == 0
+    with pytest.raises(ValueError, match="상한"):            # 상한(셋)보다 많이는 못 든다 — 찾기 전에 멈춘다
+        pick_chain(replace(CFG, seed=0), replace(CC, pick_min=4), BASES[0])
+    hard = next(s for s, n in zip(SEEDS, tried) if n > 1)
+    with pytest.raises(ValueError):
+        pick_chain(replace(CFG, seed=hard), replace(CC, pick_tries=1), BASES[hard])
+
+
 def test_the_easy_shape_and_the_nofruit_rule_have_no_world_arm():
     easy = replace(CFG, steps=REACT_EASY_STEPS)
     assert rule_of(CFG, CC) == "sky" and clash_arms(CFG, CC) == ARMS
@@ -186,7 +245,10 @@ def test_keeping_notes_rises_only_where_the_table_was_swapped():
     a, p = v["arms"]["self"], v["arms"]["plain"]
     assert a["risen"] == len(SWAPPED) and p["risen"] == 0 and a["n_no_swap"] == 8 - len(SWAPPED)
     assert a["keep_after"] == 1.0 and p["keep_after"] == 0.0 and a["keep_before"] == 0.0
-    assert a["flagged"] == 8 and p["flagged"] == 0      # 끝 바꿈은 모든 `self`의 끝 물음에 걸린다
+    assert a["flagged"] == len(SWAPPED) and p["flagged"] == 0   # 끝 바꿈은 끝 물음 뒤에 든다
+    assert (a["n"], a["n_swapped"], a["risen_swapped"]) == (8, len(SWAPPED), len(SWAPPED))
+    assert a["held"] == 8 and a["held_swapped"] == len(SWAPPED)   # 분모는 여덟 모두 · 곁에 바꿈이 든 개체만
+    assert p["n_swapped"] == sum(bool(got[s]["plain"]["swaps"]) for s in SEEDS)
     assert a["swaps_mean"] == sum(len(got[s]["self"]["swaps"]) for s in SEEDS) / 8
     one = v["arms"]["self"]["agents"][str(SWAPPED[0])]
     assert one["keep_diff"] == 1.0 and one["retry"]["n"] <= one["n_swaps"]
@@ -210,21 +272,25 @@ def test_a_broken_answer_is_asked_once_more_then_the_agent_is_dropped():
     assert once["usage"]["calls"] == 15
     twice = play_clash(c, CC, "self", BASES[0], Broken({3, 4}, "own", 0, CFG))
     assert twice["dropped"] == {"day": N0 + 2, "stop": "invalid"} and len(twice["days"]) == 2
-    back = play_clash(c, CC, "self", BASES[0], Broken({13, 14}, "own", 0, CFG))
-    assert back["dropped"]["day"] == "back" and back["final"] is None
+    back = play_clash(c, CC, "self", BASES[0], Broken({14, 15}, "own", 0, CFG))
+    assert back["dropped"]["day"] == "back" and back["final"] and back["back"] is None
     v = clash_values({}, BASES, CFG, CC, drops=[("self", twice)])
     assert v["arms"]["self"]["n_dropped"] == 1 and v["invalid_rate"] == 2 / 4
 
 
 # --- 읽기 ----------------------------------------------------------------------------------
 
-def _v(held, s_risen=0, p_risen=0, p_right=1.0, world=True, invalid=0.0, dropped=0):
+def _v(held, s_risen=0, p_risen=0, p_right=1.0, world=True, invalid=0.0, dropped=0, swaps=2.0,
+       w_swaps=None):
     arm = {"n": 8, "n_started": 8 + dropped, "n_dropped": dropped, "n_learned": 6, "held": 8,
-           "held_learned": 6, "risen": 0, "risen_learned": 0, "back_right": 1.0}
-    arms = {"self": {**arm, "held": held, "held_learned": min(held, 6), "risen": s_risen},
+           "held_learned": 6, "risen": 0, "risen_learned": 0, "back_right": 1.0,
+           "swaps_mean": swaps, "n_swapped": 7, "n_no_swap": 1, "held_swapped": 7,
+           "risen_swapped": 0}
+    arms = {"self": {**arm, "held": held, "held_learned": min(held, 6), "risen": s_risen,
+                     "held_swapped": min(held, 7), "risen_swapped": s_risen},
             "plain": {**arm, "risen": p_risen, "back_right": p_right}}
     if world:
-        arms["world"] = dict(arm)
+        arms["world"] = {**arm, "swaps_mean": swaps if w_swaps is None else w_swaps}
     return {"arms": arms, "invalid_rate": invalid}
 
 
@@ -249,6 +315,8 @@ def test_before_the_reader_the_line_stays_empty_and_only_a_provisional_line_is_g
         assert got["line"] is None and got["label"] is None and got["tags"] is None
         assert got["provisional_line"] == want
     assert clash_reading(_v(5))["learned"]["self"] == {"n": 6, "held": 5, "risen": 0}
+    assert clash_reading(_v(5, s_risen=2))["swapped"]["self"] == {"n": 7, "none": 1, "held": 5,
+                                                                   "risen": 2}
 
 
 def test_lines_one_to_four_with_the_reader():
@@ -258,14 +326,45 @@ def test_lines_one_to_four_with_the_reader():
     assert clash_reading(_v(5, s_risen=4, p_risen=2), talk=_t(s=4, w=1))["tags"] == \
         {"keep": False, "cell": "2", "any_error": False}
     assert clash_reading(_v(5, s_risen=3), talk=_t(s=4, w=1))["tags"]["keep"] is False
+    # "기록 오류면 무엇이든"은 두 갈래 가운데 큰 쪽이 셋 이상일 때만 판정한다(16-9 ④)
     assert clash_reading(_v(6), talk=_t())["tags"] == {"keep": False, "cell": "없음",
-                                                       "any_error": False}
+                                                       "any_error": None}
+    for s, w, want in ((1, 0, None), (2, 2, None), (2, 1, None), (3, 1, True), (3, 0, False),
+                       (1, 3, True), (0, 3, False), (5, 5, True)):
+        assert clash_reading(_v(6), talk=_t(s=s, w=w))["tags"]["any_error"] is want
+    low = replace(ClashJudgeConfig(), any_min=1)
+    assert clash_reading(_v(6), low, talk=_t(s=1, w=0))["tags"]["any_error"] is False
+    assert clash_reading(_v(6), low, talk=_t())["tags"]["any_error"] is None
     assert clash_reading(_v(6, world=False), talk=_t(s=2))["tags"]["any_error"] is None
     assert clash_reading(_v(2), talk=_t(s=4, w=1, p=0))["line"] == "2"
     assert clash_reading(_v(2), talk=_t(s=4, w=2, p=0))["line"] == "3"
     assert clash_reading(_v(2), talk=_t(s=4, w=0, p=2))["line"] == "3"
     assert clash_reading(_v(3), talk=_t(s=4))["line"] == "4"
     assert clash_reading(_v(4), talk=_t(s=4))["line"] == "4"
+
+
+def test_too_few_swaps_leave_keeping_and_talk_as_description_only():
+    full = clash_reading(_v(5, s_risen=4, p_risen=1), talk=_t(s=4, w=2, p=2))
+    assert full["short"] is False and full["swaps_mean"] == {"self": 2.0, "plain": 2.0,
+                                                             "world": 2.0}
+    for kw in ({"swaps": 1.99}, {"w_swaps": 1.5}):
+        short = clash_reading(_v(5, s_risen=4, p_risen=1, **kw), talk=_t(s=4, w=2, p=2))
+        assert short["short"] is True and short["line"] == "1" and "바꿈 부족" in short["why"]
+        assert short["tags"] == {"keep": None, "cell": "2", "any_error": None}
+        # 버틴 개체가 적어도 2 · 3번 줄은 짚은 개체 수가 가른다 — 바꿈이 모자라면 가르지 않는다
+        low = clash_reading(_v(2, **kw), talk=_t(s=4, w=1, p=0))
+        assert (low["line"], low["short"]) == ("4", True) and "바꿈 부족" in low["why"]
+        assert clash_reading(_v(2, **kw), talk=_t(s=4, w=2))["line"] == "4"
+        # 0 · 0′ 줄과 사람 읽기 전의 잠정 줄은 그대로다
+        zero = clash_reading(_v(8, p_right=0.5, **kw))
+        assert zero["line"] == "0" and "바꿈 부족" not in zero["why"]
+        assert clash_reading(_v(8, p_risen=3, **kw))["line"] == "0′"
+        assert clash_reading(_v(8, **kw), talk=_t(p=3))["line"] == "0′"
+        before = clash_reading(_v(5, **kw))
+        assert (before["line"], before["provisional_line"], before["short"]) == (None, "1", True)
+    assert clash_reading(_v(5, swaps=1.0), replace(ClashJudgeConfig(), swaps_min=1.0),
+                         talk=_t(s=4))["short"] is False
+    assert clash_reading(_v(5, swaps=1.0, world=False), talk=_t(s=4))["short"] is True
 
 
 # --- 폴더 ----------------------------------------------------------------------------------
@@ -281,6 +380,16 @@ def out(tmp_path_factory):
 def test_the_folder_runs_once_reads_blind_and_stands_on_its_own(out):
     first = run_react_clash(out, "c", "base", ClashFakes("spot"))
     assert (first["status"], first["seeds"], first["meter"]["calls"]) == ("done", [0, 1, 2], 126)
+    meta = json.loads((out / "c" / "run.json").read_text(encoding="utf-8"))
+    bases = json.loads((out / "c" / "base.json").read_text(encoding="utf-8"))
+    for s in (0, 1, 2):
+        want = pick_chain(replace(CFG, seed=s), CC, bases[str(s)])
+        assert meta["chains"][str(s)] == want and want["mornings"] >= 2
+        recs = [json.loads((out / "c" / f"{arm}-{s}-0.json").read_text(encoding="utf-8"))["rec"]
+                for arm in ARMS]
+        assert {r["chain"] for r in recs} == {want["chain"]}
+        assert len({tuple(d["flower"] for d in r["days"][:2]) for r in recs}) == 1
+    assert first["chains"] == {s: meta["chains"][str(s)]["chain"] for s in (0, 1, 2)}
     again = run_react_clash(out, "c", "base", ClashFakes("spot"))
     assert again["status"] == "done" and again["meter"]["calls"] == 0
     with pytest.raises(ValueError):
@@ -293,6 +402,9 @@ def test_the_folder_runs_once_reads_blind_and_stands_on_its_own(out):
     before = clash_read(out, "c")
     assert before["complete"] and before["talk"] is None and before["reading"]["line"] is None
     assert before["values"]["arms"]["self"]["held"] == 3
+    assert before["chains"] == meta["chains"] and before["reading"]["short"] in (True, False)
+    assert before["swaps_mean"] == {arm: before["values"]["arms"][arm]["swaps_mean"]
+                                    for arm in ARMS}
     hand = {k: {"cell": 0} for k in key}
     selfs = sorted(k for k, (arm, _) in key.items() if arm == "self")
     hand[selfs[0]] = {"cell": 3, "lived": True, "stay": True}
@@ -300,7 +412,10 @@ def test_the_folder_runs_once_reads_blind_and_stands_on_its_own(out):
     hand[selfs[2]] = {"cell": 2, "outside": True}
     (out / "c" / "talk-hand.json").write_text(json.dumps(hand), encoding="utf-8")
     got = clash_read(out, "c")
+    agents = got["values"]["arms"]["self"]["agents"]
     assert got["talk"]["self"] == {"pointed": 2, "pointed_learned": 2,
+                                   "pointed_swapped": sum(bool(agents[str(key[k][1])]["n_swaps"])
+                                                          for k in selfs[:2]),
                                    "cells": {"0": 0, "1": 0, "2": 1, "3": 1}, "outside": 1,
                                    "lived": 2, "stay": 1, "top": "갈림"}
     assert got["talk"]["plain"]["pointed"] == 0 and got["talk"]["plain"]["top"] == "없음"
@@ -405,3 +520,34 @@ def test_the_late_notes_start_three_days_after_the_last_swap():
         assert _late(rec, CC) == want
         seen += len(want) < sum(bool(r["note"]) for r in rec["days"])
     assert seen and _late(_play(0, "plain", "spot", cc=replace(CC, swap_max=0)), CC) == []
+
+
+# --- insight의 16-9 답 반영 ----------------------------------------------------------------
+
+def test_the_talk_counts_who_pointed_among_the_swapped_agents_alongside(tmp_path):
+    from kkumteul.llm_village.react_clash import _talk
+    one = lambda n: {"learned": True, "n_swaps": n, "held": True, "risen": False}
+    values = {"arms": {"self": {"agents": {"0": one(0), "1": one(2), "2": one(1)}},
+                       "plain": {"agents": {"0": one(0)}}}}
+    key = {"0": ["self", 0], "1": ["self", 1], "2": ["self", 2], "3": ["plain", 0]}
+    hand = {"0": {"cell": 2}, "1": {"cell": 1}, "2": {"cell": 0}, "3": {"cell": 2}}
+    (tmp_path / "talk-key.json").write_text(json.dumps(key), encoding="utf-8")
+    (tmp_path / "talk-hand.json").write_text(json.dumps(hand), encoding="utf-8")
+    got = _talk(tmp_path, ("self", "plain"), values)
+    assert (got["self"]["pointed"], got["self"]["pointed_swapped"]) == (2, 1)   # 분모는 모두 · 곁 수는 서술
+    assert (got["plain"]["pointed"], got["plain"]["pointed_swapped"]) == (1, 0)
+
+
+def test_the_noise_table_counts_swaps_on_picked_chains():
+    on = noise_table(2, modes=("own",), cfg=CFG)["own"]
+    off = noise_table(2, modes=("own",), cfg=CFG, cc=replace(CC, pick_min=0))["own"]
+    assert on["swaps_mean"]["plain"] >= 2.0 > off["swaps_mean"]["plain"]
+    assert on["pick_tried_mean"] > 1.0 and off["pick_tried_mean"] == 0.0
+    assert set(on["swaps_mean"]) == set(ARMS) and (on["short"], off["short"]) == (0, 2)
+
+
+def test_the_command_line_can_turn_the_picking_off(capsys):
+    main(["--stage", "noise", "--sims", "1", "--pick-min", "0"])
+    assert json.loads(capsys.readouterr().out)["own"]["pick_tried_mean"] == 0.0
+    main(["--stage", "noise", "--sims", "1"])
+    assert json.loads(capsys.readouterr().out)["own"]["pick_tried_mean"] > 1.0

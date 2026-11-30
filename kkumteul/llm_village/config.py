@@ -270,6 +270,8 @@ class ClashConfig:
     swap_max: int = 3        # 사슬 안 바꿈의 상한(끝 아침의 바꿈은 따로 센다)
     rule: str | None = None  # 바꾸는 아침의 규칙(`react_clash.RULES`) — None이면 꼴에 맞춘다(돌 셋 "sky" · 돌 둘 "nofruit")
     stay_after: int = 3      # "남음": 마지막 바꿈(끝 바꿈은 뺀다)의 이만큼 뒤 날부터의 공책을 본다(16-7)
+    pick_min: int = 2        # 사슬의 꽃 · 동전 씨앗 고르기: 가짜 익힌 개체가 "바꾸는 아침"을 이만큼 이상 맞는 씨앗만(0이면 안 고른다 — 16-9 ①)
+    pick_tries: int = 200    # 개체 하나에서 씨앗을 앞에서부터 몇 개까지 보는가(못 찾으면 멈춘다)
 
 
 @dataclass(frozen=True)
@@ -287,6 +289,8 @@ class ClashJudgeConfig:
     keep_gap: int = 3            # `plain`보다 이만큼 많다
     talk_gap: int = 3            # 2 · 3번 줄: `self`의 짚은 개체가 다른 갈래 가운데 큰 쪽보다 이만큼 많은가
     world_near: int = 3          # 1번 줄의 꼬리표 "기록 오류면 무엇이든": `world`와 `self`의 짚은 개체 차가 이 수 미만
+    any_min: int = 3             # 그 꼬리표는 `self` · `world`의 짚은 개체 가운데 큰 쪽이 이 수 이상일 때만 판정한다(16-9 ④)
+    swaps_min: float = 2.0       # "바꿈 부족": 어느 갈래든 실제 평균 바꿈 수가 이 값 미만이면 적어 지킴 · 말은 서술로만(16-9 ①)
 
 # 고참 팔의 규모 — 임시 결정(설계 노트 18-1 · 곁 사람 둘 × 팔 둘 × 씨앗 = 80호출 / 모델)
 ELDER_N = 20                   # 칸마다 묻는 씨앗 수(0 ~ 9는 천장 시험 7-7과 같은 표)
