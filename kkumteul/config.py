@@ -58,6 +58,8 @@ class Config:
                                   # 새끼마다 따로 뽑은 자리(하나씩 흩뿌리기 — 대조 팔)
     birth_bud_steps: int = 0      # 무리째 퍼지기. 0보다 크면 부모와 가장 가까운 먹이 자리가 같고 같은 창(이 스텝 수)에 난 새끼들이
                                   # 모두 같은 먹이 자리로 간다(한 자리의 한 세대가 통째로 옮겨 간다). birth_patch가 켜져 있어야 한다
+    birth_patch_p: float = 1.0    # birth_patch가 켜져 있을 때 새끼가 먹이 자리로 가는 확률(새끼마다 따로 뽑음). 1이면 모두(옛 동작),
+                                  # 그보다 작으면 나머지는 부모 곁에 태어난다 — 피붙이와 남이 섞여 사는 마당을 만드는 손잡이
     birth_cost: float = 0.3       # 번식 때 사라지는 에너지
     basal_cost: float = 0.003     # 스텝당 기초 대사
     brain_cost: float = 0.006     # 스텝당 뉴런 유지비 = brain_cost * (활성 뉴런 수 / h_max). 최대 뇌가 기초 대사의 2배
@@ -425,6 +427,8 @@ class Config:
             raise ValueError("birth_bud_steps는 0 이상이고, 0보다 크면 birth_patch가 켜져 있어야 한다")
         if self.birth_patch and (self.n_patches <= 0 or self.birth_scatter > 0.0):
             raise ValueError("birth_patch는 먹이 자리(n_patches > 0)가 있어야 하고 birth_scatter와 함께 쓰지 않는다")
+        if not (0.0 <= self.birth_patch_p <= 1.0) or (self.birth_patch_p < 1.0 and not self.birth_patch):
+            raise ValueError("birth_patch_p는 0과 1 사이이고, 1보다 작으면 birth_patch가 켜져 있어야 한다")
         if not (0.0 < self.child_frac < 1.0) or self.birth_cost < 0 or self.e_repro <= 0:
             raise ValueError("child_frac은 0과 1 사이, birth_cost는 0 이상, e_repro는 양수여야 한다")
         for name in ("basal_cost", "brain_cost", "synapse_cost", "brain_activity_cost", "thrust_cost",
