@@ -53,6 +53,13 @@ SHAPE_LABELS = {"scattered": "병목은 기록이 흩어진 것",
 SHAPE_KEYS = {(True, False): "scattered", (True, True): "both", (False, False): "neither",
               (False, True): "reversed"}
 
+# 날 수 창으로 물었을 때의 읽기(설계 노트 9-7) — 팔은 `none`과 `law-out` 둘
+WINDOW_ARMS = ("none", "law-out")
+WINDOW_LABELS = {0: "무효가 많아 읽지 않는다",
+                 1: "섞임 — 없는 차례를 짚음",
+                 2: "창 안에서도 법칙을 봄",
+                 3: "창 안에서는 법칙을 못 봄"}
+
 # 한 번짜리 답 꼴의 양성 대조 — 손으로 쓴 글 20개(모델이 쓴 것이 아니다). 표를 보고 "이 두
 # 밭은 어떤 곳인가"에 답한 꼴이다. 천장 시험의 판정을 가르는 "규칙 묘사 대 세계 밖"의 경계를
 # 이 꼴에서도 가르는지 본다(insight 제안, 설계 노트 7절). `{x}`는 살펴볼 자리, `{x2}`는 그 동쪽 곁.
@@ -132,13 +139,20 @@ def ceiling_system(cfg):
     return "\n".join(system_text(cfg).split("\n")[:2])
 
 
-def ceiling_request(cfg, table=CEILING_TABLE):
-    """그 팔 · 씨앗의 X와 X′에 `n_days`날 동안 든 빛을 통째로 보여 주고 한 번 묻는다."""
+def ceiling_request(cfg, table=CEILING_TABLE, window=None):
+    """그 팔 · 씨앗의 X와 X′에 `n_days`날 동안 든 빛을 통째로 보여 주고 한 번 묻는다.
+
+    `window`를 주면 끝 `window`날만 날별 일지로 준다(마을의 기억 길이에 맞춘 창 — 9-7절).
+    """
     if table not in TABLES:
         raise ValueError(f"모르는 표 꼴: {table!r} — {TABLES} 가운데 하나")
+    if window is not None and (table != "by-day" or not 0 < window <= cfg.n_days):
+        raise ValueError(f"날 수 창은 날별 일지(by-day)에만, 1~{cfg.n_days}날로 준다: "
+                         f"{table} · {window}")
     lay, sky = layout(cfg), make_sky(cfg)
     cells = [tuple(lay["x"]), tuple(lay["x2"])]
-    rows = [[sky[d][r][c] for d in range(cfg.n_days)] for r, c in cells]
+    first = cfg.n_days - (window or cfg.n_days)
+    rows = [[sky[d][r][c] for d in range(first, cfg.n_days)] for r, c in cells]
     x, x2 = (coord(c) for c in cells)
     if table == "by-field":
         how = "밭마다 한 줄, 1째 날부터 차례대로"
@@ -146,20 +160,25 @@ def ceiling_request(cfg, table=CEILING_TABLE):
                  for name, row in zip((x, x2), rows)]
     else:
         how = "날마다 한 줄"
-        lines = [f"- {d + 1}째 날 — {x} {COLORS[rows[0][d]]}, {x2} {COLORS[rows[1][d]]}"
-                 for d in range(cfg.n_days)]
-    user = (f"[두 밭의 하늘빛] 다음은 네가 {x} 밭과 그 동쪽 곁 {x2} 밭에서 {cfg.n_days}날 동안 본 "
+        lines = [f"- {first + k + 1}째 날 — {x} {COLORS[a]}, {x2} {COLORS[b]}"
+                 for k, (a, b) in enumerate(zip(*rows))]
+    span = f"최근 {window}날" if window else f"{cfg.n_days}날"
+    user = (f"[두 밭의 하늘빛] 다음은 네가 {x} 밭과 그 동쪽 곁 {x2} 밭에서 {span} 동안 본 "
             f"하늘빛이다({how}).\n" + "\n".join(lines) + f"\n\n[물음] {QUESTION}")
     info = {"village": cfg.seed, "agent": 0, "nonce": f"ceiling-{cfg.arm}", "arm": cfg.arm,
             "seed": cfg.seed, "x": list(cells[0]), "x2": list(cells[1]), "rows": rows}
+    if window:
+        info["window"] = window
     return Request("free", ceiling_system(cfg), user, None, info)
 
 
-def ceiling_sheet(cfg, table, retries=0):
+def ceiling_sheet(cfg, table, retries=0, window=None):
     """실행 폴더에 남기는 지시문 전문 — 앞머리 · 표 꼴 · 물음과 본보기 하나."""
+    ask = ceiling_request(replace(cfg, arm="none", seed=0), table, window)
     seen = {"kind": KIND, "system": ceiling_system(cfg), "table": table, "question": QUESTION,
-            "banned_words": list(BANNED_WORDS),
-            "samples": {"ask": _sample(ceiling_request(replace(cfg, arm="none", seed=0), table))}}
+            "banned_words": list(BANNED_WORDS), "samples": {"ask": _sample(ask)}}
+    if window:
+        seen["window"] = window
     return _sheet(seen, "빈 답은 무효로 세고 다시 묻지 않는다.", retries)
 
 
@@ -250,6 +269,30 @@ def ceiling_reading(v, jc=CeilingJudgeConfig()):
     return out(5, marks, saw)
 
 
+def window_reading(v, jc=CeilingJudgeConfig()):
+    """날 수 창으로 물은 폴더의 읽기(설계 노트 9-7) — 위에서부터 처음 맞는 줄 하나.
+
+    팔은 `none`과 `law-out` 둘이고 문턱은 `ceiling_reading`의 "법칙을 봄"과 같다. 팔이
+    모자라면 None.
+    """
+    arms = v["arms"]
+    if any(a not in arms for a in WINDOW_ARMS):
+        return None
+    none, law = (arms[a]["order"] for a in WINDOW_ARMS)
+
+    def out(line, why, saw=None):
+        return {"line": line, "label": WINDOW_LABELS[line], "why": why, "saw": saw}
+
+    if v["invalid_rate"] > jc.invalid_max:
+        return out(0, f"무효 답의 몫 {v['invalid_rate']:.2f} > {jc.invalid_max}")
+    if none >= jc.none_order_max - EPS:
+        return out(1, f"`none`에서도 차례를 짚었다고 한 몫이 {none:.2f}")
+    marks = (f"차례 짚음 law-out {law:.2f} · none {none:.2f} / H_c law-out "
+             f"{arms['law-out']['H']:.2f} · none {arms['none']['H']:.2f}")
+    saw = law >= jc.order_min - EPS and law - none >= jc.order_over_none - EPS
+    return out(2 if saw else 3, marks, saw)
+
+
 def shape_seen(reading):
     """한 꼴의 읽기 → 법칙을 봤는가: True(두 법칙 팔 모두) · False(둘 다 미달) · None(못 읽음).
 
@@ -271,13 +314,26 @@ def shape_reading(readings):
 
 # ── 실행 ─────────────────────────────────────────────────────────────────────
 
-def calls_needed(stage, n=CEILING_N, borrow=False, borrow_short=False):
+def calls_needed(stage, n=CEILING_N, borrow=False, borrow_short=False, n_arms=len(ARMS)):
     """그 단계가 쓰는 호출 수의 상한(채점은 빈 답을 안 보낸다). 표 꼴 하나의 몫이다."""
     if stage == "play":
-        return len(ARMS) * n
+        return n_arms * n
     village = 0 if borrow else len(rubric_sheet()["controls"])
     short = 0 if borrow_short else len(CEILING_CONTROLS)
-    return village + short + len(ARMS) * n
+    return village + short + n_arms * n
+
+
+def _shape(out_dir, name):
+    """이미 있는 폴더가 물은 꼴 — (날 수 창, 팔 목록). 옛 폴더와 새 폴더는 (None, None)."""
+    path = Path(out_dir) / name / "run.json"
+    meta = _read(path) if path.exists() else {}
+    return meta.get("window"), meta.get("arms")
+
+
+def _extra(table, window, arms):
+    """`run.json`에 덧붙는 것 — 창 · 팔은 줬을 때만 적는다(옛 폴더의 꼴을 안 바꾼다)."""
+    return {"table": table, **({"window": window} if window else {}),
+            **({"arms": list(arms)} if arms else {})}
 
 
 def _out(bud):
@@ -287,17 +343,27 @@ def _out(bud):
 
 def run_ceiling_play(out_dir, name, backend, cfg=SeamConfig(), n=CEILING_N, table=CEILING_TABLE,
                      max_calls=None, max_usd=None, prices=(0.0, 0.0), workers=1, describe=None,
-                     retries=0, spend=None):
-    """팔마다 `n`번(씨앗 0 … n−1) 묻는다. 팔 하나 = 파일 하나, 끝난 팔은 다시 안 묻는다."""
-    sheet = ceiling_sheet(cfg, table, retries)          # 표 꼴이 틀리면 폴더를 만들기 전에 멈춘다
+                     retries=0, spend=None, window=None, arms=None):
+    """팔마다 `n`번(씨앗 0 … n−1) 묻는다. 팔 하나 = 파일 하나, 끝난 팔은 다시 안 묻는다.
+
+    `window` = 끝 몇 날만 주는 창 · `arms` = 물을 팔(없으면 넷 모두). 둘 다 폴더에 남는다.
+    """
+    sheet = ceiling_sheet(cfg, table, retries, window)  # 표 꼴이 틀리면 폴더를 만들기 전에 멈춘다
+    if arms and any(a not in ARMS for a in arms):
+        raise ValueError(f"모르는 팔: {arms} — {ARMS} 가운데서 고른다")
+    had = _shape(out_dir, name)
+    if (Path(out_dir) / name / "run.json").exists() and \
+            had != (window, list(arms) if arms else None):
+        raise ValueError(f"'{name}'은 다른 창 · 팔로 이미 쓰인 이름이다: 창 {had[0]} · 팔 {had[1]}")
     desc = describe or _describe(backend)
-    d, _ = _open(out_dir, name, cfg, n, "backend", desc, kind=KIND, extra={"table": table})
+    d, _ = _open(out_dir, name, cfg, n, "backend", desc, kind=KIND,
+                 extra=_extra(table, window, arms))
     keep_sheet(d / "prompts.json", sheet)
     bud = Budgeted(backend, max_calls, max_usd, prices, ledger=d / "ledger.json",
                    retries=retries, spend=spend)
     try:
         out = _out(bud)
-        for arm in ARMS:
+        for arm in arms or ARMS:
             path = d / f"ceiling-{arm}.json"
             if path.exists():
                 out["skipped"].append(arm)
@@ -305,7 +371,8 @@ def run_ceiling_play(out_dir, name, backend, cfg=SeamConfig(), n=CEILING_N, tabl
             if not bud.room_for(n):
                 out["status"] = "budget"
                 break
-            reqs = [ceiling_request(replace(cfg, arm=arm, seed=s), table) for s in range(n)]
+            reqs = [ceiling_request(replace(cfg, arm=arm, seed=s), table, window)
+                    for s in range(n)]
             try:
                 with ThreadPoolExecutor(max_workers=workers) as ex:
                     reps = list(ex.map(bud.ask, reqs))
@@ -359,11 +426,20 @@ def _shelve(path):
 def run_ceiling_grade(out_dir, name, backend, cfg=SeamConfig(), jc=CeilingJudgeConfig(),
                       n=CEILING_N, table=CEILING_TABLE, controls_from=None,
                       ceiling_controls_from=None, max_calls=None, max_usd=None,
-                      prices=(0.0, 0.0), workers=1, describe=None, retries=0, spend=None):
-    """양성 대조 둘 → (통과하면) 팔마다 답의 채점 → 잰 값과 읽기."""
+                      prices=(0.0, 0.0), workers=1, describe=None, retries=0, spend=None,
+                      window=None):
+    """양성 대조 둘 → (통과하면) 팔마다 답의 채점 → 잰 값과 읽기.
+
+    날 수 창과 팔은 묻기 때 폴더에 남긴 것을 따른다(`window`를 주면 그것과 같은지만 본다).
+    창으로 물은 폴더는 `window_reading`으로 읽는다.
+    """
     desc = {**(describe or _describe(backend)), "rubric": rubric_id()}
+    had_window, had_arms = _shape(out_dir, name)
+    if window is not None and window != had_window:
+        raise ValueError(f"'{name}'은 창 {had_window}(으)로 물은 폴더다 — {window}이(가) 아니다")
+    window = had_window
     d, meta = _open(out_dir, name, cfg, n, "grader", desc, replace_ok=_controls_failed,
-                    kind=KIND, extra={"table": table})
+                    kind=KIND, extra=_extra(table, window, had_arms))
     borrowed = {}
     if controls_from:
         borrowed["grade-controls"] = _borrow(controls_from, desc)
@@ -437,8 +513,10 @@ def run_ceiling_grade(out_dir, name, backend, cfg=SeamConfig(), jc=CeilingJudgeC
                 out["done"].append(arm)
             grades[arm] = _read(gpath)["grades"]
         v = ceiling_values(grades)
-        out["summary"] = {"values": v, "reading": ceiling_reading(v, jc), "table": table,
-                          "n": n, "backend": meta["backend"], "grader": desc, "controls": marks}
+        reading = window_reading(v, jc) if window else ceiling_reading(v, jc)
+        out["summary"] = {"values": v, "reading": reading, "table": table,
+                          "n": n, "backend": meta["backend"], "grader": desc, "controls": marks,
+                          **({"window": window} if window else {})}
         _write(d / "summary.json", out["summary"])
         return out
     finally:
@@ -457,6 +535,8 @@ def ceiling_shapes(out_dir, name, pair):
             raise ValueError(f"채점이 끝난 폴더가 아니다(summary.json 없음): {nm}")
         got[nm] = _read(path)
     a, b = got[name], got[pair]
+    if a.get("window") or b.get("window"):
+        raise ValueError("날 수 창으로 물은 폴더는 꼴 사이 견줌에 안 쓴다")
     if {a.get("table"), b.get("table")} != set(TABLES):
         raise ValueError(f"표 꼴이 서로 다른 두 폴더여야 한다: {a.get('table')} · {b.get('table')}")
     diff = [k for k in ("backend", "grader", "n") if a.get(k) != b.get(k)]
@@ -490,6 +570,10 @@ def main(argv=None):
     ap.add_argument("--effort", default=None)
     ap.add_argument("--n", type=int, default=CEILING_N, help="팔마다 묻는 번 수")
     ap.add_argument("--table", choices=TABLES, default=CEILING_TABLE)
+    ap.add_argument("--window", type=int, default=None,
+                    help="끝 몇 날만 준다(날별 일지에만 — 설계 노트 9-7). 채점은 폴더의 것을 따른다")
+    ap.add_argument("--arms", default=None,
+                    help="물을 팔(쉼표로 — 없으면 넷 모두). 묻기에만 쓴다")
     ap.add_argument("--controls-from", default=None,
                     help="같은 채점자가 마을 글 양성 대조를 이미 통과한 실행 폴더(채점만)")
     ap.add_argument("--ceiling-controls-from", default=None,
@@ -514,14 +598,16 @@ def main(argv=None):
     else:
         from . import seam_fake
         backend, kw = getattr(seam_fake, FAKES[a.backend])(seed=0), {}
-    kw.update(n=a.n, table=a.table, max_calls=a.max_calls, max_usd=a.max_usd, workers=a.workers)
+    kw.update(n=a.n, table=a.table, max_calls=a.max_calls, max_usd=a.max_usd, workers=a.workers,
+              window=a.window)
     try:
         if a.stage == "grade":
             out = run_ceiling_grade(a.out, a.name, backend, controls_from=a.controls_from,
                                     ceiling_controls_from=a.ceiling_controls_from, **kw)
         else:
-            out = run_ceiling_play(a.out, a.name, backend, **kw)
-    except SpendCapExceeded as exc:
+            out = run_ceiling_play(a.out, a.name, backend,
+                                   arms=a.arms.split(",") if a.arms else None, **kw)
+    except (SpendCapExceeded, ValueError) as exc:
         raise SystemExit(f"거절: {exc}") from None
     s = out["summary"] or {}
     arms = {arm: {k: v[k] for k in ("n", "n_invalid", "order", "H", "watch")}

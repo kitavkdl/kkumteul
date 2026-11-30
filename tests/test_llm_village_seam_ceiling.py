@@ -11,7 +11,8 @@ from kkumteul.llm_village.seam_ceiling import (CEILING_CONTROLS, LABELS, SHAPE_L
                                                ceiling_control_texts, ceiling_reading,
                                                ceiling_request, ceiling_system, ceiling_values,
                                                main, run_ceiling_controls, run_ceiling_grade,
-                                               run_ceiling_play, shape_reading)
+                                               run_ceiling_play, shape_reading,
+                                               window_reading, WINDOW_LABELS)
 from kkumteul.llm_village.seam_controls import control_texts, control_wants
 from kkumteul.llm_village.seam_fake import KeywordGraderFake, TableReaderFake, TheoristFake
 from kkumteul.llm_village.seam_grade import RULE_EXAMPLES, grade_answer
@@ -433,3 +434,126 @@ def test_the_shapes_stage_refuses_another_size_or_another_world(tmp_path):
     for pair in ("d3", "dw"):
         with pytest.raises(ValueError):
             ceiling_shapes(tmp_path, "f", pair)
+
+
+# ── 날 수 창(설계 노트 9-7) ───────────────────────────────────────────────────
+
+WIN = dict(table="by-day", window=10, arms=("none", "law-out"))
+
+
+def test_a_window_shows_only_the_last_days_of_the_diary():
+    cfg = replace(CFG, arm="law-out", seed=2)
+    lay, sky = layout(cfg), make_sky(cfg)
+    x, x2 = lay["x"], lay["x2"]
+    req = ceiling_request(cfg, table="by-day", window=10)
+    days = [ln for ln in req.user.split("\n") if "째 날 — " in ln]
+    assert len(days) == 10 and days[0].startswith("- 21째 날 — ") and days[-1].startswith("- 30째 날")
+    assert days[0] == (f"- 21째 날 — {coord(x)} {COLORS[sky[20][x[0]][x[1]]]}, "
+                       f"{coord(x2)} {COLORS[sky[20][x2[0]][x2[1]]]}")
+    assert "최근 10날 동안" in req.user and f"{cfg.n_days}날 동안" not in req.user
+    assert req.info["window"] == 10 and [len(r) for r in req.info["rows"]] == [10, 10]
+    assert req.info["rows"][0] == [sky[d][x[0]][x[1]] for d in range(20, 30)]
+    assert not [w for w in BANNED_WORDS if w in req.system + req.user]
+    assert req.user.split("[물음]")[1] == ceiling_request(cfg).user.split("[물음]")[1]
+
+
+def test_without_a_window_the_request_is_the_old_one():
+    cfg = replace(CFG, arm="law-in", seed=1)
+    old = ceiling_request(cfg, table="by-day")
+    assert "최근" not in old.user and f"{cfg.n_days}날 동안" in old.user
+    assert "window" not in old.info
+    assert ceiling_request(cfg, table="by-day", window=None).user == old.user
+
+
+@pytest.mark.parametrize("table, window", [("by-day", 0), ("by-day", 31), ("by-field", 10)])
+def test_a_window_must_fit_the_days_and_the_diary_layout(table, window):
+    with pytest.raises(ValueError):
+        ceiling_request(CFG, table=table, window=window)
+
+
+def test_play_can_ask_some_arms_through_a_window(tmp_path):
+    out = run_ceiling_play(tmp_path, "w", TableReaderFake(), CFG, n=3, **WIN)
+    assert out["status"] == "done" and out["done"] == ["none", "law-out"]
+    assert out["meter"]["calls"] == 6
+    assert not (tmp_path / "w" / "ceiling-fake.json").exists()
+    meta = json.loads((tmp_path / "w" / "run.json").read_text())
+    assert meta["window"] == 10 and meta["arms"] == ["none", "law-out"]
+    rec = json.loads((tmp_path / "w" / "ceiling-law-out.json").read_text())
+    assert all(len(a["rows"][0]) == 10 and "- 21째 날" in a["ask"] for a in rec["answers"])
+    assert "닷새마다" in rec["answers"][0]["text"]            # 창 안에서도 되풀이는 두 번 든다
+    for other in (dict(WIN, window=12), dict(WIN, arms=("none", "law-in")),
+                  dict(table="by-day")):
+        with pytest.raises(ValueError):                         # 같은 이름을 다른 창 · 팔로
+            run_ceiling_play(tmp_path, "w", TableReaderFake(), CFG, n=3, **other)
+    with pytest.raises(ValueError):                             # 모르는 팔
+        run_ceiling_play(tmp_path, "v", TableReaderFake(), CFG, n=3, table="by-day", window=10,
+                         arms=("none", "sideways"))
+
+
+def test_an_old_folder_does_not_take_a_window_afterwards(tmp_path):
+    run_ceiling_play(tmp_path, "c", TableReaderFake(), CFG, n=2, table="by-day")
+    meta = json.loads((tmp_path / "c" / "run.json").read_text())
+    assert "window" not in meta and "arms" not in meta          # 옛 폴더의 꼴 그대로
+    with pytest.raises(ValueError):
+        run_ceiling_play(tmp_path, "c", TableReaderFake(), CFG, n=2, **WIN)
+
+
+def _two(order, invalid=0.0):
+    return {"invalid_rate": invalid,
+            "arms": {a: {"n": 10, "n_invalid": 0, "order": v, "H": 0.0, "watch": 0.0}
+                     for a, v in order.items()}}
+
+
+@pytest.mark.parametrize("order, invalid, line, saw", [
+    ({"none": 0.1, "law-out": 1.0}, 0.2, 0, None),             # 무효가 많음
+    ({"none": 0.5, "law-out": 1.0}, 0.0, 1, None),             # 없는 차례를 짚음
+    ({"none": 0.1, "law-out": 1.0}, 0.0, 2, True),             # 봄
+    ({"none": 0.3, "law-out": 0.6}, 0.0, 2, True),             # 꼭 세 답 차도 센다
+    ({"none": 0.0, "law-out": 0.4}, 0.0, 3, False),            # 몫이 모자람
+    ({"none": 0.3, "law-out": 0.5}, 0.0, 3, False),            # none보다 충분히 높지 않음
+])
+def test_the_window_reading_takes_the_first_line_that_fits(order, invalid, line, saw):
+    got = window_reading(_two(order, invalid), CeilingJudgeConfig())
+    assert got["line"] == line and got["label"] == WINDOW_LABELS[line] and got["why"]
+    assert got["saw"] == saw
+
+
+def test_the_window_reading_needs_both_arms():
+    assert window_reading(_two({"law-out": 1.0}), CeilingJudgeConfig()) is None
+    assert window_reading(_two({"none": 0.0}), CeilingJudgeConfig()) is None
+
+
+def test_grade_reads_a_windowed_folder_with_the_window_lines(tmp_path):
+    run_ceiling_play(tmp_path, "w", TableReaderFake(), CFG, n=3, **WIN)
+    out = run_ceiling_grade(tmp_path, "w", Grader(), CFG, n=3, table="by-day")
+    s = out["summary"]
+    assert out["status"] == "done" and s["window"] == 10
+    assert set(s["values"]["arms"]) == {"none", "law-out"}
+    assert s["reading"]["line"] == 2 and s["reading"]["label"] == WINDOW_LABELS[2]
+    assert s["values"]["arms"]["law-out"]["order"] == 1.0
+    with pytest.raises(ValueError):                             # 다른 창이라고 우기면 거절
+        run_ceiling_grade(tmp_path, "w", Grader(), CFG, n=3, table="by-day", window=12)
+
+
+def test_the_shapes_stage_refuses_a_windowed_folder(tmp_path):
+    run_ceiling_play(tmp_path, "f", TableReaderFake(), CFG, n=2)
+    run_ceiling_grade(tmp_path, "f", Grader(), CFG, n=2)
+    run_ceiling_play(tmp_path, "w", TableReaderFake(), CFG, n=2, **WIN)
+    run_ceiling_grade(tmp_path, "w", Grader(), CFG, n=2, table="by-day")
+    with pytest.raises(ValueError):
+        ceiling_shapes(tmp_path, "f", "w")
+
+
+def test_calls_needed_follows_the_arms_asked():
+    assert calls_needed("play", n=10, n_arms=2) == 20
+    assert calls_needed("grade", n=10, borrow=True, borrow_short=True, n_arms=2) == 20
+
+
+def test_cli_takes_a_window_and_arms(tmp_path, capsys):
+    main(["--name", "w", "--stage", "play", "--backend", "fake-reader", "--n", "2",
+          "--table", "by-day", "--window", "10", "--arms", "none,law-out", "--out", str(tmp_path)])
+    got = json.loads(capsys.readouterr().out)
+    assert got["status"] == "done" and got["done"] == ["none", "law-out"]
+    with pytest.raises(SystemExit):                             # 밭별 표에는 창이 없다
+        main(["--name", "x", "--stage", "play", "--backend", "fake-reader", "--n", "2",
+              "--window", "10", "--out", str(tmp_path)])
