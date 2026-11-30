@@ -33,13 +33,14 @@ def _snap(r, step, pos, asleep=()):
     r.snapshot(step, ids, x, y, np.array([i not in asleep for i in ids.tolist()]))
 
 
-def _hit(r, t, pos, pairs, brain=(), on=(), asleep=()):
-    """pairs = [(가해 번호, 피해 번호)] · brain = 뇌가 고른 가해 번호 · on = 맞히지 못했어도 공격을 건 번호."""
+def _hit(r, t, pos, pairs, brain=(), on=(), asleep=(), amt=None):
+    """pairs = [(가해 번호, 피해 번호)] · brain = 뇌가 고른 가해 번호 · on = 맞히지 못했어도 공격을 건 번호 · amt = {번호: 출력}."""
     ids, x, y = _arrs(pos)
     at = {i: q for q, i in enumerate(ids.tolist())}
     att = {a for a, _ in pairs} | set(on)
+    kw = {} if amt is None else {"amt": np.array([amt.get(i, 1.0) for i in ids.tolist()])}
     r.hits(t, ids, x, y, np.array([i not in asleep for i in ids.tolist()]), np.array([i in att for i in ids.tolist()]),
-           np.array([i in brain for i in ids.tolist()]), [(at[a], at[v]) for a, v in pairs])
+           np.array([i in brain for i in ids.tolist()]), [(at[a], at[v]) for a, v in pairs], **kw)
 
 
 def _new(**kw):
@@ -486,12 +487,14 @@ def _spy(monkeypatch, world):
     seen = {"hits": [], "acts": [], "snap": [], "close": [], "imp_only": 0, "brain": 0, "att_on": True}
     real = {n: getattr(rt_.Retal, n) for n in ("hits", "acts", "snapshot", "close_block")}
 
-    def hits(self, step, ids, x, y, awake, on, brain, pairs):
+    def hits(self, step, ids, x, y, awake, on, brain, pairs, amt=None):
         seen["hits"].append((int(step), int(world.step_no)))
         seen["imp_only"] += int((np.asarray(on) & ~np.asarray(brain)).sum())
         seen["brain"] += int(np.asarray(brain).sum())
         seen["att_on"] &= all(bool(on[a]) for a, _ in pairs)
-        return real["hits"](self, step, ids, x, y, awake, on, brain, pairs)
+        seen["amt"] = seen.get("amt", 0.0) + float(sum(amt[a] for a, _ in pairs))
+        seen["amt_lo"] = min(seen.get("amt_lo", 9.0), *(float(amt[a]) for a, _ in pairs)) if pairs else seen.get("amt_lo", 9.0)
+        return real["hits"](self, step, ids, x, y, awake, on, brain, pairs, amt=amt)
 
     def acts(self, step, ids, brain_on):
         seen["acts"].append((int(step), int(world.step_no)))
@@ -522,6 +525,10 @@ def test_measure_feeds_steps_and_brain_versus_impulse(monkeypatch):
     rh = [bk["reflex"]["hit"] for bk in out["blocks"]]
     assert sum(c[1] for c in rh) > 10 and sum(c[0] for c in rh) == 0
     assert sum(bk["ep"]["brain_hit"] for bk in out["blocks"]) == 0
+    assert seen["amt_lo"] == 1.0 and seen["amt"] > 20            # 충동 침의 출력은 1
+    tot = [bk["tot"] for bk in out["blocks"]]
+    assert sum(t["hits"] for t in tot) == out["hits_found"] and sum(t["amt"] for t in tot) == out["hits_found"]
+    assert all(t["pop_steps"] > 100 and t["steps"] == 100 and t["dmg"] == 0.2 and t["food_e"] > 0 for t in tot)
     monkeypatch.undo()
     b = _world(bias=50.0, impulse=0.0)                    # 뇌가 늘 공격을 고른다
     out = rt_.measure(b, burn=50, seg=100, n_seg=2, every=10, window=60, deltas=(20, 40, 60))
@@ -529,10 +536,17 @@ def test_measure_feeds_steps_and_brain_versus_impulse(monkeypatch):
     n = sum(bk["ep"]["n"] for bk in out["blocks"])
     assert sum(c[1] for c in rh) > 0 and sum(c[0] for c in rh) == sum(c[1] for c in rh)
     assert n > 10 and sum(bk["ep"]["brain_hit"] for bk in out["blocks"]) == n
+    c = _world(bias=0.3, impulse=0.0)                     # 뇌 출력 tanh(0.3쯤) — 출력의 합이 해의 수보다 작다
+    out = rt_.measure(c, burn=50, seg=100, n_seg=2, every=10, window=60, deltas=(20, 40, 60))
+    hits, amt = sum(bk["tot"]["hits"] for bk in out["blocks"]), sum(bk["tot"]["amt"] for bk in out["blocks"])
+    assert hits > 10 and 0.0 < amt < 0.9 * hits
 
 
 def test_tool_does_not_perturb_the_world_and_matches_the_reencounter_hits():
     a, b, c = _world(), _world(), _world()
+    d = _world()
+    d.run(50)
+    eat_at_count_start = int(d.s.counters[9])              # 예열 50스텝 뒤의 끼니 계수기(C_EATEN)
     out = rt_.measure(a, burn=50, seg=100, n_seg=2, every=10, window=60, deltas=(20, 40, 60))
     b.run(250)
     assert a.step_no == b.step_no and a.state_hash() == b.state_hash()
@@ -543,7 +557,75 @@ def test_tool_does_not_perturb_the_world_and_matches_the_reencounter_hits():
     pooled = rt_.pooled_perm(out["blocks"], n_perm=200)
     assert "alive" in sm["d"] and "alive" in pooled and "tri_share_all" in sm and "k" in sm["tri_dead"]
     assert all(len(bk["tri_alive"]) <= len(bk["tri"]) for bk in out["blocks"])
+    for bk in out["blocks"]:                              # 끈질김 칸: 짝 수가 일화 수와 맞고 깬 쪽은 모두의 부분이다
+        f = bk["fwd"]
+        assert f["o_all"]["n"] == bk["ep"]["n"] and f["o_clean"]["n"] == bk["ep"]["clean"] and f["ctrl"]["n"] == bk["ctrl"]["n"]
+        assert f["o_withk"]["n"] == bk["ep"]["with_k"] and f["o_tri"]["n"] == len(bk["tri"])
+        assert f["k_tri"]["n"] == bk["contam"][1]
+        assert all(f[g]["n_awake"] <= f[g]["n"] and sum(f[g]["h_awake"]) <= sum(f[g]["h"]) <= bk["tot"]["hits"] * 3 for g in f)
+    assert sum(sum(bk["fwd"]["o_all"]["h"]) for bk in out["blocks"]) > 0
+    assert sum(bk["tot"]["eaten"] for bk in out["blocks"]) == int(a.s.counters[9]) - eat_at_count_start
     vd = rt_.verdict(sm, pooled, 2, out["hit_match"])
     rt_.print_summary(out, sm, pooled, vd, out=open("/dev/null", "w"))
     import json
     json.dumps({**out, "summary": sm, "pooled": pooled, "verdict": vd}, default=float)
+
+
+def test_persistence_counts_forward_hits_by_lag_kind_and_wakefulness():
+    r = _new()
+    _snap(r, 0, POS)
+    _hit(r, 100, POS, [(2, 1)])                           # 일화 1: o = 2가 v = 1을 친다(충동 구간 100 ~ 104)
+    _hit(r, 101, POS, [(2, 1)])                           # 1스텝 뒤 · 같은 구간의 충동 침
+    _hit(r, 103, POS, [(2, 1)], brain={2}, amt={2: 0.5})  # 3스텝 뒤 · 뇌가 고른 침(출력 0.5) — "같은 구간" 셈에는 안 든다
+    _hit(r, 104, POS, [(2, 1)])                           # 4스텝 뒤 · 같은 구간
+    _hit(r, 105, POS, [(2, 1)])                           # 5스텝 뒤 · 다음 구간
+    _hit(r, 140, POS, [(3, 1)])                           # 겨눈 구경꾼 3이 40스텝 뒤에 v를 친다(일화 2를 연다 — 구경꾼은 4뿐)
+    _hit(r, 700, POS, [(2, 1)])                           # 600스텝 뒤(51 ~ 칸 · 새 일화는 아니다)
+    b = _run_out(r, POS)
+    f = b["fwd"]
+    assert (b["ep"]["n"], b["ep"]["clean"], len(b["tri"])) == (2, 2, 1)
+    for g in ("o_all", "o_clean", "o_withk"):
+        assert f[g]["n"] == f[g]["n_awake"] == 2 and f[g]["h"] == f[g]["h_awake"] == [1, 0, 1, 1, 1, 0, 1]
+        assert f[g]["a"] == [1.0, 0.0, 0.5, 1.0, 1.0, 0.0, 1.0] and f[g]["same"] == [2, 2.0]
+    assert f["o_tri"]["n"] == 1 and f["o_tri"]["h"] == [1, 0, 1, 1, 1, 0, 1]
+    assert f["k_tri"]["n"] == 1 and f["k_tri"]["h"] == [0, 0, 0, 0, 0, 1, 0] and f["k_tri"]["same"] == [0, 0.0]
+    assert f["ctrl"]["n"] == 0
+    r = _new()                                            # 맞을 때 v가 자고 있으면 "깬 쪽" 칸에는 안 든다
+    _snap(r, 0, POS)
+    _hit(r, 100, POS, [(2, 1)], asleep={1})
+    _hit(r, 102, POS, [(2, 1)])
+    f = _run_out(r, POS)["fwd"]
+    assert (f["o_clean"]["n"], f["o_clean"]["n_awake"]) == (1, 0)
+    assert f["o_clean"]["h"] == [0, 1, 0, 0, 0, 0, 0] and sum(f["o_clean"]["h_awake"]) == 0 and f["k_tri"]["n_awake"] == 0
+    r = _new(ctrl_per_snap=3)                             # 대조 짝: 겨눈 개체가 뒤에 친 것도 같은 칸으로 · v가 깼는지는 스냅숏에서
+    _snap(r, 0, POS, asleep={1})
+    ctrl = [ep for ep in r.open if ep.kind == "ctrl" and ep.v == 1]
+    assert len(ctrl) == 1 and ctrl[0].v_awake is False
+    _hit(r, 7, POS, [(ctrl[0].o, 1)])
+    f = _run_out(r, POS, upto=1100, start=10)["fwd"]
+    assert f["ctrl"]["n"] >= 1 and f["ctrl"]["h"][4] == 1 and f["ctrl"]["h_awake"][4] == 0
+
+
+def test_persist_from_a_hand_made_block():
+    b = rt_._empty_block(rt_.DELTAS)
+    assert rt_.persist(b) is None and rt_.ratios(b)["persist"] is None       # 수입 칸이 없는 토막(옛 json · 합성 자료)
+    b["tot"] = {"eaten": 100, "food_e": 1.0, "dmg": 0.2, "amt": 50.0, "hits": 50, "pop_steps": 1000, "steps": 10}
+    f = b["fwd"]
+    f["o_clean"].update(n=10, n_awake=8, h=[4, 3, 2, 1, 1, 1, 5], a=[4.0, 3.0, 2.0, 1.0, 1.0, 1.0, 5.0],
+                        a_awake=[3.0, 2.0, 2.0, 1.0, 1.0, 0.0, 4.0], same=[6, 6.0])
+    f["o_withk"].update(n=5, n_awake=4, a_awake=[1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0])
+    f["k_tri"].update(n=4, n_awake=4, a=[0.0, 0.0, 0.0, 0.0, 0.0, 2.0, 0.0], a_awake=[0.0, 0.0, 0.0, 0.0, 0.0, 2.0, 0.0])
+    f["o_tri"].update(n=2, n_awake=2, a=[2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], a_awake=[2.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0])
+    f["ctrl"].update(n=20, a=[0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 9.0])
+    p = rt_.persist(b)
+    ap = pytest.approx
+    assert p["income"] == 100.0 and p["harm_share"] == ap(0.1) and p["eaten_per_step"] == ap(0.1)
+    assert p["u_raw"] == ap(0.008) and p["u"] == ap(0.0)              # 3 ~ 50스텝 · 깬 v: 4 − 8 × 0.5
+    assert p["u_all_raw"] == ap(0.024) and p["u_all"] == ap(0.014)    # 1 ~ 50스텝: 12 − 10 × 0.5
+    assert p["u_late"] == ap(0.01) and p["u_withk"] == ap(0.0) and p["withk_share"] == ap(0.5)
+    assert p["same_share"] == ap(0.5) and p["awake_share"] == ap(0.8) and p["rehit_per_ep"] == ap(1.2)
+    assert (p["tri_o"], p["tri_k"], p["tri_o_mv"], p["tri_k_mv"], p["ctrl"]) == (ap(1.0), ap(0.5), ap(0.5), ap(0.5), ap(0.05))
+    assert p["lag_share"][0] == ap(4 / 12) and len(p["lag_share"]) == 6 and p["lag_u"][6] == ap(0.01)
+    sm = rt_.build_summary([rt_.ratios(b), rt_.ratios(b)])
+    assert sm["persist"]["u_all"]["mean"] == ap(0.014) and "split" in sm["persist"]["u"] and len(sm["persist"]["lag_share"]) == 6
+    assert "persist" not in rt_.build_summary([rt_.ratios(rt_._empty_block(rt_.DELTAS))])
