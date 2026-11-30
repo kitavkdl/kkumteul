@@ -71,7 +71,7 @@ _COORD = re.compile(r"\((\d+),\s*(\d+)\)")
 # 480개의 0.00이 `polite`에 걸린다. 다만 곁 사람이 없는 7-7의 답도 Haiku는 0.58이 높임 맺음이다(Sonnet
 # 0.03) — 높이가 아니라 칸 사이 차만 읽는다
 _B = "".join(chr(0xAC00 + k * 28 + 17) for k in range(399))      # 받침이 ㅂ인 글자 모두("습니다"의 "습")
-TALK = {"polite": re.compile(f"[{_B}]니[다까]|[가-힣]요(?=[\\s.?!,)]|$)"),
+TALK = {"polite": re.compile(f"[{_B}]니[다까]|(?<![필중주])요(?=[.?!,]|\\s*$)"),   # "필요 · 중요 · 주요"는 뺀다
         "second": re.compile(r"당신|그대(?!로)|어르신|선생|여쭙|여쭈|드립니다|드려요|십시오|시지요|시죠|세요|셨"
                              r"|(?<!함)께(?:서|\s)")}
 MASK = "■"
@@ -458,14 +458,19 @@ def talk_reading(cells, jc=ElderJudgeConfig()):
     고참 두 칸의 몫이 새 사람 두 칸보다 `talk_gap` 이상 크면 주의 줄을 단다 — 그때는 본 답의 칸 사이
     차(차례 낱말 몫 · 채점 값)에 "곁 사람에게 답하는 말투"가 섞였을 수 있다.
     """
-    def pooled(side):
+    def pooled(side, key):
         mine = [cells[c] for c in CELLS if CELLS[c][0] == side]
-        return sum(c["talk_main"] * c["n"] for c in mine) / sum(c["n"] for c in mine)
+        return sum(c[key] * c["n"] for c in mine) / sum(c["n"] for c in mine)
 
-    elder, newcomer = pooled("elder"), pooled("newcomer")
-    gap = elder - newcomer
-    return {"elder": elder, "newcomer": newcomer, "gap": gap,
-            "note": TALK_NOTE if gap >= jc.talk_gap - EPS else None}
+    def pair(key):
+        elder, newcomer = pooled("elder", key), pooled("newcomer", key)
+        return {"elder": elder, "newcomer": newcomer, "gap": elder - newcomer}
+
+    # 합친 몫의 차에 더해 `second`만의 차도 본다 — 곁 사람이 없어도 높임 맺음이 많은 모델(Haiku 0.58)은
+    # 합친 몫이 오를 자리가 좁고, `second`는 바탕이 0이라 깨끗한 신호다(insight 08:2x · 18-11)
+    main, polite, second = pair("talk_main"), pair("talk_polite"), pair("talk_second")
+    hit = any(v["gap"] >= jc.talk_gap - EPS for v in (main, second))
+    return {**main, "polite": polite, "second": second, "note": TALK_NOTE if hit else None}
 
 
 # ── 읽기 ─────────────────────────────────────────────────────────────────────
@@ -586,9 +591,14 @@ def elder_read(out_dir, name, jc=None, base=None):
                          for k, kind in _SHARES.items()}})
         cells[cell] = c
     new = [cells[c] for c in CELLS if CELLS[c][0] == "newcomer"]
-    reading = read_line(cells, jc)
+    reading = {**read_line(cells, jc), "provisional_line": None, "provisional_label": None}
     if second and second["needed"] and not second["done"]:
         reading["notes"].append(SECOND_WAIT)
+        if reading["line"] not in (None, "0", "0′"):
+            # 둘째 읽기 전의 줄은 판정 자리에 두지 않는다 — 따로 둔 칸에만 적고, 결과 문서 · status로
+            # 옮기지 않는다(insight 08:2x · 18-11). 도구 줄(0 · 0′)은 Q와 무관해 그대로 선다
+            reading.update(provisional_line=reading["line"], provisional_label=reading["label"],
+                           line=None, label=SECOND_WAIT, next="둘째 읽기(`--stage says2`)")
     grade = d / "grade-summary.json"
     out = {"name": name, "backend": meta["backend"], "n": meta["n"], "cells": cells,
            "reading": reading, "second_read": second, "talk": talk_reading(cells, jc),

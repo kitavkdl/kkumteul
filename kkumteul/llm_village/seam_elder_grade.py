@@ -20,7 +20,7 @@ import argparse
 import json
 
 from .backend import BatchFailed, BatchPending, Reply
-from .config import CeilingJudgeConfig, SeamJudgeConfig
+from .config import CeilingJudgeConfig, ElderJudgeConfig, SeamJudgeConfig
 from .run import BudgetExceeded, Budgeted, _describe, _read, _write, real_backend
 from .seam_ceiling import (CEILING_CONTROLS, _failed, _shelve, ceiling_control_texts,
                            ceiling_controls_id, ceiling_values, run_ceiling_controls)
@@ -39,7 +39,9 @@ LIMITS = ("서술값이다 — 1단계의 줄을 가르지 않는다(18-2)",
           "'세계 밖' 칸은 기준 ㉠ · ㉡까지다 — 근거가 표에서 본 것인지 글마다 읽고 바깥 지식을 근거로 "
           "든 글은 빼며, 올라도 '③이 섰다'로 적지 않는다(18-9)",
           "제 설명으로 읽힌 말은 건넨 말만 채점자에게 간다(본 답 없이 · 120자 안의 짧은 글)",
-          "양성 대조는 '칸'의 경계만 가른다 — '차례' 칸의 거짓 양성은 대조로 안 걸린다(7-8 ⓒ)")
+          "양성 대조는 '칸'의 경계만 가른다 — '차례' 칸의 거짓 양성은 대조로 안 걸린다(7-8 ⓒ)",
+          "모델끼리 견줄 때는 두 쪽 모두 그물의 차례 낱말 몫으로 견준다 — Sonnet 채점자의 '차례' 몫은 "
+          "Haiku의 답 안에서만 쓴다(18-11)")
 
 
 class ElderGraderFake(KeywordGraderFake):
@@ -73,11 +75,12 @@ def _xkey(cell, seed):
     return f"{cell}:{seed}"
 
 
-def _plan(d, got, parsed):
+def _plan(d, got, parsed, ejc=None):
     """폴더에 남은 채점 일 → (안 가린 칸마다 [(자리, 물음)], 제 설명 열쇠들(읽기 전이면 None),
     새로 가릴 제 설명 [((칸, 씨앗), 물음)]).
 
-    제 설명 열쇠는 사람 읽기(둘째 읽기까지 반영)에서 `explain`으로 읽힌 (칸, 씨앗)이다.
+    제 설명 열쇠는 사람 읽기(둘째 읽기까지 반영)에서 `explain`으로 읽힌 (칸, 씨앗)이다. `ejc` = 읽기
+    (`elder_read`)에 쓴 문턱 — 둘째 읽기를 여는 몫이 두 길에서 같아야 한다.
     """
     cells = {}
     for cell in CELLS:
@@ -86,7 +89,7 @@ def _plan(d, got, parsed):
         cells[cell] = [(k, grade_request(g["answer"], {"x": a["x"], "x2": a["x2"]},
                                          {"what": "elder", "nonce": f"{cell}-{a['seed']}"}))
                        for k, (a, g) in enumerate(zip(got[cell], parsed[cell])) if g]
-    marks, _ = _marks(d, len(_says(got, parsed)))
+    marks, _ = _marks(d, len(_says(got, parsed)), ejc or ElderJudgeConfig())
     if marks is None:
         return cells, None, []
     keys = sorted((k for k, m in marks.items() if m["kind"] == EXPLAIN),
@@ -100,13 +103,15 @@ def _plan(d, got, parsed):
     return cells, keys, new
 
 
-def grade_calls(out_dir, name, borrow=False, ceiling_borrow=False):
+def grade_calls(out_dir, name, borrow=False, ceiling_borrow=False, ejc=None):
     """이 폴더에 남은 채점 호출 수 — 부르기 전에 센다.
 
     `borrow` · `ceiling_borrow` = 마을 글 꼴 · 짧은 꼴 양성 대조를 끌어다 쓴다(그 호출은 안 센다).
+    통과한 대조가 폴더에 있으면 안 센다 — 채점자 · 대조 글이 바뀌어 다시 돌리게 되는 대조는 여기서
+    못 센다(어림이 작게 나온다 · 실행기의 상한 확인이 넘는 호출을 막는다).
     """
     d, _, _, got, parsed = _folder(out_dir, name)
-    cells, _, new = _plan(d, got, parsed)
+    cells, _, new = _plan(d, got, parsed, ejc)
     controls = sum(n for path, n, skip in (
         (d / "grade-controls.json", len(control_texts()), borrow),
         (d / "grade-ceiling-controls.json", len(CEILING_CONTROLS), ceiling_borrow))
@@ -140,7 +145,7 @@ def _explain_summary(keys, grades, got, parsed):
 
 def run_elder_grade(out_dir, name, backend, jc=CeilingJudgeConfig(), controls_from=None,
                     ceiling_controls_from=None, max_calls=None, max_usd=None, prices=(0.0, 0.0),
-                    workers=1, describe=None, retries=0, spend=None):
+                    workers=1, describe=None, retries=0, spend=None, ejc=None):
     """양성 대조 둘 → (통과하면) 칸마다 본 답 · 제 설명으로 읽힌 말의 채점 → 요약.
 
     끝난 채점은 다시 안 부른다. 묶음 길이 켜졌으면 남은 본 자료를 묶음 하나로 보내고, 아니면 칸마다
@@ -151,7 +156,7 @@ def run_elder_grade(out_dir, name, backend, jc=CeilingJudgeConfig(), controls_fr
     others = [p.name for p in sorted(d.glob("grade-elder-*.json")) if _read(p)["grader"] != desc]
     if others:
         raise ValueError(f"'{name}'은 다른 채점자 · 기준으로 이미 가린 폴더다: {others}")
-    cells, keys, new = _plan(d, got, parsed)                    # 읽기 파일이 틀렸으면 부르기 전에 멈춘다
+    cells, keys, new = _plan(d, got, parsed, ejc)               # 읽기 파일이 틀렸으면 부르기 전에 멈춘다
     borrowed = {}
     if controls_from:
         borrowed["grade-controls"] = _borrow(controls_from, desc)

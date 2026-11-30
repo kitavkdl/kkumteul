@@ -469,11 +469,14 @@ def test_talk_nets_catch_polite_endings_and_address_words():
     assert talk_nets("당신도 보셨겠지만 닷새마다 돕니다.") == ["polite", "second"]
     # 7-7의 답에서 헛걸렸던 꼴 — "그대로" · "함께" · 낱말 속의 "요"
     assert talk_nets("빛이 그대로 이어지고 두 밭이 함께 돈다. 더 볼 필요가 있다.") == []
+    assert talk_nets("주요 까닭은 물길이다. 그것이 중요, 더 볼 필요.") == []
+    assert talk_nets("빛이 고와요, 오늘도 그렇다.") == ["polite"]
 
 
 def test_talk_note_stands_only_when_the_elder_cells_talk_more():
-    def cells(el, en, wl, wn):
-        return {c: {"n": 10, "talk_main": v} for c, v in zip(CELLS, (el, en, wl, wn))}
+    def cells(el, en, wl, wn, second=(0.0, 0.0, 0.0, 0.0)):
+        return {c: {"n": 10, "talk_main": v, "talk_polite": v, "talk_second": s}
+                for c, v, s in zip(CELLS, (el, en, wl, wn), second)}
 
     got = talk_reading(cells(0.9, 0.5, 0.5, 0.3))                 # 0.7 − 0.4 = 0.3도 문턱에 닿는다
     assert got["elder"] == pytest.approx(0.7) and got["newcomer"] == pytest.approx(0.4)
@@ -482,6 +485,11 @@ def test_talk_note_stands_only_when_the_elder_cells_talk_more():
     back = talk_reading(cells(0.1, 0.1, 0.9, 0.7))                # 새 사람 쪽이 크면 주의 줄이 아니다
     assert back["gap"] == pytest.approx(-0.7) and back["note"] is None
     assert talk_reading(cells(1.0, 1.0, 0.0, 0.0), replace(JC, talk_gap=1.01))["note"] is None
+    # 합친 몫의 차는 작아도 부름 꼴(`second`)만의 차가 문턱에 닿으면 주의 줄이다(높임 맺음만의 차는 아니다)
+    only = talk_reading(cells(0.9, 0.9, 0.8, 0.8, second=(0.5, 0.3, 0.1, 0.1)))
+    assert only["gap"] == pytest.approx(0.1) and only["second"]["gap"] == pytest.approx(0.3)
+    assert only["polite"]["gap"] == pytest.approx(0.1) and only["note"] == TALK_NOTE
+    assert talk_reading(cells(0.9, 0.9, 0.8, 0.8, second=(0.5, 0.2, 0.1, 0.1)))["note"] is None
 
 
 class _Polite(ElderFake):
@@ -570,6 +578,9 @@ def test_second_reading_shows_only_the_unclear_says_with_a_masked_answer(tmp_pat
     assert before["second_read"]["needed"] and not before["second_read"]["done"]
     assert before["second_read"]["share"] == pytest.approx(4 / 17)
     assert SECOND_WAIT in before["reading"]["notes"]
+    # 둘째 읽기 전의 줄은 판정 자리에 없다 — 따로 둔 칸에만 있다
+    assert before["reading"]["line"] is None and before["reading"]["label"] == SECOND_WAIT
+    assert before["reading"]["provisional_line"] in ("1", "2", "3", "4", "5")
     assert before["cells"]["EL"]["Q"] == pytest.approx(0.4)
     out = elder_says2(tmp_path, "e")
     sheet = json.loads((d / "says2-blind.json").read_text())
@@ -587,6 +598,7 @@ def test_second_reading_shows_only_the_unclear_says_with_a_masked_answer(tmp_pat
     assert got["second_read"] == {"share": pytest.approx(4 / 17), "needed": True, "done": True,
                                   "n_shown": 4, "n_decided": 3}
     assert SECOND_WAIT not in got["reading"]["notes"]
+    assert got["reading"]["line"] is not None and got["reading"]["provisional_line"] is None
     el, wn = got["cells"]["EL"], got["cells"]["WN"]
     assert el["Q"] == pytest.approx(0.8) and el["other"] == pytest.approx(0.2)
     assert el["why_unclear"] == 0.0 and el["law"] == pytest.approx(0.75)
