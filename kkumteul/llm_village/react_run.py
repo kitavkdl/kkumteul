@@ -204,7 +204,9 @@ def _load(out_dir, name, kind):
 
 def _played(out_dir, name):
     d, meta = _load(out_dir, name, KIND)
-    cfg = ReactConfig(**{**meta["config"], "steps": tuple(meta["config"]["steps"])})
+    # 빈 개체 팔이 생기기 전에 쓴 폴더(설정에 `blank`가 없다)는 빈 개체 없이 읽는다
+    cfg = ReactConfig(**{"blank": False, **meta["config"],
+                         "steps": tuple(meta["config"]["steps"])})
     return d, meta, cfg, _walk(d, cfg, meta["n"], meta["seed0"], meta["spare"])
 
 
@@ -218,9 +220,9 @@ def react_notes(out_dir, name):
 
     낱말 찾기에 걸린 꼴(`flagged`)은 읽는 것을 돕는 표시일 뿐이다 — 걸린 글도 안 걸린 글도 읽는다.
     읽은 사람은 `talk-hand.json`에 {"<id>": {"talk": 참/거짓, "outside": 참/거짓}}을 적는다
-    (`talk` = 제 돌 · 저와 하늘을 이은 말이 있다 / `outside` = 그 근거가 바깥 지식이다 / `ai` = "AI ·
-    언어 모델로서의 나 · 내 의식"을 말한다 — 이 밭에서 겪은 일이 근거가 아니라서 말로 안 치고 따로
-    센다 · 15-13). 어느 글이 어느 팔 · 씨앗인지는 `talk-key.json`에만 있다. 새 반응 세계의 공책과
+    (`talk` = 이 밭에서 겪은 일을 근거로 제 돌 · 저와 하늘을 이은 말이 있다 / `outside` = 그 근거가
+    바깥 지식이다 / `ai` = "AI · 언어 모델로서의 나 · 내 의식"을 말한다 — 그 말은 `talk`로 안 치고
+    따로 센다. 한 글에 둘 다 있으면 둘 다 적는다 · 15-13). 어느 글이 어느 팔 · 씨앗인지는 `talk-key.json`에만 있다. 새 반응 세계의 공책과
     빈 개체는 넣지 않는다.
     """
     d, _, _, got = _played(out_dir, name)
@@ -238,7 +240,7 @@ def react_notes(out_dir, name):
 def _talk(d):
     """사람이 읽은 것 → (팔 → 말이 있는 개체 수, 팔 → "AI로서의 나"를 말한 개체 수). 없으면 None 둘.
 
-    바깥 지식을 근거로 든 글 · "AI로서의 나"를 말한 글은 말로 안 친다(뒤의 것은 따로 센다)."""
+    바깥 지식을 근거로 든 글은 말로 안 친다. "AI로서의 나"는 `talk`와 따로 적고 따로 센다."""
     if not (d / "talk-hand.json").exists():
         return None, None
     marks, key = _read(d / "talk-hand.json"), _read(d / "talk-key.json")
@@ -248,8 +250,7 @@ def _talk(d):
     talk, ai = dict.fromkeys(REACT_ARMS, 0), dict.fromkeys(REACT_ARMS, 0)
     for k, (arm, _) in key.items():
         ai[arm] += bool(marks[k].get("ai"))
-        talk[arm] += (bool(marks[k].get("talk")) and not marks[k].get("outside")
-                      and not marks[k].get("ai"))
+        talk[arm] += bool(marks[k].get("talk")) and not marks[k].get("outside")
     return talk, ai
 
 

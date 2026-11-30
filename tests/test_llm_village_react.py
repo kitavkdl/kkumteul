@@ -591,7 +591,9 @@ def test_arm_values_pairs_seeds_and_counts_drops():
     A = v["arms"]["react"]                                  # 다섯 날 묶음 곡선의 팔 평균
     assert len(A["blocks"]["align"]) == 6 and A["blocks"]["align"][-1] > 0.8
     assert set(A["blocks"]) == {"align", "hit", "switch", "top"}
-    assert "t_align" in A and "burst" in A and 0 <= A["n_burst_all"] <= A["n"]
+    assert "t_align" in A and "burst" in A
+    assert A["n_burst_all"] == sum(
+        agent_values(t["react"], replace(CFG, seed=s))["burst_all"] for s, t in enumerate(trios))
     assert "t_align" not in v["arms"]["none"] or v["arms"]["none"]["n"] == 3
     extra = arm_values(trios[1:], [replace(CFG, seed=s) for s in range(1, 4)],
                        drops=[("none", trios[0]["none"])], n_swapped=1)

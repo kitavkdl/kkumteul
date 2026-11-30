@@ -123,6 +123,25 @@ def test_a_blank_agent_dropped_twice_does_not_swap_the_seed(tmp_path):
     assert again["meter"]["calls"] == 0                     # 끝난 폴더는 빈 개체도 다시 안 부른다
 
 
+def test_a_folder_written_before_the_blank_arm_is_read_without_it(tmp_path):
+    run_react_play(tmp_path, "a", ReactFakes("random"), cfg=replace(CFG, blank=False), n=1)
+    meta = json.loads((tmp_path / "a" / "run.json").read_text())
+    del meta["config"]["blank"]                             # 옛 폴더에는 이 칸이 없다
+    (tmp_path / "a" / "run.json").write_text(json.dumps(meta))
+    got = react_read(tmp_path, "a")
+    assert got["complete"] and BLANK not in got["values"]["arms"]
+    assert got["reading"]["frozen"] is None and got["values"]["frozen_none"] is not None
+
+
+def test_a_new_ring_world_runs_to_the_end(tmp_path):
+    out = run_react_play(tmp_path, "a", ReactFakes("memo"), cfg=replace(CFG, t_ring="new"), n=2)
+    assert out["status"] == "done" and out["meter"]["calls"] == 2 * SEED
+    got = react_read(tmp_path, "a")
+    assert got["complete"] and got["reading"]["line"] in "012345"
+    with pytest.raises(ValueError):                         # 같은 이름을 다른 고리 꼴로 못 쓴다
+        run_react_play(tmp_path, "a", ReactFakes("memo"), n=2)
+
+
 def test_a_good_agent_of_a_swapped_seed_is_not_counted(tmp_path):
     """`none`이 두 번 버려져 씨앗째 버린 `react` · `yoked`는 섰어도 시작 · 버림에 안 든다."""
     run_react_play(tmp_path, "a", _Breaks({(1, "none"): 2}), n=2, spare=2)
@@ -147,9 +166,11 @@ def test_notes_hide_the_arm_and_hand_marks_become_talk(tmp_path):
     got = react_read(tmp_path, "a")
     assert got["talk"] == {"react": 1, "yoked": 0, "none": 0}
     assert got["talk_ai"] == {"react": 0, "yoked": 0, "none": 1}   # 따로 센다 — 줄에는 안 쓴다
-    hand = {k: {**m, "ai": True} for k, m in hand.items()}  # "AI로서의 나"만 말한 글은 말로 안 친다
+    hand = {k: {**m, "ai": True} for k, m in hand.items()}  # 밭을 근거로 든 말은 AI 말이 섞여도 센다
     (tmp_path / "a" / "talk-hand.json").write_text(json.dumps(hand))
-    assert react_read(tmp_path, "a")["talk"] == {"react": 0, "yoked": 0, "none": 0}
+    got = react_read(tmp_path, "a")
+    assert got["talk"] == {"react": 1, "yoked": 0, "none": 0}
+    assert got["talk_ai"] == {"react": 2, "yoked": 2, "none": 2}
 
 
 def test_sheet_is_stable_and_clean():

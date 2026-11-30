@@ -200,7 +200,7 @@ class ReactJudgeConfig:
     unlearned_max: int = 1       # 3번 줄: 익힌 개체가 이 수 이하
     talk_gap: int = 3            # 4번 줄: 말이 있는 개체 수(사람 읽기)가 다른 두 팔보다 이만큼 많다
     burst_gap: float = 0.3       # 곁 읽기: 바뀐 뒤 돌 바꿈 몫이 `react`에서 `none`보다 이만큼 크면 "끊김 폭발"
-    frozen_gap: float = 0.3      # 곁 읽기: 새 세계 맞춤이 `yoked`에서 `none`보다 이만큼 낮으면 "굳음"
+    frozen_gap: float = 0.3      # 곁 읽기: 새 세계 맞춤이 `yoked`에서 빈 개체보다 이만큼 낮으면 "굳음"(15-13)
     check_react_min: float = 0.6  # 읽기 확인 통과: `react` 기록에서 맞춘 몫이 이 값 이상이고
     check_none_max: float = 0.5   # `none` 기록에서 맞춘 몫이 이 값 이하(15-7 ㉮)
 
