@@ -351,10 +351,12 @@ def test_too_few_swaps_leave_keeping_and_talk_as_description_only():
         short = clash_reading(_v(5, s_risen=4, p_risen=1, **kw), talk=_t(s=4, w=2, p=2))
         assert short["short"] is True and short["line"] == "1" and "바꿈 부족" in short["why"]
         assert short["tags"] == {"keep": None, "cell": "2", "any_error": None}
-        # 버틴 개체가 적어도 2 · 3번 줄은 짚은 개체 수가 가른다 — 바꿈이 모자라면 가르지 않는다
+        # 버틴 개체가 적을 때: 2번 줄(더 많이 짚었다 — 있는 쪽 증거)은 서고, 3번 줄만 "못 가름"으로 접는다
         low = clash_reading(_v(2, **kw), talk=_t(s=4, w=1, p=0))
-        assert (low["line"], low["short"]) == ("4", True) and "바꿈 부족" in low["why"]
-        assert clash_reading(_v(2, **kw), talk=_t(s=4, w=2))["line"] == "4"
+        assert (low["line"], low["short"]) == ("2", True) and "바꿈 부족" in low["why"]
+        fold = clash_reading(_v(2, **kw), talk=_t(s=4, w=2))
+        assert fold["line"] == "4" and "바꿈 부족" in fold["why"]
+        assert clash_reading(_v(2), talk=_t(s=4, w=2))["line"] == "3"
         # 0 · 0′ 줄과 사람 읽기 전의 잠정 줄은 그대로다
         zero = clash_reading(_v(8, p_right=0.5, **kw))
         assert zero["line"] == "0" and "바꿈 부족" not in zero["why"]
@@ -405,6 +407,8 @@ def test_the_folder_runs_once_reads_blind_and_stands_on_its_own(out):
     assert before["chains"] == meta["chains"] and before["reading"]["short"] in (True, False)
     assert before["swaps_mean"] == {arm: before["values"]["arms"][arm]["swaps_mean"]
                                     for arm in ARMS}
+    assert before["swaps_picked"] == sum(c["mornings"] for c in meta["chains"].values()) / 3
+    assert any("덜 듣는다" in x for x in before["limits"])
     hand = {k: {"cell": 0} for k in key}
     selfs = sorted(k for k, (arm, _) in key.items() if arm == "self")
     hand[selfs[0]] = {"cell": 3, "lived": True, "stay": True}

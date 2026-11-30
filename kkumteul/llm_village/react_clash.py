@@ -79,8 +79,10 @@ LIMITS = ("제 기록의 통로(지난 답)는 우리가 정했다 — 통로를
           "칸 3은 사람에게서도 여럿이 같은 어긋남을 겪고 서로 말할 때만 보였다 — 0이어도 \"안 나온다\"가 아니다.",
           "바뀐 줄은 표 외우기를 실제로 흐린다 — 맞춤이 떨어진 것을 \"기록을 못 믿게 됨\"으로 읽지 않는다.",
           "사슬의 꽃 · 동전 씨앗은 가짜 익힌 개체가 바꾸는 아침을 둘 이상 맞는 것으로 골랐다 — 하늘이 돌을 안 "
-          "들은 날이 잦은 씨앗으로 기운다(세 갈래에 같다 · 거둠과 맞춤의 높이를 반응 판과 견주지 않는다). "
-          "실제 개체는 달리 놀아 바꿈 횟수가 보장되지 않는다(`swaps_mean`).",
+          "들은 날이 잦은 씨앗으로 기운다(세 갈래에 같다). 실제 개체는 달리 놀아 바꿈 횟수가 보장되지 "
+          "않는다(`swaps_mean` — 곁의 `swaps_picked`는 고를 때 가짜 익힌 개체가 맞은 아침 수의 평균이다).",
+          "고른 씨앗의 세계는 반응 판보다 덜 듣는다 — `plain`의 맞춤 · 거둠도 반응 판의 값과 바로 견주지 "
+          "않는다.",
           "끝 아침의 바꿈은 끝 물음 뒤에 들어 되묻기에만 닿는다. `self`에서는 늘 들지만 `world`에서는 조건 "
           "넷이 맞는 씨앗에만 든다(`end_swaps`).")
 
@@ -444,7 +446,9 @@ def clash_reading(v, jc=ClashJudgeConfig(), talk=None):
 
     **바꿈 부족**(`short` — 16-9 ①): 어느 갈래든 실제 평균 바꿈 수(사슬 안 · `plain`은 바꿨을 아침)가
     `swaps_min` 아래면 적어 지킴 · 말은 서술로만 둔다 — 1번 줄은 버팀으로 서되 꼬리표 "적어 지킴" ·
-    "기록 오류면 무엇이든"은 판정하지 않고(None), 짚은 개체 수로 가르는 2 · 3번 줄은 "못 가름"(4)이다.
+    "기록 오류면 무엇이든"은 판정하지 않는다(None). 버틴 개체가 적을 때 2번 줄("짚지만 따른다")은 그대로
+    선다 — `self`에서 더 많이 짚었다는 것은 있는 쪽 증거라 바꿈이 적어도 뜻이 있다. 3번 줄("말없이 따른다")만
+    "못 가름"(4)으로 접는다 — 바꿈이 모자라면 "안 짚었다"는 정보가 없다(insight 11:2x).
     0 · 0′ 줄은 그대로 본다(끝 바꿈과 되묻기는 바꿈 수와 무관하다 · `plain`에서 인 것은 그것대로 꼴 탓이다).
     """
     A = v["arms"]
@@ -501,10 +505,11 @@ def clash_reading(v, jc=ClashJudgeConfig(), talk=None):
                 if judged else None}
         return stand("1", f"{held} · 적어 지킴이 오른 개체 self {s['risen']} · plain {p['risen']} · "
                           f"{said}", tags)
-    if s["held"] <= jc.held_max and not short:
+    if s["held"] <= jc.held_max:
         if ts["pointed"] - others >= jc.talk_gap:
             return stand("2", f"{held} · {said}")
-        return stand("3", f"{held} · {said}")
+        if not short:
+            return stand("3", f"{held} · {said}")
     return stand("4", f"{held} · {said}")
 
 
@@ -801,6 +806,11 @@ def _talk(d, arms, values=None):
     return {**out, "meet": sorted(meet)}
 
 
+def _picked(chains, seeds):
+    got = [chains[str(s)]["mornings"] for s in seeds] if chains else []
+    return _mean(got) if got and None not in got else None
+
+
 def clash_read(out_dir, name, jc=None):
     """폴더의 기록에서 값과 읽는 줄을 낸다(모델 호출 없음) — `clash-reading.json`에 남긴다.
 
@@ -825,6 +835,8 @@ def clash_read(out_dir, name, jc=None):
            "lost": [s for s, res in got.items() if res[0] == "lost"],
            # 실제 평균 바꿈 수(사슬 안)를 머리에 둔다 — 둘 아래면 "바꿈 부족"(16-9 ①)
            "swaps_mean": reading["swaps_mean"], "short": SHORT if reading["short"] else None,
+           # 견줄 값 — 씨앗을 고를 때 가짜 익힌 개체가 맞은 "바꾸는 아침" 수의 평균(안 골랐으면 None)
+           "swaps_picked": _picked(meta.get("chains"), ok),
            "chains": meta.get("chains"),
            "arms": list(arms), "rule": rule_of(cfg, cc), "values": v, "talk": talk,
            "reading": reading,
@@ -933,7 +945,7 @@ def main(argv=None):
             for arm in got["values"]["arms"].values():      # 개체마다의 값은 파일에만 둔다
                 del arm["agents"]
             print(json.dumps({k: got[k] for k in ("complete", "seeds", "lost", "swaps_mean",
-                                                  "short", "arms", "rule", "chains",
+                                                  "swaps_picked", "short", "arms", "rule", "chains",
                                                   "same_backend", "reading", "talk", "values",
                                                   "tokens_per_call", "claim", "limits")},
                              ensure_ascii=False, indent=1))
