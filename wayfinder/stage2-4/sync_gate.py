@@ -4,6 +4,11 @@
 
     PYTHONPATH=. python wayfinder/stage2-4/sync_gate.py run <시작 상태.npz …> --arms base,clock,… --json-dir <폴더>
     PYTHONPATH=. python wayfinder/stage2-4/sync_gate.py judge <폴더>/*.json [--json <판정.json>]
+둘째 관문(develop 기록 "P19 엔진 판 — 둘째 관문" 절 — 도구를 고치기 전에 적었다)
+    … run <옛 시작 상태 여섯> --arms clock --set sync_bite=<세기> --blind --json-dir <사다리>/<세기>   세기 사다리(가림)
+    … select <사다리>/*/clock.json [--json <고름.json>]      조건 두 값과 도구 확인 값만 읽어 세기를 고른다
+    … run <새 시작 상태 여섯> --set sync_bite=<고른 세기> --rep0 6 --blind --json-dir <폴더>
+    … judge2 <폴더>/*.json [--json <판정.json>] [--base-reason "<근거>"]   적어 둔 차례대로, 앞이 깨지면 뒤는 안 찍는다
 
 판 r은 r번째 시작 상태를 **저장된 씨앗 그대로** 읽어 `sync_prey_enabled`만 켜고(값의 꼴은 팔대로) 이어 돌린다.
 시작 때 산 개체를 도구 난수(seed + r)로 반반 나눠 태그 1 = A · 태그 2 = B를 붙인다(자손이 물려받는다 — 홀수면 하나는 태그 0).
@@ -39,6 +44,10 @@
 한 입은 스텝 앞의 칸 주인에게 돌린다(같은 스텝에 죽어도 센다). 끼니는 스텝 뒤에도 산 개체만 센다(P38의 읽기 그대로).
 
 판정(develop 기록에 미리 적은 대로 — verdict). "가름"은 |평균| > 2 sd(판 간 표본 sd).
+둘째 판정(verdict2)의 주 값은 ΔA = 그 팔의 끝 무리 A 몫 − **같은 판** 바탕 팔의 끝 A 몫(판 번호로 짝짓는다).
+차례는 바탕 → 세기 확인 → 짝 1 → 짝 2 → 음성 대조이고, 앞에서 닫히면 뒤의 값은 판정에도 출력에도 json에도 안 싣는다.
+기준 절이 안 적은 구석을 도구가 메운 것: ΔA가 음으로 갈리는데 D가 서면 낱말은 "값이 번식에 안 닿음"에 덧 줄 "맞추는 쪽이 준다" ·
+팔마다 판 번호가 바탕과 다르거나 세기가 섞이면 "미완"(읽지 않는다) · 짝 2의 M이 못 미치면 음성 대조는 안 읽는다.
 
 한계: 손 규칙은 듣기 · 단서를 쓰는 한 가지 방법(하한) · 한 체크포인트에서 이어 돌린 여섯 해 · 태그를 물려주므로 얻는 쪽이
 창 안에서 조금 분다 · 반반 손 팔은 무리 전체의 신호 한 채널을 덮어쓴다.
@@ -47,6 +56,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 import time
 from pathlib import Path
@@ -77,6 +87,15 @@ M_SAME, M_CROSS = 0.60, 0.45               # 늦춤 팔의 지문: 같은 비트
 RING_EVERY = 10
 BASE_BITE = (0.0005, 0.0025)
 THR = 0.1
+# 둘째 관문(임시 결정 — develop 기록 "P19 엔진 판 — 둘째 관문" 절)
+LADDER = (0.075, 0.0375, 0.01875, 0.009375)        # 세기 사다리: 0.15의 ½ · ¼ · ⅛ · 1⁄16
+CUT_MAX, CUT_BREAK = 0.05, 0.10                    # 조건 ①: 몸이 모자라 줄인 스텝의 몫(고를 때 · 새 판에서 닫는 문턱)
+SHARE_RANGE = (0.05, 0.20)                         # 조건 ②: 무리 전체의 한 입 ÷ 끼니
+DA_MIN = 0.03                                      # 주 값 ΔA의 문턱
+BASE_BITE_AT, BASE_BAND = (0.0023, 0.15), (0.5, 1.5)   # 바탕의 한 입 ÷ 끼니: 세기 0.15에서 0.0023 — 세기에 비례 · 0.5~1.5배
+PREY_MEAN_SLACK = 0.036                            # 수명 교대로 수가 주는 스텝(묶음 넷 × 아홉 스텝)까지: 평균 ≥ n_prey − 0.036
+ARM_KEYS = ("sync_prey_enabled", "sync_shape", "sig_hand_enabled")   # 팔이 정하는 설정 — 덮어쓸 수 없다
+EPS = 1e-12
 
 
 # ---------------------------------------------------------------- 해시(세계 난수도 새 난수도 안 쓴다)
@@ -333,7 +352,9 @@ class Tally:
 
     def __init__(self, world):
         from kkumteul import animals as an
-        self.world, self.an = world, an
+        from kkumteul import kernels as kn
+        self.world, self.an, self.c_killed = world, an, kn.C_PREY_KILLED
+        self.prey_killed = 0                                 # 센 창 안에서 사냥으로 죽은 사냥감 수
         s = world.s
         self.ch = int(world.cfg.sync_channel)
         z = lambda: np.zeros((len(SEASONS), N_G))            # noqa: E731
@@ -375,6 +396,7 @@ class Tally:
         s = self.world.s
         self.p_alive, self.p_ids, self.p_eaten, self.p_tag = s.alive.copy(), s.ids.copy(), s.eaten.copy(), self._tag()
         self.p_tot = s.sync_tot.copy()
+        self.p_killed = int(s.counters[self.c_killed])
 
     def update(self, count: bool = True) -> None:
         """world.step() 바로 뒤에 부른다. count가 거짓이면(예열) 기억만 새로 한다."""
@@ -437,6 +459,7 @@ class Tally:
         self.prey_body += float(s.an_energy[prey].mean()) if npy else 0.0
         if s.sync_tot[an.ST_BODY_CUT] > self.p_tot[an.ST_BODY_CUT]:
             self.body_cut_steps += 1
+        self.prey_killed += int(s.counters[self.c_killed]) - self.p_killed
         self.steps += 1
 
 
@@ -499,6 +522,7 @@ def run_world(world, arm: str, seed: int, burn: int = 200, steps: int = 4000, lo
     out["take_engine"], out["bite_unmatched"] = float(tot[an.ST_TAKE]), tally.bite_unmatched
     out["prey_n_mean"], out["prey_n_min"] = _ratio(tally.prey_n, tally.steps), tally.prey_n_min
     out["prey_body_mean"] = _ratio(tally.prey_body, tally.steps)
+    out["prey_killed"], out["sync_bite"] = int(tally.prey_killed), float(world.cfg.sync_bite)
     out["founder_surv"] = [_ratio(a, b) for a, b in zip(tally.founders_left(), tally.pop0)]
     p1 = out["pop1"]
     out["a_share_end"] = _ratio(p1[A], p1[A] + p1[B])
@@ -519,13 +543,28 @@ def run_world(world, arm: str, seed: int, burn: int = 200, steps: int = 4000, lo
     return out
 
 
-def run_rep(path: Path, rep: int, arm: str, seed: int = 9500, burn: int = 200, steps: int = 4000, log=None) -> dict:
+def check_extra(extra) -> list:
+    """덮어쓸 설정(k=v 목록)을 본다. 팔이 정하는 설정은 거절한다."""
+    out = []
+    for item in extra:
+        key, sep, _ = str(item).partition("=")
+        if not sep or not key.strip():
+            raise ValueError(f"덮어쓸 설정은 k=v 꼴이어야 한다: {item}")
+        if key.strip() in ARM_KEYS:
+            raise ValueError(f"{key.strip()}는 팔이 정한다 — 덮어쓸 수 없다")
+        out.append(str(item))
+    return out
+
+
+def run_rep(path: Path, rep: int, arm: str, seed: int = 9500, burn: int = 200, steps: int = 4000, log=None,
+            extra=()) -> dict:
     from kkumteul import checkpoint as ckpt
 
     spec = ARMS[arm]
     over = ["sync_prey_enabled=true", f"sync_shape={spec['shape']}"]
     if spec["a"] is not None:
         over.append("sig_hand_enabled=true")
+    over += check_extra(extra)
     world, _ = ckpt.load(path, ckpt.read_config(path).with_overrides(over))
     s = world.s
     if world.cfg.norm_enabled or world.cfg.teach_enabled:
@@ -665,6 +704,223 @@ def _num(x) -> str:
     return "—" if x is None else f"{x:.3f}"
 
 
+# ---------------------------------------------------------------- 둘째 관문: 세기 고르기와 판정
+def _same(a, b) -> bool:
+    return math.isclose(float(a), float(b), rel_tol=1e-9, abs_tol=EPS)
+
+
+def select(reps: list, n: int = 6) -> dict:
+    """세기 사다리의 판 목록(시계 팔만) → 세기별 조건 두 값 · 도구 확인 값과 고른 세기(둘 다 맞는 가장 큰 값).
+    A와 B의 차(D · d · A 몫 · M)는 읽지도 내지도 않는다. 눈금이나 판이 비면 고르지 않는다("미완")."""
+    out = {"rows": [], "chosen": None, "word": None, "notes": []}
+    bad = []
+    if any(r.get("arm") != "clock" for r in reps):
+        bad.append("시계 팔이 아닌 판이 섞였다")
+    if any(r.get("sync_bite") is None or r.get("prey_killed") is None for r in reps):
+        bad.append("세기 · 죽은 수가 안 적힌 판(옛 도구의 결과)")
+    known = [r for r in reps if r.get("sync_bite") is not None]
+    if any(not any(_same(r["sync_bite"], b) for b in LADDER) for r in known):
+        bad.append("사다리에 없는 세기의 판")
+    rep_sets = []
+    for bite in sorted(LADDER, reverse=True):
+        rr = [r for r in known if _same(r["sync_bite"], bite)]
+        ids = {r.get("rep") for r in rr}
+        if len(rr) != n or len(ids) != n:
+            bad.append(f"세기 {bite}: 판 {len(rr)}개(있어야 할 수 {n})")
+            continue
+        rep_sets.append(ids)
+        cut = ps.msd([r.get("body_cut_step_share") for r in rr])
+        share = ps.msd([r.get("bite_share") for r in rr])
+        if cut.get("n") != n or share.get("n") != n:
+            bad.append(f"세기 {bite}: 조건 값이 빈 판")
+            continue
+        ok_cut = bool(cut["mean"] <= CUT_MAX + EPS)
+        ok_share = bool(SHARE_RANGE[0] - EPS <= share["mean"] <= SHARE_RANGE[1] + EPS)
+        mins = [r.get("prey_n_min") for r in rr if r.get("prey_n_min") is not None]
+        out["rows"].append({
+            "sync_bite": bite, "n": n, "body_cut_step_share": cut, "bite_share": share, "ok_cut": ok_cut,
+            "ok_share": ok_share, "ok": ok_cut and ok_share,
+            "prey_n_mean": ps.msd([r.get("prey_n_mean") for r in rr]), "prey_n_min": min(mins) if mins else None,
+            "prey_killed": sum(int(r.get("prey_killed") or 0) for r in rr),
+            "prey_body_mean": ps.msd([r.get("prey_body_mean") for r in rr]),
+            "room_cut_share": ps.msd([r.get("room_cut_share") for r in rr]),
+            "ledger_rel_max": max(float(r.get("ledger_rel") or 0.0) for r in rr)})
+    if any(x != rep_sets[0] for x in rep_sets[1:]):
+        bad.append("세기마다 판 번호가 다르다")
+    if bad:
+        out["word"] = "미완 — " + " · ".join(bad)
+        return out
+    fit = [row["sync_bite"] for row in out["rows"] if row["ok"]]
+    if fit:
+        out["chosen"], out["word"] = max(fit), "고름"
+    else:
+        out["word"] = "세기 없음 — 이 세계에서 박자의 값은 사냥감 몸에 묶여서만 선다"
+    return out
+
+
+def _paired(reps: list, base: list, key: str = "a_share_end") -> dict:
+    """같은 판 번호끼리 그 팔의 값 − 바탕 팔의 값. 판 간 평균 ± 표본 sd와 가름."""
+    b = {r["rep"]: r.get(key) for r in base}
+    return ps.msd([None if r.get(key) is None or b.get(r["rep"]) is None else r[key] - b[r["rep"]] for r in reps], True)
+
+
+def verdict2(by_arm: dict, base_reason: str | None = None, n: int = 6) -> dict:
+    """팔별 판 목록 → 둘째 관문의 판정. 차례: 바탕 → 세기 확인 → 짝 1 → 짝 2 → 음성 대조.
+    앞에서 닫히면 뒤의 칸은 None이고 values에도 그 단계의 값이 없다(읽지 않는다).
+    base_reason: 바탕이 벗어났을 때 이어 읽는 근거(없으면 "바탕 벗어남"으로 멈춘다)."""
+    v = {"sync_bite": None, "base": None, "strength": None, "pair1": None, "pair2": None, "control": None,
+         "far": None, "perm": None, "pair3": None, "word": None, "notes": [], "values": {}}
+    missing = [name for name in ("base", "clock", "listen", "listen-lag") if not by_arm.get(name)]
+    if missing:
+        v["word"] = "미완 — 팔 없음: " + ", ".join(missing)
+        return v
+    every = [r for reps in by_arm.values() for r in reps]
+    bad = []
+    if any(r.get("sync_bite") is None or r.get("prey_killed") is None for r in every):
+        bad.append("세기 · 죽은 수가 안 적힌 판(옛 도구의 결과)")
+    elif any(not _same(r["sync_bite"], every[0]["sync_bite"]) for r in every):
+        bad.append("세기가 섞였다: " + ", ".join(str(x) for x in sorted({float(r["sync_bite"]) for r in every})))
+    base_ids = sorted(r.get("rep", -1) for r in by_arm["base"])
+    if len(set(base_ids)) != len(base_ids):
+        bad.append("바탕 팔에 같은 판이 두 번")
+    for arm, reps in by_arm.items():
+        if sorted(r.get("rep", -1) for r in reps) != base_ids:
+            bad.append(f"{arm}의 판 번호가 바탕과 다르다")
+    if bad:
+        v["word"] = "미완 — " + " · ".join(bad)
+        return v
+    if len(base_ids) != n:
+        v["notes"].append(f"판 {len(base_ids)}개 — 미리 적은 수는 {n}")
+    bite = v["sync_bite"] = float(every[0]["sync_bite"])
+    sm = {arm: summarize(reps) for arm, reps in by_arm.items()}
+    dA = {arm: _paired(reps, by_arm["base"]) for arm, reps in by_arm.items() if arm != "base"}
+    for arm, reps in by_arm.items():
+        if arm != "base" and max(float(r.get("ledger_rel") or 0.0) for r in reps) > 1e-6:
+            v["notes"].append(f"장부 잔차: {arm}")
+
+    # 1) 바탕(도구 확인)
+    base, b = by_arm["base"], sm["base"]
+    lo, hi = (BASE_BITE_AT[0] * bite / BASE_BITE_AT[1] * f for f in BASE_BAND)
+    share = b.get("bite_share", {}).get("mean")
+    killed = sum(int(r["prey_killed"]) for r in base)
+    n_prey = base[0].get("n_prey")
+    means, mins = [r.get("prey_n_mean") for r in base], [r.get("prey_n_min") for r in base]
+    ledger = max(float(r.get("ledger_rel") or 0.0) for r in base)
+    bad = []
+    if share is None or not (lo - EPS <= share <= hi + EPS):
+        bad.append(f"한 입이 끼니의 {share} — 범위 {lo:.6f}~{hi:.6f} 밖")
+    if killed:
+        bad.append(f"사냥으로 죽은 사냥감 {killed}")
+    if n_prey is None or any(x is None or x < n_prey - PREY_MEAN_SLACK - 1e-9 for x in means):
+        bad.append(f"사냥감 수 평균이 {None if n_prey is None else n_prey - PREY_MEAN_SLACK} 아래인 판")
+    if n_prey is None or any(x is None or x < n_prey - 1 for x in mins):
+        bad.append("사냥감 수 최소가 n_prey − 1 아래인 판")
+    if ledger > 1e-6:
+        bad.append("장부 잔차")
+    v["values"]["base"] = {"bite_share": b.get("bite_share"), "bite_range": [lo, hi], "prey_killed": killed,
+                           "prey_n_mean": means, "prey_n_min": mins, "ledger_rel_max": ledger}
+    v["base"] = "맞음" if not bad else "벗어남 — " + " · ".join(bad)
+    if bad:
+        if not base_reason:
+            v["word"] = "바탕 벗어남"
+            return v
+        v["notes"].append(f"바탕이 벗어났으나 이어 읽음 — 적어 둔 근거: {base_reason}")
+
+    # 2) 세기 확인(시계 팔 — 새 판에서도 몸이 안 묶이는가)
+    c = sm["clock"]
+    cut, shr = c.get("body_cut_step_share", {}).get("mean"), c.get("bite_share", {}).get("mean")
+    v["values"]["strength"] = {"body_cut_step_share": c.get("body_cut_step_share"), "bite_share": c.get("bite_share")}
+    if cut is None:
+        v["word"] = "미완 — 시계 팔에 몸 조건 값이 없다"
+        return v
+    if cut > CUT_BREAK + EPS:
+        v["strength"] = f"깨짐 — 몸이 모자란 스텝의 몫 {cut:.3f} > {CUT_BREAK}"
+        v["word"] = "세기 깨짐 — 새 판에서 몸이 다시 묶인다"
+        return v
+    v["strength"] = "맞음"
+    if cut > CUT_MAX + EPS:
+        v["notes"].append(f"세기 확인 ①: 몸이 모자란 스텝의 몫 {cut:.3f} — {CUT_MAX}~{CUT_BREAK} 사이")
+    if shr is None or not (SHARE_RANGE[0] - EPS <= shr <= SHARE_RANGE[1] + EPS):
+        v["notes"].append(f"세기 확인 ②: 한 입 ÷ 끼니 {shr} — 범위 {SHARE_RANGE[0]}~{SHARE_RANGE[1]} 밖")
+
+    # 3) 짝 1(시계) — 박자의 값
+    da = dA["clock"]
+    v["values"]["pair1"] = {
+        "dA": da, "D": c.get("D"), "d": c.get("d"), "a_share_end": c.get("a_share_end"),
+        "a_share_end_base": b.get("a_share_end"), "M_A": c.get("M_A"), "season": c.get("season"),
+        "astep_f_A_over_B": ps.msd([_ratio(r["astep_f"][A], r["astep_f"][B]) for r in by_arm["clock"] if "astep_f" in r]),
+        "pulse_rate": c.get("pulse_rate"), "prey_body_mean": c.get("prey_body_mean")}
+    if (c.get("M_A", {}).get("mean") or 0.0) < 0.999:
+        v["notes"].append("시계 팔의 M이 1.0이 아니다 — 도구 확인")
+    a_ok, D_ok, d_ok = _stands(da, DA_MIN), _stands(c.get("D"), D_MIN), _stands(c.get("d"), D_MIN)
+    if a_ok:
+        v["pair1"] = "선다 — 번식 · 섭취 둘 다" if D_ok else "선다 — 번식엔 닿으나 섭취율로는 못 가름"
+    elif D_ok:
+        v["pair1"] = v["word"] = "값이 번식에 안 닿음"
+    else:
+        v["pair1"] = "못 가름 — " + ("값은 가나 번식 · 섭취로는 못 가름" if d_ok else "값이 안 간다")
+        v["word"] = "못 가름"
+    if not a_ok:
+        if da.get("mean") is not None and da["mean"] <= -DA_MIN and da.get("split"):
+            v["notes"].append("맞추는 쪽이 준다(ΔA가 음으로 갈림)")
+        return v
+
+    # 서술 팔 — 짝 1이 선 뒤에만
+    desc = {arm: {"dA": dA[arm], "D": sm[arm].get("D"), "d": sm[arm].get("d"), "M_A": sm[arm].get("M_A"),
+                  "M_A_world": sm[arm].get("M_A_world")}
+            for arm in ("clock-f75", "clock-s50", "listen-far", "listen-perm", "cue") if arm in sm}
+    if desc:
+        v["values"]["desc"] = desc
+    p, q, far = sm.get("listen-perm"), sm.get("cue"), sm.get("listen-far")
+    if p is not None:
+        v["perm"] = ("소리 마당을 섞는 대조는 '들어서'를 거짓으로 기각할 수 있다 — 갈래의 섞기를 귀 옮김 꼴로"
+                     if (p.get("M_A", {}).get("mean") or 0.0) >= M_MIN else "지금 섞기 그대로")
+    if q is not None:
+        v["pair3"] = "공통 단서로 박자를 거는 길이 있다" if _m_stands(q) else "이 단서로는 안 선다"
+
+    # 4) 짝 2(듣고 고치기)
+    li, lag = sm["listen"], sm["listen-lag"]
+    v["values"]["pair2"] = {"M_A": li.get("M_A"), "M_A_off": li.get("M_A_off"), "dA": dA["listen"], "D": li.get("D"),
+                            "d": li.get("d"), "M_A_world": li.get("M_A_world")}
+    if far is not None:
+        mw, fm, fw = (x.get("mean") for x in (li.get("M_A_world", {}), far.get("M_A", {}), far.get("M_A_world", {})))
+        where = "온 세계로 모임" if mw is not None and mw >= M_DOWN else "지역마다(온 세계 일치는 0.5 언저리)"
+        v["far"] = (f"서술 — {where}: 짝 2의 온 세계 일치 {_num(mw)} · 귀 옮김 팔의 곁 M {_num(fm)}"
+                    f" · 온 세계 일치 {_num(fw)}")
+    if not _m_stands(li):
+        v["pair2"] = v["word"] = "들어서는 못 닿음"
+        return v
+
+    # 5) 음성 대조(제자리 · 늦춤 반반)
+    v["values"]["control"] = {
+        "M_A": lag.get("M_A"), "M_A_same": lag.get("M_A_same"), "M_A_cross": lag.get("M_A_cross"), "dA": dA["listen-lag"],
+        "ring_n": {"listen": li.get("ring_n"), "listen-lag": lag.get("ring_n")},
+        "pulse_rate": {"listen": li.get("pulse_rate"), "listen-lag": lag.get("pulse_rate")}}
+    r_lag, r_li = lag.get("ring_n", {}).get("mean"), li.get("ring_n", {}).get("mean")
+    if r_lag is not None and r_li and r_lag < 0.5 * r_li:
+        v["control"] = "무효 — 곁에서 울린 개체 수가 짝 2의 절반 아래"
+    elif (lag.get("M_A", {}).get("mean") or 1.0) >= M_DOWN:
+        v["control"] = "안 내려옴"
+    else:
+        v["control"] = "내려옴 — 지문까지 섬" if _fingerprint(lag) else "내려옴, 지문 없음"
+    lag_grows = _stands(dA["listen-lag"], DA_MIN)
+    val_ok = _stands(dA["listen"], DA_MIN) and not lag_grows
+    if lag_grows:
+        v["pair2"] = "들어서 맞춘다 — 듣기 팔의 ΔA는 안 읽음"
+        v["notes"].append("듣기 팔의 ΔA는 안 읽음 — 늦춤 팔의 ΔA가 서서 박자의 값으로 읽지 않는다(손 규칙에 다른 이득 길)")
+    else:
+        v["pair2"] = "박자가 듣기로 맞고 값도 선다" if val_ok else "들어서 맞추나 번식 몫은 못 가른다"
+    if v["control"].startswith("무효"):
+        v["word"] = "음성 대조 무효(진행 상태 — 닫는 낱말 아님)"
+    elif v["control"] == "안 내려옴":
+        v["word"] = "듣기가 아님"
+    elif v["control"] == "내려옴, 지문 없음":
+        v["word"] = "음성 대조 지문 없음(진행 상태 — 닫는 낱말 아님)"
+    else:
+        v["word"] = "통과" if val_ok else "박자만 통과"
+    return v
+
+
 # ---------------------------------------------------------------- 명령줄
 def _fmt(v) -> str:
     if not isinstance(v, dict) or v.get("mean") is None:
@@ -675,8 +931,19 @@ def _fmt(v) -> str:
     return s_
 
 
+def progress_line(arm: str, rep: dict, blind: bool = False) -> str:
+    """판 하나가 끝났을 때의 진행 줄. blind면 A와 B의 차(D · d · M · A 몫)를 안 찍는다."""
+    head = f"[{arm}] 판 {rep['rep']}: "
+    if blind:
+        return (head + f"한 입/끼니 {rep.get('bite_share')} · 몸이 모자란 스텝 {rep.get('body_cut_step_share')}"
+                f" · {rep['t_s']:.0f}s")
+    return (head + f"D {rep['D']} · d {rep['d']} · M_A {rep['M_A']} · 한 입/끼니 {rep['bite_share']}"
+            f" · {rep['t_s']:.0f}s")
+
+
 def cmd_run(a) -> int:
     arms = [x for x in a.arms.split(",") if x]
+    check_extra(a.set)
     for arm in arms:
         if arm not in ARMS:
             raise SystemExit(f"모르는 팔: {arm} (있는 것: {', '.join(ARMS)})")
@@ -684,10 +951,9 @@ def cmd_run(a) -> int:
     for arm in arms:
         reps = []
         for r, path in enumerate(a.ckpts):
-            rep = run_rep(path, a.rep0 + r, arm, a.seed, a.burn, a.steps, log=sys.stderr)
+            rep = run_rep(path, a.rep0 + r, arm, a.seed, a.burn, a.steps, log=sys.stderr, extra=a.set)
             reps.append(rep)
-            print(f"[{arm}] 판 {rep['rep']}: D {rep['D']} · d {rep['d']} · M_A {rep['M_A']} · 한 입/끼니 {rep['bite_share']}"
-                  f" · {rep['t_s']:.0f}s", file=sys.stderr, flush=True)
+            print(progress_line(arm, rep, a.blind), file=sys.stderr, flush=True)
             out = {"arm": arm, "args": {k_: (str(v) if isinstance(v, Path) else [str(x) for x in v] if isinstance(v, list)
                                              else v) for k_, v in vars(a).items() if k_ != "fn"}, "reps": reps}
             (a.json_dir / f"{arm}{a.suffix}.json").write_text(json.dumps(out, indent=1, ensure_ascii=False, default=float))
@@ -716,6 +982,62 @@ def cmd_judge(a) -> int:
     return 0
 
 
+def _load(files) -> dict:
+    by_arm: dict[str, list] = {}
+    for path in files:
+        d = json.loads(Path(path).read_text())
+        by_arm.setdefault(d["arm"], []).extend(dict(r, arm=d["arm"]) for r in d["reps"])
+    return by_arm
+
+
+def _show(label: str, x, out) -> None:
+    """읽은 값만 줄로 찍는다(평균 ± sd 꼴은 한 줄, 그 밖의 dict · 목록은 풀어서)."""
+    if isinstance(x, dict) and ("mean" in x or set(x) == {"n"}):
+        print(f"  {label}: {_fmt(x)}" + ("" if "split" in x or x.get("mean") is None else f" (n {x.get('n')})"), file=out)
+    elif isinstance(x, dict):
+        for key, val in x.items():
+            _show(f"{label}.{key}", val, out)
+    elif isinstance(x, list) and any(isinstance(y, (dict, list)) for y in x):
+        for q, val in enumerate(x):
+            _show(f"{label}[{q}]", val, out)
+    else:
+        print(f"  {label}: {x}", file=out)
+
+
+def cmd_select(a) -> int:
+    reps = [r for rr in _load(a.files).values() for r in rr]
+    out = select(reps, a.n)
+    for row in out["rows"]:
+        print(f"[세기 {row['sync_bite']}] n {row['n']} · ① 몸이 모자란 스텝 {_fmt(row['body_cut_step_share'])}"
+              f"({'맞음' if row['ok_cut'] else '안 맞음'}) · ② 한 입/끼니 {_fmt(row['bite_share'])}"
+              f"({'맞음' if row['ok_share'] else '안 맞음'}) · 사냥감 수 {_fmt(row['prey_n_mean'])} · 최소 {row['prey_n_min']}"
+              f" · 사냥으로 죽은 수 {row['prey_killed']} · 사냥감 몸 {_fmt(row['prey_body_mean'])}"
+              f" · 빈 자리에 잘린 몫 {_fmt(row['room_cut_share'])} · 장부 {row['ledger_rel_max']}")
+    print(f"word: {out['word']}")
+    print(f"chosen: {out['chosen']}")
+    for note in out["notes"]:
+        print(f"덧: {note}")
+    if a.json:
+        a.json.write_text(json.dumps(out, indent=1, ensure_ascii=False, default=float))
+    return 0
+
+
+def cmd_judge2(a) -> int:
+    vd = verdict2(_load(a.files), a.base_reason, a.n)
+    print(f"세기: {vd['sync_bite']}")
+    for stage in ("base", "strength", "pair1", "desc", "pair2", "control"):
+        if stage in vd["values"]:
+            print(f"[{stage}]")
+            _show(stage, vd["values"][stage], sys.stdout)
+    for key in ("base", "strength", "pair1", "pair2", "control", "far", "perm", "pair3", "word"):
+        print(f"{key}: {vd[key]}")
+    for note in vd["notes"]:
+        print(f"덧: {note}")
+    if a.json:
+        a.json.write_text(json.dumps({"verdict": vd}, indent=1, ensure_ascii=False, default=float))
+    return 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -728,7 +1050,22 @@ def main(argv=None) -> int:
     r.add_argument("--seed", type=int, default=9500)
     r.add_argument("--burn", type=int, default=200)
     r.add_argument("--steps", type=int, default=4000)
+    r.add_argument("--set", action="append", default=[], metavar="k=v",
+                   help="덮어쓸 설정(여러 번 — 예: sync_bite=0.0375). 팔이 정하는 설정은 거절한다")
+    r.add_argument("--blind", action="store_true", help="진행 줄에 A와 B의 차(D · d · M)를 안 찍는다")
     r.set_defaults(fn=cmd_run)
+    c = sub.add_parser("select", help="세기 사다리에서 조건 두 값만 읽어 세기를 고른다")
+    c.add_argument("files", type=Path, nargs="+")
+    c.add_argument("--n", type=int, default=6, help="세기마다 있어야 할 판 수")
+    c.add_argument("--json", type=Path)
+    c.set_defaults(fn=cmd_select)
+    j2 = sub.add_parser("judge2", help="둘째 관문의 판정 — 적어 둔 차례대로")
+    j2.add_argument("files", type=Path, nargs="+")
+    j2.add_argument("--n", type=int, default=6, help="미리 적은 판 수(다르면 덧 줄)")
+    j2.add_argument("--base-reason", default=None,
+                    help="바탕이 벗어났을 때 이어 읽는 근거(까닭이 A와 B의 견줌에 안 닿는다는 것 — 결과 절에 같이 적는다)")
+    j2.add_argument("--json", type=Path)
+    j2.set_defaults(fn=cmd_judge2)
     j = sub.add_parser("judge")
     j.add_argument("files", type=Path, nargs="+")
     j.add_argument("--json", type=Path)

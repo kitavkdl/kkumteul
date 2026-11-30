@@ -2,6 +2,7 @@
 
     python3 -m pytest -q tests/test_sync_gate.py
 """
+import json
 import sys
 from pathlib import Path
 
@@ -574,3 +575,296 @@ def test_summarize_reads_the_reps_into_means_and_splits():
     assert sm["fixes"]["mean"] == pytest.approx(25.0)
     assert sm["season"]["winter"]["d"]["mean"] == pytest.approx(0.06)
     assert sm["season"]["autumn"]["D"]["n"] == 0
+
+
+# ---------------------------------------------------------------- 둘째 관문: 덮어쓸 설정 · 가림 · 죽은 수
+def test_run_rep_passes_extra_overrides_to_the_engine_and_reports_them(tmp_path):
+    w = World(small("harsh", "stage4", "ext", prey_enabled=True))
+    w.run(300)
+    p = ckpt.save(w, tmp_path)
+    r0 = sg.run_rep(p, 0, "clock", burn=20, steps=120)
+    r = sg.run_rep(p, 0, "clock", burn=20, steps=120, extra=["sync_bite=0.0"])
+    assert r0["sync_bite"] == 0.15 and r0["take_engine"] > 0.0
+    assert r["sync_bite"] == 0.0 and r["take_engine"] == 0.0     # 덮어쓴 값이 엔진까지 갔다
+    assert r["prey_killed"] == 0 and r0["prey_killed"] >= 0
+
+
+def test_run_rep_refuses_overrides_that_the_arm_decides():
+    for bad in ("sync_shape=f75", "sig_hand_enabled=false", "sync_prey_enabled=false", "sync_bite"):
+        with pytest.raises(ValueError):
+            sg.run_rep(Path("없는 파일.npz"), 0, "clock", burn=1, steps=2, extra=[bad])
+
+
+def test_tally_counts_the_prey_killed_inside_the_window_only():
+    w, hand = _gate_arena(8, "clock", sync_bite=0.01)
+    tally = sg.Tally(w)
+    for i in range(20):
+        _hold(w)
+        hand.write()
+        w.step()
+        if i in (3, 12, 15):
+            w.s.counters[k.C_PREY_KILLED] += 1               # 그 스텝에 한 마리가 잡혔다고 친다
+        tally.update(count=i >= 10)
+    assert tally.prey_killed == 2
+
+
+def test_progress_line_hides_the_group_gap_when_blind():
+    rep = {"rep": 3, "D": 0.123456, "d": 0.0789, "M_A": 0.987, "bite_share": 0.11, "body_cut_step_share": 0.02,
+           "a_share_end": 0.654, "t_s": 12.0}
+    seen = sg.progress_line("clock", rep, blind=False)
+    blind = sg.progress_line("clock", rep, blind=True)
+    assert "0.123456" in seen and "0.987" in seen
+    for leak in ("0.123456", "0.0789", "0.987", "0.654"):
+        assert leak not in blind
+    assert "판 3" in blind and "0.11" in blind and "0.02" in blind
+
+
+def test_run_command_keeps_the_override_in_the_args_and_prints_no_gap_when_blind(tmp_path, capsys):
+    w = World(small("harsh", "stage4", "ext", prey_enabled=True))
+    w.run(300)
+    p = ckpt.save(w, tmp_path)
+    out = tmp_path / "o"
+    assert sg.main(["run", str(p), "--arms", "clock", "--json-dir", str(out), "--burn", "5", "--steps", "30",
+                    "--set", "sync_bite=0.0375", "--blind"]) == 0
+    d = json.loads((out / "clock.json").read_text())
+    assert d["args"]["set"] == ["sync_bite=0.0375"] and d["args"]["blind"] is True
+    assert d["reps"][0]["sync_bite"] == 0.0375 and "prey_killed" in d["reps"][0]
+    err = capsys.readouterr().err
+    assert "[clock] 판 0" in err and "M_A" not in err and "D " not in err
+
+
+# ---------------------------------------------------------------- 둘째 관문: 세기 고르기(합성)
+def _rung(bite, cut, share, n=6, **kw):
+    return [dict({"arm": "clock", "rep": r, "sync_bite": bite, "body_cut_step_share": cut, "bite_share": share,
+                  "prey_n_mean": 4.0, "prey_n_min": 4, "prey_killed": 0, "prey_body_mean": 30.0, "room_cut_share": 0.1,
+                  "ledger_rel": 1e-9, "D": 0.5, "d": 0.5, "a_share_end": 0.9, "M_A": 1.0}, **kw) for r in range(n)]
+
+
+def _ladder(spec: dict) -> list:
+    return [rep for bite, (cut, share) in spec.items() for rep in _rung(bite, cut, share)]
+
+
+FOUR = {0.075: (0.20, 0.25), 0.0375: (0.01, 0.12), 0.01875: (0.0, 0.06), 0.009375: (0.0, 0.03)}
+
+
+def _keys(x) -> set:
+    if isinstance(x, dict):
+        return set(x) | {k_ for v in x.values() for k_ in _keys(v)}
+    if isinstance(x, list):
+        return {k_ for v in x for k_ in _keys(v)}
+    return set()
+
+
+def test_select_takes_the_largest_rung_that_meets_both_conditions():
+    out = sg.select(_ladder(FOUR))
+    assert out["chosen"] == 0.0375 and out["word"] == "고름"
+    rows = {r["sync_bite"]: r for r in out["rows"]}
+    assert [r["sync_bite"] for r in out["rows"]] == sorted(rows, reverse=True)
+    assert rows[0.075]["ok"] is False and rows[0.0375]["ok"] and rows[0.01875]["ok"] and rows[0.009375]["ok"] is False
+    assert rows[0.075]["ok_cut"] is False and rows[0.075]["ok_share"] is False
+    assert rows[0.009375]["ok_cut"] is True and rows[0.009375]["ok_share"] is False
+    assert rows[0.0375]["body_cut_step_share"]["mean"] == pytest.approx(0.01)
+    assert rows[0.0375]["prey_killed"] == 0 and rows[0.0375]["prey_n_mean"]["mean"] == pytest.approx(4.0)
+
+
+def test_select_edges_are_inclusive():
+    out = sg.select(_ladder({**FOUR, 0.075: (0.05, 0.20)}))
+    assert out["chosen"] == 0.075
+    out = sg.select(_ladder({**FOUR, 0.075: (0.0501, 0.20)}))
+    assert out["chosen"] == 0.0375
+    out = sg.select(_ladder({**FOUR, 0.075: (0.05, 0.2001), 0.0375: (0.2, 0.1), 0.01875: (0.0, 0.05)}))
+    assert out["chosen"] == 0.01875
+
+
+def test_select_says_no_strength_when_no_rung_fits():
+    out = sg.select(_ladder({b: (0.3, 0.3) for b in FOUR}))
+    assert out["chosen"] is None and out["word"].startswith("세기 없음")
+
+
+def test_select_never_shows_the_gap_between_the_groups():
+    out = sg.select(_ladder(FOUR))
+    assert not ({"D", "d", "D_all", "a_share_end", "M_A", "M_B", "M_AB"} & _keys(out))
+
+
+def test_select_is_unfinished_when_a_rung_or_a_rep_is_missing_or_an_arm_is_not_the_clock():
+    three = {b: v for b, v in FOUR.items() if b != 0.009375}
+    out = sg.select(_ladder(three))
+    assert out["chosen"] is None and out["word"].startswith("미완")
+    short = _ladder(three) + _rung(0.009375, 0.0, 0.03, n=5)
+    assert sg.select(short)["word"].startswith("미완")
+    other = _ladder(three) + _rung(0.009375, 0.0, 0.03, arm="listen")
+    assert sg.select(other)["word"].startswith("미완")
+    old = _ladder(three) + [{k_: v for k_, v in r.items() if k_ != "sync_bite"} for r in _rung(0.009375, 0.0, 0.03)]
+    assert sg.select(old)["word"].startswith("미완")
+
+
+# ---------------------------------------------------------------- 둘째 관문: 판정(합성 — 판 목록에서 같은 판끼리 짝짓는다)
+BASE_A = [0.50, 0.52, 0.48, 0.51, 0.49, 0.50]
+
+
+def _reps2(arm, dA=0.05, D=0.05, d=0.05, M=1.0, bite=0.0375, **kw):
+    """판 6~11. dA · D · d · M은 한 값이면 여섯 판 모두 같고(sd 0 — 0이 아니면 갈림) 목록이면 판마다."""
+    def at(x, i):
+        return x[i] if isinstance(x, (list, tuple)) else x
+    reps = []
+    for i in range(6):
+        r = {"arm": arm, "rep": 6 + i, "sync_bite": bite, "a_share_end": BASE_A[i] + at(dA, i), "D": at(D, i), "d": at(d, i),
+             "D_all": at(D, i), "M_A": at(M, i), "bite_share": 0.12, "body_cut_step_share": 0.01, "prey_killed": 0,
+             "prey_n_mean": 4.0, "prey_n_min": 4, "prey_body_mean": 30.0, "ledger_rel": 1e-9, "n_prey": 4,
+             "astep_f": [0.0, 1000.0, 1000.0], "pulse_rate": [None, 0.5, 0.5], "hand": {"ring_n": 6.0}}
+        r.update({k_: at(v, i) for k_, v in kw.items()})
+        reps.append(r)
+    return reps
+
+
+NOISY = [0.06, -0.05, 0.04, -0.03, 0.05, -0.04]              # 평균이 2 sd에 못 미친다
+
+
+def _gate2(**over) -> dict:
+    arms = {"base": _reps2("base", dA=0.0, D=0.0, d=0.0, M=0.5, bite_share=0.0023 * 0.25),
+            "clock": _reps2("clock"),
+            "listen": _reps2("listen", M=0.85),
+            "listen-lag": _reps2("listen-lag", dA=NOISY, M=0.50, M_A_same=0.78, M_A_cross=0.24)}
+    arms.update({name.replace("_", "-"): reps for name, reps in over.items()})
+    return arms
+
+
+def test_verdict2_passes_in_the_written_order():
+    v = sg.verdict2(_gate2())
+    assert v["base"] == "맞음" and v["strength"] == "맞음"
+    assert v["pair1"] == "선다 — 번식 · 섭취 둘 다"
+    assert v["pair2"] == "박자가 듣기로 맞고 값도 선다" and v["control"] == "내려옴 — 지문까지 섬"
+    assert v["word"] == "통과" and v["sync_bite"] == 0.0375
+    assert v["values"]["pair1"]["dA"]["mean"] == pytest.approx(0.05) and v["values"]["pair1"]["dA"]["split"]
+
+
+def test_verdict2_pairs_the_end_share_by_the_rep_number_not_by_the_order():
+    clock = _reps2("clock", dA=[0.05, 0.06, 0.04, 0.05, 0.06, 0.05])
+    a = sg.verdict2(_gate2(clock=clock))["values"]["pair1"]["dA"]
+    b = sg.verdict2(_gate2(clock=clock[::-1]))["values"]["pair1"]["dA"]
+    assert a["mean"] == pytest.approx(b["mean"]) == pytest.approx(0.31 / 6)
+    assert a["sd"] == pytest.approx(b["sd"]) and a["sd"] < 0.01    # 바탕의 판 간 흩어짐(0.014)은 짝 차에서 지워진다
+
+
+def test_verdict2_stops_at_a_base_arm_off_the_scaled_range_and_reads_nothing_else():
+    v = sg.verdict2(_gate2(base=_reps2("base", dA=0.0, M=0.5, bite_share=0.0023)))   # 세기 0.15의 값 — 네 배
+    assert v["base"].startswith("벗어남") and v["word"] == "바탕 벗어남"
+    assert v["strength"] is None and v["pair1"] is None and v["pair2"] is None and v["control"] is None
+    assert set(v["values"]) == {"base"}
+    ok = sg.verdict2(_gate2(base=_reps2("base", dA=0.0, M=0.5, bite=0.15, bite_share=0.0023),
+                            clock=_reps2("clock", bite=0.15), listen=_reps2("listen", M=0.85, bite=0.15),
+                            listen_lag=_reps2("listen-lag", dA=NOISY, M=0.5, M_A_same=0.78, M_A_cross=0.24, bite=0.15)))
+    assert ok["base"] == "맞음"                              # 범위는 세기에 비례한다
+
+
+def test_verdict2_base_checks_the_prey_and_the_ledger():
+    def base(**kw):
+        return sg.verdict2(_gate2(base=_reps2("base", dA=0.0, M=0.5, bite_share=0.0023 * 0.25, **kw)))
+    assert base(prey_killed=[0, 0, 1, 0, 0, 0])["word"] == "바탕 벗어남"
+    assert base(prey_n_mean=[4.0, 4.0, 3.95, 4.0, 4.0, 4.0])["word"] == "바탕 벗어남"
+    assert base(prey_n_min=[4, 4, 2, 4, 4, 4])["word"] == "바탕 벗어남"
+    assert base(ledger_rel=[1e-9, 1e-9, 1e-5, 1e-9, 1e-9, 1e-9])["word"] == "바탕 벗어남"
+    assert base(prey_n_mean=[4.0, 3.97, 4.0, 4.0, 3.965, 4.0], prey_n_min=[4, 3, 4, 4, 3, 4])["base"] == "맞음"   # 수명 교대
+
+
+def test_verdict2_reads_on_past_the_base_only_with_a_written_reason():
+    arms = _gate2(base=_reps2("base", dA=0.0, M=0.5, bite_share=0.0023 * 0.25, prey_killed=[0, 0, 1, 0, 0, 0]))
+    v = sg.verdict2(arms, base_reason="한 마리는 창 끝 스텝에 잡혔다")
+    assert v["base"].startswith("벗어남") and v["word"] == "통과"
+    assert any("한 마리는 창 끝 스텝에 잡혔다" in note for note in v["notes"])
+
+
+def test_verdict2_closes_when_the_body_binds_again_in_the_new_reps():
+    v = sg.verdict2(_gate2(clock=_reps2("clock", body_cut_step_share=0.12)))
+    assert v["strength"].startswith("깨짐") and v["word"] == "세기 깨짐 — 새 판에서 몸이 다시 묶인다"
+    assert v["pair1"] is None and "pair1" not in v["values"]
+    v = sg.verdict2(_gate2(clock=_reps2("clock", body_cut_step_share=0.07)))
+    assert v["strength"] == "맞음" and v["word"] == "통과" and any("①" in note for note in v["notes"])
+    v = sg.verdict2(_gate2(clock=_reps2("clock", bite_share=0.30)))
+    assert v["word"] == "통과" and any("②" in note for note in v["notes"])
+
+
+def test_verdict2_pair1_words():
+    v = sg.verdict2(_gate2(clock=_reps2("clock", D=NOISY)))
+    assert v["pair1"] == "선다 — 번식엔 닿으나 섭취율로는 못 가름" and v["word"] == "통과"
+    v = sg.verdict2(_gate2(clock=_reps2("clock", dA=NOISY)))
+    assert v["pair1"] == "값이 번식에 안 닿음" and v["word"] == "값이 번식에 안 닿음" and v["pair2"] is None
+    v = sg.verdict2(_gate2(clock=_reps2("clock", dA=0.02)))  # 갈리나 +0.03 아래
+    assert v["word"] == "값이 번식에 안 닿음"
+    v = sg.verdict2(_gate2(clock=_reps2("clock", dA=NOISY, D=NOISY)))
+    assert v["pair1"] == "못 가름 — 값은 가나 번식 · 섭취로는 못 가름" and v["word"] == "못 가름"
+    v = sg.verdict2(_gate2(clock=_reps2("clock", dA=NOISY, D=NOISY, d=0.01)))
+    assert v["pair1"] == "못 가름 — 값이 안 간다" and v["word"] == "못 가름"
+    assert v["pair2"] is None and v["control"] is None and "pair2" not in v["values"]
+    v = sg.verdict2(_gate2(clock=_reps2("clock", dA=-0.05, D=NOISY)))
+    assert v["word"] == "못 가름" and any("맞추는 쪽이 준다" in note for note in v["notes"])
+
+
+def test_verdict2_pair2_and_the_negative_control():
+    v = sg.verdict2(_gate2(listen=_reps2("listen", M=0.52)))
+    assert v["pair2"] == "들어서는 못 닿음" and v["word"] == "들어서는 못 닿음"
+    v = sg.verdict2(_gate2(listen=_reps2("listen", M=0.85, dA=NOISY)))
+    assert v["pair2"] == "들어서 맞추나 번식 몫은 못 가른다" and v["word"] == "박자만 통과"
+    v = sg.verdict2(_gate2(listen_lag=_reps2("listen-lag", dA=NOISY, M=0.70, M_A_same=0.78, M_A_cross=0.24)))
+    assert v["control"] == "안 내려옴" and v["word"] == "듣기가 아님"
+    v = sg.verdict2(_gate2(listen_lag=_reps2("listen-lag", dA=NOISY, M=0.50, M_A_same=0.55, M_A_cross=0.24)))
+    assert v["word"] == "음성 대조 지문 없음(진행 상태 — 닫는 낱말 아님)"
+    v = sg.verdict2(_gate2(listen_lag=_reps2("listen-lag", dA=NOISY, M=0.50, M_A_same=0.78, M_A_cross=0.24,
+                                             hand={"ring_n": 2.9})))
+    assert v["word"] == "음성 대조 무효(진행 상태 — 닫는 낱말 아님)"
+
+
+def test_verdict2_does_not_read_the_listen_share_when_the_lag_arm_grows_too():
+    v = sg.verdict2(_gate2(listen_lag=_reps2("listen-lag", dA=0.05, M=0.50, M_A_same=0.78, M_A_cross=0.24)))
+    assert v["control"] == "내려옴 — 지문까지 섬" and v["word"] == "박자만 통과"
+    assert v["pair2"] == "들어서 맞춘다 — 듣기 팔의 ΔA는 안 읽음"
+    assert v["pair1"].startswith("선다")                     # 짝 1 판정은 그대로
+
+
+def test_verdict2_description_arms_only_after_pair1_stands():
+    extra = dict(listen_far=_reps2("listen-far", M=0.5), listen_perm=_reps2("listen-perm", M=0.5), cue=_reps2("cue", M=0.8),
+                 clock_f75=_reps2("clock-f75"), clock_s50=_reps2("clock-s50"))
+    v = sg.verdict2(_gate2(**extra))
+    assert v["word"] == "통과" and set(v["values"]["desc"]) == {"listen-far", "listen-perm", "cue", "clock-f75", "clock-s50"}
+    assert v["values"]["control"]["pulse_rate"]["listen"][sg.A]["mean"] == pytest.approx(0.5)
+    v = sg.verdict2(_gate2(clock=_reps2("clock", dA=NOISY, D=NOISY), **{k_: x for k_, x in extra.items() if k_ != "clock"}))
+    assert "desc" not in v["values"]
+
+
+def test_verdict2_is_unfinished_on_mixed_strengths_missing_arms_or_unmatched_reps():
+    v = sg.verdict2(_gate2(clock=_reps2("clock", bite=0.075)))
+    assert v["word"].startswith("미완") and v["pair1"] is None
+    arms = _gate2()
+    del arms["clock"]
+    assert sg.verdict2(arms)["word"].startswith("미완")
+    arms = _gate2()
+    arms["clock"] = arms["clock"][:5]
+    v = sg.verdict2(arms)
+    assert v["word"].startswith("미완") and v["pair1"] is None
+    old = _gate2(base=[{k_: x for k_, x in r.items() if k_ != "prey_killed"} for r in _reps2("base", dA=0.0)])
+    assert sg.verdict2(old)["word"].startswith("미완")
+
+
+def test_judge2_command_prints_only_the_stages_it_read(tmp_path, capsys):
+    arms = _gate2(clock=_reps2("clock", body_cut_step_share=0.12, D=0.123456))
+    files = []
+    for arm, reps in arms.items():
+        files.append(tmp_path / f"{arm}.json")
+        files[-1].write_text(json.dumps({"arm": arm, "reps": reps}))
+    out = tmp_path / "v.json"
+    assert sg.main(["judge2", *map(str, files), "--json", str(out)]) == 0
+    text = capsys.readouterr().out
+    assert "세기 깨짐" in text and "0.1235" not in text and "0.123456" not in out.read_text()
+    assert json.loads(out.read_text())["verdict"]["word"].startswith("세기 깨짐")
+
+
+def test_select_command_prints_the_rows_and_the_choice(tmp_path, capsys):
+    files = []
+    for bite, (cut, share) in FOUR.items():
+        files.append(tmp_path / f"{bite}.json")
+        files[-1].write_text(json.dumps({"arm": "clock", "reps": _rung(bite, cut, share)}))
+    out = tmp_path / "s.json"
+    assert sg.main(["select", *map(str, files), "--json", str(out)]) == 0
+    text = capsys.readouterr().out
+    assert "chosen: 0.0375" in text and "word: 고름" in text and text.count("[세기 ") == 4
+    assert json.loads(out.read_text())["chosen"] == 0.0375
