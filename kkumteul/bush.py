@@ -18,6 +18,9 @@
 - 오래 지킬수록 자리값(bush_tenure_steps > 0 · bush_single과 함께): 덤불에 다시 자라는 양이 주인이 이어 지킨 스텝 수에 따라
   bush_regrow × bush_tenure_lo(주인 없음 · 갓 차지함)에서 bush_regrow(bush_tenure_steps를 채움)까지 곧게 오른다. 주인이 바뀌면 처음부터.
   덜 들어간 몫은 상한을 넘은 몫과 같은 길(흩어진 보통 먹이 유입)로 가므로 세계에 들어오는 총에너지는 그대로다. 주인이 된 스텝은 덤불 칸의 f_born에 적는다.
+- 공유지(bush_commons_knee > 0): 덤불에 다시 자라는 양이 그 덤불에 남은 양에 따라 bush_regrow × bush_commons_lo(바닥남)에서
+  bush_regrow(남은 양 ≥ bush_commons_knee)까지 곧게 오른다 — 바닥까지 뜯으면 덜 자란다. 덜 들어간 몫은 흩어진 보통 먹이 유입으로(총에너지 같음).
+  bush_single 없이도 되고, 자리값과 함께 켜면 두 배수를 곱한다.
 - 난수는 rng.S_BUSH(자리만, 상태 없이)만 쓴다. 스텝 중에는 난수를 안 부른다.
 
 대조 팔(bush_arm): bush = 본 장치 / scatter = 덤불 칸을 안 놓고 bush_n × bush_regrow를 스텝마다 전부 흩어진 보통 먹이 유입으로 넣는다.
@@ -36,7 +39,7 @@ ARMS = {"bush": 0, "scatter": 1}
 ARM_BUSH, ARM_SCATTER = 0, 1
 
 # 덤불 설정 묶음 bush_p(저장 안 하는 세계 배열) 칸. kernels의 P_* · Q_*, stages의 F_* · I_* 칸 수는 시험이 고정하므로 따로 둔다
-(BP_ENABLED, BP_ARM, BP_N, BP_REGROW, BP_CAP, BP_REACH2, BP_BITE, BP_SINGLE, BP_TEN_T, BP_TEN_LO, N_BSP) = range(11)
+(BP_ENABLED, BP_ARM, BP_N, BP_REGROW, BP_CAP, BP_REACH2, BP_BITE, BP_SINGLE, BP_TEN_T, BP_TEN_LO, BP_COM_KNEE, BP_COM_LO, N_BSP) = range(13)
 
 
 def pack_bush_params(cfg) -> np.ndarray:
@@ -51,6 +54,8 @@ def pack_bush_params(cfg) -> np.ndarray:
     p[BP_SINGLE] = 1.0 if cfg.bush_single else 0.0
     p[BP_TEN_T] = float(cfg.bush_tenure_steps) if cfg.bush_single else 0.0
     p[BP_TEN_LO] = cfg.bush_tenure_lo
+    p[BP_COM_KNEE] = cfg.bush_commons_knee
+    p[BP_COM_LO] = cfg.bush_commons_lo
     return p
 
 
@@ -123,6 +128,8 @@ def bush_pass(t, s, fp, ip):
                     break
     ten_t = bp[BP_TEN_T]
     ten_lo = bp[BP_TEN_LO]
+    com_knee = bp[BP_COM_KNEE]
+    com_lo = bp[BP_COM_LO]
     for kk in range(n):
         j = slot[kk]
         add = 0.0
@@ -138,6 +145,11 @@ def bush_pass(t, s, fp, ip):
                     elif held > 0.0:
                         f = ten_lo + (1.0 - ten_lo) * held / ten_t
                 want = regrow * f
+            if com_knee > 0.0:
+                # 공유지: 남은 양(지난 스텝에 뜯긴 뒤)이 적을수록 덜 자란다 — com_lo배(바닥남) → 1배(com_knee 이상). 덜 들어간 몫은 아래에서 흩어진 먹이 유입으로
+                left = s.f_energy[j]
+                if left < com_knee:
+                    want = want * (com_lo + (1.0 - com_lo) * left / com_knee)
             room = cap - s.f_energy[j]
             if room >= want:
                 add = want

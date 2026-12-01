@@ -412,6 +412,38 @@ def test_tenure_world_run_ledger_resume_and_config_checks():
         small(bush_enabled=True, bush_single=True, bush_tenure_lo=1.5)
 
 
+def test_commons_regrow_follows_stock_and_total_inflow_is_the_same():
+    """공유지: 남은 양이 적을수록 덜 자란다(lo배 → 1배) · 덜 들어간 몫은 흩어진 먹이 유입으로 — 총주입은 늘 bush_n × bush_regrow."""
+    w = stage(bush_commons_knee=0.5, bush_commons_lo=0.25)
+    s = w.s
+    j = by_k(w)
+    jj = int(j[0])
+    reg = w.cfg.bush_regrow
+    n = len(j)
+
+    def regrow_with(stock, t):
+        s.f_energy[j] = stock
+        in0 = float(s.bush_tot[k.BT_IN]); ov0 = float(s.bush_tot[k.BT_OVER]); b0 = float(s.budget[0])
+        bl.bush_pass(t, s, w.fp, w.ip)
+        d_in = float(s.bush_tot[k.BT_IN]) - in0; d_ov = float(s.bush_tot[k.BT_OVER]) - ov0
+        assert d_in + d_ov == pytest.approx(n * reg, rel=1e-12) and float(s.budget[0]) - b0 == pytest.approx(d_ov, rel=1e-12)
+        return float(s.f_energy[jj]) - stock
+
+    assert regrow_with(0.0, 10) == pytest.approx(0.25 * reg, rel=1e-12)
+    assert regrow_with(0.25, 11) == pytest.approx(reg * (0.25 + 0.75 * 0.5), rel=1e-9)
+    assert regrow_with(0.5, 12) == pytest.approx(reg, rel=1e-9) and regrow_with(2.0, 13) == pytest.approx(reg, rel=1e-9)
+    # 세계에서 돌려도 장부가 맞고, 꺼 둔 세계(knee 0)와는 다르게 흐른다
+    cfg = small(bush_enabled=True, bush_n=64, bush_regrow=0.05, bush_commons_knee=0.5)
+    w2 = World(cfg)
+    w2.run(200)
+    st = w2.summary()
+    assert st["bush_over"] > 0.0 and st["bush_in"] + st["bush_over"] == pytest.approx(200 * 64 * 0.05, rel=1e-9)
+    assert st["bush_in"] - st["bush_eaten"] - st["bush_lost"] == pytest.approx(st["bush_stock"], abs=1e-9)
+    assert rel_residual(w2) < 1e-9
+    with pytest.raises(ValueError):
+        small(bush_enabled=True, bush_commons_lo=1.5)
+
+
 def test_body_room_limits_the_bite_and_empty_bush_gives_nothing():
     w, jj, ids = _bite_world()
     s = w.s

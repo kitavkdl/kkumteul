@@ -362,6 +362,9 @@ class Config:
     bush_single: bool = False     # 켜면 덤불 하나에서 한 스텝에 한 마리만 뜯는다(차지한 개체 = 주인). 주인은 뜯을 수 있는 동안 자리를 지키고, 지난 스텝에 맞았으면 이번 스텝은 못 뜯고 자리를 잃는다.
     bush_tenure_steps: int = 0    # 0 = 끔. 켜면(bush_single과 함께) 덤불에 다시 자라는 양이 주인이 이어 지킨 스텝 수에 따라 bush_tenure_lo배 → 1배로 오른다(이 스텝 수에 다 참 · 주인이 바뀌면 처음부터). 덜 들어간 몫은 흩어진 먹이 유입으로 — 총에너지는 같다. 임시 결정
     bush_tenure_lo: float = 0.25  # 주인이 없거나 갓 차지한 덤불에 다시 자라는 몫(bush_regrow의 배수 · 0 ~ 1). 임시 결정
+    bush_commons_knee: float = 0.0  # 0 = 끔. 켜면 덤불에 다시 자라는 양이 그 덤불에 남은 양에 따라 bush_commons_lo배(바닥남) → 1배(남은 양이 이 값 이상)로 오른다
+                                  # — 바닥까지 뜯으면 덜 자라는 공유지. 덜 들어간 몫은 흩어진 먹이 유입으로(총에너지 같음 · 난수 안 씀). 임시 결정
+    bush_commons_lo: float = 0.25  # 바닥난 덤불에 다시 자라는 몫(bush_regrow의 배수 · 0 ~ 1). 임시 결정
                                   # 주인이 없으면 뜯을 수 있는 개체 가운데 중심에 가장 가까운 개체가 차지한다. 덤불이 주는 총량은 같다. 임시 결정
 
     # --- 대조 실행 (T14) ---
@@ -1078,6 +1081,10 @@ class Config:
             raise ValueError("bush_tenure_steps는 0 이상이어야 한다")
         if not (0.0 <= self.bush_tenure_lo <= 1.0):
             raise ValueError("bush_tenure_lo는 0과 1 사이여야 한다")
+        if self.bush_commons_knee < 0.0:
+            raise ValueError("bush_commons_knee는 0 이상이어야 한다")
+        if not (0.0 <= self.bush_commons_lo <= 1.0):
+            raise ValueError("bush_commons_lo는 0과 1 사이여야 한다")
         if self.bush_tenure_steps > 0 and not self.bush_single:
             raise ValueError("bush_tenure_steps는 bush_single이 켜져 있어야 쓸 수 있다")
 
