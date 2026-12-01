@@ -681,6 +681,23 @@ class Config:
     brain2_replay_drain: float = 0.03     # 튼 칸의 세기가 한 번에 주는 몫(해마 → 겉질로 옮겨 감)
     brain2_replay_min: float = 0.02       # 가중(세기 × |값|)이 이 아래인 칸은 안 튼다
     brain2_replay_pain: float = 1.0       # 칸의 값 = min(보상, −이 값 × 아픔)(아픔이 있는 칸만) — 가중과 목표 보상이 읽는다
+    # 소뇌(설계 8.3 — "나" 단계 조각 12가): 내 움직임의 결과(평형 · 닿음 · 아픔 · 고유감각 · 시야의 흐름 · 에너지 변화)를 예측하고, 빗나간 만큼을 "남이 만든 감각"으로 가른다. 켜려면 brain2_amyg가 필요하다. 숫자는 모두 임시 결정이다
+    brain2_cb: bool = False               # 소뇌 스위치(기본 꺼짐 — 꺼지면 앞 조각(되돌려 틀기) 코드와 비트까지 같다)
+    brain2_cb_frac: float = 0.1           # 과립 칸(128) 가운데 켜지는 몫(가장 센 약 10%)
+    brain2_cb_fan: int = 10               # 과립 칸 하나가 받는 입력 수(성긴 투사 · 1 ~ 16)
+    brain2_cb_eta: float = 0.5            # 푸르키네 출력의 배움 빠르기 η: W += η · ε · z ÷ ‖z‖² (같은 부호가 되풀이되면 한 번에 오차의 η배만큼 맞춘다)
+    brain2_cb_leak: float = 1e-4          # 배운 것이 스텝마다 새는 몫(수동 감쇠 — Raymond & Medina 2018)
+    brain2_cb_rs_tau: float = 200.0       # 칸마다 |ε|의 "최근 크기"(놀람의 분모)를 따라가는 시간 상수(스텝)
+    brain2_cb_floor: float = 0.05         # 놀람 = |ε| ÷ (최근 크기 + 이 값): 작은 오차가 몇 배로 커 보이지 않게 하는 바닥
+    brain2_cb_surp_on: float = 1.5        # 놀람(제곱평균 제곱근)이 이 위인 만큼이 노르아드레날린 터짐을 일으킨다
+    brain2_cb_na: float = 0.5             # 놀람의 문턱 위 몫 → 노르아드레날린 터짐 = tanh(이 값 × 몫). 0이면 안 잇는다
+    brain2_cb_lost_gain: float = 20.0     # 에너지 변화(÷ 번식 문턱)에 곱해 "맞은 공격 한 번 ≈ 1"의 눈금으로 옮긴다(공격 한 번 ≈ 0.2 ÷ e_repro 4 = 0.05 → 1). 뺏김 US · 놀람이 이 눈금을 읽는다
+    brain2_cb_lost_min: float = 0.1       # 예측 못 한 에너지 줄어듦이 이 아래면 뺏김이 아니다(잔물결 거름 · 눈금은 위와 같다)
+    brain2_cb_lost_k: float = 2.0         # 뺏김의 문턱에 더하는 몫: 에너지 칸의 최근 |ε| 크기 × 이 값(에너지가 평소 예측 못 하게 흔들리는 만큼은 뺏김이 아니다)
+    brain2_cb_lost_pain: float = 0.0      # 뺏김이 서려면 남이 만든 아픔(맞은 몫)도 이 값 이상이어야 한다. 0 = 닿음만(설계 글 그대로). 0.1쯤이면 서로 몸을 밀치는 닿음(맞은 아픔이 없다)이 뺏김으로 안 읽힌다
+    brain2_cb_touch_on: float = 0.3       # 뺏김은 남이 만든 닿음(y − ŷ의 닿음)이 이 위인 스텝에서만 선다
+    brain2_cb_use_pain: float = 1.0       # 유전자 처음 값: 편도체가 읽는 아픔에서 소뇌가 예측한 몫을 빼는 정도(0 = 안 뺌 · 1 = 남이 만든 몫만 읽는다)
+    brain2_cb_use_touch: float = 1.0      # 유전자 처음 값: 닿음 US에 대해서도 같게
 
     # --- 기록 ---
     stats_every: int = 5000
@@ -1153,6 +1170,19 @@ class Config:
             raise ValueError("brain2_replay는 해마 brain2_hipp와 잠 brain2_sleep이 켜져 있어야 쓸 수 있다(되돌려 틀 사건 칸이 해마에 있고 느린파 잠이 있어야 튼다)")
         if self.brain2_enabled and self.brain2_replay_rem and not self.brain2_replay:
             raise ValueError("brain2_replay_rem은 되돌려 틀기 brain2_replay가 켜져 있어야 쓸 수 있다")
+        for name in ("brain2_cb_frac", "brain2_cb_eta", "brain2_cb_leak", "brain2_cb_use_pain", "brain2_cb_use_touch"):
+            if not (0.0 <= getattr(self, name) <= 1.0):
+                raise ValueError(f"{name}은 0 ~ 1이어야 한다")
+        for name in ("brain2_cb_rs_tau", "brain2_cb_floor", "brain2_cb_surp_on", "brain2_cb_na", "brain2_cb_lost_gain", "brain2_cb_lost_min",
+                     "brain2_cb_lost_k", "brain2_cb_lost_pain", "brain2_cb_touch_on"):
+            if getattr(self, name) < 0.0:
+                raise ValueError(f"{name}은 0 이상이어야 한다")
+        if self.brain2_cb_frac <= 0.0 or self.brain2_cb_rs_tau < 1.0 or self.brain2_cb_floor <= 0.0:
+            raise ValueError("brain2_cb_frac · brain2_cb_floor는 0보다 크고 brain2_cb_rs_tau는 1 이상이어야 한다")
+        if not (1 <= self.brain2_cb_fan <= 16):
+            raise ValueError("brain2_cb_fan은 1 ~ 16이어야 한다")
+        if self.brain2_enabled and self.brain2_cb and not self.brain2_amyg:
+            raise ValueError("brain2_cb는 펼침 층 · 편도체 brain2_amyg가 켜져 있어야 쓸 수 있다(소뇌가 가른 남이 만든 닿음 · 아픔이 편도체의 US에 곱해지고, 몸 쪽 감각 묶음을 읽는다)")
         if self.brain2_enabled and self.brain2_sc and not self.brain2_amyg:
             raise ValueError("brain2_sc는 펼침 층 · 편도체 brain2_amyg가 켜져 있어야 쓸 수 있다(상구가 고른 주목 칸의 개체가 편도체의 단서이고, 편도체 값이 두드러짐에 든다)")
         if self.brain2_enabled and self.brain2_hipp and not self.brain2_amyg:
@@ -1381,7 +1411,9 @@ def preset(name: str) -> dict:
     table["brain2_sc"] = {**table["brain2_hipp"], "brain2_sc": True}
     # 뇌 2.0 + ... + 상구 + 되돌려 틀기(조각 11). 입출력 크기는 brain2와 같다
     table["brain2_replay"] = {**table["brain2_sc"], "brain2_replay": True}
+    # 뇌 2.0 + ... + 되돌려 틀기 + 소뇌(조각 12가). 입출력 크기는 brain2와 같다
+    table["brain2_cb"] = {**table["brain2_replay"], "brain2_cb": True}
     if name not in table:
         raise ValueError(f"모르는 preset: {name} (stage1~stage4, conflict, kinds, ext, harsh, harsh2, taste, taste_size, "
-                         "norm_size, norm, body_size, body, body_sense, brain2_size, brain2, brain2_amyg, brain2_hipp, brain2_sc, brain2_replay)")
+                         "norm_size, norm, body_size, body, body_sense, brain2_size, brain2, brain2_amyg, brain2_hipp, brain2_sc, brain2_replay, brain2_cb)")
     return table[name]

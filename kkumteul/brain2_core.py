@@ -39,6 +39,7 @@ from .brain2 import AO_ATTR, AO_DW, AO_RISE, BQ_AM_NA, G_AM_OUT, K_AM_OUT, L_SW_
 from .brain2 import BQ_HP_ACH, G_HP_OUT, HO_DW, HO_FAM, HO_NOV, HO_NOV_SLOW, HO_VAL, K_HP_OUT, L_SW_HIPP, W_NOV
 from .brain2 import G_SC_ORIENT, K_SC_OUT, L_SW_SC, SCO_PRE, SCO_SIN, SCO_TURN, SCO_WIN
 from .brain2 import L_SW_REPLAY
+from .brain2 import BQ_CB_NA, BQ_CB_SURP_ON, CBO_SURP, K_CB_OUT, L_SW_CB
 from .config import ACT_SLEEP, ACT_TURN, BOUT_NM
 from .rng import S_B2_CLOCK, S_B2_EXPLORE, normal
 
@@ -542,6 +543,8 @@ def nm_step(b, g, L, P, body):
     na = max(math.tanh(P[BQ_NM_NA_PAIN] * rise), decay * b[kq + NM_NA])
     if L[L_SW_AMYG] != 0 and P[BQ_AM_NA] > 0.0:                 # 편도체: 두려움의 오름분이 노르아드레날린 터짐을 더 세게 터뜨린다(조각 8)
         na = max(na, math.tanh(P[BQ_AM_NA] * b[L[K_AM_OUT] + AO_RISE]))
+    if L[L_SW_CB] != 0 and P[BQ_CB_NA] > 0.0:                   # 소뇌(조각 12가): 예측 못 한 감각(놀람이 문턱을 넘은 만큼)이 노르아드레날린 터짐을 더 세게 터뜨린다
+        na = max(na, math.tanh(P[BQ_CB_NA] * max(b[L[K_CB_OUT] + CBO_SURP] - P[BQ_CB_SURP_ON], 0.0)))
     opi = max(math.tanh(P[BQ_NM_OPI_ATE] * ate + P[BQ_NM_OPI_TOUCH] * touch), decay * b[kq + NM_OPI])
     for k in range(7):
         b[kb + k] = 0.0
