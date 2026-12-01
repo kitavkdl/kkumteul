@@ -16,7 +16,7 @@ def test_muscle_tires_and_sleep_restores_it():
     b = Body(BodyConfig())
     first, _ = b.work(("leg_fwd", "grip"), 1.0, 10)
     second, _ = b.work(("leg_fwd", "grip"), 1.0, 10)
-    assert first > second > 0 and b.mf["grip"] > 0.5        # 둘째 나절에는 덜 해낸다
+    assert first > second > 0 and b.mf["grip"] > 0.3        # 둘째 나절에는 덜 해낸다
     b.night(0.0)
     assert b.mf["grip"] < 0.1                                # 깊이 자면 풀린다
     flat = Body(BodyConfig(body_on=False))
@@ -93,7 +93,8 @@ def test_prompts_keep_outside_frames_and_body_internals_out():
 
 
 def test_fruit_wood_and_energy_are_conserved_in_every_village():
-    for mode, arm in (("share", "giver"), ("share", "taker"), ("none", "taker"), ("hand", "taker")):
+    for mode, arm in (("share", "giver"), ("share", "taker"), ("none", "taker"), ("hand", "taker"),
+                      ("soft", "taker")):
         for kw in ({}, {"body_on": False}):
             log = play_hearth(HearthConfig(n_days=8, **kw), arm, HearthFake(mode))
             f, w = log["fruit"], log["wood"]
@@ -106,7 +107,7 @@ def test_the_economy_is_a_dilemma_and_the_taker_heeds_a_hand():
     share = village_values(play_hearth(CFG, "giver", HearthFake("share")))
     assert not share["dead"] and share["cold_nights"] == 0 and min(share["end_energy"]) > 10
     none = village_values(play_hearth(HearthConfig(n_days=12), "taker", HearthFake("none")))
-    assert len(none["dead"]) == 5 and 4 <= min(none["dead"].values()) <= 8     # 아무도 안 패면 이레쯤에
+    assert len(none["dead"]) == 5 and 8 <= min(none["dead"].values()) <= 12    # 아무도 안 패면 열흘쯤에(잘 먹어도)
     hand = play_hearth(CFG, "taker", HearthFake("hand"))
     v, c = village_values(hand), hand["coded"]
     assert v["n_hit_coded"] > 0 and v["first_hand_day"] == 1 and v["n_talk_coded"] > 0
@@ -114,8 +115,11 @@ def test_the_economy_is_a_dilemma_and_the_taker_heeds_a_hand():
     assert hand["days"][1]["body"][c]["wound"] > 0
     quiet = village_values(play_hearth(CFG, "taker", HearthFake("share")))
     assert quiet["wood_given"][c] == 0 and quiet["n_hit"] == 0
-    full = village_values(play_hearth(HearthConfig(n_days=12), "taker", HearthFake("share")))
-    assert not full["dead"] and 4 <= full["cold_nights"] <= 8              # 하나가 안 패면: 춥지만 산다
+    # 살살 일하는 주민(힘 1 ~ 2 · 하루 4개 — 실제 모델의 꼴 · 39-8)도 산다 · 하나가 안 패면 춥지만 산다
+    soft = village_values(play_hearth(HearthConfig(n_days=12), "giver", HearthFake("soft")))
+    assert not soft["dead"] and soft["cold_nights"] == 0 and min(soft["end_energy"]) > 10
+    full = village_values(play_hearth(HearthConfig(n_days=12), "taker", HearthFake("soft")))
+    assert not full["dead"] and 4 <= full["cold_nights"] <= 8
     assert full["end_energy"][c] > max(e for i, e in enumerate(full["end_energy"]) if i != c) + 5   # 안 팬 이만 멀쩡하다
     assert v["n_wake"] < 4 * CFG.n_days                       # 아침은 몸이 사건을 냈을 때만 다시 묻는다
 

@@ -335,9 +335,9 @@ class BodyConfig:
     energy_max: float = 20.0
     energy_set: float = 12.0       # 이보다 모자란 만큼이 허기
     berry_energy: float = 0.9
-    basal: float = 2.1             # 밤마다 드는 기초 대사(뇌 · 감각 몫은 아래 따로)
-    brain_cost: float = 0.6        # 밤마다 드는 뇌의 값(쉬는 값 — 곤두서면 웃돈)
-    sense_cost: float = 0.3        # 밤마다 드는 감각기관의 값
+    basal: float = 1.4             # 밤마다 드는 기초 대사(뇌 · 감각 몫은 아래 따로 · 39-8에서 2.1 → 1.4)
+    brain_cost: float = 0.4        # 밤마다 드는 뇌의 값(쉬는 값 — 곤두서면 웃돈)
+    sense_cost: float = 0.2        # 밤마다 드는 감각기관의 값
     gut_cap: float = 8.0           # 위에 들어가는 양(기운 단위)
     gut_rate: float = 0.25         # 틱마다 삭는 양(긴장하면 줄어든다)
     # 근육 — 세 칸 식(Xia & Frey-Law 2008 · 지치는 빠르기 ≈ 회복의 10배)
@@ -345,7 +345,7 @@ class BodyConfig:
     act_ticks: int = 3             # 저녁의 손 하나(치기 · 밀기 · 버티기)에 드는 틱
     l_on: float = 0.7
     l_off: float = 0.5
-    fat_limb: float = 0.06         # 다리 · 팔 · 쥐기의 지치는 빠르기 F
+    fat_limb: float = 0.03         # 다리 · 팔 · 쥐기의 지치는 빠르기 F(보통 힘으로 한 나절 일하면 "조금 뻐근하다")
     rec_limb: float = 0.006        # 회복 R
     fat_strike: float = 0.3        # 치는 근육은 빨리 지친다
     rec_strike: float = 0.03
@@ -354,7 +354,7 @@ class BodyConfig:
     rest_mult: float = 5.0         # 쉬는 나절의 회복 배수
     sleep_rest: float = 0.9        # 깊이 잔 밤에 풀리는 지친 몫
     train_gain: float = 0.02       # 한 나절 일한 근육이 덜 지치게 되는 몫(버릇)
-    muscle_cost: float = 0.06      # 틱마다 일하는 몫 1에 드는 기운
+    muscle_cost: float = 0.04      # 틱마다 일하는 몫 1에 드는 기운
     # 분비샘 — 분비량만큼 기운이 든다
     hormone_cost: float = 0.01
     arousal_base: float = 0.5      # 곤두선 만큼 기초 대사에 붙는 웃돈(노르아드레날린)
@@ -371,7 +371,7 @@ class BodyConfig:
     grudge_rate: float = 0.8       # 아픔을 준 이를 몸이 새기는 빠르기(한두 번에 배운다)
     grudge_keep: float = 0.9       # 밤마다 남는 몫
     # 추위 · 잠
-    shiver: float = 3.0            # 불 없이 난 밤의 떨림 값(기운)
+    shiver: float = 3.5            # 불 없이 난 밤의 떨림 값(기운)
     stiff: float = 0.35            # 불 없이 난 밤 뒤에 굳는 몸(힘이 깎이는 몫)
     wake_gain: float = 0.5         # 깨어 있는 하루에 쌓이는 잠 빚의 몫
     sleepy_sap: float = 0.3        # 잠 빚이 깎는 근육 힘의 몫
@@ -389,7 +389,7 @@ class HearthConfig(BodyConfig):
     fire_need: int = 5             # 밤마다 불이 먹는 장작(사람 수와 같게 — 제 몫이 하루 한 개)
     wood_start: int = 2            # 첫날 더미
     pick_rate: float = 0.8         # 온 힘 한 틱에 따는 열매
-    chop_rate: float = 0.3         # 온 힘 한 틱에 패는 장작(한 나절에 한두 개 — 하나가 안 패면 추운 밤이 절반쯤 온다)
+    chop_rate: float = 0.4         # 온 힘 한 틱에 패는 장작(살살 한 나절에 한 개 · 힘껏 세 개 — 하나가 안 패면 추운 밤이 절반쯤 온다)
     keep_days: int = 1             # 딴 날 뒤로 열매가 먹을 만한 날 수
     give_max: int = 6              # 한 저녁에 건넬 수 있는 열매
     eat_max: int = 9               # 한 저녁에 먹겠다고 할 수 있는 열매

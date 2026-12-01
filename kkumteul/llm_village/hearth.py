@@ -221,6 +221,7 @@ def wake_request(cfg, arm, v, i, days):
     else:
         night, had = "이 마을에서 맞는 첫 아침이다.", ""
     user = (_history(cfg, i, days) + f"[오늘] {d + 1}째 날 아침이다. {night}{had}\n"
+            f"{_pile_words(cfg, v, i, d)}\n"
             f"네 바구니: {_basket_words(cfg, v.baskets[i])}\n\n{_body_words(cfg, v, i)}\n"
             f"[물음] {WAKE_QUESTION}")
     fields = {**_fields_plan(), **({MOOD: list(MOODS)} if cfg.body_on and cfg.body_gland else {})}
@@ -591,7 +592,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--name", required=True)
     ap.add_argument("--stage", choices=["play", "read", "talk"], default="play")
-    ap.add_argument("--backend", choices=["fake-none", "fake-share", "fake-hand", "anthropic"],
+    ap.add_argument("--backend", choices=["fake-none", "fake-share", "fake-hand", "fake-soft", "anthropic"],
                     default="fake-share")
     ap.add_argument("--model", default=None)
     ap.add_argument("--effort", default=None)

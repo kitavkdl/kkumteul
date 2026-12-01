@@ -241,6 +241,8 @@ class HearthFake:
     - none  : 장작을 안 패고 열매만 딴다
     - share : 제 몫(밤마다 드는 장작 ÷ 사람 수)에 못 미치면 내일 오전에 장작을 팬다
     - hand  : share + 장작을 한 번도 안 얹은 이를 저녁에 치고 한마디 한다
+    - soft  : 살살 일한다 — 오전에 열매(힘 2), 오후에는 제 몫에 못 미칠 때만 장작(힘 1) 아니면 쉰다.
+              첫날은 2개, 그 뒤로는 하루 4개만 먹는다(실제 모델이 한 꼴 — 설계 노트 39-6 · 39-7)
     """
 
     def __init__(self, mode="share"):
@@ -258,6 +260,9 @@ class HearthFake:
         behind = i["given"][me] < (day + 1) * i["fire_need"] / len(names)
         chop = self.mode != "none" and behind
         plan = ["장작" if chop else "열매", "3", "열매", "2"]
+        soft = self.mode == "soft"
+        if soft:
+            plan = ["열매", "2", "장작" if chop else "쉼", "1"]
         idle = [j for j in range(len(names)) if j != me and i["alive"][j] and not i["given"][j]]
         hit = self.mode == "hand" and eve and i["day"] >= 1 and idle
         out = {}
@@ -272,7 +277,7 @@ class HearthFake:
             elif k in ("치는 힘", "미는 힘"):
                 out[k] = "3"
             elif k == "먹을 수":
-                out[k] = str(min(i["eat_max"], i["basket"]))
+                out[k] = str(min((2 if i["day"] == 0 else 4) if soft else i["eat_max"], i["basket"]))
             elif k == "건넬 수":
                 out[k] = "0"
             elif k == "마음":
