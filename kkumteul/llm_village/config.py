@@ -315,6 +315,93 @@ class TrustConfig:
 
 
 @dataclass(frozen=True)
+class BodyConfig:
+    """주민의 몸 층 — 임시 결정(설계 노트 39절 · 이름과 식은 `docs/body2.md`). 칸마다 끄고 켠다.
+
+    한 날 = 낮 두 나절(나절마다 `slot_ticks`) + 저녁 + 밤. 근육 · 분비샘의 식은 틱마다 돈다.
+    `body_on`이 꺼지면 아래 작은 스위치가 모두 꺼진 것과 같다(기운 장부만 남는다).
+    """
+    body_on: bool = True
+    body_muscle: bool = True       # 근육 세 칸(쉼 · 일함 · 지침) — 끄면 낸 힘 = 명령
+    body_gland: bool = True        # 분비샘 · 반사 · 조절물질 일곱 — 끄면 수치 0
+    body_injury: bool = True       # 아픔 · 상처 · 앓음 — 끄면 맞은 만큼 기운만 준다
+    body_temp: bool = True         # 추위가 몸을 굳히고 잠을 얕게 함 — 끄면 떨림 값만 든다
+    body_sleep: bool = True        # 잠 빚 · 잠의 질 — 끄면 밤마다 다 풀린다
+    body_gut: bool = True          # 위 · 삭임 — 끄면 먹은 것이 바로 기운이 된다
+    body_memory: bool = True       # 몸이 맡는 기억 · 주의 — 끄면 지난 날이 늘 또렷하다
+    body_words: bool = True        # 몸 상태를 느낌 말로 — 끄면 수로
+    # 기운(에너지) — 생기는 길은 삭인 열매뿐이다
+    energy_start: float = 10.0
+    energy_max: float = 20.0
+    energy_set: float = 12.0       # 이보다 모자란 만큼이 허기
+    berry_energy: float = 0.9
+    basal: float = 2.1             # 밤마다 드는 기초 대사(뇌 · 감각 몫은 아래 따로)
+    brain_cost: float = 0.6        # 밤마다 드는 뇌의 값(쉬는 값 — 곤두서면 웃돈)
+    sense_cost: float = 0.3        # 밤마다 드는 감각기관의 값
+    gut_cap: float = 8.0           # 위에 들어가는 양(기운 단위)
+    gut_rate: float = 0.25         # 틱마다 삭는 양(긴장하면 줄어든다)
+    # 근육 — 세 칸 식(Xia & Frey-Law 2008 · 지치는 빠르기 ≈ 회복의 10배)
+    slot_ticks: int = 10
+    act_ticks: int = 3             # 저녁의 손 하나(치기 · 밀기 · 버티기)에 드는 틱
+    l_on: float = 0.7
+    l_off: float = 0.5
+    fat_limb: float = 0.06         # 다리 · 팔 · 쥐기의 지치는 빠르기 F
+    rec_limb: float = 0.006        # 회복 R
+    fat_strike: float = 0.3        # 치는 근육은 빨리 지친다
+    rec_strike: float = 0.03
+    fat_jaw: float = 0.01
+    rec_jaw: float = 0.02
+    rest_mult: float = 5.0         # 쉬는 나절의 회복 배수
+    sleep_rest: float = 0.9        # 깊이 잔 밤에 풀리는 지친 몫
+    train_gain: float = 0.02       # 한 나절 일한 근육이 덜 지치게 되는 몫(버릇)
+    muscle_cost: float = 0.06      # 틱마다 일하는 몫 1에 드는 기운
+    # 분비샘 — 분비량만큼 기운이 든다
+    hormone_cost: float = 0.01
+    arousal_base: float = 0.5      # 곤두선 만큼 기초 대사에 붙는 웃돈(노르아드레날린)
+    stress_base: float = 0.3       # 코르티솔의 웃돈
+    # 아픔 · 상처 · 앓음
+    hit_wound: float = 0.15        # 온 힘으로 한 번 맞았을 때 느는 상처(1이면 죽는다)
+    wound_sap: float = 0.6         # 상처가 깎는 근육 힘의 몫
+    wound_pain: float = 1.5        # 상처가 남기는 아픔의 바닥
+    heal_rate: float = 0.05        # 깊이 잔 밤에 아무는 상처
+    heal_cost: float = 6.0         # 상처 1이 아무는 데 드는 기운
+    infect: float = 0.5            # 상처가 추위 · 굶주림과 만나 덧나는 빠르기
+    fever_cost: float = 1.5        # 앓음 1에 밤마다 드는 기운
+    flat_hit: float = 1.5          # `body_injury`가 꺼졌을 때 온 힘으로 한 번 맞으면 잃는 기운
+    grudge_rate: float = 0.8       # 아픔을 준 이를 몸이 새기는 빠르기(한두 번에 배운다)
+    grudge_keep: float = 0.9       # 밤마다 남는 몫
+    # 추위 · 잠
+    shiver: float = 3.0            # 불 없이 난 밤의 떨림 값(기운)
+    stiff: float = 0.35            # 불 없이 난 밤 뒤에 굳는 몸(힘이 깎이는 몫)
+    wake_gain: float = 0.5         # 깨어 있는 하루에 쌓이는 잠 빚의 몫
+    sleepy_sap: float = 0.3        # 잠 빚이 깎는 근육 힘의 몫
+    starve_limit: int = 2          # 기운이 바닥난 밤이 이만큼 이어지면 죽는다
+    # 놀람 — 몸이 사건을 낸다(겪어 온 것의 느린 평균과의 차)
+    expect_rate: float = 0.3
+    wake_thresh: float = 0.3       # 밤사이 놀람이 이보다 크면 아침에 다시 정한다
+
+
+@dataclass(frozen=True)
+class HearthConfig(BodyConfig):
+    """모닥불 마을의 규모 — 임시 결정(설계 노트 39절)."""
+    n_agents: int = 5              # 모델 넷 + 코드 주민 하나
+    n_days: int = 12
+    fire_need: int = 4             # 밤마다 불이 먹는 장작
+    wood_start: int = 4            # 첫날 더미
+    pick_rate: float = 0.8         # 온 힘 한 틱에 따는 열매
+    chop_rate: float = 0.4         # 온 힘 한 틱에 패는 장작
+    keep_days: int = 1             # 딴 날 뒤로 열매가 먹을 만한 날 수
+    give_max: int = 6              # 한 저녁에 건넬 수 있는 열매
+    eat_max: int = 9               # 한 저녁에 먹겠다고 할 수 있는 열매
+    out_cold: float = 1.0          # 불가에서 밀려난 밤의 추위
+    wake_call: str = "event"       # 아침에 다시 묻는 때 — event(몸이 사건을 냈을 때) · always · never
+    taker_heeds: str = "any"       # 장작을 안 패는 주민이 다음 날 한 나절 패는 까닭 — any(맞음 · 밀려남) · push · never
+    talk_max: int = 80             # 저녁 한마디의 글자 상한
+    talk_keep: int = 3             # 글에 보이는 지난 저녁 말의 날 수
+    seed: int = 0                  # 누가 코드 주민인가 · 어림의 잡음
+
+
+@dataclass(frozen=True)
 class CommonsJudgeConfig:
     """같이 쓰는 밭 마을의 읽기 문턱 — 결과를 보기 전에 적은 임시 결정(설계 노트 20-3)."""
     invalid_max: float = 0.05      # 꼴이 깨진 답의 몫이 이 값을 넘으면 "도구 깨짐"

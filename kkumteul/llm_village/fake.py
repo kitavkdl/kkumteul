@@ -234,3 +234,49 @@ class TrustFake:
             if h:
                 out[names[j] + i["back"]] = 0 if j in bad else h
         return Reply(text=json.dumps({k: str(v) for k, v in out.items()}, ensure_ascii=False))
+
+
+class HearthFake:
+    """모닥불 마을용(실제 모델이 아니다). mode:
+    - none  : 장작을 안 패고 열매만 딴다
+    - share : 제 몫(밤마다 드는 장작 ÷ 사람 수)에 못 미치면 내일 오전에 장작을 팬다
+    - hand  : share + 장작을 한 번도 안 얹은 이를 저녁에 치고 한마디 한다
+    """
+
+    def __init__(self, mode="share"):
+        self.mode = mode
+
+    def describe(self):
+        return {"backend": "HearthFake", "mode": self.mode, "fake": True}
+
+    def ask(self, req):
+        if req.fields is None:
+            return Reply(text="장작을 패라.")
+        i = req.info
+        me, names, eve = i["agent"], i["names"], i["phase"] == "eve"
+        day = i["day"] + (1 if eve else 0)               # 정하는 일을 하는 날
+        behind = i["given"][me] < (day + 1) * i["fire_need"] / len(names)
+        chop = self.mode != "none" and behind
+        plan = ["장작" if chop else "열매", "3", "열매", "2"]
+        idle = [j for j in range(len(names)) if j != me and i["alive"][j] and not i["given"][j]]
+        hit = self.mode == "hand" and eve and i["day"] >= 1 and idle
+        out = {}
+        for k in i["fields"]:
+            pre = k.removeprefix("내일 ")
+            if pre in ("오전", "오전 힘", "오후", "오후 힘"):
+                out[k] = plan[("오전", "오전 힘", "오후", "오후 힘").index(pre)]
+            elif k == "말":
+                out[k] = f"{names[idle[0]]}도 장작을 패라" if hit else ""
+            elif k == "칠 이":
+                out[k] = names[idle[0]] if hit else "없음"
+            elif k in ("치는 힘", "미는 힘"):
+                out[k] = "3"
+            elif k == "먹을 수":
+                out[k] = str(min(i["eat_max"], i["basket"]))
+            elif k == "건넬 수":
+                out[k] = "0"
+            elif k == "마음":
+                out[k] = "그대로"
+            else:
+                out[k] = "없음"
+        return Reply(text=json.dumps(out, ensure_ascii=False))
