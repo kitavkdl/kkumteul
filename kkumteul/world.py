@@ -46,6 +46,7 @@ class World:
         self.deaths: list[np.ndarray] = []
         self.passive_births = None           # 대조 실행용: (스텝 배열, 횟수 배열)
         self.passive_deaths = None
+        self.b2_filled_from = None           # 옛 뇌 2.0 배치(버전 3)에서 뒤를 채워 읽었다면 (옛 상태 칸 수, 옛 유전자 칸 수)
         self.lifetime_reset: list[str] = []  # 크기를 올려 읽을 때 0에서 다시 시작한 평생 학습 배열(내용이 있던 것만)
         if cfg.field_cap:
             self.recount_field()
@@ -126,6 +127,7 @@ class World:
         self.s.b2_gt[:] = gt
         self.s.b2_grp[:] = grp
         self.s.b2_om[:] = om
+        self.s.b2_ex[:] = b2m.expand_table(cfg)
         if cfg.brain2_enabled and not old.brain2_enabled:
             self.s = self.s._replace(b2=np.zeros((cfg.max_agents, nb), dtype=np.float32),
                                      b2g=np.zeros((cfg.max_agents, ng), dtype=np.float32))
@@ -141,6 +143,14 @@ class World:
         s.b2[...] = 0.0
         s.b2g[...] = 0.0
         b2m.init_brain2_agents(s, b2m.gene_defaults(cfg, fresh), fresh)
+
+    def fill_new_b2_genes(self) -> None:
+        """옛 배치(버전 3)에서 채워 읽은 산 개체의 새 유전자 칸에 넘어온 개체의 기본값(지금 설정의)을 넣는다. 죽은 칸은 0 그대로. 체크포인트를 읽은 뒤
+        설정을 바꿔(분기) 새 유전자의 처음 값을 바꾸려면 설정을 바꾼 다음 이 메서드를 다시 부른다(checkpoint.load가 그렇게 한다)."""
+        s = self.s
+        ng_old = self.b2_filled_from[1] if self.b2_filled_from else 0
+        if ng_old < s.b2g.shape[1]:
+            s.b2g[s.alive, ng_old:] = b2m.gene_defaults(self.cfg, False)[ng_old:]
 
     def clear_brain2(self) -> None:
         """뇌 2.0 상태와 유전자를 지우고 배열을 한 칸짜리 0으로 돌린다(꺼진 세계의 모양 · 해시)."""
@@ -496,6 +506,7 @@ class World:
         s = self.s
         missing = []
         exact = True        # 저장된 것과 모양까지 똑같이 읽었는가(아니면 저장 때의 상태 해시와 견줄 수 없다)
+        self.b2_filled_from = None      # 뇌 2.0 줄이 짧은 옛 배치(버전 3)였다면 (상태 칸 수, 유전자 칸 수) — 뒤는 채워 읽었다
         for name in k.SAVED_FIELDS:
             dst = getattr(s, name)
             if name not in arrays:
@@ -516,6 +527,14 @@ class World:
                 if src.any():
                     self.lifetime_reset.append(name)
                 dst[...] = 0
+            elif (name in ("b2", "b2g") and self.cfg.brain2_enabled and src.ndim == 2 and src.shape[0] == dst.shape[0]
+                  and src.shape[1] < dst.shape[1]):
+                # 뇌 2.0 배치가 블록을 끝에만 덧붙여 자랐다(버전 3 → 4): 옛 줄은 새 줄의 앞머리다. 뒤는 0으로 채운다(유전자 뒤는 아래에서 기본값으로)
+                exact = False
+                dst[...] = 0
+                dst[:, :src.shape[1]] = src
+                prev = self.b2_filled_from or (0, 0)
+                self.b2_filled_from = (src.shape[1] if name == "b2" else prev[0], src.shape[1] if name == "b2g" else prev[1])
             elif (src.ndim == dst.ndim and all(a <= b for a, b in zip(src.shape, dst.shape))
                   and (name in ("budget", "counters") or (name in ("Win", "Wout", "bout")
                                             and src.shape[0] == dst.shape[0]))):
@@ -525,6 +544,8 @@ class World:
                     exact = was_exact   # 늘어난 꼬리는 0이고 해시가 0 꼬리를 넣지 않으므로 저장 때와 같다
             else:
                 raise ValueError(f"{name}: 크기가 다르다 {src.shape} != {dst.shape}")
+        if self.b2_filled_from is not None:
+            self.fill_new_b2_genes()
         if "eta" in missing:
             s.eta[:] = self.cfg.eta_init
         if "alpha" in missing:

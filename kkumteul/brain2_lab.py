@@ -14,7 +14,8 @@ class Lab:
     """뇌 2.0 개체 n마리를 세계 없이 돌리는 틀.
 
     속성(배열): b (n, NB) 평생 상태 · g (n, NG) 유전자 · obs (n, n_in) 스텝 뒤에는 시상을 지난 값 · h (n, H) 대역 겉질의 은닉 ·
-    u (n, n_out) 대역 겉질의 운동 제안 · act (n, n_out) 문을 지난 명령 · body (n, N_BI) 몸 신호(BI_* 칸).
+    u (n, n_out) 대역 겉질의 운동 제안 · act (n, n_out) 문을 지난 명령 · body (n, N_BI) 몸 신호(BI_* 칸) ·
+    sens (n, 14S + 4) 몸 쪽 감각 묶음(조각 8 — 편도체가 읽는다. 채우는 도우미: `see` · `hit` · `touch` · `clear_sens`).
     `u_fixed`를 주면 겉질의 제안을 이 값으로 덮는다. `cost_total`은 지금까지의 뇌 값 합이다.
     """
 
@@ -40,6 +41,9 @@ class Lab:
         self.act = np.zeros((n, n_out), dtype=np.float32)
         self.body = np.zeros((n, b2.N_BI), dtype=np.float64)
         self.body[:, b2.BI_ENERGY] = 1.0            # 기본은 설정점의 에너지(배부른 개체)
+        self.nsec = int(cfg.vision_sectors)
+        self.sens = np.zeros((n, b2.SENS_PER * self.nsec + 4), dtype=np.float32)    # 몸 쪽 감각 묶음(기본은 아무도 안 보임 · 안 맞음)
+        self.ex = np.array(b2.expand_table(cfg))     # 펼침 층 · 맥락 층의 연결 표(세계의 b2_ex와 같은 표)
         self.u_fixed = None
         self.cost_total = 0.0
         self.step_no = 0
@@ -70,6 +74,39 @@ class Lab:
             raise ValueError(f"모르는 부위: {part} (있는 것: {b2.SWITCHES})")
         self.L[b2.L_SW0 + b2.SWITCHES.index(part)] = 0
 
+    # ---- 몸 쪽 감각 묶음 채우기(각본용) ----
+    def clear_sens(self, i: int | None = None) -> None:
+        """몸 쪽 감각 묶음을 비운다(아무도 안 보이고 맞지도 닿지도 않음). i를 주면 그 개체만."""
+        if i is None:
+            self.sens[...] = 0.0
+        else:
+            self.sens[i] = 0.0
+
+    def see(self, i: int, sector: int, closeness: float, sig, face_pain: float = 0.0) -> None:
+        """개체 i의 방위 칸 sector에 서명 sig(8차원) · 가까움 closeness의 개체를 보인다(표정의 통증 색 face_pain). 칸마다 하나."""
+        S = self.nsec
+        self.sens[i, sector] = closeness
+        self.sens[i, S + sector * b2.N_SIG:S + (sector + 1) * b2.N_SIG] = np.asarray(sig, dtype=np.float32)
+        self.sens[i, 9 * S + sector * 3] = face_pain
+
+    def unsee(self, i: int, sector: int) -> None:
+        """개체 i의 방위 칸 sector를 비운다."""
+        S = self.nsec
+        self.sens[i, sector] = 0.0
+        self.sens[i, S + sector * b2.N_SIG:S + (sector + 1) * b2.N_SIG] = 0.0
+        self.sens[i, 9 * S + sector * 3:9 * S + sector * 3 + 3] = 0.0
+
+    def hit(self, i: int, sector: int, amount: float) -> None:
+        """개체 i가 방위 칸 sector(시야 밖이면 sector = 시야 칸 수)에서 맞는다: 맞은 몫(pain_new[0]) = amount · hit_in(방위) = amount. 닿음도 같은 방위에 적는다(맞으면 닿는다)."""
+        S = self.nsec
+        self.sens[i, 12 * S + sector] = amount
+        self.sens[i, 13 * S + 1 + sector] = 1.0
+        self.sens[i, 14 * S + 2] = amount
+
+    def touch(self, i: int, sector: int) -> None:
+        """개체 i가 방위 칸 sector에서 맞지 않은 닿음을 받는다."""
+        self.sens[i, 13 * self.nsec + 1 + sector] = 1.0
+
     # ---- 한 스텝 ----
     def step(self, obs: np.ndarray | None = None, body: np.ndarray | None = None, rew: np.ndarray | None = None) -> np.ndarray:
         """agent_pre → 대역 겉질 → agent_post. 돌려주는 값 = 문을 지난 act (n, n_out). 스텝 번호는 안에서 센다.
@@ -83,7 +120,7 @@ class Lab:
         self.obs[...] = self._obs_in
         t = self.step_no
         for i in range(self.n):
-            b2.agent_pre(self.b[i], self.g[i], self.L, self.P, self.obs[i], self.body[i], self.groups, i, t)
+            b2.agent_pre_s(self.b[i], self.g[i], self.L, self.P, self.obs[i], self.body[i], self.groups, i, t, self.sens[i], self.ex)
         if rew is not None:
             self.block("rew")[:, b2.R_TOT] = np.asarray(rew, dtype=np.float64).reshape(self.n)
         # 대역 겉질

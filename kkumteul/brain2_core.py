@@ -35,6 +35,7 @@ from .brain2 import (BQ_COST_ACT, BQ_COST_PLAST, BQ_COST_REST, BQ_EXPLORE, BQ_EX
                      K_STN, LOOP_OF, N_CH, N_LOOPS)
 from .brain2 import BQ_GATE_DA_CLIP, BQ_GATE_ELIG, BQ_GATE_ELIG_ACT, BQ_PFC_LEARN, CH_VOICE0, CH_VOICE1, K_CH_U, L_NC
 from .brain2 import BQ_DA_BASE_CLIP, BQ_DA_BASE_TAU, K_DA_BASE
+from .brain2 import AO_ATTR, AO_DW, AO_RISE, BQ_AM_NA, G_AM_OUT, K_AM_OUT, L_SW_AMYG
 from .config import ACT_SLEEP, BOUT_NM
 from .rng import S_B2_CLOCK, S_B2_EXPLORE, normal
 
@@ -105,7 +106,8 @@ def stem_step(b, g, L, P, body):
         base = g[gps + GP_BASE]
         a = base + (b[ke + PS_A] - base) * (1.0 - 1.0 / tau) + g[gps + GP_GAIN] * rise
         b[ke + PS_A] = min(max(a, 0.0), _A_MAX)
-        b[ke + PS_FEAR] = 0.0                                   # 두려움은 이 단계에서 0(편도체는 "나" 단계)
+        if L[L_SW_AMYG] == 0:
+            b[ke + PS_FEAR] = 0.0                               # 편도체(조각 8)가 꺼져 있으면 두려움은 0 — 켜져 있으면 amyg_step이 이 스텝에 적는다
     else:
         for i in range(2):
             b[kd + i] = 0.0
@@ -266,7 +268,7 @@ def bg_step(b, g, L, P, h, n_hidden, key_id, step):
     ㉢ δ = r + γV(지금) − V(앞)를 내고 비평가를 배운다(걸음을 앞 입력의 크기로 나눔) → 적격 흔적에 이번 입력을 더한다 →
     ㉣ 문: 앞 입력(K_X_PREV)과 그 입력으로 낸 문으로 G · N을 배운다(이번 스텝의 도파민 터짐) → 나머지 고리 다섯의 문을 이번 x̂로 셈한다.
     δ는 설계 6.0 끝 줄의 "배운 뒤 셈"과 같은 값이다(V(지금)이 필요해서 x̂를 먼저 짓는다 — 시제품의 차례)."""
-    b[L[K_DW]] = 0.0                                            # 이번 스텝의 배움 값(비평가 · 문이 더한다 — brain_cost가 읽는다)
+    b[L[K_DW]] = b[L[K_AM_OUT] + AO_DW]                         # 이번 스텝의 배움 값(편도체가 먼저 적은 몫에 비평가 · 문이 더한다 — brain_cost가 읽는다. 편도체가 꺼져 있으면 0)
     if (L[L_SW_CRITIC] == 0 and L[L_SW_GATE] == 0 and L[L_SW_STN] == 0 and L[L_SW_WM] == 0 and L[L_SW_CLOCK] == 0):
         return                                                  # 기저핵 부위가 모두 병변이면 x̂도 안 짓는다(상태가 한 칸도 안 바뀐다)
     H, nwm, nk, nx = L[L_H], L[L_NWM], L[L_NK], L[L_NX]
@@ -530,6 +532,8 @@ def nm_step(b, g, L, P, body):
 
     # ---- 터짐 ----
     na = max(math.tanh(P[BQ_NM_NA_PAIN] * rise), decay * b[kq + NM_NA])
+    if L[L_SW_AMYG] != 0 and P[BQ_AM_NA] > 0.0:                 # 편도체: 두려움의 오름분이 노르아드레날린 터짐을 더 세게 터뜨린다(조각 8)
+        na = max(na, math.tanh(P[BQ_AM_NA] * b[L[K_AM_OUT] + AO_RISE]))
     opi = max(math.tanh(P[BQ_NM_OPI_ATE] * ate + P[BQ_NM_OPI_TOUCH] * touch), decay * b[kq + NM_OPI])
     for k in range(7):
         b[kb + k] = 0.0
@@ -639,6 +643,9 @@ def _gate_loop(b, g, L, P, lp, key_id, step):
     explore = P[BQ_EXPLORE] + P[BQ_EXPLORE_NA] * min(max(b[kt + NM_NA], 0.0), 5.0)
     fear = b[L[K_PERSIST] + PS_FEAR]
     aggr = b[L[K_PERSIST] + PS_A]
+    amyg = L[L_SW_AMYG] != 0                                    # 편도체가 켜지면 두려움 · 끌림 → 통로 문턱은 유전자(G_AM_OUT)가 정한다(치기를 삼가라는 식은 없다)
+    attract = b[L[K_AM_OUT] + AO_ATTR]
+    gao = L[G_AM_OUT]
     pfc = P[BQ_PFC_BURST] * (max(b[kb + NM_NA], 0.0) + P[BQ_WM_DA_W] * abs(b[kb + NM_DA]))
     seed = int(P[BQ_SEED])
     width = max(P[BQ_GATE_WIDTH], 1e-3)
@@ -711,10 +718,13 @@ def _gate_loop(b, g, L, P, lp, key_id, step):
         th = g[gth + c]
         if c >= CH_WM0:
             th -= pfc
-        elif c == CH_FWD or c == CH_BACK or c == CH_LEFT or c == CH_RIGHT:
-            th += P[BQ_GATE_FEAR] * fear
-        elif c == CH_STRIKE:
-            th -= P[BQ_GATE_ATTACK] * aggr
+        else:
+            if amyg:
+                th += g[gao + 2 * c] * fear + g[gao + 2 * c + 1] * attract
+            elif c == CH_FWD or c == CH_BACK or c == CH_LEFT or c == CH_RIGHT:
+                th += P[BQ_GATE_FEAR] * fear
+            if c == CH_STRIKE:
+                th -= P[BQ_GATE_ATTACK] * aggr
         th -= k_w * ser * vplus * (2.0 * gp - 1.0)             # 버팀: 기대 값이 높을 때 세로토닌이 하던 것을 이어 가게 한다
         x = slope * (a_eff - kappa * others - th - stn)
         x = min(max(x, -30.0), 30.0)
