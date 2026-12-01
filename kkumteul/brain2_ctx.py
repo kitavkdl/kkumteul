@@ -26,7 +26,7 @@ import math
 import numpy as np
 from numba import njit, prange
 
-from .brain2 import BQ_CTX_FAST_BUDGET, BQ_CTX_SLOW_BUDGET
+from .brain2 import BQ_CTX_ETA_FLOOR, BQ_CTX_FAST_BUDGET, BQ_CTX_SLOW_BUDGET
 from .brain2 import (BQ_CTX_BURST_DRAIN, BQ_CTX_BURST_REF, BQ_CTX_CAP_FLOOR, BQ_CTX_CONS, BQ_CTX_FAST_CAP, BQ_CTX_FAST_TAU, BQ_CTX_GATE_MIN,
                      BQ_CTX_GMAX, BQ_CTX_PR_RATIO, BQ_CTX_PR_ROUNDS, BQ_CTX_SLEEP_FORGET, BQ_CTX_SLOW_CAP, BQ_CTX_SLOW_LEAK, BQ_CTX_TAG,
                      BQ_CTX_USE_TAU, CG_ACH_IN, CG_ACH_REC, CG_INH, CG_NA, CP_AGE_K, CP_AGE_TAU, CP_DA, CP_HEBB, CS_ACC, CS_AGE, CS_B, CS_DIV,
@@ -356,7 +356,7 @@ def ctx_agent(b, g, L, P, obs, h, hnew, act, n_hidden, Win, Wrec, bh, Wout, bout
             if gate < P[BQ_CTX_GATE_MIN]:
                 b[ks + CS_NSKIP] += 1.0                                              # 가소성은 조절물질이 허락할 때만 — 이 스텝은 건너뛴다
             else:
-                g0 = max(_fin(eta), 0.0) * min(max(1.0 - _fin(fatigue), 0.0), 1.0)
+                g0 = max(_fin(eta), P[BQ_CTX_ETA_FLOOR], 0.0) * min(max(1.0 - _fin(fatigue), 0.0), 1.0)
                 gh = g0 * max(_fin(g[gp + CP_HEBB]), 0.0) * gate_h
                 gr = g0 * max(_fin(g[gp + CP_DA]), 0.0) * da
                 keep_f = (1.0 - 1.0 / max(P[BQ_CTX_FAST_TAU], 1.0)) ** (b[ks + CS_NSKIP] + 1.0)     # 건너뛴 스텝의 샘까지 한꺼번에

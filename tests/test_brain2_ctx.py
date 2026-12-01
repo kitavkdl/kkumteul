@@ -511,6 +511,26 @@ def test_plasticity_gate_skips_and_leak_is_applied_lazily():
     assert cs(lab, b2.CS_NSKIP) == 0 and np.allclose(lab.Hin, hin * keep, rtol=1e-4, atol=1e-9)
 
 
+def test_eta_floor_lets_three_layers_learn_when_eta_gene_is_zero():
+    """학습률 유전자가 0으로 진화한 개체: 아래 끝이 0이면 빠른 겹이 새기만 하고, 아래 끝을 주면 그 값을 유전자로 가진 개체와 똑같이 배운다."""
+    def run(eta, floor):
+        lab = mk_w3(seed=3, brain2_ctx_eta_floor=floor)
+        lab.eta[:] = eta
+        h0 = lab.Hin.copy()
+        g = np.random.default_rng(5)
+        for _ in range(40):
+            obs = quiet(lab)
+            obs[:, :16] = g.random((1, 16)) * (g.random((1, 16)) < 0.4)
+            lab.block("nm_burst")[:, b2.NM_DA] = float(g.uniform(-0.6, 0.9))
+            lab.step(obs, body_of())
+        return h0, lab.Hin.copy()
+    _, h1 = run(0.0, 0.0)                                            # 걸음 0: 샘(과 예산)만 걸린다
+    _, hf = run(0.0, 0.05)
+    _, hg = run(0.05, 0.0)
+    assert np.abs(hf - h1).max() > 1e-5
+    assert np.abs(hf - hg).max() < 1e-3 * np.abs(hf - h1).max(), (np.abs(hf - hg).max(), np.abs(hf - h1).max())   # 유전자 칸은 float32라 비트까지는 안 같다
+
+
 def test_age_gate_makes_the_young_learn_faster():
     def dw(age):
         lab = mk_w3(seed=1)

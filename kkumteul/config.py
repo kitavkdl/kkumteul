@@ -751,6 +751,7 @@ class Config:
     brain2_ctx_gain_max: float = 3.0      # 작업 기억이 주는 뉴런별 이득 1 + Σ M · m의 위 끝(아래 끝은 0 — 이득은 음수가 안 된다)
     brain2_ctx_eta_hebb: float = 0.02     # 유전자 처음 값: 빠른 겹 헤브 − Oja 항의 걸음 = eta(개체의 학습률 유전자) × (1 − 피로) × 이 값 × 아세틸콜린 × 나이 문
     brain2_ctx_eta_da: float = 0.05       # 유전자 처음 값: 빠른 겹 도파민 항의 걸음 = eta × (1 − 피로) × 이 값 × 도파민 터짐 × 한 스텝 적격 흔적(앞 × 뒤 활동 흔적의 곱). 옛 평생 몫의 눈금(alpha_init 0.05)에 맞춘 값
+    brain2_ctx_eta_floor: float = 0.0     # 세 겹 배움이 쓰는 학습률의 아래 끝: 걸음의 eta = max(개체의 학습률 유전자, 이 값). 0이면 유전자 그대로(학습률 유전자가 0으로 진화한 세계에서 세 겹을 켜 볼 때 준다 — 임시 결정)
     brain2_ctx_age_k: float = 2.0         # 유전자 처음 값: 나이 문 = 1 + 이 값 × exp(−나이 ÷ τ_c)(어릴 때 빨리 배우는 결정적 시기)
     brain2_ctx_age_tau: float = 300.0     # 유전자 처음 값: 나이 문의 시간 상수 τ_c(스텝)
     brain2_ctx_gate_min: float = 0.3      # 빠른 겹의 배움 문(아세틸콜린 × 나이 문 + |도파민 터짐|)이 이 아래인 스텝은 건너뛴다(그 동안의 샘은 다음 배움 스텝에 한꺼번에 건다)
@@ -1280,7 +1281,7 @@ class Config:
         if self.brain2_enabled and (self.brain2_place or self.brain2_sr) and not self.brain2_hipp:
             raise ValueError("brain2_place · brain2_sr은 해마 brain2_hipp가 켜져 있어야 쓸 수 있다(위치 어림은 사건 칸의 내용이고 이어짐 지도는 사건 칸 사이의 표다)")
         for name in ("brain2_ctx_mig", "brain2_ctx_g_inh", "brain2_ctx_g_na", "brain2_ctx_ach_in", "brain2_ctx_ach_rec", "brain2_ctx_wm_sigma",
-                     "brain2_ctx_eta_hebb", "brain2_ctx_eta_da", "brain2_ctx_age_k", "brain2_ctx_gate_min", "brain2_ctx_fast_cap",
+                     "brain2_ctx_eta_hebb", "brain2_ctx_eta_da", "brain2_ctx_eta_floor", "brain2_ctx_age_k", "brain2_ctx_gate_min", "brain2_ctx_fast_cap",
                      "brain2_ctx_slow_cap", "brain2_ctx_cap_floor", "brain2_ctx_consolidate", "brain2_ctx_burst_drain", "brain2_ctx_slow_leak",
                      "brain2_ctx_sleep_forget", "brain2_ctx_prune_frac", "brain2_ctx_tag", "brain2_ctx_fast_budget", "brain2_ctx_slow_budget"):
             if getattr(self, name) < 0.0:

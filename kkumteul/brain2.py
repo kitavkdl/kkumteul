@@ -239,6 +239,7 @@ BQ_CTX_PR_RATIO = _bq("brain2_ctx_prune_ratio")
 BQ_CTX_USE_TAU = _bq("brain2_ctx_use_tau")
 BQ_CTX_FAST_BUDGET = _bq("brain2_ctx_fast_budget")
 BQ_CTX_SLOW_BUDGET = _bq("brain2_ctx_slow_budget")
+BQ_CTX_ETA_FLOOR = _bq("brain2_ctx_eta_floor")
 
 # ---- 상태 · 유전자 블록 목록(조각마다 제 블록을 뒤에 덧붙인다) ----
 STATE_BLOCKS: list[tuple[str, str]] = []
