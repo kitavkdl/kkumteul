@@ -485,6 +485,7 @@ def _install(st, box):
         sn = {"step": int(step), "P": P, "imp": imp, "alive": s.alive.copy(), "ids": s.ids.copy(), "asleep": s.asleep.copy(),
               "act": s.act[:, ACT_ATTACK].astype(np.float64), "energy": s.energy.copy(), "x": s.x.copy(), "y": s.y.copy(),
               "mark_t": s.mark_t.copy(), "loot": s.loot.copy(), "loot_t": s.loot_t.copy(), "eaten": s.eaten.copy(),
+              "parent": s.parent.copy(),               # 친척 분류용(meetwatch)
               "start": int(u01(isp[st.I_SEED], st.S_ATTACK_ORDER, step, 0) * n)}
         orig(step, s, fs, isp)
         sn.update(post_energy=s.energy.copy(), hit_t=s.hit_t.copy(), hit_amt=s.hit_amt.copy(), hitby_id=s.hitby_id.copy(),
