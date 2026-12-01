@@ -25,8 +25,8 @@ from .config import (ACT_ATTACK, ACT_CARRY, ACT_DEPOSIT, ACT_GIVE, ACT_REPRO, AC
                      BIN_SPIN, BIN_FATIGUE, BIN_TEMP, BOUT_JAW, IN_HEAR, N_INTERNAL, N_TASTE_IN,
                      TASTE_VAL, TASTE_VIS, N_TASTE_VIS, N_BRAIN_IN, NM_5HT, NM_CORT, NM_DA, NM_NA, NM_OXT)
 
-B2_VERSION = 7      # 배치가 바뀌면 올린다. L[0]에 실리고, 체크포인트의 것과 다르면 읽기를 거부한다(세계에 끼울 때 정한다)
-B2_READABLE = (3, 4, 5, 6, 7)    # 읽을 수 있는 체크포인트 버전: 3 → 4 → 5 → 6 → 7은 블록을 끝에만 덧붙였으므로 뒤를 채워 읽는다(World.load_arrays · checkpoint.load)
+B2_VERSION = 9      # 배치가 바뀌면 올린다. L[0]에 실리고, 체크포인트의 것과 다르면 읽기를 거부한다(세계에 끼울 때 정한다)
+B2_READABLE = (3, 4, 5, 6, 7, 8, 9)    # 읽을 수 있는 체크포인트 버전: 3 → 4 → 5 → 6 → 7 → 8 → 9는 블록을 끝에만 덧붙였으므로 뒤를 채워 읽는다(World.load_arrays · checkpoint.load)
 
 # ---- 크기 상수 ----
 N_CH = 16           # 통로 수
@@ -59,15 +59,16 @@ N_BI = BI_AGE + 1
 BT2_REST, BT2_ACT, BT2_PLAST, N_BT2 = range(4)
 
 # ---- 스위치(병변 실험): L에 실린다. 이름 차례가 곧 L_SW0 이후의 칸 차례다 ----
-SWITCHES = ("stem", "nm", "thal", "critic", "gate", "stn", "clock", "wm", "sleep", "amyg", "hipp", "sc", "replay", "replay_rem")
+SWITCHES = ("stem", "nm", "thal", "critic", "gate", "stn", "clock", "wm", "sleep", "amyg", "hipp", "sc", "replay", "replay_rem", "cb", "soc")
 
 # ---- 배치표 L의 머리(버전 · dims · 스위치 열). 칸 번호는 이름 붙은 상수로만 읽는다 ----
 (L_VERSION, L_H, L_NC, L_NWM, L_NM, L_NK, L_NS, L_NCLK, L_NX, L_NB, L_NG,
- L_SW_STEM, L_SW_NM, L_SW_THAL, L_SW_CRITIC, L_SW_GATE, L_SW_STN, L_SW_CLOCK, L_SW_WM, L_SW_SLEEP, L_SW_AMYG, L_SW_HIPP, L_SW_SC, L_SW_REPLAY, L_SW_REPLAY_REM) = range(25)
+ L_SW_STEM, L_SW_NM, L_SW_THAL, L_SW_CRITIC, L_SW_GATE, L_SW_STN, L_SW_CLOCK, L_SW_WM, L_SW_SLEEP, L_SW_AMYG, L_SW_HIPP, L_SW_SC, L_SW_REPLAY, L_SW_REPLAY_REM,
+ L_SW_CB, L_SW_SOC) = range(27)
 L_SW0 = L_SW_STEM
 L_DIMS = ("H", "NC", "NWM", "NM", "NK", "NS", "NCLK", "NX")      # L_H부터 이 차례로 실린다
-MAX_BLOCKS = 64                    # 상태 블록 · 유전자 블록이 각각 가질 수 있는 수(L 안에 자리를 미리 잡아 둔다)
-L_K0 = 25                          # 상태 블록 시작 칸들이 L_K0 + 블록 순서에 실린다
+MAX_BLOCKS = 80                    # 상태 블록 · 유전자 블록이 각각 가질 수 있는 수(L 안에 자리를 미리 잡아 둔다). 조각 12가에서 상태 블록이 64를 채워 64 → 80(L은 저장 안 한다)
+L_K0 = 27                          # 상태 블록 시작 칸들이 L_K0 + 블록 순서에 실린다
 L_G0 = L_K0 + MAX_BLOCKS           # 유전자 블록 시작 칸들
 N_L = L_G0 + MAX_BLOCKS
 
@@ -173,6 +174,34 @@ BQ_HP_REFR = _bq("brain2_hipp_refr")
 BQ_RP_DRAIN = _bq("brain2_replay_drain")
 BQ_RP_MIN = _bq("brain2_replay_min")
 BQ_RP_PAIN = _bq("brain2_replay_pain")
+# 조각 12가: 소뇌(설계 8.3). 새 숫자는 모두 임시 결정(config.py의 brain2_cb_*)
+BQ_CB_FRAC = _bq("brain2_cb_frac")
+BQ_CB_FAN = _bq("brain2_cb_fan")
+BQ_CB_ETA = _bq("brain2_cb_eta")
+BQ_CB_LEAK = _bq("brain2_cb_leak")
+BQ_CB_RS_TAU = _bq("brain2_cb_rs_tau")
+BQ_CB_FLOOR = _bq("brain2_cb_floor")
+BQ_CB_SURP_ON = _bq("brain2_cb_surp_on")
+BQ_CB_NA = _bq("brain2_cb_na")
+BQ_CB_LOST_GAIN = _bq("brain2_cb_lost_gain")
+BQ_CB_LOST_MIN = _bq("brain2_cb_lost_min")
+BQ_CB_LOST_K = _bq("brain2_cb_lost_k")
+BQ_CB_LOST_PAIN = _bq("brain2_cb_lost_pain")
+BQ_CB_TOUCH_ON = _bq("brain2_cb_touch_on")
+# 조각 13: 사회 예측(설계 8.4). 새 숫자는 모두 임시 결정(config.py의 brain2_soc_*)
+BQ_SOC_FRAC = _bq("brain2_soc_frac")
+BQ_SOC_FAN = _bq("brain2_soc_fan")
+BQ_SOC_FAN_SIG = _bq("brain2_soc_fan_sig")
+BQ_SOC_SIG_GAIN = _bq("brain2_soc_sig_gain")
+BQ_SOC_ETA = _bq("brain2_soc_eta")
+BQ_SOC_LEAK = _bq("brain2_soc_leak")
+BQ_SOC_RS_TAU = _bq("brain2_soc_rs_tau")
+BQ_SOC_FLOOR = _bq("brain2_soc_floor")
+BQ_SOC_ON = _bq("brain2_soc_on")
+BQ_SOC_NA = _bq("brain2_soc_na")
+BQ_SOC_SAME = _bq("brain2_soc_same")
+BQ_SOC_TRACE = _bq("brain2_soc_trace")
+BQ_SOC_TRACK = _bq("brain2_soc_track")
 
 # ---- 상태 · 유전자 블록 목록(조각마다 제 블록을 뒤에 덧붙인다) ----
 STATE_BLOCKS: list[tuple[str, str]] = []
@@ -250,6 +279,7 @@ G_NM_GAIN = _gene_block("nm_gain", "NM", "brain2_nm_gain", "brain2_nm_gain", 0.0
 # ---- 조각 4: 시상(설계 5.1) ----
 # sense_groups의 줄 번호(묶음 이름이 아니라 감각 종류의 자리 — 어느 칸이 먹이인지는 안 적는다 ✱). 이득 행렬의 기본값(초파리 꼴: 허기가 냄새 · 맛을 키움)만 쓴다
 SG_SMELL, SG_TASTE_VIS, SG_TASTE_VAL = 3, 5, 6
+SG_BALANCE, SG_PROPRIO = 9, 10      # 평형(제 회전 · 제 가속 2칸) · 고유감각(근육 아홉의 지친 몫 + 온몸의 힘 10칸) — 소뇌(조각 12가)가 읽는다
 TH_RHO, TH_KAPPA, TH_NORM, TH_BIAS, TH_FLOOR = range(5)    # G_THAL: 묶음마다 이 다섯 칸(묶음 m의 칸 = m * 5 + 위 번호)
 N_TH = 5
 
@@ -469,6 +499,60 @@ K_RP_OUT = _state_block("rp_out", f"{N_RPO}")            # 되돌려 틀기 읽�
 _rp_par = lambda c: [c.brain2_replay_alpha_c, c.brain2_replay_alpha_g]
 G_RP_PAR = _gene_block("rp_par", "2", _rp_par, _rp_par, 0.05, 0.0, 5.0)    # 되돌려 틀 때의 배움 빠르기(깬 때보다 작다)
 
+# ---- 조각 12가: 소뇌(설계 8.3). 새 블록은 끝에만 덧붙인다(버전 3 ~ 7 줄이 버전 8 줄의 앞머리) ----
+N_CBG = 128                   # 과립 칸 수(W는 과립 × 예측 칸이라 크게 안 잡는다)
+N_CBY_FIXED = 15              # 예측 칸 수 = 15 + 시야 칸 수: 평형 2 · 닿음 1 · 아픔 1 · 고유감각 10 · 시야의 흐름(시야 칸마다) · 에너지 변화 1
+N_CBO = 20
+(CBO_SURP, CBO_SURP_MAX, CBO_ERR, CBO_OTHER_TOUCH, CBO_OTHER_PAIN, CBO_PAIN_EFF, CBO_TOUCH_SHARE, CBO_LOST, CBO_Y_TOUCH, CBO_Y_PAIN,
+ CBO_P_TOUCH, CBO_P_PAIN, CBO_E_ERR, CBO_DW, CBO_N_LOST, CBO_N_OTHER, CBO_AGE, CBO_NACT) = range(18)
+# K_CB_OUT: 놀람(|ε| ÷ 제 최근 크기의 제곱평균 제곱근) · 그 가장 큰 칸 · |ε|의 평균 · 남이 만든 닿음(y − ŷ의 +) · 남이 만든 아픔 · 편도체가 읽는 아픔(예측된 몫을 유전 몫만큼 뺀 것) ·
+# 닿음 US에 곱하는 몫 · 뺏김(예측 못 한 에너지 줄어듦 — "공격 한 번 = 1" 눈금 · 남이 만든 닿음과 같은 스텝에만) · 닿음 y · 아픔 y · 예측한 닿음 · 예측한 아픔 · 에너지 변화의 오차 ε ·
+# 이번 스텝 배움 값 · (누적) 뺏김이 선 횟수 · 남이 만든 닿음이 선 횟수 · 본 스텝 수 · 켜진 과립 칸 수
+CBP_USE_PAIN, CBP_USE_TOUCH = 0, 1     # G_CB_USE: 아픔 · 닿음 US에서 예측된 몫을 빼는 정도(0 = 안 뺌 · 1 = 남이 만든 몫만)
+
+K_CB_W = _state_block("cb_w", f"{N_CBG}*({N_CBY_FIXED}+NSEC)")      # 푸르키네 출력 가중치 W(과립 칸 × 예측 칸)
+K_CB_Z = _state_block("cb_z", f"{N_CBG}")                            # 앞 스텝 끝에 만든 과립 부호 z(0/1 — 이번 스텝에 이것으로 배운다)
+K_CB_YH = _state_block("cb_yhat", f"{N_CBY_FIXED}+NSEC")             # 앞 스텝 끝에 낸 예측 ŷ(이번 스텝의 감각에 대한 것)
+K_CB_RS = _state_block("cb_rs", f"{N_CBY_FIXED}+NSEC")               # 칸마다 |ε|의 최근 크기(놀람의 분모)
+K_CB_SIN = _state_block("cb_sin", "2*NSEC+12")                       # 이번 스텝에 적어 둔 감각 입력[시야 가까움 S · 그 변화 S · 고유감각 10 · 평형 2](cb_post가 읽는다)
+K_CB_PREV = _state_block("cb_prev", "NSEC+3")                        # [앞 스텝 가까움 S · 앞 스텝 에너지 · 감각을 봤나 · 예측이 있나]
+K_CB_OUT = _state_block("cb_out", f"{N_CBO}")                        # 소뇌 출력 · 읽는 자리(CBO_*)
+
+_cb_use = lambda c: [c.brain2_cb_use_pain, c.brain2_cb_use_touch]
+G_CB_USE = _gene_block("cb_use", "2", _cb_use, _cb_use, 0.05, 0.0, 1.0)    # 편도체가 읽는 아픔 · 닿음에서 소뇌가 예측한 몫을 얼마나 빼는가(유전)
+
+# ---- 조각 13: 사회 예측(설계 8.4). 새 블록은 끝에만 덧붙인다(버전 3 ~ 8 줄이 버전 9 줄의 앞머리) ----
+N_SOCG = 192                  # 과립 칸 수
+N_SOCY = 6                    # 예측 칸 수: 움직임 셋(제 몸 기준 위치의 바뀜 x · y · 가까움의 바뀜) + 표정 색 셋
+N_SOO = 24
+(SOO_VIOL, SOO_VIOL_MAX, SOO_EXCESS, SOO_GATE, SOO_ERR, SOO_DW, SOO_SAME, SOO_HAS, SOO_OVERLAP, SOO_NACT) = range(10)
+SOO_PRED0 = 10                # 10 ~ 15: 다음 스텝 예측 ŷ 여섯
+(SOO_N_HAS, SOO_N_SAME, SOO_N_NEW, SOO_N_GONE, SOO_RUN, SOO_AGE) = range(16, 22)
+# K_SOC_OUT: 기대 위반(칸마다 |ε| ÷ 제 최근 크기의 제곱평균 제곱근) · 그 가장 큰 칸 · 문턱 위 몫(터짐이 읽는다) · 행동에 잇는 신호(문턱 위 몫 ÷ 3, [0, 1] · 짧게 이어 줌) · |ε|의 평균 · 이번 스텝 배움 값 ·
+# 오차를 센 스텝인가(같은 개체가 이어짐) · 주목 대상이 있나 · 앞 스텝 대상과 서명 부호가 겹친 몫 · 켜진 과립 칸 수 · 다음 스텝 예측 여섯 ·
+# (누계) 대상이 있던 스텝 · 오차를 센 스텝 · 앞 대상과 다른 개체가 된 스텝 · 대상을 놓친 스텝 · 지금 같은 개체가 이어진 길이 · 본 스텝 수
+SP_HAVE_PREV, SP_PX, SP_PY, SP_C, SP_HAVE_PRED = range(5)    # K_SOC_PREV: 앞 스텝에 대상이 있었나 · 그 제 몸 기준 위치 x · y · 가까움 · 예측이 있나
+
+K_SOC_W = _state_block("soc_w", f"{N_SOCG * N_SOCY}")         # 푸르키네 출력 가중치 W(과립 칸 × 예측 칸)
+K_SOC_Z = _state_block("soc_z", f"{N_SOCG}")                  # 앞 스텝 끝에 만든 과립 부호 z(0/1 — 이번 스텝에 이것으로 배운다)
+K_SOC_ZS = _state_block("soc_zs", f"{N_ZS}")                  # 앞 스텝 주목 대상의 서명 부호(같은 개체인지 가른다)
+K_SOC_YH = _state_block("soc_yhat", f"{N_SOCY}")              # 앞 스텝 끝에 낸 예측 ŷ
+K_SOC_RS = _state_block("soc_rs", f"{N_SOCY}")                # 칸마다 |ε|의 최근 크기(기대 위반의 분모)
+K_SOC_PREV = _state_block("soc_prev", "5")                    # SP_*
+K_SOC_OUT = _state_block("soc_out", f"{N_SOO}")               # 사회 예측 출력 · 읽는 자리(SOO_*)
+
+
+def _soc_out_default(c):
+    """통로 × [기대 위반 → 문턱]. 처음 값은 모두 0(설정으로 줄 수 있다) — 평소와 다른 개체 앞에서 치기 · 다가가기를 삼가는지 · 더 하는지는 진화와 배움이 정한다."""
+    m = np.zeros(N_CH)
+    m[CH_STRIKE] = c.brain2_soc_out_strike
+    m[CH_FWD] = c.brain2_soc_out_fwd
+    return m
+
+
+G_SOC_OUT = _gene_block("soc_out", "NC", _soc_out_default, _soc_out_default, 0.1, -3.0, 3.0)         # 기대 위반 → 통로 문턱
+G_SOC_ASSOC = _gene_block("soc_assoc", "1", "brain2_soc_assoc", "brain2_soc_assoc", 0.05, 0.0, 3.0)   # 기대 위반 → 편도체 연합 가능성
+
 GATE_MIN, GATE_MAX = 0.05, 10.0               # G · N의 아래 · 위 끝(설계 6.2: 위 끝에서 멈추고 보상이 돌아오면 다시 열린다)
 
 
@@ -668,6 +752,8 @@ from . import brain2_amyg as _amyg  # noqa: E402
 from . import brain2_hipp as _hipp  # noqa: E402
 from . import brain2_sc as _sc  # noqa: E402
 from . import brain2_replay as _replay  # noqa: E402
+from . import brain2_cb as _cb  # noqa: E402
+from . import brain2_soc as _soc  # noqa: E402
 
 _NO_SENS = np.zeros(1)      # 몸 쪽 감각 묶음이 없는 호출(조각 8 앞의 시험 · 편도체를 안 쓰는 호출)이 넘기는 빈 묶음
 _NO_EX = np.zeros(1)
@@ -687,8 +773,10 @@ def agent_pre_s(b, g, L, P, obs, body, groups, key_id, step, sens, ex):
     _core.evt_step(b, L, body)                         # 보상 통로 값(사건 시계가 읽는다)
     _core.stem_step(b, g, L, P, body)
     _amyg.ctx_step(b, g, L, P, obs, groups, ex)        # 맥락 층: 깔린 감각(시상의 습관화 앞)의 느린 평균 − 평생 평균
+    _cb.cb_pre(b, g, L, P, obs, body, groups, sens)    # 소뇌(조각 12가): 날감각 y를 앞 스텝의 예측 ŷ와 견줘 배운다 · 놀람 · 남이 만든 닿음 · 아픔 · 뺏김(시상 앞 — 편도체가 읽는다)
     _core.thal_step(b, g, L, P, obs, groups)
     _sc.sc_step(b, g, L, P, body, groups, sens, ex)        # 상구(조각 9): 두드러짐 · 겨루기 · 되돌아오기 억제 → 주목 칸(꺼져 있으면 편도체가 조각 8의 임시 대역을 쓴다)
+    _soc.soc_step(b, g, L, P, groups, sens, ex)            # 사회 예측(조각 13): 주목 대상의 다음 움직임 · 표정을 예측하고 빗나간 크기(기대 위반)를 낸다 — 노르아드레날린 터짐 · 문턱 · 편도체의 연합 가능성이 읽는다
     _amyg.amyg_step(b, g, L, P, body, groups, sens, ex)    # 펼침 층 → 편도체 → 두려움 · 끌림(K_PERSIST의 PS_FEAR)
     _hipp.hipp_step(b, g, L, P, body, groups, sens, ex)    # 해마(조각 10): 개체 칸 · 사건 칸 · 낯섦 — 두려움을 옥시토신 × 낯익음으로 누른다
     if P[BQ_ON] > 0.5:
@@ -729,6 +817,7 @@ def agent_post(b, g, L, P, h, n_hidden, act, out_map, body, key_id, step):
     _hipp.cortex_key(b, L, h, n_hidden)                # 해마의 사건 칸 열쇠: 이번 스텝 겉질의 가장 센 8칸(다음 스텝의 해마가 읽는다)
     _core.nm_step(b, g, L, P, body)
     _core.motor_step(b, g, L, P, act, out_map)
+    _cb.cb_post(b, g, L, P, h, n_hidden, act, out_map)  # 소뇌(조각 12가): 명령 사본 · 감각 · 겉질 맥락 → 다음 스텝의 감각 예측. 배움 값을 K_DW에 더한다(brain_cost 앞)
     return _core.brain_cost(b, g, L, P)
 
 

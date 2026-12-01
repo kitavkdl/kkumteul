@@ -39,6 +39,8 @@ from .brain2 import AO_ATTR, AO_DW, AO_RISE, BQ_AM_NA, G_AM_OUT, K_AM_OUT, L_SW_
 from .brain2 import BQ_HP_ACH, G_HP_OUT, HO_DW, HO_FAM, HO_NOV, HO_NOV_SLOW, HO_VAL, K_HP_OUT, L_SW_HIPP, W_NOV
 from .brain2 import G_SC_ORIENT, K_SC_OUT, L_SW_SC, SCO_PRE, SCO_SIN, SCO_TURN, SCO_WIN
 from .brain2 import L_SW_REPLAY
+from .brain2 import BQ_CB_NA, BQ_CB_SURP_ON, CBO_SURP, K_CB_OUT, L_SW_CB
+from .brain2 import BQ_SOC_NA, G_SOC_OUT, K_SOC_OUT, L_SW_SOC, SOO_DW, SOO_EXCESS, SOO_GATE
 from .config import ACT_SLEEP, ACT_TURN, BOUT_NM
 from .rng import S_B2_CLOCK, S_B2_EXPLORE, normal
 
@@ -276,6 +278,8 @@ def bg_step(b, g, L, P, h, n_hidden, key_id, step):
     dw0 = b[L[K_AM_OUT] + AO_DW]
     if L[L_SW_HIPP] != 0:
         dw0 += b[L[K_HP_OUT] + HO_DW]                           # 해마가 쓴 크기(개체 칸 값 · 낯익음 · 사건 칸 세기의 바뀐 몫)도 배움 값이다
+    if L[L_SW_SOC] != 0:
+        dw0 += b[L[K_SOC_OUT] + SOO_DW]                          # 사회 예측이 쓴 크기(W의 바뀐 몫)도 배움 값이다
     b[L[K_DW]] = dw0                                            # 이번 스텝의 배움 값(편도체가 먼저 적은 몫에 비평가 · 문이 더한다 — brain_cost가 읽는다. 편도체가 꺼져 있으면 0)
     if (L[L_SW_CRITIC] == 0 and L[L_SW_GATE] == 0 and L[L_SW_STN] == 0 and L[L_SW_WM] == 0 and L[L_SW_CLOCK] == 0):
         return                                                  # 기저핵 부위가 모두 병변이면 x̂도 안 짓는다(상태가 한 칸도 안 바뀐다)
@@ -542,6 +546,10 @@ def nm_step(b, g, L, P, body):
     na = max(math.tanh(P[BQ_NM_NA_PAIN] * rise), decay * b[kq + NM_NA])
     if L[L_SW_AMYG] != 0 and P[BQ_AM_NA] > 0.0:                 # 편도체: 두려움의 오름분이 노르아드레날린 터짐을 더 세게 터뜨린다(조각 8)
         na = max(na, math.tanh(P[BQ_AM_NA] * b[L[K_AM_OUT] + AO_RISE]))
+    if L[L_SW_CB] != 0 and P[BQ_CB_NA] > 0.0:                   # 소뇌(조각 12가): 예측 못 한 감각(놀람이 문턱을 넘은 만큼)이 노르아드레날린 터짐을 더 세게 터뜨린다
+        na = max(na, math.tanh(P[BQ_CB_NA] * max(b[L[K_CB_OUT] + CBO_SURP] - P[BQ_CB_SURP_ON], 0.0)))
+    if L[L_SW_SOC] != 0 and P[BQ_SOC_NA] > 0.0:                 # 사회 예측(조각 13): 남이 평소와 달랐다(기대 위반이 문턱을 넘은 만큼)가 노르아드레날린 터짐을 더 세게 터뜨린다
+        na = max(na, math.tanh(P[BQ_SOC_NA] * b[L[K_SOC_OUT] + SOO_EXCESS]))
     opi = max(math.tanh(P[BQ_NM_OPI_ATE] * ate + P[BQ_NM_OPI_TOUCH] * touch), decay * b[kq + NM_OPI])
     for k in range(7):
         b[kb + k] = 0.0
@@ -662,6 +670,9 @@ def _gate_loop(b, g, L, P, lp, key_id, step):
     h_like = max(hv, 0.0)
     h_fam = b[L[K_HP_OUT] + HO_FAM]
     ghp = L[G_HP_OUT]
+    soc = L[L_SW_SOC] != 0                                      # 사회 예측(조각 13): 기대 위반 → 통로 문턱(유전자 G_SOC_OUT · 처음 값 0 — 0이면 남이 평소와 달라도 무심)
+    soc_v = b[L[K_SOC_OUT] + SOO_GATE]
+    gso = L[G_SOC_OUT]
     pfc = P[BQ_PFC_BURST] * (max(b[kb + NM_NA], 0.0) + P[BQ_WM_DA_W] * abs(b[kb + NM_DA]))
     seed = int(P[BQ_SEED])
     width = max(P[BQ_GATE_WIDTH], 1e-3)
@@ -741,6 +752,8 @@ def _gate_loop(b, g, L, P, lp, key_id, step):
                 th += P[BQ_GATE_FEAR] * fear
             if hipp:
                 th += g[ghp + 3 * c] * h_aver + g[ghp + 3 * c + 1] * h_like + g[ghp + 3 * c + 2] * h_fam
+            if soc:
+                th += g[gso + c] * soc_v
             if c == CH_STRIKE:
                 th -= P[BQ_GATE_ATTACK] * aggr
         th -= k_w * ser * vplus * (2.0 * gp - 1.0)             # 버팀: 기대 값이 높을 때 세로토닌이 하던 것을 이어 가게 한다

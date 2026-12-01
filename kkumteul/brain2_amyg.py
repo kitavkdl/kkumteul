@@ -23,6 +23,8 @@ from .brain2 import (AO_ATT_C, AO_ATT_S, AO_ATTR, AO_DW, AO_F0, AO_FC, AO_FEAR, 
                      K_AM_CLIFE, K_AM_CSLOW, K_AM_E, K_AM_FPAIN, K_AM_OUT, K_AM_REFR, K_AM_W, K_AM_ZBAR, K_AM_ZCTX, K_AM_ZLAST,
                      K_AM_ZS, K_PERSIST, K_SC_OUT, L_SW_AMYG, L_SW_SC, N_CTX, N_SIG, N_US, N_Z, N_ZS, PS_FEAR, SENS_PER, US_FOOD, US_OTHER,
                      US_PAIN, US_TOUCH, SCO_WIN)
+from .brain2 import CBO_LOST, CBO_PAIN_EFF, CBO_TOUCH_SHARE, K_CB_OUT, L_SW_CB, US_LOST
+from .brain2 import G_SOC_ASSOC, K_SOC_OUT, L_SW_SOC, SOO_GATE
 from .rng import S_B2_EXPAND, normal, u01
 
 _NCELL_SIG = N_ZS
@@ -297,14 +299,21 @@ def amyg_step(b, g, L, P, body, groups, sens, ex):
     p_hit = sens[opn]
     if p_hit != p_hit:
         p_hit = 0.0
-    if p_hit > 0.0:                                                 # 아픔 = pain_new의 맞은 몫(내가 만든 아픔 빼기는 소뇌 조각에서 — 지금은 맞은 몫 모두가 US다)
-        us[US_PAIN] = min(1.0, max(g[gus + US_PAIN], 0.0) * p_hit / max(g[gsc + US_PAIN], 1e-6))
+    p_us = p_hit                                                    # US로 읽는 아픔: 소뇌(조각 12가)가 켜져 있으면 예측된 몫(내가 가서 부딪혀 생긴 아픔)을 유전 몫만큼 뺀 "남이 만든" 아픔
+    cbo = L[K_CB_OUT]
+    if L[L_SW_CB] != 0:
+        p_us = b[cbo + CBO_PAIN_EFF]
+    if p_us > 0.0:                                                  # 아픔 = pain_new의 맞은 몫
+        us[US_PAIN] = min(1.0, max(g[gus + US_PAIN], 0.0) * p_us / max(g[gsc + US_PAIN], 1e-6))
     ate = max(body[BI_ATE], 0.0)
     if ate > 0.0:                                                   # 먹이
         us[US_FOOD] = min(1.0, max(g[gus + US_FOOD], 0.0) * ate / max(g[gsc + US_FOOD], 1e-6))
-    # 뺏김(US_LOST)은 소뇌 조각에서 원천이 생긴다 — 지금은 0
+    if L[L_SW_CB] != 0 and b[cbo + CBO_LOST] > 0.0:                 # 뺏김 = 남이 만든 닿음과 같은 스텝에 온, 소뇌가 예측 못 한 에너지 줄어듦(조각 12가 — 꺼져 있으면 0)
+        us[US_LOST] = min(1.0, max(g[gus + US_LOST], 0.0) * b[cbo + CBO_LOST] / max(g[gsc + US_LOST], 1e-6))
     if touch_tot > 0.0 and hit_tot <= 0.0 and p_hit <= 0.0:         # 다정한 닿음 = 맞지 않은 닿음
         us[US_TOUCH] = min(1.0, max(g[gus + US_TOUCH], 0.0) / max(g[gsc + US_TOUCH], 1e-6))
+        if L[L_SW_CB] != 0:
+            us[US_TOUCH] *= max(b[cbo + CBO_TOUCH_SHARE], 0.0)      # 내가 가서 닿아 예측된 닿음은 상대에 대한 끌림이 아니다(소뇌가 가른 남이 만든 몫만)
     if cfoc > 0.0:                                                  # 남의 아픔 = 주목 대상의 표정에서 통증 색이 켜진 몫(앞 스텝보다 늘어난 만큼)
         rise = sens[ofc + focus * 3] - b[kfp + focus]
         if rise == rise and rise > 0.0:
@@ -356,6 +365,8 @@ def amyg_step(b, g, L, P, body, groups, sens, ex):
                     v = srcp[i]                                     # 제 아픔: 들어온 방위의 개체를 단서에 넣는다(먼저 온 단서만 쓰면 뒤에서 맞았을 때 영영 못 배운다)
                 elif u == US_TOUCH and srct[i] > v:
                     v = srct[i]
+                elif u == US_LOST and L[L_SW_CB] != 0 and max(srcp[i], srct[i]) > v:
+                    v = max(srcp[i], srct[i])                       # 뺏김: 빼앗은 쪽이 들어온 방위의 개체(맞은 · 닿은 방위 — 조각 12가)
                 elif u == US_OTHER and zex[i] > 0.0:
                     v = 0.0                                         # US를 실은 개체는 그 US의 단서에서 뺀다
             zp[i] = v
@@ -427,6 +438,19 @@ def amyg_step(b, g, L, P, body, groups, sens, ex):
             if b[kzl + i] > 0.0 and b[kzs + i] == 0.0:
                 a_new = max(floor, (1.0 - eta) * (1.0 - b[ka + i]) + eta * f_off_max)
                 b[ka + i] = 1.0 - a_new
+
+    # 사회 예측(조각 13): 남이 평소와 달랐다는 기대 위반이 서면 그 순간 켜진 단서의 연합 가능성(주의)이 오른다. 무게(유전자)가 0이면 안 닿는다.
+    # 단서 칸마다 연합 가능성 ← 연합 가능성 + η · (min(1, 무게 × 기대 위반 신호) − 연합 가능성)⁺ (b[ka]는 1 − 연합 가능성이다)
+    if L[L_SW_SOC] != 0:
+        w_soc = min(max(g[L[G_SOC_ASSOC]], 0.0), 3.0)
+        s_soc = b[L[K_SOC_OUT] + SOO_GATE]
+        if w_soc > 0.0 and s_soc > 0.0:
+            tgt = min(w_soc * s_soc, 1.0)
+            for i in range(N_ZS):
+                if b[kzs + i] > 0.0:
+                    av = 1.0 - b[ka + i]
+                    if tgt > av:
+                        b[ka + i] = 1.0 - (av + eta * (tgt - av))
 
     # ---- ⑤ 흔적(갈아 끼우는 꼴 — 쌓지 않는다) · 두려움 · 끌림 ----
     tr = P[BQ_AM_TRACE]
