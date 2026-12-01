@@ -25,7 +25,8 @@ from .config import (ACT_ATTACK, ACT_CARRY, ACT_DEPOSIT, ACT_GIVE, ACT_REPRO, AC
                      BIN_SPIN, BIN_FATIGUE, BIN_TEMP, BOUT_JAW, IN_HEAR, N_INTERNAL, N_TASTE_IN,
                      TASTE_VAL, TASTE_VIS, N_TASTE_VIS, N_BRAIN_IN, NM_5HT, NM_CORT, NM_DA, NM_NA, NM_OXT)
 
-B2_VERSION = 3      # 배치가 바뀌면 올린다. L[0]에 실리고, 체크포인트의 것과 다르면 읽기를 거부한다(세계에 끼울 때 정한다)
+B2_VERSION = 4      # 배치가 바뀌면 올린다. L[0]에 실리고, 체크포인트의 것과 다르면 읽기를 거부한다(세계에 끼울 때 정한다)
+B2_READABLE = (3, 4)    # 읽을 수 있는 체크포인트 버전: 3 → 4는 블록을 끝에만 덧붙였으므로 뒤를 채워 읽는다(World.load_arrays · checkpoint.load)
 
 # ---- 크기 상수 ----
 N_CH = 16           # 통로 수
@@ -58,15 +59,15 @@ N_BI = BI_AGE + 1
 BT2_REST, BT2_ACT, BT2_PLAST, N_BT2 = range(4)
 
 # ---- 스위치(병변 실험): L에 실린다. 이름 차례가 곧 L_SW0 이후의 칸 차례다 ----
-SWITCHES = ("stem", "nm", "thal", "critic", "gate", "stn", "clock", "wm", "sleep")
+SWITCHES = ("stem", "nm", "thal", "critic", "gate", "stn", "clock", "wm", "sleep", "amyg")
 
-# ---- 배치표 L의 머리(버전 · dims · 스위치 아홉). 칸 번호는 이름 붙은 상수로만 읽는다 ----
+# ---- 배치표 L의 머리(버전 · dims · 스위치 열). 칸 번호는 이름 붙은 상수로만 읽는다 ----
 (L_VERSION, L_H, L_NC, L_NWM, L_NM, L_NK, L_NS, L_NCLK, L_NX, L_NB, L_NG,
- L_SW_STEM, L_SW_NM, L_SW_THAL, L_SW_CRITIC, L_SW_GATE, L_SW_STN, L_SW_CLOCK, L_SW_WM, L_SW_SLEEP) = range(20)
+ L_SW_STEM, L_SW_NM, L_SW_THAL, L_SW_CRITIC, L_SW_GATE, L_SW_STN, L_SW_CLOCK, L_SW_WM, L_SW_SLEEP, L_SW_AMYG) = range(21)
 L_SW0 = L_SW_STEM
 L_DIMS = ("H", "NC", "NWM", "NM", "NK", "NS", "NCLK", "NX")      # L_H부터 이 차례로 실린다
-MAX_BLOCKS = 48                    # 상태 블록 · 유전자 블록이 각각 가질 수 있는 수(L 안에 자리를 미리 잡아 둔다)
-L_K0 = 20                          # 상태 블록 시작 칸들이 L_K0 + 블록 순서에 실린다
+MAX_BLOCKS = 64                    # 상태 블록 · 유전자 블록이 각각 가질 수 있는 수(L 안에 자리를 미리 잡아 둔다)
+L_K0 = 21                          # 상태 블록 시작 칸들이 L_K0 + 블록 순서에 실린다
 L_G0 = L_K0 + MAX_BLOCKS           # 유전자 블록 시작 칸들
 N_L = L_G0 + MAX_BLOCKS
 
@@ -133,6 +134,23 @@ BQ_DA_BASE_TAU = _bq("brain2_da_base_tau")        # 도파민 기준선(깔린 �
 BQ_DA_BASE_CLIP = _bq("brain2_da_base_clip")      # 기준선이 한 스텝에 따라가는 차의 윗 · 아래 끝(짧고 큰 터짐은 기준선을 못 옮긴다)
 BQ_GATE_ELIG_ACT = _bq("brain2_gate_elig_act")   # 적격 흔적에 앞 스텝의 제안 크기(K_CH_U)를 곱하는 몫(0 = 옛 꼴)
 # (음수 δ의 도파민 폭 κ_neg는 조각 5부터 유전자 G_CRITIC에 있다 — nm_step이 거기서 읽는다)
+# 조각 8: 펼침 층 · 편도체(설계 8.0 · 8.1). 길이가 설정에 기대지 않는 값만 여기에 둔다(연결 표는 P가 아니라 b2_ex — expand_table)
+BQ_AM_NEAR = _bq("brain2_amyg_near")
+BQ_AM_FRAC = _bq("brain2_amyg_frac")
+BQ_AM_NEIGH = _bq("brain2_amyg_neigh")
+BQ_AM_CTX_FRAC = _bq("brain2_amyg_ctx_frac")
+BQ_AM_CTX_TAU = _bq("brain2_amyg_ctx_tau")
+BQ_AM_CTX_LIFE = _bq("brain2_amyg_ctx_life_tau")
+BQ_AM_CTX_GAIN = _bq("brain2_amyg_ctx_gain")
+BQ_AM_CTX_BIAS = _bq("brain2_amyg_ctx_bias")
+BQ_AM_TRACE = _bq("brain2_amyg_trace")
+BQ_AM_TRACE_MIN = _bq("brain2_amyg_trace_min")
+BQ_AM_WMAX = _bq("brain2_amyg_wmax")
+BQ_AM_W_LEAK = _bq("brain2_amyg_w_leak")
+BQ_AM_E_LEAK = _bq("brain2_amyg_e_leak")
+BQ_AM_REFR = _bq("brain2_amyg_refr")
+BQ_AM_FACE_ON = _bq("brain2_amyg_face_on")
+BQ_AM_NA = _bq("brain2_amyg_na")
 
 # ---- 상태 · 유전자 블록 목록(조각마다 제 블록을 뒤에 덧붙인다) ----
 STATE_BLOCKS: list[tuple[str, str]] = []
@@ -304,6 +322,54 @@ K_HURT_LAST = _state_block("hurt_last", "1")     # 지난 스텝 끝에 본 독 
 K_DA_BASE = _state_block("da_base", "1")         # 도파민 기준선: δ ÷ 눈금의 느린 평균(큰 차는 잘라서 따라간다). δ̃ = δ ÷ 눈금 − 이 값
 K_CH_U = _state_block("ch_u", "NC")              # 통로마다 이번 스텝에 겉질이 낸 제안의 크기 ∈ [0, 1](motor_step이 문을 곱하기 전에 적는다 — 다음 스텝의 gate_learn이 "앞 스텝에 한 일"로 읽는다). 출력이 없는 통로(앞이마)는 1
 
+# ---- 조각 8: 펼침 층(서명 구역) + 편도체(설계 8.0 · 8.1). 새 블록은 끝에만 덧붙인다(버전 3 줄이 버전 4 줄의 앞머리) ----
+N_Z, N_ZS, N_ZO, N_ZH = 256, 160, 48, 48       # 펼침 층 256칸 = 서명 160 · 냄새 48 · 소리 48(이 조각은 서명 구역만 채운다)
+N_CTX = 64                                       # 맥락 층 칸 수
+N_US = 5                                         # US 통로: 아픔 · 먹이 · 뺏김 · 다정한 닿음 · 남의 아픔
+US_PAIN, US_FOOD, US_LOST, US_TOUCH, US_OTHER = range(5)
+N_SIG = 8                                        # 무늬 서명 차원(몸 쪽 감각)
+SENS_PER = 14                                    # 몸 쪽 감각 묶음 sens의 길이 = 14 × 시야 칸 수 + 4: [가까움 S · 서명 8S · 표정 3S · 맞음 S+1 · 닿음 S+1 · 새 통증 2]
+(AO_FEAR, AO_ATTR, AO_F0, AO_SURP, AO_RISE, AO_FOCUS, AO_FC, AO_ATT_C, AO_ATT_S, AO_US0, AO_DW, AO_FEAR_PREV) = (
+    0, 1, 2, 7, 8, 9, 10, 11, 12, 13, 18, 19)    # K_AM_OUT: 두려움 · 끌림 · 통로 예측 5 · 놀람 |ε| · 두려움 오름분 · 주목 칸+1(0 = 없음) · 그 가까움 · 방위 cos · sin × 가까움 · US 5 · 이번 스텝 배움 값 · 앞 스텝 두려움
+N_AO = 20
+AP_ALPHA_E, AP_ALPHA_R, AP_ETA, AP_FLOOR = range(4)    # G_AM_PAR
+
+K_AM_W = _state_block("am_w", "5*256")           # 연합 가중치 w(통로 × 펼침 층 칸)
+K_AM_E = _state_block("am_e", "5*64")            # 소거의 억제 가중치 e(통로 × 맥락 칸)
+K_AM_ASSOC = _state_block("am_assoc", "256")     # 1 − 연합 가능성(0 = 처음 값 1 — 출생 때 블록을 0으로 비우므로 거꾸로 적는다). 통로들이 함께 쓴다
+K_AM_ZBAR = _state_block("am_zbar", "256")       # 단서 흔적 z̄(갈아 끼우는 꼴)
+K_AM_ZS = _state_block("am_zs", "256")           # 이번 스텝의 단서 z_s(펼침 층 출력)
+K_AM_ZLAST = _state_block("am_zlast", "256")     # 앞 스텝의 단서(단서가 꺼지는 스텝을 알아본다)
+K_AM_ZCTX = _state_block("am_zctx", "64")        # 이번 스텝의 맥락 부호 z_ctx
+K_AM_REFR = _state_block("am_refr", "5")         # 통로마다 US 뒤 남은 쉬는 스텝
+K_AM_FPAIN = _state_block("am_fpain", "NSEC")    # 방위 칸마다 앞 스텝에 보인 표정의 통증 색(켜짐 = 오름분)
+K_AM_CSLOW = _state_block("am_cslow", "NCI")     # 맥락 입력의 느린 평균
+K_AM_CLIFE = _state_block("am_clife", "NCI")     # 맥락 입력의 제 평생 평균
+K_AM_CAGE = _state_block("am_cage", "1")         # 맥락 입력을 본 스텝 수(0 = 아직 못 봤다)
+K_AM_OUT = _state_block("am_out", "20")          # 편도체 출력 · 읽는 자리(AO_*)
+
+# 새 개체와 넘어온 개체의 기본값이 같다(옛 뇌에 없던 것이라 "옛 뇌와 같게"를 따질 바가 없다)
+_am_us_w = lambda c: [c.brain2_amyg_us_w, c.brain2_amyg_us_w, c.brain2_amyg_us_w, c.brain2_amyg_us_w, c.brain2_amyg_us_w_other]
+_am_scale = lambda c: [c.brain2_amyg_scale_pain, c.brain2_amyg_scale_food, c.brain2_amyg_scale_lost, c.brain2_amyg_scale_touch,
+                       c.brain2_amyg_scale_other]
+_am_alpha = lambda c: [c.brain2_amyg_alpha, c.brain2_amyg_alpha_soft, c.brain2_amyg_alpha, c.brain2_amyg_alpha_soft, c.brain2_amyg_alpha]
+_am_par = lambda c: [c.brain2_amyg_alpha_e, c.brain2_amyg_alpha_r, c.brain2_amyg_eta, c.brain2_amyg_floor]
+
+
+def _am_out_default(c):
+    """통로 × [두려움 → 문턱, 끌림 → 문턱]. 처음 값은 두려움 → 앞뒤 · 돌기 통로 brain2_gate_fear(조각 6의 굳기와 같은 꼴), 나머지 0. 치기를 삼가는지는 식이 아니라 진화와 배움이 정한다."""
+    m = np.zeros((N_CH, 2))
+    m[[CH_FWD, CH_BACK, CH_LEFT, CH_RIGHT], 0] = c.brain2_gate_fear
+    m[:, 1] = c.brain2_amyg_out_attract
+    return m.reshape(-1)
+
+
+G_AM_US = _gene_block("am_us", "5", _am_us_w, _am_us_w, 0.05, 0.0, 3.0)                 # US 통로 무게(0이면 그 통로는 무관심)
+G_AM_SCALE = _gene_block("am_scale", "5", _am_scale, _am_scale, 0.05, 0.01, 20.0)       # US 눈금(몸이 겪은 양 ÷ 눈금 → [0, 1])
+G_AM_ALPHA = _gene_block("am_alpha", "5", _am_alpha, _am_alpha, 0.05, 0.0, 1.0)         # 통로마다 배움 빠르기 α
+G_AM_PAR = _gene_block("am_par", "4", _am_par, _am_par, 0.05, 0.0, 1.0)                 # α_e · α_r · η · 연합 가능성의 바닥
+G_AM_OUT = _gene_block("am_out", "NC*2", _am_out_default, _am_out_default, 0.1, -3.0, 3.0)   # 두려움 · 끌림 → 통로 문턱
+
 GATE_MIN, GATE_MAX = 0.05, 10.0               # G · N의 아래 · 위 끝(설계 6.2: 위 끝에서 멈추고 보상이 돌아오면 다시 열린다)
 
 
@@ -331,7 +397,11 @@ BIN2_TONIC0 = 9         # 깔린 수치 둘: 아세틸콜린 · 아편계(9 ~ 10
 BIN2_A = 11             # 공격 각성 A
 BIN2_S = 12             # 수면 압력 S
 BIN2_WM0 = 13           # 작업 기억 넷(13 ~ 16) — 조각 5
-BIN2_USED = 17          # 쓰는 칸 수. 나머지는 0
+BIN2_FEAR = 17          # 두려움(편도체 — 조각 8)
+BIN2_ATTR = 18          # 끌림(편도체)
+BIN2_ATT_C = 19         # 주목 칸의 방위 cos × 가까움(상구의 임시 대역)
+BIN2_ATT_S = 20         # 주목 칸의 방위 sin × 가까움
+BIN2_USED = 21          # 쓰는 칸 수. 나머지는 0
 
 
 # ---- 배치 ----
@@ -367,7 +437,9 @@ def brain_dims(cfg) -> dict:
     groups = sense_groups(cfg)
     return {"H": h, "NC": N_CH, "NWM": N_WM, "NM": N_NM7, "NK": N_NK, "NS": len(groups), "NCLK": N_CLK,
             "NX": 2 * h + 2 * N_WM + 2 + N_CLK,
-            "NTH": int(groups[:, 1].sum())}    # NTH: 시상을 거치는 감각 칸 수(L 머리에는 안 실린다 — 블록 길이 식만 읽는다)
+            "NTH": int(groups[:, 1].sum()),    # NTH: 시상을 거치는 감각 칸 수(L 머리에는 안 실린다 — 블록 길이 식만 읽는다)
+            "NSEC": int(cfg.vision_sectors),   # 시야 칸 수(편도체의 표정 앞 값 칸)
+            "NCI": int(groups[2:, 1].sum())}   # 맥락 층이 읽는 칸 수 = 시야 둘을 뺀 감각 묶음의 칸 수
 
 
 def _eval_len(expr: str, dims: dict) -> int:
@@ -488,15 +560,28 @@ def out_map_of(cfg) -> np.ndarray:
 # ---- 개체 한 스텝 ----
 # 부위 파일을 여기서 불러온다(이 줄 위에 K_·G_ 상수가 모두 있어야 한다).
 from . import brain2_core as _core  # noqa: E402
+from . import brain2_amyg as _amyg  # noqa: E402
+
+_NO_SENS = np.zeros(1)      # 몸 쪽 감각 묶음이 없는 호출(조각 8 앞의 시험 · 편도체를 안 쓰는 호출)이 넘기는 빈 묶음
+_NO_EX = np.zeros(1)
 
 
 @njit(cache=True)
 def agent_pre(b, g, L, P, obs, body, groups, key_id, step):
-    """감각 뒤 · 겉질 앞: ① 뇌간 · 시상하부 → ② 시상(obs를 제자리에서 덮음) → 뇌 블록 입력 칸 쓰기."""
+    """조각 7까지의 호출 꼴(몸 쪽 감각 묶음 없음). 편도체 스위치가 꺼져 있으면 agent_pre_s와 같다."""
+    agent_pre_s(b, g, L, P, obs, body, groups, key_id, step, _NO_SENS, _NO_EX)
+
+
+@njit(cache=True)
+def agent_pre_s(b, g, L, P, obs, body, groups, key_id, step, sens, ex):
+    """감각 뒤 · 겉질 앞: ① 뇌간 · 시상하부 → 맥락 층(시상 앞의 날감각) → ② 시상(obs를 제자리에서 덮음) → 펼침 층 · 편도체 → 뇌 블록 입력 칸 쓰기.
+    sens = 몸 쪽 감각 묶음(14 × 시야 칸 + 4 칸 — 가까움 · 서명 · 표정 · 맞음 · 닿음 · 새 통증. see_slot · 세계 좌표 · 개체 번호는 안 준다), ex = 펼침 층의 연결 표."""
     r_prev = b[L[K_REW] + R_TOT]                       # 입력의 r은 앞 스텝의 것(stem_step이 덮기 전에 읽는다)
     _core.evt_step(b, L, body)                         # 보상 통로 값(사건 시계가 읽는다)
     _core.stem_step(b, g, L, P, body)
+    _amyg.ctx_step(b, g, L, P, obs, groups, ex)        # 맥락 층: 깔린 감각(시상의 습관화 앞)의 느린 평균 − 평생 평균
     _core.thal_step(b, g, L, P, obs, groups)
+    _amyg.amyg_step(b, g, L, P, body, groups, sens, ex)    # 펼침 층 → 편도체 → 두려움 · 끌림(K_PERSIST의 PS_FEAR)
     if P[BQ_ON] > 0.5:
         i0 = int(P[BQ_IN0])
         if i0 + N_BRAIN_IN <= obs.shape[0]:            # 뇌 블록 입력 칸 쓰기(터짐 · 깔림 · 작업 기억 칸은 뒤 조각이 채운다)
@@ -512,6 +597,12 @@ def agent_pre(b, g, L, P, obs, body, groups, key_id, step):
             kw = L[K_WM]                                   # 작업 기억 칸 넷(앞 스텝의 bg_step이 쓴 값)
             for j in range(N_WM):
                 obs[i0 + BIN2_WM0 + j] = b[kw + j]
+            if L[L_SW_AMYG] != 0:                          # 편도체 출력(조각 8): 두려움 · 끌림 · 주목 칸의 방위(cos · sin × 가까움)
+                ko = L[K_AM_OUT]
+                obs[i0 + BIN2_FEAR] = b[L[K_PERSIST] + PS_FEAR]
+                obs[i0 + BIN2_ATTR] = b[ko + AO_ATTR]
+                obs[i0 + BIN2_ATT_C] = b[ko + AO_ATT_C]
+                obs[i0 + BIN2_ATT_S] = b[ko + AO_ATT_S]
 
 
 @njit(cache=True)
@@ -539,6 +630,13 @@ def brain_tables(cfg) -> tuple:
     sig, lo, hi = gene_bounds(cfg)
     gt = np.stack([gene_defaults(cfg, True), sig, lo, hi]).astype(np.float32)
     return gt, sense_groups(cfg), out_map_of(cfg)
+
+
+def expand_table(cfg) -> np.ndarray:
+    """펼침 층 · 맥락 층의 고정된 성긴 연결 표(float64 1차원, 저장 안 함): 세계 전체가 함께 쓰고 씨앗(cfg.seed)에서 다시 만든다."""
+    nsec = int(cfg.vision_sectors)
+    nci = int(sense_groups(cfg)[2:, 1].sum())
+    return _amyg.build_table(int(cfg.seed), nsec, nci, int(cfg.brain2_amyg_fan), int(cfg.brain2_amyg_ctx_fan), float(cfg.vision_fov))
 
 
 def refuse_brain2(cfg, who: str = "") -> None:
@@ -619,7 +717,7 @@ def mutate_genes(g, gt, seed, key_id):
 
 @njit(cache=True, parallel=True)
 def _pre_par(alive, ids, b2, b2g, L, P, obs, groups, step, energy, musc_f, temp_ref, pain, ate, touch, nm, age, hurt_last_col,
-             e_repro, max_age, temp_on):
+             e_repro, max_age, temp_on, sens, ex):
     """개체마다 agent_pre. 병렬 커널이라 상태 묶음을 거치지 않고 배열을 직접 받는다(제 줄만 쓴다)."""
     n = alive.shape[0]
     for i in prange(n):
@@ -628,7 +726,7 @@ def _pre_par(alive, ids, b2, b2g, L, P, obs, groups, step, energy, musc_f, temp_
         body = np.zeros(N_BI)
         _fill_one(body, energy[i], musc_f[i], temp_ref[i], pain[i], ate[i], touch[i], nm[i], age[i], b2[i, hurt_last_col],
                   e_repro, max_age, temp_on)
-        agent_pre(b2[i], b2g[i], L, P, obs[i], body, groups, ids[i], step)
+        agent_pre_s(b2[i], b2g[i], L, P, obs[i], body, groups, ids[i], step, sens[i], ex)
 
 
 @njit(cache=True, parallel=True)
@@ -692,12 +790,21 @@ def _inherit_par(alive, birth_step, parent, ids, hurt, b2, b2g, L, P, gt, seed, 
         b2[j, kh] = hurt[j]
 
 
+def body_sens(s) -> np.ndarray:
+    """몸 쪽 감각 묶음 (max_agents, 14 × 시야 칸 + 4) float32: [가까움 S · 서명 8S · 표정 3S · 맞음 S+1 · 닿음 S+1 · 새 통증 2].
+    `see_slot`(누가 보이나 — 측정용) · 세계 좌표 · 개체 번호는 담지 않는다."""
+    n = s.alive.shape[0]
+    return np.concatenate([s.see_c, s.see_sig.reshape(n, -1), s.see_face.reshape(n, -1), s.hit_in, s.touch_in, s.pain_new],
+                          axis=1).astype(np.float32, copy=False)
+
+
 def brain2_pre(step, s, fp, ip) -> None:
     """감각 · 마음 갱신 뒤, 겉질 앞(`body_gate`가 있던 자리): 개체마다 agent_pre(뇌간 → 시상 → 뇌 블록 입력). 겉질의 학습 조절 신호 mod를
     앞 스텝의 도파민 터짐으로 덮는다(nm 스위치가 켜져 있을 때만 — 꺼지면 world.step이 임시 도파민 문 body_gate에 맡긴다)."""
     L = s.b2_l
     _pre_par(s.alive, s.ids, s.b2, s.b2g, L, s.b2_p, s.obs, s.b2_grp, step, s.energy, s.musc_f, s.temp_ref, s.pain, s.ate, s.touch,
-             s.nm, s.age, L[K_HURT_LAST], fp[_P_E_REPRO], float(ip[_Q_MAX_AGE]), s.body_p[_BP_TEMP] != 0.0)
+             s.nm, s.age, L[K_HURT_LAST], fp[_P_E_REPRO], float(ip[_Q_MAX_AGE]), s.body_p[_BP_TEMP] != 0.0,
+             body_sens(s) if L[L_SW_AMYG] != 0 else np.zeros((s.alive.shape[0], 1), dtype=np.float32), s.b2_ex)
     if L[L_SW_NM] != 0:
         a = s.alive
         s.mod[a] = s.b2[a, L[K_NM_BURST] + NM_DA]

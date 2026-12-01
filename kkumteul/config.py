@@ -581,6 +581,40 @@ class Config:
     brain2_cost_rest: float = 0.0
     brain2_cost_act: float = 0.0
     brain2_cost_plast: float = 0.0
+    # 펼침 층(서명 구역) + 편도체(설계 8.0 · 8.1 — "나" 단계 조각 8). 켜려면 body_sig · body_dir · body_face · body_amount가 필요하다. 숫자는 모두 임시 결정이다
+    brain2_amyg: bool = False             # 펼침 층 + 편도체 스위치(기본 꺼짐 — 꺼지면 두려움은 늘 0이고 뇌는 조각 7 그대로)
+    brain2_amyg_near: float = 0.1         # 방위 칸의 가까움이 이 이하면 그 칸의 개체는 단서가 아니다(볼 대상이 없으면 아무 칸도 안 켠다)
+    brain2_amyg_frac: float = 0.05        # 서명 구역(160칸)에서 개체 하나가 켜는 몫(5% = 8칸)
+    brain2_amyg_fan: int = 6              # 서명 구역 칸마다 받는 입력 수(서명 8차원 가운데 · 부호 섞임)
+    brain2_amyg_neigh: float = 0.5        # 주목 칸의 양옆 방위 칸의 개체가 단서에 드는 세기(주목 대상은 1)
+    brain2_amyg_ctx_frac: float = 0.10    # 맥락 층(64칸)이 켜는 몫
+    brain2_amyg_ctx_fan: int = 5          # 맥락 층 칸마다 받는 입력 수
+    brain2_amyg_ctx_tau: float = 50.0     # 맥락 입력의 느린 평균 시간 상수(스텝)
+    brain2_amyg_ctx_life_tau: float = 2000.0   # 맥락 입력의 "제 평생 평균"(처음엔 지금까지의 평균 — 설계 16절 끝: 맥락 부호의 겹침을 줄인다)
+    brain2_amyg_ctx_gain: float = 4.0     # 맥락 입력(느린 평균 − 평생 평균)의 이득. 맥락 부호는 이 입력 + 칸마다 고정된 치우침으로 고른다
+    brain2_amyg_ctx_bias: float = 0.3     # 맥락 칸마다 고정된 치우침의 크기(입력이 거의 0일 때 맥락 부호가 흔들리지 않게 한다)
+    brain2_amyg_trace: float = 0.5        # 단서 흔적: z̄ ← max(z, 이 값 × z̄)(갈아 끼우는 꼴 — 더해 쌓으면 이어지는 단서가 2배까지 자란다)
+    brain2_amyg_trace_min: float = 0.1    # 흔적이 이 아래면 0(1 ~ 3스텝)
+    brain2_amyg_wmax: float = 0.25        # 연합 가중치 w의 칸마다 위 끝(켜진 칸 8개면 w · z ≤ 2)
+    brain2_amyg_w_leak: float = 1e-5      # w가 스텝마다 새는 몫(평생에 걸쳐 아주 느리게)
+    brain2_amyg_e_leak: float = 0.002     # 소거의 억제 가중치가 스텝마다 새는 몫(쉬면 저절로 되살아난다)
+    brain2_amyg_refr: int = 2             # US가 온 뒤 이 스텝 동안은 "안 왔다"를 세지 않는다(통로마다 따로 — 흔적 길이)
+    brain2_amyg_face_on: float = 0.1      # 보이는 표정의 통증 색이 이 이상이면 그 개체는 "남의 아픔"의 US를 실은 개체다(그 통로의 단서에서 뺀다)
+    brain2_amyg_na: float = 2.0           # 두려움의 오름분 → 노르아드레날린 터짐 = tanh(이 값 × 오름분). 0이면 안 잇는다
+    brain2_amyg_us_w: float = 1.0         # US 통로 무게(유전자 처음 값): 아픔 · 먹이 · 뺏김 · 닿음
+    brain2_amyg_us_w_other: float = 1.0   # "남의 아픔" 통로 무게(유전자 처음 값 — 0이면 남의 일에 무관심)
+    brain2_amyg_scale_pain: float = 1.0   # US 눈금(유전자 처음 값): 몸이 겪은 양 ÷ 눈금을 [0, 1]로 묶는다. 아픔 = 맞은 몫(pain_new[0])
+    brain2_amyg_scale_food: float = 0.2   # 먹이 = 지난 스텝에 먹어 얻은 에너지 ÷ 번식 문턱
+    brain2_amyg_scale_lost: float = 1.0   # 뺏김(소뇌 조각에서 쓴다 — 지금은 원천이 0)
+    brain2_amyg_scale_touch: float = 1.0  # 다정한 닿음 = 맞지 않은 닿음
+    brain2_amyg_scale_other: float = 1.0  # 남의 아픔 = 보이는 표정의 통증 색이 켜진 몫
+    brain2_amyg_alpha: float = 0.6        # 배움 빠르기(유전자 처음 값): 아픔 · 뺏김 · 남의 아픔 통로 — 한 번에 0.60 · 세 번에 0.92
+    brain2_amyg_alpha_soft: float = 0.3   # 먹이 · 닿음 통로
+    brain2_amyg_alpha_e: float = 0.15     # 소거 빠르기 α_e(유전자 처음 값 — 배우기는 한두 번, 소거는 수십 번)
+    brain2_amyg_alpha_r: float = 0.5      # US가 다시 오면 억제를 푸는 빠르기 α_r
+    brain2_amyg_eta: float = 0.3          # 연합 가능성이 놀람 |ε|를 따라가는 몫 η
+    brain2_amyg_floor: float = 0.2        # 연합 가능성의 바닥(늘 보던 이웃이 처음 쳤을 때 영영 못 배우지 않게)
+    brain2_amyg_out_attract: float = 0.0  # 끌림이 통로 문턱을 올리는 세기(유전자 처음 값 — 두려움 쪽은 brain2_gate_fear를 앞뒤 · 돌기 통로에 쓴다)
 
     # --- 기록 ---
     stats_every: int = 5000
@@ -1000,6 +1034,23 @@ class Config:
             raise ValueError("brain2_clk_bases는 1 이상이어야 한다")
         if self.brain2_gate_g0 < 0.05 or self.brain2_gate_n0 < 0.05:
             raise ValueError("brain2_gate_g0·brain2_gate_n0는 Go/NoGo의 아래 끝(0.05) 이상이어야 한다")
+        for name in ("brain2_amyg_near", "brain2_amyg_frac", "brain2_amyg_neigh", "brain2_amyg_ctx_frac", "brain2_amyg_trace",
+                     "brain2_amyg_trace_min", "brain2_amyg_e_leak", "brain2_amyg_w_leak", "brain2_amyg_face_on", "brain2_amyg_eta",
+                     "brain2_amyg_floor", "brain2_amyg_alpha", "brain2_amyg_alpha_soft", "brain2_amyg_alpha_e", "brain2_amyg_alpha_r"):
+            if not (0.0 <= getattr(self, name) <= 1.0):
+                raise ValueError(f"{name}은 0 ~ 1이어야 한다")
+        for name in ("brain2_amyg_ctx_tau", "brain2_amyg_ctx_life_tau", "brain2_amyg_scale_pain", "brain2_amyg_scale_food",
+                     "brain2_amyg_scale_lost", "brain2_amyg_scale_touch", "brain2_amyg_scale_other", "brain2_amyg_wmax"):
+            if getattr(self, name) <= 0.0:
+                raise ValueError(f"{name}은 0보다 커야 한다")
+        for name in ("brain2_amyg_ctx_gain", "brain2_amyg_ctx_bias", "brain2_amyg_na", "brain2_amyg_us_w", "brain2_amyg_us_w_other",
+                     "brain2_amyg_out_attract", "brain2_amyg_refr"):
+            if getattr(self, name) < 0.0:
+                raise ValueError(f"{name}은 0 이상이어야 한다")
+        if not (1 <= self.brain2_amyg_fan <= 8 and 1 <= self.brain2_amyg_ctx_fan <= 16):
+            raise ValueError("brain2_amyg_fan은 1 ~ 8(서명 차원), brain2_amyg_ctx_fan은 1 ~ 16이어야 한다")
+        if self.brain2_enabled and self.brain2_amyg and not (self.body_sig and self.body_dir and self.body_face and self.body_amount):
+            raise ValueError("brain2_amyg는 몸 쪽 감각 body_sig · body_dir · body_face · body_amount가 켜져 있어야 쓸 수 있다")
         if self.brain2_enabled:
             if not self.mind_enabled:
                 raise ValueError("brain2_enabled는 마음(mind_enabled)이 켜져 있어야 쓸 수 있다")
@@ -1213,7 +1264,10 @@ def preset(name: str) -> dict:
     # 뇌 2.0 블록 크기만 올린다(대조 갈래용: 변이 난수 자리와 시냅스 유지비가 같게). 입력은 몸 블록 뒤, 출력은 그대로
     table["brain2_size"] = {**table["body_size"], "n_spare_in": table["body_size"]["n_spare_in"] + N_BRAIN_IN}
     table["brain2"] = {**table["brain2_size"], "body_enabled": True, "brain2_enabled": True}
+    # 뇌 2.0 + 몸 쪽 감각 다섯 + 펼침 층 · 편도체(조각 8). 입출력 크기는 brain2와 같다
+    table["brain2_amyg"] = {**table["brain2"], "body_sig": True, "body_dir": True, "body_face": True, "body_amount": True,
+                            "body_own": True, "brain2_amyg": True}
     if name not in table:
         raise ValueError(f"모르는 preset: {name} (stage1~stage4, conflict, kinds, ext, harsh, harsh2, taste, taste_size, "
-                         "norm_size, norm, body_size, body, body_sense, brain2_size, brain2)")
+                         "norm_size, norm, body_size, body, body_sense, brain2_size, brain2, brain2_amyg)")
     return table[name]
