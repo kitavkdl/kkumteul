@@ -523,6 +523,10 @@ class Config:
     brain2_critic_kappa_neg: float = 0.5      # 음수 δ의 폭
     brain2_critic_scale_tau: float = 2000.0   # 보상 눈금의 시간 상수(스텝)
     brain2_critic_scale_floor: float = 0.05
+    # 도파민 기준선(깔린 발화): 문의 배움과 터짐이 읽는 δ̃ = δ ÷ 눈금 − 기준선. 기준선은 δ ÷ 눈금을 tau 스텝으로 따라가되 한 스텝의 차를 ±clip으로 자른다
+    # (보상 없는 스텝마다 서는 잔 음수 −(1 − γ)V는 기준선이 삼키고, 짧고 큰 터짐 · 빠짐만 남는다). tau 0 = 기준선 없음. 임시 결정
+    brain2_da_base_tau: float = 200.0
+    brain2_da_base_clip: float = 1.0
     # 문(6.2)
     brain2_gate_g0: float = 1.0           # Go · NoGo 가중치의 처음 값
     brain2_gate_n0: float = 1.0
@@ -537,7 +541,8 @@ class Config:
     brain2_gate_width: float = 0.5        # 시상밑핵 갈등의 폭
     brain2_gate_k_w: float = 1.0          # 버팀(세로토닌 × 기대 값)의 세기
     brain2_k_h: float = 0.4               # 제 문 되먹임(활성에 더함: A_c += k_h × (2 × 앞 스텝의 문 − 1)). 시제품: 같은 값의 두 선택이 평균 6스텝에 갈림(설계 6.2)
-    brain2_gate_theta: float = 0.21       # 타고난 문턱: 새 개체(g ≈ 0.3)
+    brain2_gate_theta: float = -0.55      # 타고난 문턱: 새 개체도 거의 열린 채(g ≈ 0.9 — 포화가 아닌 자리) 태어난다. 조금 닫힌 채(0.21 · g ≈ 0.3) 태어나 "배워서 여는" 꼴은
+                                          # 세계에서 굶는다(턱 · 다리 출력이 0.3배라 못 먹고, 못 먹으니 문을 열 보상이 없다 — 작은 세계 5,000스텝 20 ~ 42 대 body 267). 임시 결정
     brain2_gate_theta_mig: float = -0.55  # 넘어온 개체(g ≈ 0.9)
     brain2_gate_theta_pfc: float = 0.74   # 앞이마 통로의 문턱(g ≈ 0.05)
     brain2_gate_pfc_burst: float = 1.5    # 터짐이 앞이마 문턱을 내리는 세기

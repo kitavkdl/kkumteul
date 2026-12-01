@@ -428,7 +428,6 @@ def _survival(cfg_kw: dict) -> tuple:
 
 
 @pytest.mark.slow
-@pytest.mark.xfail(strict=False, reason="기본값에서는 무너진다(새 개체의 문 g ≈ 0.3으로 못 먹고 굶고, 열어 줘도 NoGo 배움 0.1이 문을 닫는다 — 조각 7 보고 참조)")
 def test_population_survives_5000():
     """작은 세계 5,000스텝: 끝 개체 수 ≥ 같은 씨앗 몸 세계의 50%(기본값)."""
     pop, ref = _survival({})
@@ -437,6 +436,6 @@ def test_population_survives_5000():
 
 @pytest.mark.slow
 def test_population_survives_5000_with_open_gates_and_slow_nogo():
-    """같은 시험을 문을 연 채(문턱 −0.55 = 넘어온 꼴) · NoGo 배움을 0.02로 낮춘 설정에서: 통과한다(문이 닫히는 속도가 개체 수를 정한다는 증거)."""
-    pop, ref = _survival({"brain2_gate_theta": -0.55, "brain2_gate_alpha_n": 0.02})
+    """기준선 없이(tau 0) NoGo 배움만 0.02로 낮춘 설정에서도 통과한다(문이 닫히는 속도가 개체 수를 정한다는 증거 — 기준선이 없던 때의 살아남는 설정)."""
+    pop, ref = _survival({"brain2_da_base_tau": 0.0, "brain2_gate_alpha_n": 0.02})
     assert pop >= 0.5 * ref, (pop, ref)
