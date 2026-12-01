@@ -64,3 +64,34 @@ def test_tracker_ev_ok_keeps_unselected_hits_out_of_events_but_in_attacker_memor
     assert c["hits_sp"] == 2 and c["events_kept"] == 2
     c = run([True, False])                                   # 4 → 2는 사건이 아니지만 4는 '친 개체'라 대조 D로 못 쓴다(남는 D는 5뿐)
     assert c["hits_sp"] == 2 and c["events_kept"] == 1 and c["pairs_A"] == 1 and c["pairs_D"] == 1
+
+
+def test_pick_bush_prefers_the_hitting_owners_bush_then_nearest():
+    assert ow.pick_bush([True, True, False], [4.0, 1.0, 0.5], [True, False, False]) == 0      # 친 주인의 덤불이 멀어도 그것
+    assert ow.pick_bush([True, True, False], [4.0, 1.0, 0.5], [False, False, True]) == 1      # 주인의 덤불이 곁이 아니면 가장 가까운 곁 덤불
+    assert ow.pick_bush([False, False], [9.0, 9.0], [True, False]) == -1
+
+
+def test_return_tracker_counts_back_and_stay_in_windows_for_survivors_only():
+    # 덤불 자리 (10, 10) · 곁 3 · 둥근 세계 100. 창 [1, 3] · [4, 8]. 사건 t = 0: 맞은 B = 1, 바탕 D = 2 · 3
+    tr = ow.ReturnTracker(100.0, 100.0, 3.0, bins=((1, 3), (4, 8)))
+    tr.add_event(0, 1, 10.0, 10.0, [2, 3])
+    for t in range(1, 12):
+        ids, x, y = [1, 2], [50.0, 11.0], [50.0, 10.0]      # B는 떠나 있고 D 2는 곁에 머문다
+        if t == 6:
+            x[0] = 99.0 + 12.0                               # 111 → 둥근 세계에서 11: 뒤 창에 한 스텝 돌아옴
+            y[0] = 10.0
+        if t <= 5:
+            ids, x, y = ids + [3], x + [10.0], y + [10.0]    # D 3은 스텝 5까지만 산다(뒤 창 끝 전에 죽음)
+        tr.update(t, ids, x, y)
+    r = tr.result(11)
+    early, late = r["bins"]["1-3"], r["bins"]["4-8"]
+    assert r["events"] == 1
+    assert early["B"]["alive_end"] == 1 and early["B"]["back"] == 0 and early["B"]["back_frac"] == 0.0
+    assert early["D"]["alive_end"] == 2 and early["D"]["back"] == 2 and early["D"]["stay_frac"] == 1.0 and early["B_over_D"] == 0.0
+    assert late["B"]["back"] == 1 and late["B"]["back_frac"] == 1.0 and abs(late["B"]["stay_frac"] - 0.2) < 1e-9
+    assert late["D"]["rows"] == 2 and late["D"]["alive_end"] == 1 and late["D"]["died_frac"] == 0.5 and late["D"]["back_frac"] == 1.0
+    assert late["B_over_D"] == 1.0
+    # 창이 읽기 밖으로 나가는 줄은 빠진다
+    r = tr.result(5)
+    assert r["bins"]["1-3"]["B"]["rows"] == 1 and r["bins"]["4-8"]["B"]["rows"] == 0 and r["bins"]["4-8"]["B_over_D"] is None

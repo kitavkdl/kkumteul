@@ -15,6 +15,9 @@
   ㉯ 침 기록 읽기(짧은 창): 사건마다 그 뒤 k스텝 (t, t + k]과 앞 k스텝 [t − k, t)에
      · 되침: B가 A를 친 사건의 몫(k = 5 · 20)
      · 제3자 침: A · B가 아닌 개체가 A를 친 횟수(k = 20 · 100) — 구경꾼 조건 없이 세계의 모든 침에서 센다.
+  ㉰ 되돌아옴(ReturnTracker): 주인 A에게 맞은 곁의 비주인 B(팔 non_ao)가 그 뒤 창 [t + 1, t + 49] · [t + 50, t + 200]에 그 덤불 자리의 닿는 거리 안에 다시 있는가.
+     바탕 D = 같은 스텝 그 덤불 곁에 있던 비주인 가운데 그 스텝에 안 맞았고 앞 50스텝에 주인에게 맞은 적도 없는 개체(B와 잠 상태가 같은 것만).
+     창 끝까지 산 줄만 분모. 같은 B가 50스텝 안에 또 맞은 것은 같은 판으로 보고 새 사건으로 안 센다.
 """
 import argparse
 import json
@@ -37,22 +40,103 @@ OWN, NON_AO, NON_AN, ELSE = 0, 1, 2, 3
 ARM_TEXT = {"own": "맞은 쪽이 주인", "non": "맞은 쪽이 주인 아님", "non_ao": "  └ 친 쪽이 주인", "non_an": "  └ 친 쪽도 주인 아님"}
 RET_K = (5, 20)
 THIRD_K = (20, 100)
+BACK_BINS = ((1, 49), (50, 200))
+BACK_GAP = 50
 
 
 # ---------------------------------------------------------------- 순수 함수(시험할 수 있게)
-def bush_flags(x, y, ids, alive, bx, by, ot_pre, ot_post, W, H, reach):
+def _near(x, y, alive, bx, by, W, H, reach):
+    """(산 칸 번호 a, 곁 행렬 nb[산 칸, 덤불], 거리 제곱 d2)."""
+    a = np.flatnonzero(alive)
+    d2 = hw.wdiff(np.asarray(x)[a][:, None] - np.asarray(bx)[None, :], W) ** 2 + hw.wdiff(np.asarray(y)[a][:, None] - np.asarray(by)[None, :], H) ** 2
+    return a, d2 <= float(reach) ** 2, d2
+
+
+def bush_flags(x, y, ids, alive, bx, by, ot_pre, ot_post, W, H, reach, pre=None):
     """칸마다 (덤불 곁인가, 곁에 둔 덤불의 주인인가). 주인 = 그 덤불의 f_otag(스텝 앞 값 ot_pre 또는 뒤 값 ot_post)가 그 개체의 id."""
     n = len(x)
     near, owner = np.zeros(n, dtype=bool), np.zeros(n, dtype=bool)
-    a = np.flatnonzero(alive)
-    if not len(a) or not len(bx):
+    if not np.any(alive) or not len(bx):
         return near, owner
-    d2 = hw.wdiff(x[a][:, None] - np.asarray(bx)[None, :], W) ** 2 + hw.wdiff(y[a][:, None] - np.asarray(by)[None, :], H) ** 2
-    nb = d2 <= float(reach) ** 2
+    a, nb, _ = pre if pre is not None else _near(x, y, alive, bx, by, W, H, reach)
     ia = np.asarray(ids)[a][:, None]
     mine = nb & ((np.asarray(ot_pre)[None, :] == ia) | (np.asarray(ot_post)[None, :] == ia))
     near[a], owner[a] = nb.any(1), mine.any(1)
     return near, owner
+
+
+def pick_bush(nb_row, d2_row, owned_by_a):
+    """맞은 개체가 곁에 둔 덤불 가운데 하나: 친 주인의 덤불이 있으면 그것(여럿이면 가까운 것), 없으면 가장 가까운 곁 덤불. 없으면 -1."""
+    nb_row, d2_row = np.asarray(nb_row, dtype=bool), np.asarray(d2_row, dtype=float)
+    for m in (nb_row & np.asarray(owned_by_a, dtype=bool), nb_row):
+        if m.any():
+            return int(np.flatnonzero(m)[np.argmin(d2_row[m])])
+    return -1
+
+
+class ReturnTracker:
+    """사건(스텝 t · 개체 id · 덤불 자리) 줄마다, 그 뒤 창 [t + lo, t + hi]에 그 개체가 덤불 자리의 닿는 거리 안에 있던 스텝을 센다.
+    kind 0 = 주인에게 맞은 개체 B · 1 = 바탕 D(같은 스텝 같은 덤불 곁의 안 맞은 비주인)."""
+
+    def __init__(self, W, H, reach, bins=BACK_BINS):
+        self.W, self.H, self.r2 = float(W), float(H), float(reach) ** 2
+        self.bins = tuple((int(lo), int(hi)) for lo, hi in bins)
+        self.hi = max(hi for _, hi in self.bins)
+        self.t, self.uid, self.bx, self.by, self.kind, self.ev = [], [], [], [], [], []
+        self.near, self.seen, self.end = [], [], []          # 줄마다 창별: 곁이던 스텝 수 · 살아 있던 스텝 수 · 창 끝 스텝에 살아 있었나
+        self.act = []
+        self.n_ev = 0
+
+    def add_event(self, t, b_id, bx, by, ctrl_ids=()):
+        for kind, u in [(0, b_id)] + [(1, c) for c in ctrl_ids]:
+            self.act.append(len(self.t))
+            self.t.append(int(t)), self.uid.append(int(u)), self.bx.append(float(bx)), self.by.append(float(by)), self.kind.append(kind), self.ev.append(self.n_ev)
+            self.near.append([0] * len(self.bins)), self.seen.append([0] * len(self.bins)), self.end.append([False] * len(self.bins))
+        self.n_ev += 1
+
+    def update(self, t, ids, x, y):
+        """스텝 t의 산 개체(id · 자리). 사건이 난 스텝보다 뒤 스텝에만 센다."""
+        self.act = [r for r in self.act if self.t[r] + self.hi >= t]
+        if not self.act or not len(ids):
+            return
+        ids = np.asarray(ids, dtype=np.int64)
+        o = np.argsort(ids, kind="stable")
+        rows = np.asarray(self.act, dtype=np.int64)
+        u = np.asarray([self.uid[r] for r in self.act], dtype=np.int64)
+        p = np.minimum(np.searchsorted(ids[o], u), len(ids) - 1)
+        here = ids[o][p] == u
+        k = o[p]
+        d2 = hw.wdiff(np.asarray(x, dtype=float)[k] - np.asarray([self.bx[r] for r in self.act]), self.W) ** 2 \
+            + hw.wdiff(np.asarray(y, dtype=float)[k] - np.asarray([self.by[r] for r in self.act]), self.H) ** 2
+        nr = here & (d2 <= self.r2)
+        for q in np.flatnonzero(here).tolist():
+            r, dt = int(rows[q]), t - self.t[int(rows[q])]
+            for b, (lo, hi) in enumerate(self.bins):
+                if lo <= dt <= hi:
+                    self.seen[r][b] += 1
+                    self.near[r][b] += int(nr[q])
+                    if dt == hi:
+                        self.end[r][b] = True
+
+    def result(self, t_last):
+        """창이 읽기 안에 다 든 줄만. 창 끝까지 산 줄에서: 돌아옴 몫(곁이던 스텝이 하나라도) · 곁에 머문 스텝 몫 평균."""
+        t, kind = np.asarray(self.t, dtype=np.int64), np.asarray(self.kind, dtype=np.int64)
+        near, seen, end = (np.asarray(v).reshape(len(t), len(self.bins)) for v in (self.near, self.seen, self.end))
+        out = {"events": int(self.n_ev), "bins": {}}
+        for b, (lo, hi) in enumerate(self.bins):
+            full = t + hi <= t_last
+            g = {}
+            for name, kd in (("B", 0), ("D", 1)):
+                m = full & (kind == kd)
+                ok = m & end[:, b].astype(bool)
+                n = int(ok.sum())
+                g[name] = {"rows": int(m.sum()), "alive_end": n, "died_frac": 1.0 - n / int(m.sum()) if m.any() else None,
+                           "back": int((near[ok, b] > 0).sum()), "back_frac": float((near[ok, b] > 0).mean()) if n else None,
+                           "stay_frac": float((near[ok, b] / np.maximum(seen[ok, b], 1)).mean()) if n else None}
+            g["B_over_D"] = None if not (g["B"]["back_frac"] is not None and g["D"]["back_frac"]) else g["B"]["back_frac"] / g["D"]["back_frac"]
+            g["stay_B_over_D"] = None if not (g["B"]["stay_frac"] is not None and g["D"]["stay_frac"]) else g["B"]["stay_frac"] / g["D"]["stay_frac"]
+            out["bins"][f"{lo}-{hi}"] = g
+        return out
 
 
 def classify(near, owner, ha, hv):
@@ -131,6 +215,8 @@ def watch(world, steps, window=200, max_ctrl=4, seed=0, gap=20, retreat=5, clean
     pops, bad, seen = [], 0, 0
     L_t, L_a, L_b, L_arm = [], [], [], []
     owner_rows = near_rows = 0
+    back = None
+    last_ao, back_skip = {}, 0
     e0, eb = np.zeros(0, dtype=np.int64), np.zeros(0, dtype=bool)
     try:
         for _ in range(steps):
@@ -149,7 +235,9 @@ def watch(world, steps, window=200, max_ctrl=4, seed=0, gap=20, retreat=5, clean
             pops.append(int(alive.sum()))
             awake = alive & (sn["asleep"] <= 0.0)
             ai = np.flatnonzero(alive)
-            near, owner = bush_flags(sn["x"], sn["y"], ids, alive, s.fx[bj], s.fy[bj], ot_pre, s.f_otag[bj].astype(np.int64), P["W"], P["H"], reach)
+            bxs, bys, ot_post = np.array(s.fx[bj], dtype=float), np.array(s.fy[bj], dtype=float), s.f_otag[bj].astype(np.int64)
+            nm = _near(sn["x"], sn["y"], alive, bxs, bys, P["W"], P["H"], reach) if (len(ai) and len(bj)) else None
+            near, owner = bush_flags(sn["x"], sn["y"], ids, alive, bxs, bys, ot_pre, ot_post, P["W"], P["H"], reach, pre=nm)
             near_rows += int(near.sum())
             owner_rows += int(owner.sum())
             vi, vj, vd = ww.view_pairs(sn["x"], sn["y"], alive, P["W"], P["H"], vr)
@@ -158,6 +246,30 @@ def watch(world, steps, window=200, max_ctrl=4, seed=0, gap=20, retreat=5, clean
             arm = classify(near, owner, ha, hv)
             sp = ~np.asarray(himp, dtype=bool)
             L_t.extend([t] * int(sp.sum())), L_a.extend(ids[ha[sp]].tolist()), L_b.extend(ids[hv[sp]].tolist()), L_arm.extend(arm[sp].tolist())
+            if back is None:
+                back = ReturnTracker(P["W"], P["H"], reach)
+            back.update(t, ids[ai], sn["x"][ai], sn["y"][ai])
+            ev = np.flatnonzero(sp & (arm == NON_AO))
+            if len(ev) and nm is not None:
+                a_idx, nb, d2 = nm
+                row = np.full(len(alive), -1, dtype=np.int64)
+                row[a_idx] = np.arange(len(a_idx))
+                hit_now = np.zeros(len(alive), dtype=bool)
+                hit_now[np.asarray(hv, dtype=np.int64)] = True
+                for e in ev.tolist():
+                    A, B = int(ha[e]), int(hv[e])
+                    bid, aid = int(ids[B]), int(ids[A])
+                    fresh = t - last_ao.get(bid, -10 ** 9) > BACK_GAP
+                    last_ao[bid] = t
+                    if not fresh:
+                        back_skip += 1
+                        continue
+                    q = pick_bush(nb[row[B]], d2[row[B]], (ot_pre == aid) | (ot_post == aid))
+                    if q < 0:
+                        continue
+                    c = a_idx[nb[:, q] & ~owner[a_idx] & ~hit_now[a_idx] & (awake[a_idx] == awake[B])]
+                    c = [int(ids[z]) for z in c.tolist() if t - last_ao.get(int(ids[z]), -10 ** 9) > BACK_GAP]
+                    back.add_event(t, bid, bxs[q], bys[q], c)
             if len(i):
                 att = np.unique(np.concatenate([i[awake[i]], j[awake[j]]]))
                 tgt = np.full(len(alive), -1, dtype=np.int64)
@@ -188,6 +300,7 @@ def watch(world, steps, window=200, max_ctrl=4, seed=0, gap=20, retreat=5, clean
         tr.finish()
         res["window_read"][name] = tr.result(boot, seed)
     res["short"] = hitlog_stats(L_t, L_a, L_b, L_arm, t0, t_last)
+    res["back"] = {**back.result(t_last), "skipped_same_bout": int(back_skip), "gap": BACK_GAP} if back is not None else None
     res["peak_rss_mb"] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024.0
     res["caveats"] = _caveats(res)
     return res
@@ -203,6 +316,8 @@ def _caveats(res):
         f"창 읽기의 구경꾼은 '시야 반지름({pm['vision_range']}) 안'일 뿐이다(시야각 · 가림 · 주목 여부는 모른다). 깨끗한 사건 간격({pm['clean_gap']})은 팔마다 따로 센다 — "
         "같은 (C, A) 짝이 두 팔에 겹쳐 들 수 있다. 그 밖의 한계는 witnesswatch의 주의와 같다(A는 싸움 한가운데라 D와 처지가 다르다 등).",
         "침 기록 읽기는 침마다 사건으로 센다 — 연달아 치는 침이 여러 사건으로 겹쳐 든다(두 팔에 같이 걸리는 버릇이다). 구경꾼 조건이 없어 A를 친 제3자가 그 침을 봤는지는 모른다.",
+        "되돌아옴(㉰)의 바탕 D는 무작위 대조가 아니다: 주인이 고른 B는 주인에게 더 가깝거나 덤불에 더 붙어 있던 개체일 수 있다. 덤불 자리는 사건 스텝의 자리로 잡는다(덤불이 사라져도 그 자리로 센다). "
+        "창 끝까지 산 줄만 세므로 맞고 죽은 개체는 빠진다(죽음 몫을 같이 적는다).",
         "팔은 무작위로 나눈 것이 아니다: 주인을 치는 개체 · 그 자리 · 붐빔이 본디 다를 수 있다. 앞 창 대비(뒤 ÷ 앞)와 대조 D로 일부만 걸러진다."]
 
 
@@ -251,6 +366,15 @@ def table(res) -> str:
         L.append(f"  {'':21s} {thr}")
     o, n = res["short"]["own"]["third"], res["short"]["non"]["third"]
     L.append("  팔 견줌 own ÷ non (제3자 침 뒤÷앞): " + " · ".join(f"{k}스텝 {_f(_div(o[k]['post_over_pre'], n[k]['post_over_pre']), 2)}" for k in o))
+    bk = res.get("back")
+    if bk:
+        L.append(f"\n[㉰ 되돌아옴 — 주인에게 맞은 비주인 B가 그 덤불 곁({pm['bush_reach']})에 다시 있는가]  사건 {bk['events']} (같은 판이라 뺀 침 {bk['skipped_same_bout']} · 간격 {bk['gap']})"
+                 " · 바탕 D = 같은 스텝 같은 덤불 곁의 안 맞은 비주인 · 창 끝까지 산 줄만")
+        for name, g in bk["bins"].items():
+            B, D = g["B"], g["D"]
+            L.append(f"  뒤 {name:7s}스텝  B 돌아옴 {B['back']:4d}/{B['alive_end']:4d} = {_f(B['back_frac'])} · 머문 스텝 몫 {_f(B['stay_frac'])} · 죽음 {_f(B['died_frac'])}"
+                     f"  |  D {D['back']:5d}/{D['alive_end']:5d} = {_f(D['back_frac'])} · 머문 몫 {_f(D['stay_frac'])} · 죽음 {_f(D['died_frac'])}"
+                     f"  |  B÷D 돌아옴 {_f(g['B_over_D'], 2)} · 머문 몫 {_f(g['stay_B_over_D'], 2)}")
     return "\n".join(L)
 
 
