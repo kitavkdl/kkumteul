@@ -95,3 +95,22 @@ def test_return_tracker_counts_back_and_stay_in_windows_for_survivors_only():
     # 창이 읽기 밖으로 나가는 줄은 빠진다
     r = tr.result(5)
     assert r["bins"]["1-3"]["B"]["rows"] == 1 and r["bins"]["4-8"]["B"]["rows"] == 0 and r["bins"]["4-8"]["B_over_D"] is None
+
+
+def test_return_tracker_counts_steps_near_a_different_bush():
+    # 덤불 둘: 사건 덤불 (10, 10) · 다른 덤불 (40, 10). B(1)는 스텝 2 ~ 3에 다른 덤불 곁으로 가고, D(2)는 사건 덤불 곁에 머문다
+    tr = ow.ReturnTracker(100.0, 100.0, 3.0, bins=((1, 4),))
+    tr.add_event(0, 1, 10.0, 10.0, [2])
+    for t in range(1, 6):
+        xb = 41.0 if t in (2, 3) else 60.0
+        tr.update(t, [1, 2], [xb, 11.0], [10.0, 10.0], [10.0, 40.0], [10.0, 10.0])
+    g = tr.result(5)["bins"]["1-4"]
+    assert g["B"]["other"] == 1 and g["B"]["other_frac"] == 1.0 and g["B"]["other_stay_frac"] == 0.5 and g["B"]["back"] == 0
+    assert g["D"]["other"] == 0 and g["D"]["other_frac"] == 0.0 and g["D"]["back"] == 1          # 사건 덤불 곁은 '다른 덤불'이 아니다
+    assert g["other_B_over_D"] is None
+    # 덤불 자리를 안 주면 다른 덤불 값은 0으로 남는다(옛 부름과 같다)
+    tr = ow.ReturnTracker(100.0, 100.0, 3.0, bins=((1, 4),))
+    tr.add_event(0, 1, 10.0, 10.0, [])
+    for t in range(1, 6):
+        tr.update(t, [1], [41.0], [10.0])
+    assert tr.result(5)["bins"]["1-4"]["B"]["other"] == 0
