@@ -562,7 +562,7 @@ def direction_summary(cnt, min_hits, seed):
 
 
 # ---------------------------------------------------------------- 세계 읽기
-def watch(world, steps, gap=20, retreat=5, min_hits=3, seed=0, sweep_every=250, age_edges=AGE_EDGES):
+def watch(world, steps, gap=20, retreat=5, min_hits=3, seed=0, sweep_every=250, age_edges=AGE_EDGES, zero_cols=()):
     from kkumteul import stages as st
     cfg = world.cfg
     if not cfg.conflict_enabled:
@@ -584,6 +584,8 @@ def watch(world, steps, gap=20, retreat=5, min_hits=3, seed=0, sweep_every=250, 
     try:
         for _ in range(steps):
             t = int(world.step_no)
+            if len(zero_cols):
+                world.s.b2g[:, list(zero_cols)] = 0.0    # --zero-gene: 스텝마다 다시 누른다(새끼가 변이로 0에서 벗어나지 않게)
             world.step()
             if not box:
                 raise RuntimeError("공격 단계가 안 돌았다")
@@ -759,6 +761,7 @@ def main(argv=None) -> int:
     ap.add_argument("--age-bins", default=",".join(str(e) for e in AGE_EDGES), help="㉤ 나이 칸 경계(쉼표로 구분, 오름차순)")
     ap.add_argument("--code", default=None, help="체크포인트를 만든 코드 사본 폴더(안에 kkumteul/)")
     ap.add_argument("--set", nargs="*", default=[], help="읽은 뒤 덮어쓸 설정 이름=값")
+    ap.add_argument("--zero-gene", nargs="*", default=[], help="읽는 동안 0으로 누를 유전자 칸 블록이름:칸 (witnesswatch와 같다 — 유전자의 처음 값인 설정은 --set으로 안 꺼진다)")
     ap.add_argument("--out", default=None)
     a = ap.parse_args(argv)
     try:
@@ -779,8 +782,12 @@ def main(argv=None) -> int:
     if a.set:
         world.set_config(world.cfg.with_overrides(list(a.set)))
     t_start = time.time()
-    res = watch(world, a.steps, a.gap, a.retreat, a.min_hits, a.seed, age_edges=edges)
-    res = {"ckpt": Path(p).name, "ckpt_step": int(meta["step"]), "set": list(a.set), "seconds": round(time.time() - t_start, 1), **res}
+    zero_cols = ()
+    if a.zero_gene:
+        import witnesswatch as ww    # 여기서만 쓴다(witnesswatch가 이 모듈을 가져다 쓰므로 머리에서 가져오면 돈다)
+        zero_cols = ww.gene_cols(world.cfg, a.zero_gene)
+    res = watch(world, a.steps, a.gap, a.retreat, a.min_hits, a.seed, age_edges=edges, zero_cols=zero_cols)
+    res = {"ckpt": Path(p).name, "ckpt_step": int(meta["step"]), "set": list(a.set), "zero_gene": list(a.zero_gene), "seconds": round(time.time() - t_start, 1), **res}
     print(table(res))
     print(f"\n읽기 걸린 시간 {res['seconds']}초 (체크포인트 열기 제외)")
     if "caveats" in res:
