@@ -21,8 +21,8 @@ from .brain2 import (AO_ATT_C, AO_ATT_S, AO_ATTR, AO_DW, AO_F0, AO_FC, AO_FEAR, 
                      BQ_AM_CTX_TAU, BQ_AM_E_LEAK, BQ_AM_FACE_ON, BQ_AM_FRAC, BQ_AM_NEAR, BQ_AM_NEIGH, BQ_AM_REFR, BQ_AM_TRACE,
                      BQ_AM_TRACE_MIN, BQ_AM_W_LEAK, BQ_AM_WMAX, G_AM_ALPHA, G_AM_PAR, G_AM_SCALE, G_AM_US, K_AM_ASSOC, K_AM_CAGE,
                      K_AM_CLIFE, K_AM_CSLOW, K_AM_E, K_AM_FPAIN, K_AM_OUT, K_AM_REFR, K_AM_W, K_AM_ZBAR, K_AM_ZCTX, K_AM_ZLAST,
-                     K_AM_ZS, K_PERSIST, L_SW_AMYG, N_CTX, N_SIG, N_US, N_Z, N_ZS, PS_FEAR, SENS_PER, US_FOOD, US_OTHER,
-                     US_PAIN, US_TOUCH)
+                     K_AM_ZS, K_PERSIST, K_SC_OUT, L_SW_AMYG, L_SW_SC, N_CTX, N_SIG, N_US, N_Z, N_ZS, PS_FEAR, SENS_PER, US_FOOD, US_OTHER,
+                     US_PAIN, US_TOUCH, SCO_WIN)
 from .rng import S_B2_EXPAND, normal, u01
 
 _NCELL_SIG = N_ZS
@@ -218,7 +218,7 @@ def amyg_step(b, g, L, P, body, groups, sens, ex):
         b[kzl + i] = b[kzs + i]
         b[kzs + i] = 0.0
 
-    # ---- ① 주목 칸 ----
+    # ---- ① 주목 칸(상구가 꺼져 있으면 임시 대역: 두드러짐 = 가까움 + 맞음 · 닿음 +1, 켜져 있으면 상구가 고른 칸) ----
     focus = -1
     best = 0.0
     hit_tot = 0.0
@@ -230,14 +230,17 @@ def amyg_step(b, g, L, P, body, groups, sens, ex):
             hit_tot += h
         if t == t and t > 0.0:
             touch_tot += t
-    for k in range(S):
-        c = sens[oc + k]
-        sal = c if (c == c and c > near) else 0.0
-        if (sens[oht + k] > 0.0) or (sens[otc + k] > 0.0):
-            sal += 1.0
-        if sal > best:
-            best = sal
-            focus = k
+    if L[L_SW_SC] != 0:
+        focus = int(b[L[K_SC_OUT] + SCO_WIN]) - 1                   # 상구(조각 9)가 이번 스텝에 고른 칸(sc_step이 amyg_step 앞에 돈다). 없으면 −1
+    else:
+        for k in range(S):                                          # 상구가 꺼져 있으면 조각 8의 임시 대역(그대로 — 비트까지 같다)
+            c = sens[oc + k]
+            sal = c if (c == c and c > near) else 0.0
+            if (sens[oht + k] > 0.0) or (sens[otc + k] > 0.0):
+                sal += 1.0
+            if sal > best:
+                best = sal
+                focus = k
     cfoc = 0.0
     if focus >= 0:
         cfoc = sens[oc + focus]

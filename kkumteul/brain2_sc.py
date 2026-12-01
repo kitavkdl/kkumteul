@@ -1,0 +1,196 @@
+"""뇌 2.0 "나" 단계 조각 9: 상구(시개 — 설계 5.2) — 방위 칸의 두드러짐 · 겨루기 · 되돌아오기 억제 · 향하기 반사.
+
+한 개체의 줄(b · g)만 만지는 numba 함수다(brain2_amyg와 같은 약속). 난수는 쓰지 않는다 — 모두 결정적이다.
+
+  sc_step   시상 뒤 · 편도체 앞에 부른다. 방위 칸(시야 칸과 같은 8개)마다
+              두드러짐 = 타고난 무게(가까움 · 움직임 · 맞은 방위 · 닿은 방위 · 남의 표정의 통증 색)
+                       + 편도체 값(그 칸 개체의 서명에 선 두려움 · 끌림 — 앞 스텝까지 배운 값) + 해마(개체 칸의 |값| · 낯섦) + 겉질의 내림(자리만: 지금은 0)
+            가장 센 칸 하나가 이긴다(겨루기). 방금 본 칸은 감점한다(되돌아오기 억제 — 이긴 칸에 걸리고 시간이 가며 가라앉는다).
+            다만 아픔 · 닿음이 들어온 방위는 감점을 뚫는다. 이긴 칸이 조각 8의 "주목 칸" 자리를 채운다(편도체 · 해마 · 뇌 입력이 읽는 꼴은 그대로).
+  향하기 반사는 brain2_core.motor_step이 한다: 이긴 칸 쪽으로 도는 기울임을 돌기 명령에 더한다(근육을 직접 움직이지 않고 지금 있는 운동 길을 거친다).
+
+생물학에 없는 지름길은 없다: 받는 것은 방위 칸에 맺힌 가까움 · 서명 · 표정 색 · 맞은 · 닿은 방위뿐이다. 세계 좌표 · 개체 번호 · see_slot은 받지 않는다.
+소리 · 냄새의 방위(몸에 아직 없음)는 자리만 — 두드러짐의 항이 아직 없다. 에너지는 만들지 않는다(상태만 적는다).
+"""
+import math
+
+import numpy as np
+from numba import njit
+
+from .brain2 import (BQ_AM_FRAC, BQ_AM_NEAR, BQ_HP_MATCH, CA_FAM, CA_STR, CA_VAL, CA_W, G_SC_INH, G_SC_W, K_AM_E, K_AM_W,
+                     K_AM_ZCTX, K_HP_CA, K_SC_CPREV, K_SC_INH, K_SC_OUT, K_SC_SAL, K_SC_TOP, L_SW_AMYG, L_SW_HIPP, L_SW_SC,
+                     N_CTX, N_SIG, N_US, N_Z, N_ZS, SCI_PEN, SCI_TAU, SCO_AMYG, SCO_COS, SCO_GAP, SCO_HIPP, SCO_HOLD, SCO_INH,
+                     SCO_NCAND, SCO_PRE, SCO_PREV, SCO_SAL, SCO_SHIFT, SCO_SIN, SCO_TURN, SCO_WIN, SCW_AMYG, SCW_CORTEX, SCW_HIPP,
+                     SCW_HURT, SCW_MOVE, SCW_NEAR, SCW_NOV, SCW_TOUCH, SCW_FACE, SENS_PER, US_FOOD, US_OTHER, US_PAIN, US_TOUCH)
+from .brain2_amyg import _CTX_BIAS, _sig_code
+from .brain2_hipp import _ca_find
+
+
+@njit(cache=True)
+def _clear(b, L):
+    """상구가 아무것도 못 고른 스텝(감각이 안 들어옴 · 후보 없음)의 읽는 자리를 비운다. 억제 감점은 시간이 가며 가라앉게 둔다."""
+    ko = L[K_SC_OUT]
+    for q in range(16):
+        b[ko + q] = 0.0
+
+
+@njit(cache=True)
+def sc_step(b, g, L, P, body, groups, sens, ex):
+    """상구의 두드러짐 지도 · 겨루기 · 되돌아오기 억제. 시상 뒤 · 편도체 앞에서 부른다(맥락 부호 · 편도체 · 해마의 값은 앞 스텝까지의 것이다).
+    후보 칸 = 개체가 보이거나(가까움이 brain2_amyg_near 위) 아픔 · 닿음이 들어온 방위. 후보가 없으면 주목 없음. 후보가 하나뿐이면 감점이 있어도 그 칸이 이긴다
+    (되돌아오기 억제는 순서를 바꿀 뿐 볼 것을 없애지 않는다). 같은 점수면 앞 칸."""
+    if L[L_SW_SC] == 0 or L[L_SW_AMYG] == 0:
+        return
+    S = groups[0, 1]
+    nci = 0
+    for m in range(2, groups.shape[0]):
+        nci += groups[m, 1]
+    o_cs = N_ZS * N_SIG + N_CTX * (nci + _CTX_BIAS)
+    ko = L[K_SC_OUT]
+    ksal, kcp, kin = L[K_SC_SAL], L[K_SC_CPREV], L[K_SC_INH]
+    if sens.shape[0] < SENS_PER * S + 4 or ex.shape[0] < o_cs + 2 * S:
+        _clear(b, L)
+        for k in range(S):
+            b[ksal + k] = 0.0
+        return
+    oc, osg, ofc, oht, otc = 0, S, 9 * S, 12 * S, 13 * S + 1
+    near = P[BQ_AM_NEAR]
+    nact = max(1, int(round(P[BQ_AM_FRAC] * N_ZS)))
+    gw, gi = L[G_SC_W], L[G_SC_INH]
+    w_near = max(g[gw + SCW_NEAR], 0.0)
+    w_move = max(g[gw + SCW_MOVE], 0.0)
+    w_hurt = max(g[gw + SCW_HURT], 0.0)
+    w_touch = max(g[gw + SCW_TOUCH], 0.0)
+    w_face = max(g[gw + SCW_FACE], 0.0)
+    w_amyg = max(g[gw + SCW_AMYG], 0.0)
+    w_hipp = max(g[gw + SCW_HIPP], 0.0)
+    w_nov = max(g[gw + SCW_NOV], 0.0)
+    w_cortex = max(g[gw + SCW_CORTEX], 0.0)
+    pen = max(g[gi + SCI_PEN], 0.0)
+    tau = max(g[gi + SCI_TAU], 1.0)
+    kw0, ke0, kzc, kca = L[K_AM_W], L[K_AM_E], L[K_AM_ZCTX], L[K_HP_CA]
+    ktop = L[K_SC_TOP]
+    hipp_on = L[L_SW_HIPP] != 0
+    match = P[BQ_HP_MATCH]
+
+    # 편도체 통로마다 맥락 억제(앞 스텝까지 — 맥락 부호는 이번 스텝 것이다)
+    inh_u = np.zeros(N_US)
+    for u in range(N_US):
+        ed = 0.0
+        for i in range(N_CTX):
+            ed += b[ke0 + u * N_CTX + i] * b[kzc + i]
+        inh_u[u] = min(1.0, ed)
+
+    pre = np.zeros(S)
+    cand = np.zeros(S)
+    bump = np.zeros(S)
+    t_amyg = np.zeros(S)
+    t_hipp = np.zeros(S)
+    code = np.zeros(N_ZS)
+    for k in range(S):
+        c = sens[oc + k]
+        if c != c:
+            c = 0.0
+        hit = sens[oht + k]
+        tch = sens[otc + k]
+        is_hit = hit == hit and hit > 0.0
+        is_tch = tch == tch and tch > 0.0
+        vis = c > near
+        if is_hit or is_tch:
+            bump[k] = 1.0
+        if not (vis or is_hit or is_tch):
+            continue
+        cand[k] = 1.0
+        s = 0.0
+        if vis:
+            s += w_near * c
+        s += w_move * min(abs(c - b[kcp + k]), 1.0)             # 움직임 = 앞 스텝과의 바뀜(새로 나타난 것 · 사라져 가는 것도 바뀜)
+        if is_hit:
+            s += w_hurt
+        if is_tch:
+            s += w_touch
+        s += w_cortex * b[ktop + k]                             # 겉질의 내림(자리만 — 블록이 0이다)
+        if vis:
+            fp = sens[ofc + k * 3]
+            if fp == fp and fp > 0.0:
+                s += w_face * min(fp, 1.0)                      # 남의 표정의 통증 색
+            for i in range(N_ZS):
+                code[i] = 0.0
+            if _sig_code(ex, sens, osg, k, nact, code):
+                # 편도체 값: 이 개체의 서명에 선 두려움(아픔 + 남의 아픔 통로) · 끌림(먹이 + 닿음 통로) — 편도체가 쓰는 식 그대로(예측 = 켜진 칸의 w 합 × (1 − 맥락 억제))
+                f = np.zeros(N_US)
+                for u in range(N_US):
+                    wz = 0.0
+                    for i in range(N_ZS):
+                        if code[i] > 0.0:
+                            wz += b[kw0 + u * N_Z + i]
+                    f[u] = min(max(wz * (1.0 - inh_u[u]), 0.0), 1.0)
+                fear = min(f[US_PAIN] + f[US_OTHER], 1.0)
+                attr = min(f[US_FOOD] + f[US_TOUCH], 1.0)
+                av = min(fear + attr, 1.0)
+                t_amyg[k] = w_amyg * av
+                s += t_amyg[k]
+                if hipp_on:                                     # 해마: 개체 칸의 |값| × 세기 + 낯섦(모르거나 낯익지 않은 개체일수록 눈에 띈다)
+                    ncode = 0.0
+                    for i in range(N_ZS):
+                        if code[i] > 0.0:
+                            ncode += 1.0
+                    slot, _sim = _ca_find(b, kca, code, ncode, match)
+                    hv = 0.0
+                    nv = 1.0
+                    if slot >= 0:
+                        sb = kca + slot * CA_W
+                        st = b[sb + CA_STR]
+                        hv = min(abs(b[sb + CA_VAL]) * st, 1.0)
+                        nv = 1.0 - min(max(b[sb + CA_FAM] * st, 0.0), 1.0)
+                    t_hipp[k] = w_hipp * hv + w_nov * nv
+                    s += t_hipp[k]
+        pre[k] = s
+
+    # ---- 겨루기: 감점 뒤 점수가 가장 센 후보(같으면 앞 칸). 아픔 · 닿음이 들어온 방위는 감점을 뚫는다 ----
+    win = -1
+    bv = -1e300
+    second = -1e300
+    ncand = 0
+    for k in range(S):
+        if cand[k] == 0.0:
+            b[ksal + k] = 0.0
+            continue
+        ncand += 1
+        v = pre[k] - (0.0 if bump[k] > 0.0 else b[kin + k])
+        b[ksal + k] = v
+        if v > bv:
+            second = bv
+            bv = v
+            win = k
+        elif v > second:
+            second = v
+
+    prev = int(b[ko + SCO_WIN]) - 1                              # 앞 스텝의 이긴 칸(이 함수가 지난 스텝에 적은 값)
+    hold = b[ko + SCO_HOLD]
+    for q in range(16):
+        b[ko + q] = 0.0
+    if win >= 0:
+        b[ko + SCO_WIN] = win + 1.0
+        b[ko + SCO_SAL] = bv
+        b[ko + SCO_GAP] = (bv - second) if ncand >= 2 else bv
+        b[ko + SCO_INH] = 0.0 if bump[win] > 0.0 else b[kin + win]
+        b[ko + SCO_SHIFT] = 1.0 if win != prev else 0.0
+        b[ko + SCO_HOLD] = (hold + 1.0) if win == prev else 1.0
+        b[ko + SCO_COS] = ex[o_cs + win]
+        b[ko + SCO_SIN] = ex[o_cs + S + win]
+        b[ko + SCO_PRE] = pre[win]
+        b[ko + SCO_AMYG] = t_amyg[win]
+        b[ko + SCO_HIPP] = t_hipp[win]
+    b[ko + SCO_PREV] = prev + 1.0 if prev >= 0 else 0.0
+    b[ko + SCO_NCAND] = ncand
+
+    # ---- 되돌아오기 억제를 고친다: 모든 칸의 감점이 가라앉고, 이긴 칸에 새 감점이 걸린다 ----
+    decay = math.exp(-1.0 / tau)
+    for k in range(S):
+        b[kin + k] *= decay
+    if win >= 0:
+        b[kin + win] = pen
+    for k in range(S):                                           # 이번 스텝의 방위 칸 가까움을 적어 둔다(움직임 = 다음 스텝과의 바뀜)
+        c = sens[oc + k]
+        b[kcp + k] = c if c == c else 0.0
