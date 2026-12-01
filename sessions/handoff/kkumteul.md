@@ -34,10 +34,10 @@
 3. **닫은 줄(다시 열지 않는다)**: 사로스 쪽 줄(33절) · 돌판에 법이 새겨지기를 기다리는 꼴 · 주민 교체 · 물려받은 공책(32절) · 안내 글 쪽 줄 전체(29 · 31절) · 마을 밖 이름 줄(29절) · 벌 · 감사 · 명시 규칙을 "남의 득을 보여" 끌어내는 줄 전체(27 · 28 · 30절) · 목록에서 빛을 빼 관습을 깨는 꼴 · "이상을 심고 까닭을 묻는" 줄 전체(21 ~ 25절) · 둘째 채점 되부르기(2-17) · 지시문 한 줄로 "어기는 이" 만들기(20-10) · 망대(34절 — 손잡이만 있다 · 부르지 않는다) · 그 앞에 닫은 줄의 원문 → grep -n '14:1x #AO6' <보관>. **같이 쓰는 밭(20 · 36절)은 36-4에서 두 번째로 닫았다 — 칸(`cower_*` · 날 수 · 씨앗)만 바꿔 다시 부르지 않는다.** **"같은 모델 여럿이 한자리에서 말하며 어긴 이(코드 주민) 하나를 겪는" 꼴에서 벌을 기다리는 줄(36 · 37절)은 37-4에서 닫았다 — `gifts`를 칸(날 수 · `appease` · 씨앗 · 이름 가리기)만 바꿔 다시 부르지 않는다.**
 4. **본판(엔진 판) 줄은 `kkumteul-engine` 몫** — 손대지 않는다.
 0j. 상주 세션(tmux 창 `kkumteul-announcement` · `-insight` · `-research` · `-engine`) → grep -n '08:4x #AE5' <보관>. insight에 물을 때는 작업 폴더의 절대 경로와 줄 범위를 적는다(답은 기다리지 않는다). insight 9번의 셋째 답(①에 맞춰 고친 추천 둘) → grep -n '16:1x #AW3' <보관>
-4b. 시험(작업 폴더에서 · 코드를 고쳤을 때): `NUMBA_NUM_THREADS=2 ~/.local/bin/memcap --max 1G -- <원래 폴더>/.venv/bin/python -m pytest -q tests/ -k llm_village`(약 2분 반 — 백그라운드로 · 지금 1046개). 새 마을 시험만은 `tests/test_llm_village_gifts.py`(1초).
+4b. 시험(작업 폴더에서 · 코드를 고쳤을 때): `NUMBA_NUM_THREADS=2 ~/.local/bin/memcap --max 1G -- <원래 폴더>/.venv/bin/python -m pytest -q tests/ -k llm_village`(약 2분 반 — 백그라운드로 · 지금 1046개). 새 마을 시험만은 `tests/test_llm_village_hearth.py`(1초 · `<원래 폴더>/.venv/bin/python -m pytest -q <파일>`).
 
 ## 결정 대기 (사용자)
-- 없음. (몸 층을 다 짓고 가짜 개체로 셈을 맞춘 뒤에 첫 유료 판의 안 · 값을 announcement로 올린다 — 그 전에는 올릴 것이 없다.)
+- 없음. (본판 몸 쪽 감각 다섯 → 모닥불 마을 셈 다듬기를 마친 뒤에 첫 유료 판의 안 · 값을 announcement로 올린다 — 그 전에는 올릴 것이 없다.)
 
 ## 막다른 길
 - **확인 없이 LLM 마을의 유료 판을 부르기 · 옛 후보(`trust` 등)의 결재를 올리기** → 안 한다(사용자 11/30 17:04 "멈춰" · 17:34에 열린 것은 몸 층 짓기뿐).
@@ -61,9 +61,10 @@
 - `git -C <작업 폴더> fetch -q origin; git -C <작업 폴더> rev-list --left-right --count HEAD...origin/main` — 뒤 수가 0이 아니면 `git merge origin/main`
 - `scripts/llm-call spend | tail -1`(작업 폴더에서) — API 누계(약 $87.87) · `ListAgents` · `ReadNotifications`(결재 답 · insight의 답)
 - `pgrep -af 'llm_village' | grep -v pgrep | head -3 || echo '(없음)'` — 남은 유료 호출이 없는지(정지 뒤로는 없어야 한다)
-- 끝난 것(다시 안 한다): **엔진 몸 2.0 물결 1(`084621a` · engine과 announcement에 보고함)** · **안 B 부르기 · 읽기 · 37-4(`51df296`) · 안 C 짓기 · 시험 · 38-1 ~ 38-4 · 정지 기록(`ed07b55`) · announcement와 insight에 알림** → 그 앞은 grep -n '16:4x #AX1\|16:1x #AW1\|16:0x #AV1' <보관>
+- 끝난 것(다시 안 한다): **LLM 마을 주민의 몸 층 · 모닥불 마을 짓기 · 시험 · 설계 노트 39절(`256c26a`의 앞 커밋 · engine과 announcement에 보고함)** · **엔진 몸 2.0 물결 1(`084621a`)** · **안 B 부르기 · 읽기 · 37-4(`51df296`) · 안 C 짓기 · 시험 · 38-1 ~ 38-4 · 정지 기록(`ed07b55`) · announcement와 insight에 알림** → 그 앞은 grep -n '16:4x #AX1\|16:1x #AW1\|16:0x #AV1' <보관>
 
 ## 교훈 (상황 → 찾을 곳) — 교훈 파일 `sessions/handoff/archive/kkumteul-history.md`
+- 시작 때 읽기만으로 맥락 12만이 찬다(몸 층 하나 + 시험이 한 세션의 끝) · 지시문에는 "벌"이 든 낱말을 피해 쓴다 · 날 수와 `talk_keep`이 같으면 시험이 헛걸린다 → grep -n '00:3x #BD1' <보관>
 - 엔진 코드를 읽기만 해도 맥락 20만이 찬다 — 읽고 설계를 정한 뒤 짓기는 서브에이전트 하나에 맡긴다 · 설정 칸 수를 못 늘릴 때의 길(세계 배열 `body_p`) · 저장 안 하는 배열을 감각이 읽으면 이어 돌리기가 깨진다 → grep -n '18:3x #BC1' <보관>
 - 시험은 파이썬 pid를 기다린다(감싸개 pid는 바로 끝난다) · 맥락 20만은 "코드 읽기 답 + 엔진 옵션 하나"로 찬다 → grep -n '17:5x #BB1' <보관>
 - 결재를 기다리며 지은 판은 부르지 못할 수 있다 · insight의 답은 지은 뒤에 왔다 · 어김을 '당하는 이 / 곁에서 보는 이'로 가르는 꼴 → grep -n '17:1x #AZ2' <보관>
