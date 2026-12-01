@@ -1,0 +1,87 @@
+"""뇌 2.0 시험 틀 `Lab`: 세계 없이 뇌만 떼어 돌린다. 각본(감각 줄을 정해진 대로 넣고 수치를 읽는다)과 닫힌 고리 작은 방
+(낸 명령에 따라 다음 감각 · 보상이 바뀌는 함수 몇 줄)이 같은 틀을 쓴다.
+
+세계 갈고리와 같은 함수(`agent_pre` · `agent_post`)를 개체마다 부른다. 겉질은 이 단계에서 "대역"이다 — 씨앗으로 뽑은 고정 가중치의
+tanh 한 층(h = tanh(Win · obs), u = tanh(Wout · h)). 진짜 겉질 커널은 "다" 단계에서 들어오고, 그때까지 Lab의 시험은 겉질을 시험하지 않는다.
+"""
+import numpy as np
+
+from . import brain2 as b2
+from .config import Config
+
+
+class Lab:
+    """뇌 2.0 개체 n마리를 세계 없이 돌리는 틀.
+
+    속성(배열): b (n, NB) 평생 상태 · g (n, NG) 유전자 · obs (n, n_in) 스텝 뒤에는 시상을 지난 값 · h (n, H) 대역 겉질의 은닉 ·
+    u (n, n_out) 대역 겉질의 운동 제안 · act (n, n_out) 문을 지난 명령 · body (n, N_BI) 몸 신호(BI_* 칸).
+    `u_fixed`를 주면 겉질의 제안을 이 값으로 덮는다. `cost_total`은 지금까지의 뇌 값 합이다.
+    """
+
+    def __init__(self, n: int = 1, seed: int = 0, fresh: bool = True, n_hidden: int | None = None, **cfg_overrides):
+        base = Config().with_overrides(["preset=stage4", "preset=brain2"])
+        self.cfg = Config.from_dict({**base.to_dict(), "seed": seed, **cfg_overrides})
+        cfg = self.cfg
+        self.n = n
+        self.L, nb, ng = b2.brain_layout(cfg)
+        self.P = b2.pack_brain_params(cfg)
+        self.groups = b2.sense_groups(cfg)
+        self.out_map = b2.out_map_of(cfg)
+        self.b = np.zeros((n, nb), dtype=np.float32)
+        self.g = np.tile(b2.gene_defaults(cfg, fresh), (n, 1)).astype(np.float32)
+        n_in, n_out, hmax = cfg.n_in, cfg.n_out, cfg.h_max
+        self.n_hidden = np.full(n, hmax if n_hidden is None else int(n_hidden), dtype=np.int32)
+        self.obs = np.zeros((n, n_in), dtype=np.float32)
+        self.h = np.zeros((n, hmax), dtype=np.float32)
+        self.u = np.zeros((n, n_out), dtype=np.float32)
+        self.act = np.zeros((n, n_out), dtype=np.float32)
+        self.body = np.zeros((n, b2.N_BI), dtype=np.float64)
+        self.body[:, b2.BI_ENERGY] = 1.0            # 기본은 설정점의 에너지(배부른 개체)
+        self.u_fixed = None
+        self.cost_total = 0.0
+        self.step_no = 0
+        self._obs_in = np.zeros((n, n_in), dtype=np.float32)       # 들어온 감각(시상이 obs를 덮어도 남는다)
+        # 대역 겉질: 개체마다 고정 가중치(씨앗으로 뽑는다)
+        gen = np.random.default_rng(1_000_003 * int(seed) + 17)
+        self._win = (cfg.init_w_in * gen.standard_normal((n, n_in, hmax))).astype(np.float32)
+        self._wout = (cfg.init_w_out * gen.standard_normal((n, n_out, hmax))).astype(np.float32)
+        self._hmask = (np.arange(hmax)[None, :] < self.n_hidden[:, None]).astype(np.float32)   # 안 쓰는 은닉 칸은 0
+
+    # ---- 읽기 ----
+    def block(self, name: str) -> np.ndarray:
+        """상태 블록의 보기(view) (n, 길이)."""
+        start, n = b2.block_table(self.cfg)[name]
+        return self.b[:, start:start + n]
+
+    def gene(self, name: str) -> np.ndarray:
+        """유전자 블록의 보기 (n, 길이)."""
+        start, n = b2.block_table(self.cfg, genes=True)[name]
+        return self.g[:, start:start + n]
+
+    def lesion(self, part: str) -> None:
+        """부위 스위치("stem" · "nm" · "thal" · "critic" · "gate" · "stn" · "clock" · "wm" · "sleep")를 끈다."""
+        if part not in b2.SWITCHES:
+            raise ValueError(f"모르는 부위: {part} (있는 것: {b2.SWITCHES})")
+        self.L[b2.L_SW0 + b2.SWITCHES.index(part)] = 0
+
+    # ---- 한 스텝 ----
+    def step(self, obs: np.ndarray | None = None, body: np.ndarray | None = None) -> np.ndarray:
+        """agent_pre → 대역 겉질 → agent_post. 돌려주는 값 = 문을 지난 act (n, n_out). 스텝 번호는 안에서 센다.
+        obs · body를 안 주면 지난번에 준 값을 다시 쓴다(obs는 매 스텝 들어온 값으로 되돌린 뒤 시상이 덮는다)."""
+        if obs is not None:
+            self._obs_in[...] = obs
+        if body is not None:
+            self.body[...] = body
+        self.obs[...] = self._obs_in
+        t = self.step_no
+        for i in range(self.n):
+            b2.agent_pre(self.b[i], self.g[i], self.L, self.P, self.obs[i], self.body[i], self.groups, i, t)
+        # 대역 겉질
+        self.h[...] = np.tanh(np.einsum("ni,nih->nh", self.obs, self._win)) * self._hmask
+        self.u[...] = np.tanh(np.einsum("nh,noh->no", self.h, self._wout))
+        self.act[...] = self.u if self.u_fixed is None else np.asarray(self.u_fixed, dtype=np.float32)
+        for i in range(self.n):
+            self.cost_total += float(b2.agent_post(self.b[i], self.g[i], self.L, self.P, self.h[i], int(self.n_hidden[i]),
+                                                   self.act[i], self.out_map, self.body[i], i, t))
+        self.step_no += 1
+        return self.act.copy()

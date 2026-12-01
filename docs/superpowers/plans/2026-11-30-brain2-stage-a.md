@@ -111,6 +111,19 @@ def agent_post(b, g, L, P, h, n_hidden, act, out_map, body, key_id, step) -> flo
 
 시제품에 같은 수치가 있으면 시제품의 것이 우선이다(이 표가 틀렸으면 표를 고친다).
 
+### 조각 1을 지으며 정해진 것 (조각 2 ~ 7은 이 꼴을 쓴다)
+
+- **블록 덧붙이기**: `K_이름 = _state_block("이름", "길이 식")` · `G_이름 = _gene_block("이름", "길이 식", 새, 넘, σ, 아래, 위)`. 둘 다 `L` 안의 칸 번호를 돌려준다(`b[L[K_이름] : L[K_이름] + 길이]`). 길이 식은 dims 열쇠와 정수의 `+` · `*` · 괄호. 유전자 기본값(새 · 넘)은 숫자 · `config` 속성 이름 문자열 · 함수 `f(cfg)` 가운데 하나. 등록은 `brain2.py` 맨 아래의 `from . import brain2_core as _core` 줄 **위**에 둔다(`brain2_core`가 `from .brain2 import K_…`로 불러 쓴다 — 순환 import를 피하는 자리). 블록은 상태 · 유전자 각각 48개까지(`MAX_BLOCKS`).
+- **`L`의 머리**: `L_VERSION, L_H, L_NC, L_NWM, L_NM, L_NK, L_NS, L_NCLK, L_NX, L_NB, L_NG` · 스위치 아홉 `L_SW_STEM … L_SW_SLEEP`(값 = `brain2_enabled`와 제 스위치의 AND).
+- **`P`의 칸**: `BQ_X = _bq("brain2_x")`로 덧붙인다. 있는 칸: `BQ_ON` · `BQ_SEED`(난수 씨앗) · `BQ_IN0`(뇌 블록 입력의 시작 칸) + 유전자가 아닌 전역 값. 유전자인 값은 `P`에 없다(`gene_defaults`가 `cfg`에서 읽는다).
+- **뇌 블록 입력**: `obs[P[BQ_IN0] : P[BQ_IN0] + 40]`. 40칸의 차례는 조각 2가 `agent_pre` 끝에서 정해 적는다(충동 D · 앞 스텝의 r · 터짐 7 · 깔림 둘 · A · 수면 압력 S · 작업 기억 4 = 17칸, 나머지 0 — 칸 번호는 `BIN2_*` 상수로).
+- **프리셋**: `preset=brain2`는 `mind_enabled`를 켜지 않는다(`body`와 같은 꼴) — 작은 세계는 `small("stage4", "conflict", "brain2")`처럼 만든다.
+- **고정 해시**: 상수는 `tests/test_stages.py`의 `PINNED_HASH_300`이다(`tests/test_core.py`에는 없다). 조각마다 끝에 돌릴 것은 `tests/test_brain2_frame.py`와 제 시험 파일 — `tests/test_body.py tests/test_core.py`는 43분이 걸리므로 `kernels.py` · `config.py` · `world.py`를 고친 조각(7)에서만 돌린다.
+- **`sense_groups(cfg)`는 이미 있다**(NS = 11: 시야 둘 · 듣기[종류 2] · 냄새 · 닿음 · 보이는 맛 · 입안의 맛 · 통증[종류 1] · 온도 · 평형 · 고유감각). 조각 4는 `thal_step`만 짓는다.
+- **`out_map_of(cfg)`도 이미 있다**(int64 `(NC, 2)` · 앞이마 통로는 `(0, 0)`) · `LOOP_OF = [0,0,1,1,2,2,2,2,3,3,3,4,5,5,5,5]`.
+- **`Lab`**: 대역 겉질의 은닉은 `lab.h`, 제안은 `lab.u`. `lab.obs`는 스텝 뒤에는 시상을 지난 값이고 들어온 감각은 `lab._obs_in`. `body` 기본값은 `BI_ENERGY = 1.0` · 나머지 0. `agent_pre` · `agent_post`는 한 개체의 줄을 받고 `key_id`는 개체 번호다.
+- **조각 7에 남은 것**: `world.set_config`가 `b2_p` · `b2_l`을 다시 채우게 하기 · 실행 중 `brain2_enabled`를 바꿀 때의 `init_brain2` · `clear_brain2` · 출생 때 `b2` 줄 비우기.
+
 ---
 
 ### Task 0: 시제품 — 값이 같은 두 선택이 갈리게 하는 되먹임(k_h)

@@ -1,0 +1,289 @@
+"""뇌 2.0 "가" 단계의 틀: 배치표 · 설정 묶음 · 몸 신호 묶음 · 개체 한 스텝.
+
+개체마다의 뇌 상태는 한 줄짜리 벡터 둘이다. 평생 상태 `b2`(float32 (max_agents, NB))와 유전자 `b2g`(float32 (max_agents, NG)).
+어느 칸이 무엇인지는 배치표 `L`(int64, 저장 안 함)이 정하고, 설정은 제 묶음 `P`(float64, 저장 안 함)에 둔다.
+부위(brain2_core.py)는 모두 "한 개체의 줄만 만지는" numba 함수라서 세계 갈고리와 시험 틀(brain2_lab.Lab)이 같은 함수를 부른다.
+
+규칙은 kernels.py와 같다: 난수는 rng의 상태 없는 해시만, fastmath 없음, 에너지 값은 s.energy에서 빼는 동시에 장부에 적는다.
+`P_*`·`Q_*`(kernels)·`F_*`·`I_*`(stages)는 칸을 늘리지 않는다. 숫자는 모두 임시 결정이고 config.py의 `brain2_*`에 있다.
+
+블록 덧붙이는 법(뒤 조각이 따른다)
+  K_이름 = _state_block("이름", "길이 식")                       # 상태 블록: 목록 뒤에 덧붙고, K_이름은 L 안의 칸 번호다
+  G_이름 = _gene_block("이름", "길이 식", 새, 넘, σ, 아래, 위)   # 유전자 블록
+  읽는 법(numba 안): b[L[K_이름] : L[K_이름] + 길이]
+  길이 식은 dims의 열쇠와 정수의 덧셈 · 곱셈 · 괄호("NC*NX" · "NX + NK" · "NS*(NK+7)")다.
+  **블록 등록은 이 파일 맨 아래의 `from . import brain2_core` 줄 위에 둔다**(부위 파일이 이 파일의 K_·G_ 상수를 불러 쓰기 때문).
+"""
+import ast
+
+import numpy as np
+from numba import njit
+
+from .config import (ACT_ATTACK, ACT_CARRY, ACT_DEPOSIT, ACT_GIVE, ACT_REPRO, ACT_SIG0, ACT_THRUST, ACT_TURN, BIN_PAIN,
+                     BIN_SPIN, BIN_FATIGUE, BIN_TEMP, BOUT_JAW, IN_HEAR, N_INTERNAL, N_TASTE_IN,
+                     TASTE_VAL, TASTE_VIS, N_TASTE_VIS)
+
+B2_VERSION = 1      # 배치가 바뀌면 올린다. L[0]에 실리고, 체크포인트의 것과 다르면 읽기를 거부한다(세계에 끼울 때 정한다)
+
+# ---- 크기 상수 ----
+N_CH = 16           # 통로 수
+N_LOOPS = 6         # 고리 수
+N_WM = 4            # 작업 기억 칸 수
+N_NM7 = 7           # 조절물질 수(몸의 다섯 + 아세틸콜린 · 아편계)
+N_NK = 4            # 충동 수: 에너지 · 피로 · 체온 · 상처
+N_CLK = 72          # 사건 시계 칸 수: 작업 기억 칸 4 × 양/음 2 × 바탕 6 + 보상 통로 4 × 6
+
+# ---- 통로 16개와 고리(설계 6.2) ----
+(CH_FWD, CH_BACK, CH_LEFT, CH_RIGHT, CH_STRIKE, CH_GRIP, CH_GIVE, CH_DEPOSIT,
+ CH_JAW, CH_VOICE0, CH_VOICE1, CH_REPRO, CH_WM0, CH_WM1, CH_WM2, CH_WM3) = range(N_CH)
+# 같은 몸 부위를 다투는 통로끼리 한 고리: 앞뒤 0 · 돌기 1 · 손 2 · 입 3 · 번식 4 · 앞이마 5
+LOOP_OF = np.array([0, 0, 1, 1, 2, 2, 2, 2, 3, 3, 3, 4, 5, 5, 5, 5], dtype=np.int64)
+
+# ---- 몸 신호 묶음 body(float64 (N_BI,)): 세계 갈고리는 s.*에서, Lab은 각본에서 채운다 ----
+(BI_ENERGY,         # 에너지 ÷ 번식 문턱
+ BI_FATIGUE,        # 근육 지친 몫 평균
+ BI_TEMP,           # 적응 기준과의 온도 차
+ BI_HURT,           # 상처
+ BI_PAIN,           # 통증
+ BI_ATE,            # 지난 스텝에 먹어 얻은 에너지 ÷ 번식 문턱
+ BI_TOUCH,          # 닿음
+ BI_LOST,           # 든 것 · 에너지의 까닭 모를 줄어듦(이 단계에서는 0)
+ BI_NM0) = range(9)  # 몸의 호르몬 수치 다섯(도파민 · 세로토닌 · 노르아드레날린 · 옥시토신 · 코르티솔) — BI_NM0 ~ BI_NM0 + 4
+BI_AGE = BI_NM0 + 5
+N_BI = BI_AGE + 1
+
+# ---- 세계 배열 b2_tot(저장하지 않는 누계) 칸: 뇌 값을 갈래별로 ----
+BT2_REST, BT2_ACT, BT2_PLAST, N_BT2 = range(4)
+
+# ---- 스위치(병변 실험): L에 실린다. 이름 차례가 곧 L_SW0 이후의 칸 차례다 ----
+SWITCHES = ("stem", "nm", "thal", "critic", "gate", "stn", "clock", "wm", "sleep")
+
+# ---- 배치표 L의 머리(버전 · dims · 스위치 아홉). 칸 번호는 이름 붙은 상수로만 읽는다 ----
+(L_VERSION, L_H, L_NC, L_NWM, L_NM, L_NK, L_NS, L_NCLK, L_NX, L_NB, L_NG,
+ L_SW_STEM, L_SW_NM, L_SW_THAL, L_SW_CRITIC, L_SW_GATE, L_SW_STN, L_SW_CLOCK, L_SW_WM, L_SW_SLEEP) = range(20)
+L_SW0 = L_SW_STEM
+L_DIMS = ("H", "NC", "NWM", "NM", "NK", "NS", "NCLK", "NX")      # L_H부터 이 차례로 실린다
+MAX_BLOCKS = 48                    # 상태 블록 · 유전자 블록이 각각 가질 수 있는 수(L 안에 자리를 미리 잡아 둔다)
+L_K0 = 20                          # 상태 블록 시작 칸들이 L_K0 + 블록 순서에 실린다
+L_G0 = L_K0 + MAX_BLOCKS           # 유전자 블록 시작 칸들
+N_L = L_G0 + MAX_BLOCKS
+
+# ---- 설정 묶음 P(float64)의 칸: (이름, 읽을 설정 이름). 칸 번호는 _bq가 차례로 준다. 유전자인 값은 여기에 없고 gene_defaults가 읽는다 ----
+_BQ: list[str] = []
+
+
+def _bq(attr: str) -> int:
+    _BQ.append(attr)
+    return len(_BQ) - 1
+
+
+BQ_ON = _bq("brain2_enabled")
+BQ_SEED = _bq("seed")                        # 난수 해시의 씨앗(부위 함수가 rng를 부를 때)
+BQ_IN0 = _bq("brain_in0")                    # 뇌 블록 입력 칸의 시작 번호(obs 안)
+BQ_DRIVE_N = _bq("brain2_drive_n")
+BQ_DRIVE_M = _bq("brain2_drive_m")
+BQ_THAL_SIGMA = _bq("brain2_thal_sigma")
+BQ_THAL_NA = _bq("brain2_thal_na_dishab")
+BQ_X_SIGMA = _bq("brain2_x_sigma")
+BQ_CLK_BASES = _bq("brain2_clk_bases")
+BQ_CLK_WIDTH = _bq("brain2_clk_width")
+BQ_CLK_NOISE = _bq("brain2_clk_noise")
+BQ_GAMMA_MAX = _bq("brain2_critic_gamma_max")
+BQ_SCALE_FLOOR = _bq("brain2_critic_scale_floor")
+BQ_GATE_WIDTH = _bq("brain2_gate_width")
+BQ_THETA_PFC = _bq("brain2_gate_theta_pfc")
+BQ_PFC_BURST = _bq("brain2_gate_pfc_burst")
+BQ_EXPLORE = _bq("brain2_gate_explore")
+BQ_EXPLORE_NA = _bq("brain2_gate_explore_na")
+BQ_COST_REST = _bq("brain2_cost_rest")
+BQ_COST_ACT = _bq("brain2_cost_act")
+BQ_COST_PLAST = _bq("brain2_cost_plast")
+
+# ---- 상태 · 유전자 블록 목록(조각마다 제 블록을 뒤에 덧붙인다) ----
+STATE_BLOCKS: list[tuple[str, str]] = []
+# (이름, 길이 식, 새 개체 기본값, 넘어온 개체 기본값, 변이 σ, 아래 끝, 위 끝). 기본값은 숫자 · 설정 이름(문자열) · 설정을 받는 함수 ·
+# 블록 길이의 배열 가운데 하나. 개체마다 달리 뽑는 값(예: 작업 기억 읽기 가중치)은 기본값을 0으로 두고 출생 때(init_agent) 뽑는다
+GENE_BLOCKS: list[tuple] = []
+
+
+def _state_block(name: str, expr: str) -> int:
+    """상태 블록을 목록 뒤에 덧붙이고 L 안의 칸 번호(K_이름)를 돌려준다."""
+    pos = len(STATE_BLOCKS)
+    assert pos < MAX_BLOCKS, "상태 블록이 너무 많다(MAX_BLOCKS를 올린다)"
+    assert all(name != n for n, _ in STATE_BLOCKS), f"상태 블록 이름이 겹친다: {name}"
+    STATE_BLOCKS.append((name, expr))
+    return L_K0 + pos
+
+
+def _gene_block(name: str, expr: str, fresh, migrated, sigma: float, lo: float, hi: float) -> int:
+    """유전자 블록을 목록 뒤에 덧붙이고 L 안의 칸 번호(G_이름)를 돌려준다."""
+    pos = len(GENE_BLOCKS)
+    assert pos < MAX_BLOCKS, "유전자 블록이 너무 많다(MAX_BLOCKS를 올린다)"
+    assert all(name != e[0] for e in GENE_BLOCKS), f"유전자 블록 이름이 겹친다: {name}"
+    GENE_BLOCKS.append((name, expr, fresh, migrated, sigma, lo, hi))
+    return L_G0 + pos
+
+
+# ---- (여기에 뒤 조각의 K_·G_ 블록을 덧붙인다) ----
+
+
+# ---- 배치 ----
+def sense_groups(cfg) -> np.ndarray:
+    """시상을 거치는 감각 묶음(int64 (NS, 3): 시작 칸 · 길이 · 종류 0 보통/1 통증/2 큰 소리).
+    시야는 채널마다 하나(방위 칸이 한 묶음), 듣기 · 냄새 · 닿음 · 맛(보이는 맛 · 입안의 맛 따로) · 몸 블록의 통증 · 온도 · 평형 ·
+    고유감각 각각. 내부 상태 · 옛 호르몬 칸 · 친족 · 흔적 · 확장 · 규범 블록 · 뇌 블록은 시상을 안 거친다(옛 `Win`이 보던 뜻 그대로).
+    감각 묶음은 배열의 이웃으로만 나눈다 — 어느 칸이 먹이인지 위험인지는 여기에 안 적는다(설계의 ✱)."""
+    nsec = cfg.vision_sectors
+    base = 2 * nsec                       # 내부 상태 여덟 칸의 시작(에너지 · 나이 · 앞 속도 · 옆 속도 · 닿음 · 먹음 · 냄새 · 상수)
+    stage0 = base + N_INTERNAL            # 2~4단계 블록(호르몬 4 · 듣기 4 · 친족 · 이웃이 먹음 · 흔적 3)
+    b0 = cfg.body_in0
+    t0 = cfg.taste_in0
+    assert N_TASTE_IN == TASTE_VAL + 2 and N_TASTE_VIS == TASTE_VAL - TASTE_VIS
+    rows = [
+        (0, nsec, 0), (nsec, nsec, 0),                 # 시야 두 채널
+        (stage0 + IN_HEAR, 4, 2),                      # 듣기(신호 1 앞 · 뒤, 신호 2 앞 · 뒤) — 큰 소리로 깨는 묶음
+        (base + 6, 1, 0),                              # 냄새
+        (base + 4, 1, 0),                              # 닿음
+        (t0 + TASTE_VIS, N_TASTE_VIS, 0),              # 보이는 맛(기억으로 물든 시야)
+        (t0 + TASTE_VAL, 2, 0),                        # 입안의 맛(기억 값 둘)
+        (b0 + BIN_PAIN, 1, 1),                         # 통증
+        (b0 + BIN_TEMP, 1, 0),                         # 온도
+        (b0 + BIN_SPIN, 2, 0),                         # 평형(제 회전 · 제 가속)
+        (b0 + BIN_FATIGUE, 10, 0),                     # 고유감각(근육 아홉의 지친 몫 + 온몸의 힘)
+    ]
+    return np.array(rows, dtype=np.int64)
+
+
+def brain_dims(cfg) -> dict:
+    """블록 길이 식이 읽는 크기들. H 은닉 최대 · NC 통로 · NWM 작업 기억 칸 · NM 조절물질 · NK 충동 · NS 감각 묶음 · NCLK 시계 · NX 기저핵 입력."""
+    h = int(cfg.h_max)
+    return {"H": h, "NC": N_CH, "NWM": N_WM, "NM": N_NM7, "NK": N_NK, "NS": len(sense_groups(cfg)), "NCLK": N_CLK,
+            "NX": 2 * h + 2 * N_WM + 2 + N_CLK}
+
+
+def _eval_len(expr: str, dims: dict) -> int:
+    """길이 식("NC*NX" · "NX + NK" · "NS*(NK+7)" · "7")을 센다. 이름은 dims의 열쇠, 연산은 + · * · 괄호만 받는다."""
+    def ev(node):
+        if isinstance(node, ast.Expression):
+            return ev(node.body)
+        if isinstance(node, ast.Constant) and isinstance(node.value, int) and not isinstance(node.value, bool):
+            return node.value
+        if isinstance(node, ast.Name):
+            if node.id not in dims:
+                raise KeyError(f"길이 식에 모르는 이름: {node.id} (식: {expr})")
+            return dims[node.id]
+        if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Mult)):
+            a, b = ev(node.left), ev(node.right)
+            return a + b if isinstance(node.op, ast.Add) else a * b
+        raise ValueError(f"길이 식이 읽을 수 없는 꼴: {expr}")
+    n = ev(ast.parse(expr.strip(), mode="eval"))
+    if n < 0:
+        raise ValueError(f"길이가 음수다: {expr}")
+    return int(n)
+
+
+def block_table(cfg, genes: bool = False) -> dict:
+    """블록 이름 → (시작 칸, 길이). genes=True면 유전자 줄, 아니면 상태 줄."""
+    dims = brain_dims(cfg)
+    out, col = {}, 0
+    for e in (GENE_BLOCKS if genes else STATE_BLOCKS):
+        n = _eval_len(e[1], dims)
+        out[e[0]] = (col, n)
+        col += n
+    return out
+
+
+def brain_layout(cfg) -> tuple:
+    """(L, NB, NG). L은 int64: 머리(버전 · dims · NB · NG · 스위치 아홉) 뒤에 상태 블록 시작 칸들, 유전자 블록 시작 칸들.
+    블록이 하나도 없어도 NB ≥ 1 · NG ≥ 1이다(배열이 0칸이 되지 않게)."""
+    dims = brain_dims(cfg)
+    L = np.zeros(N_L, dtype=np.int64)
+    L[L_VERSION] = B2_VERSION
+    for i, key in enumerate(L_DIMS):
+        L[L_H + i] = dims[key]
+    on = bool(cfg.brain2_enabled)
+    for i, name in enumerate(SWITCHES):
+        L[L_SW0 + i] = int(on and bool(getattr(cfg, "brain2_" + name)))
+    nb = ng = 0
+    for i, (_, expr) in enumerate(STATE_BLOCKS):
+        L[L_K0 + i] = nb
+        nb += _eval_len(expr, dims)
+    for i, e in enumerate(GENE_BLOCKS):
+        L[L_G0 + i] = ng
+        ng += _eval_len(e[1], dims)
+    nb, ng = max(nb, 1), max(ng, 1)
+    L[L_NB], L[L_NG] = nb, ng
+    return L, nb, ng
+
+
+def pack_brain_params(cfg) -> np.ndarray:
+    """뇌 2.0 설정 묶음(float64). brain2_enabled가 꺼져 있어도 같은 모양이고 BQ_ON만 0이다."""
+    return np.array([float(getattr(cfg, a)) for a in _BQ], dtype=np.float64)
+
+
+def _default_of(v, cfg, n: int) -> np.ndarray:
+    if callable(v):
+        v = v(cfg)
+    elif isinstance(v, str):
+        v = getattr(cfg, v)
+    return np.broadcast_to(np.asarray(v, dtype=np.float64), (n,))
+
+
+def gene_defaults(cfg, fresh: bool) -> np.ndarray:
+    """유전자 한 줄(float32 (NG,))의 기본값. fresh=True면 새 개체의 처음 값, False면 옛 세계에서 넘어온 개체의 값."""
+    dims = brain_dims(cfg)
+    parts = []
+    for e in GENE_BLOCKS:
+        n = _eval_len(e[1], dims)
+        parts.append(_default_of(e[2] if fresh else e[3], cfg, n))
+    out = np.concatenate(parts) if parts else np.zeros(0)
+    pad = max(1, len(out)) - len(out)
+    return np.concatenate([out, np.zeros(pad)]).astype(np.float32)
+
+
+def gene_bounds(cfg) -> tuple:
+    """유전자 한 줄의 (σ, 아래 끝, 위 끝) 배열 셋(모두 float32 (NG,)). 블록이 없으면 σ 0 · 끝 ±inf의 한 칸."""
+    dims = brain_dims(cfg)
+    sig, lo, hi = [], [], []
+    for e in GENE_BLOCKS:
+        n = _eval_len(e[1], dims)
+        sig.append(np.full(n, e[4]))
+        lo.append(np.full(n, e[5]))
+        hi.append(np.full(n, e[6]))
+    if not sig:
+        return (np.zeros(1, np.float32), np.full(1, -np.inf, np.float32), np.full(1, np.inf, np.float32))
+    return tuple(np.concatenate(x).astype(np.float32) for x in (sig, lo, hi))
+
+
+def out_map_of(cfg) -> np.ndarray:
+    """통로마다 (act의 칸, 부호 +1/−1/0 = 그 통로가 지금 출력에 없음) — int64 (NC, 2). 추력 · 회전은 앞뒤 · 왼오른이 한 칸을 나눠 쓴다."""
+    m = np.zeros((N_CH, 2), dtype=np.int64)
+    rows = {CH_FWD: (ACT_THRUST, 1), CH_BACK: (ACT_THRUST, -1), CH_LEFT: (ACT_TURN, 1), CH_RIGHT: (ACT_TURN, -1),
+            CH_STRIKE: (ACT_ATTACK, 1), CH_GRIP: (ACT_CARRY, 1), CH_GIVE: (ACT_GIVE, 1), CH_DEPOSIT: (ACT_DEPOSIT, 1),
+            CH_JAW: (cfg.body_out0 + BOUT_JAW, 1), CH_VOICE0: (ACT_SIG0, 1), CH_VOICE1: (ACT_SIG0 + 1, 1),
+            CH_REPRO: (ACT_REPRO, 1)}           # 앞이마 통로(작업 기억 칸)는 출력이 없다
+    for ch, (col, sign) in rows.items():
+        m[ch, 0], m[ch, 1] = col, sign
+    return m
+
+
+# ---- 개체 한 스텝 ----
+# 부위 파일을 여기서 불러온다(이 줄 위에 K_·G_ 상수가 모두 있어야 한다).
+from . import brain2_core as _core  # noqa: E402
+
+
+@njit(cache=True)
+def agent_pre(b, g, L, P, obs, body, groups, key_id, step):
+    """감각 뒤 · 겉질 앞: ① 뇌간 · 시상하부 → ② 시상(obs를 제자리에서 덮음) → 뇌 블록 입력 칸 쓰기."""
+    _core.stem_step(b, g, L, P, body)
+    _core.thal_step(b, g, L, P, obs, groups)
+    # 뇌 블록 입력 칸(obs[P[BQ_IN0] : P[BQ_IN0] + 40])은 뒤 조각이 채운다
+
+
+@njit(cache=True)
+def agent_post(b, g, L, P, h, n_hidden, act, out_map, body, key_id, step):
+    """겉질 뒤: ⑦ 기저핵 → ⑧ 조절물질 핵 → ⑩ 운동핵(act를 문 지난 명령으로 덮음). 돌려주는 값 = 이번 스텝의 뇌 값(에너지)."""
+    _core.bg_step(b, g, L, P, h, n_hidden, key_id, step)
+    _core.nm_step(b, g, L, P, body)
+    _core.motor_step(b, g, L, P, act, out_map)
+    return _core.brain_cost(b, g, L, P)

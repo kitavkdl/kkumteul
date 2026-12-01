@@ -413,6 +413,107 @@ class Config:
     body_reflex_sigma: float = 0.05   # 출생 때 반사 칸마다 정규 변이
     body_reflex_clip: float = 3.0     # 반사 값은 ±이 값에서 자른다
 
+    # --- 뇌 2.0 "가" 단계 (기본은 꺼짐. 설계 docs/superpowers/specs/2026-11-30-brain-design.md) ---
+    # 켜려면 입력·출력 크기 preset=brain2_size(대조 갈래도 같은 크기)에 mind_enabled·body_enabled가 필요하다. 숫자는 모두 임시 결정이다.
+    # 아래 스위치는 brain2_enabled가 켜져 있을 때만 뜻이 있다(병변 실험용). 모두 끄면 행동이 몸 2.0 세계와 같다
+    brain2_enabled: bool = False
+    brain2_stem: bool = True          # 뇌간·시상하부: 충동 · 타고난 보상 · 공격 각성
+    brain2_nm: bool = True            # 조절물질 핵: 터짐 일곱 · 깔린 수치
+    brain2_thal: bool = True          # 시상: 적응 · 이득 · 정규화 · 문
+    brain2_critic: bool = True        # 기저핵의 비평가(δ)
+    brain2_gate: bool = True          # 기저핵의 Go/NoGo 문(배움 포함)
+    brain2_stn: bool = True           # 시상밑핵: 가까운 선택 앞의 잠깐 멈춤
+    brain2_clock: bool = True         # 사건 시계(미세 자극)
+    brain2_wm: bool = True            # 작업 기억 칸(앞이마)
+    brain2_sleep: bool = True         # 잠 스위치
+    # 충동(설계 4.1): D = (Σ 무게 × 모자람^n)^(1/m)
+    brain2_drive_n: float = 4.0
+    brain2_drive_m: float = 3.0
+    brain2_setpoint_energy: float = 1.0   # 에너지 설정점(번식 문턱의 몫). 다른 충동의 설정점은 0
+    brain2_w_energy: float = 1.0          # 충동 무게 넷: 에너지 · 피로 · 체온 · 상처
+    brain2_w_fatigue: float = 0.3
+    brain2_w_temp: float = 0.3
+    brain2_w_hurt: float = 0.5
+    # 타고난 보상(4.1)
+    brain2_w_pain: float = 1.0
+    brain2_w_tonic: float = 0.1
+    brain2_w_like: float = 1.0
+    brain2_w_nov: float = 0.0         # 낯섦 보상. 해마가 없어 이 단계에서는 안 쓰인다
+    # 잠(4.3): 압력 S의 쌓임·가라앉음 시간 상수, 잠드는 문턱과 깨는 문턱, 압력에 더하는 것들, 일주기·하위 주기
+    brain2_sleep_tau_w: float = 200.0
+    brain2_sleep_tau_s: float = 40.0
+    brain2_sleep_on: float = 0.7
+    brain2_sleep_off: float = 0.2
+    brain2_sleep_a_c: float = 0.0     # 일주기 몫(이 단계에서는 안 씀)
+    brain2_sleep_a_n: float = 0.5
+    brain2_sleep_a_p: float = 1.0
+    brain2_sleep_a_h: float = 0.5
+    brain2_sleep_period: float = 400.0    # 일주기 T
+    brain2_sleep_cycle: float = 10.0      # 잠 안의 하위 주기 T_u
+    # 지속 상태(4.5): 공격 각성 A의 샘 시간 상수 · 오름 세기 · 기준
+    brain2_persist_tau: float = 50.0
+    brain2_persist_gain: float = 0.5
+    brain2_persist_base: float = 0.0
+    # 시상(5.1): 묶음마다 적응 ρ · 길든 몫 κ · 정규화 섞는 몫 · 문 편향 · 바닥. 새 개체와 넘어온 개체(옛 세계의 뇌)의 처음 값이 다르다
+    brain2_thal_rho: float = 0.1
+    brain2_thal_kappa: float = 0.7
+    brain2_thal_kappa_mig: float = 0.0
+    brain2_thal_norm: float = 1.0
+    brain2_thal_norm_mig: float = 0.0
+    brain2_thal_sigma: float = 0.5        # 나눗셈 정규화의 σ_m
+    brain2_thal_bias: float = 2.2
+    brain2_thal_bias_mig: float = 6.0     # 문이 거의 늘 열려 옛 뇌의 입력이 그대로 지난다(σ(6) ≈ 0.9975)
+    brain2_thal_floor: float = 0.2        # 잠들었을 때 문의 바닥 몫
+    brain2_thal_na_dishab: float = 1.0    # 노르아드레날린 터짐이 κ를 낮추는 세기
+    brain2_thal_gain_taste: float = 0.5   # 이득 행렬 가운데 0이 아닌 것: 허기 × 맛 · 냄새 묶음
+    # 입력(6.0): 기저핵 입력 x̂의 잡음 · 사건 시계(가우스 바탕 수·폭·빠르기·잡음)와 작업 기억 칸의 빠르기
+    brain2_x_sigma: float = 0.5
+    brain2_clk_bases: int = 6
+    brain2_clk_width: float = 0.12
+    brain2_clk_noise: float = 0.05
+    brain2_wm_rate0: float = 0.7          # 작업 기억 칸 넷의 시계 빠르기
+    brain2_wm_rate1: float = 0.8
+    brain2_wm_rate2: float = 0.9
+    brain2_wm_rate3: float = 0.95
+    brain2_clk_rate_rew: float = 0.8      # 보상 통로 넷의 시계 빠르기
+    # 비평가(6.1)
+    brain2_critic_alpha: float = 0.1
+    brain2_critic_gamma: float = 0.9
+    brain2_critic_gamma_max: float = 0.98     # 세로토닌이 올려도 γ는 이 값을 넘지 않는다
+    brain2_critic_lambda: float = 0.5
+    brain2_critic_kappa_neg: float = 0.5      # 음수 δ의 폭
+    brain2_critic_scale_tau: float = 2000.0   # 보상 눈금의 시간 상수(스텝)
+    brain2_critic_scale_floor: float = 0.05
+    # 문(6.2)
+    brain2_gate_g0: float = 1.0           # Go · NoGo 가중치의 처음 값
+    brain2_gate_n0: float = 1.0
+    brain2_gate_alpha_g: float = 0.1
+    brain2_gate_alpha_n: float = 0.1
+    brain2_gate_slope: float = 4.0
+    brain2_gate_tau_ch: float = 2.0
+    brain2_gate_kappa: float = 0.5
+    brain2_gate_k_rho: float = 2.0
+    brain2_gate_k_stn: float = 0.5
+    brain2_gate_tau_stn: float = 1.5
+    brain2_gate_width: float = 0.5        # 시상밑핵 갈등의 폭
+    brain2_gate_k_w: float = 1.0          # 버팀(세로토닌 × 기대 값)의 세기
+    brain2_k_h: float = 0.4               # 제 문 되먹임(활성에 더함: A_c += k_h × (2 × 앞 스텝의 문 − 1)). 시제품: 같은 값의 두 선택이 평균 6스텝에 갈림(설계 6.2)
+    brain2_gate_theta: float = 0.21       # 타고난 문턱: 새 개체(g ≈ 0.3)
+    brain2_gate_theta_mig: float = -0.55  # 넘어온 개체(g ≈ 0.9)
+    brain2_gate_theta_pfc: float = 0.74   # 앞이마 통로의 문턱(g ≈ 0.05)
+    brain2_gate_pfc_burst: float = 1.5    # 터짐이 앞이마 문턱을 내리는 세기
+    brain2_gate_explore: float = 0.03     # 탐색 잡음 = 이 값 + 아래 값 × 깔린 노르아드레날린
+    brain2_gate_explore_na: float = 0.3
+    # 작업 기억(7.3): 읽기 가중치의 개체별 표준편차 · 잊힘 d₀ · 도파민 벗어남의 세기 · 도파민 최적
+    brain2_wm_sigma: float = 0.5
+    brain2_wm_d0: float = 0.02
+    brain2_wm_k: float = 1.0
+    brain2_wm_da_opt: float = 0.5
+    # 값(10절): 모두 에너지 장부의 뇌 칸에 적는다. 0이면 뇌 2.0의 값은 없다(넘어오는 순간 값이 같게)
+    brain2_cost_rest: float = 0.0
+    brain2_cost_act: float = 0.0
+    brain2_cost_plast: float = 0.0
+
     # --- 기록 ---
     stats_every: int = 5000
     frame_every: int = 500        # 드문 프레임(전체 흐름용)
@@ -479,6 +580,11 @@ class Config:
     def body_in0(self) -> int:
         """몸 2.0 블록의 첫 입력 번호(규범 블록 바로 뒤)."""
         return self.norm_in0 + N_NORM_IN
+
+    @property
+    def brain_in0(self) -> int:
+        """뇌 2.0 블록의 첫 입력 번호(몸 2.0 블록 바로 뒤)."""
+        return self.body_in0 + N_BODY_IN
 
     @property
     def body_out0(self) -> int:
@@ -653,6 +759,7 @@ class Config:
             raise ValueError("feed_enabled는 미숙기(juv_enabled)가 켜져 있어야 쓸 수 있다")
         self._validate_norm()
         self._validate_body()
+        self._validate_brain2()
         for name in ("give_loss", "deposit_loss", "path_bonus", "fert_frac", "sleep_basal", "trace_decay",
                      "hormone_rate_hunger", "hormone_rate_stress", "hormone_rate_dopamine",
                      "hormone_rate_boredom", "reward_baseline_rate", "proto_lr", "sleep_forget",
@@ -768,6 +875,41 @@ class Config:
         if self.body_enabled:
             if self.n_in < self.body_in0 + N_BODY_IN or self.n_out < self.body_out0 + N_BODY_OUT:
                 raise ValueError("body_enabled는 몸 블록 크기가 필요하다: preset=body_size")
+
+    def _validate_brain2(self) -> None:
+        """뇌 2.0 설정 검사. 의존 키는 brain2_enabled가 켜져 있을 때만 요구한다(기본값은 늘 있으므로 옛 설정이 통과하게)."""
+        for name in ("brain2_thal_rho", "brain2_thal_kappa", "brain2_thal_kappa_mig", "brain2_thal_norm",
+                     "brain2_thal_norm_mig", "brain2_thal_floor", "brain2_critic_lambda", "brain2_critic_gamma",
+                     "brain2_gate_kappa", "brain2_clk_noise", "brain2_wm_d0", "brain2_wm_rate0", "brain2_wm_rate1",
+                     "brain2_wm_rate2", "brain2_wm_rate3", "brain2_clk_rate_rew", "brain2_sleep_off", "brain2_sleep_on"):
+            if not (0.0 <= getattr(self, name) <= 1.0):
+                raise ValueError(f"{name}은 0과 1 사이여야 한다")
+        for name in ("brain2_drive_n", "brain2_drive_m", "brain2_sleep_tau_w", "brain2_sleep_tau_s", "brain2_sleep_period",
+                     "brain2_sleep_cycle", "brain2_persist_tau", "brain2_thal_sigma", "brain2_x_sigma", "brain2_clk_width",
+                     "brain2_critic_scale_tau", "brain2_critic_scale_floor", "brain2_gate_slope", "brain2_gate_tau_ch",
+                     "brain2_gate_tau_stn", "brain2_gate_width"):
+            if getattr(self, name) <= 0:
+                raise ValueError(f"{name}은 양수여야 한다(나누는 값에는 하한이 있어야 한다)")
+        for name in ("brain2_w_energy", "brain2_w_fatigue", "brain2_w_temp", "brain2_w_hurt", "brain2_cost_rest",
+                     "brain2_cost_act", "brain2_cost_plast", "brain2_gate_alpha_g", "brain2_gate_alpha_n",
+                     "brain2_critic_alpha", "brain2_wm_sigma", "brain2_wm_k"):
+            if getattr(self, name) < 0:
+                raise ValueError(f"{name}은 0 이상이어야 한다(음수 값은 에너지를 만든다)")
+        if not (self.brain2_critic_gamma <= self.brain2_critic_gamma_max <= 0.98):
+            raise ValueError("brain2_critic_gamma <= brain2_critic_gamma_max <= 0.98 이어야 한다(할인율 상한)")
+        if not (self.brain2_sleep_off < self.brain2_sleep_on):
+            raise ValueError("brain2_sleep_off는 brain2_sleep_on보다 작아야 한다")
+        if self.brain2_clk_bases < 1:
+            raise ValueError("brain2_clk_bases는 1 이상이어야 한다")
+        if self.brain2_gate_g0 < 0.05 or self.brain2_gate_n0 < 0.05:
+            raise ValueError("brain2_gate_g0·brain2_gate_n0는 Go/NoGo의 아래 끝(0.05) 이상이어야 한다")
+        if self.brain2_enabled:
+            if not self.mind_enabled:
+                raise ValueError("brain2_enabled는 마음(mind_enabled)이 켜져 있어야 쓸 수 있다")
+            if not self.body_enabled:
+                raise ValueError("brain2_enabled는 몸(body_enabled)이 켜져 있어야 쓸 수 있다")
+            if self.n_in < self.brain_in0 + N_BRAIN_IN or self.n_out < self.body_out0 + N_BODY_OUT:
+                raise ValueError("brain2_enabled는 뇌 블록 크기가 필요하다: preset=brain2_size")
 
     # ---- 입출력 ----
     def to_dict(self) -> dict:
@@ -895,6 +1037,8 @@ FIRST_MEALS = 10     # 측정: 개체의 첫 이만큼 끼니에서 독 비율�
 # 출력은 확장 출력 바로 뒤(절대 번호 = Config.body_out0 + BOUT_*). 칸이 꺼져 있으면 입력은 0, 출력은 안 읽는다
 N_BODY_IN = 48
 N_BODY_OUT = 12
+# 뇌 2.0 블록(설계 15절): 입력은 몸 2.0 블록 바로 뒤(절대 번호 = Config.brain_in0 + 칸). 꺼져 있으면 0 — 칸의 뜻은 뒤 조각이 정한다
+N_BRAIN_IN = 40
 BIN_PAIN = 0         # 통증
 BIN_TEMP = 1         # 온도 차(적응한 기준과의 차)
 BIN_GUT = 2          # 위(물결 2)
@@ -962,7 +1106,10 @@ def preset(name: str) -> dict:
     table["body_size"] = {**table["norm_size"], "n_spare_in": table["norm_size"]["n_spare_in"] + N_BODY_IN,
                           "n_spare_out": table["norm_size"]["n_spare_out"] + N_BODY_OUT}
     table["body"] = {**table["body_size"], "body_enabled": True}
+    # 뇌 2.0 블록 크기만 올린다(대조 갈래용: 변이 난수 자리와 시냅스 유지비가 같게). 입력은 몸 블록 뒤, 출력은 그대로
+    table["brain2_size"] = {**table["body_size"], "n_spare_in": table["body_size"]["n_spare_in"] + N_BRAIN_IN}
+    table["brain2"] = {**table["brain2_size"], "body_enabled": True, "brain2_enabled": True}
     if name not in table:
         raise ValueError(f"모르는 preset: {name} (stage1~stage4, conflict, kinds, ext, harsh, harsh2, taste, taste_size, "
-                         "norm_size, norm, body_size, body)")
+                         "norm_size, norm, body_size, body, brain2_size, brain2)")
     return table[name]

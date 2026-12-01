@@ -147,6 +147,9 @@ AGENT_FIELDS = [
     ("sync_take_id", np.int64, (), False),    # 그 한 입을 얻은 개체의 id(−1이면 없음 — 같은 스텝에 죽고 칸이 다시 쓰여도 가릴 수 있게)
     ("hand_sig", np.float32, ("2",), False),  # 손 신호 칸: 다음 스텝에 낼 신호(NaN이면 뇌 출력 그대로). sig_hand_enabled일 때만 읽는다
     ("jaw_ok", np.int8, (), False),           # 이번 스텝 턱 문이 열렸는가(body_act가 적는다, 기본 1). 안 저장: 매 스텝 body_act가 다시 정한다
+    # 뇌 2.0(brain2_enabled가 꺼져 있으면 (max_agents, 1)의 0 — 기본값이면 해시에 안 들어간다). 칸 자리는 brain2.py의 배치표가 정한다
+    ("b2", np.float32, ("B2",), True),        # 개체마다 뇌 2.0 평생 상태 한 줄
+    ("b2g", np.float32, ("B2G",), True),      # 개체마다 뇌 2.0 유전자 한 줄
 ]
 FOOD_FIELDS = [
     ("fx", np.float64, True),
@@ -199,12 +202,13 @@ HASH_DEFAULTS = {"elig_in": 0, "elig_rec": 0, "a_held": -1, "f_holder": -1, "f_d
                  "show_g": 0, "feed_g": 0, "know_age": -1, "mark_t": -1, "pun_t": -1, "mem": 0,
                  "loot": 0, "loot_t": -1,
                  "musc_a": 0, "musc_f": 0, "nm": 0, "reflex": 0, "pain": 0, "hurt": 0, "temp_ref": 0, "bal": 0, "since": 0,
-                 "da_avg": 0}
+                 "da_avg": 0, "b2": 0, "b2g": 0}
 # 저장하지 않는 필드 가운데 기본값이 0이 아닌 것(alloc_state가 채운다)
 UNSAVED_DEFAULTS = {"mark_vslot": -2, "mark_vid": -2, "pun_role": -1, "hitby_id": -1, "hitby_t": -1, "hitby_own": -1,
                     "own_sig_id": -1, "sync_near": -1, "sync_take_id": -1, "hand_sig": np.nan, "jaw_ok": 1}
 OTHER_SCRATCH = ["a_start", "a_items", "f_start", "f_items", "cursor", "bbuf", "dbuf", "dbuf_f", "grad_tab",
-                 "norm_tab", "norm_tab_role", "norm_hist", "norm_blind", "sync_tot", "body_p", "body_tot"]
+                 "norm_tab", "norm_tab_role", "norm_hist", "norm_blind", "sync_tot", "body_p", "body_tot",
+                 "b2_p", "b2_l", "b2_tot"]
 
 # ---- 졸업표(grad_tab[TAG_ROWS][N_GT], 저장하지 않는 세계 배열): 행은 태그(범위 밖은 접는다), 칸은 아래 GT_* ----
 TAG_ROWS = 8
@@ -511,6 +515,10 @@ def alloc_state(cfg) -> State:
             "EI": cfg.n_in if perturb else 1, "EH": cfg.h_max if perturb else 1,
             "NP": cfg.n_proto if mind else 1, "ND": 2 * cfg.vision_sectors if mind else 1,
             "9": 9, "5": 5, "6": 6}
+    from .brain2 import N_BT2, brain_layout, pack_brain_params    # 지연 import: brain2.py가 이 파일의 이름을 쓰게 된다
+    b2_l, nb, ng = brain_layout(cfg)
+    dims["B2"] = nb if cfg.brain2_enabled else 1       # 꺼진 세계는 한 칸짜리 0이라 해시에 안 든다
+    dims["B2G"] = ng if cfg.brain2_enabled else 1
     d = {}
     for name, dt, extra, _ in AGENT_FIELDS:
         d[name] = np.zeros((n,) + tuple(dims[e] for e in extra), dtype=dt)
@@ -547,6 +555,9 @@ def alloc_state(cfg) -> State:
     from .body import N_BT, pack_body_params    # 지연 import: body.py가 이 파일을 불러온다
     d["body_p"] = pack_body_params(cfg)
     d["body_tot"] = np.zeros(N_BT, dtype=np.float64)    # 몸 비용 누계(저장 안 함)
+    d["b2_p"] = pack_brain_params(cfg)                   # 뇌 2.0 설정 묶음(저장 안 함)
+    d["b2_l"] = b2_l                                     # 뇌 2.0 배치표(저장 안 함)
+    d["b2_tot"] = np.zeros(N_BT2, dtype=np.float64)      # 뇌 값 누계(저장 안 함)
     for name, v in HASH_DEFAULTS.items():
         d[name][...] = v    # 옛 체크포인트에 없는 필드는 이 값 그대로 남는다(a_held가 0이면 0번 칸을 든 꼴이 된다)
     for name, v in UNSAVED_DEFAULTS.items():
