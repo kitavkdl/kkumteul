@@ -40,7 +40,7 @@ FAKE_GENES = [("thal", "NS*2", "brain2_thal_kappa", "brain2_thal_kappa_mig", 0.0
 def test_layout_blocks_do_not_overlap(monkeypatch):
     cfg = b2_cfg()
     L, nb, ng = b2.brain_layout(cfg)
-    assert L.dtype == np.int64 and L[b2.L_VERSION] == b2.B2_VERSION == 1
+    assert L.dtype == np.int64 and L[b2.L_VERSION] == b2.B2_VERSION == 2
     assert nb >= 1 and ng >= 1 and L[b2.L_NB] == nb and L[b2.L_NG] == ng      # 빈 목록에서도 배열이 0칸이 되지 않는다
     dims = b2.brain_dims(cfg)
     assert dims["H"] == cfg.h_max and dims["NC"] == 16 and dims["NWM"] == 4 and dims["NM"] == 7 and dims["NK"] == 4
@@ -171,7 +171,7 @@ def test_brain2_config_defaults_and_presets():
         cfgmod.preset("모르는 이름")
     assert "brain2" in str(e.value)
     # 기본값 표의 몇 값
-    assert (c.brain2_thal_bias, c.brain2_thal_bias_mig, c.brain2_gate_theta, c.brain2_gate_theta_mig) == (2.2, 6.0, 0.21, -0.55)
+    assert (c.brain2_thal_bias, c.brain2_thal_bias_mig, c.brain2_gate_theta, c.brain2_gate_theta_mig) == (2.2, 6.0, -0.55, -0.55)
     assert (c.brain2_critic_gamma, c.brain2_critic_gamma_max, c.brain2_sleep_tau_w, c.brain2_clk_bases) == (0.9, 0.98, 200.0, 6)
     assert c.brain2_cost_rest == c.brain2_cost_act == c.brain2_cost_plast == 0.0
 
@@ -216,7 +216,7 @@ def test_gene_defaults_fresh_vs_migrated(monkeypatch):
     sig, lo, hi = b2.gene_bounds(cfg)
     assert ((fresh >= lo) & (fresh <= hi)).all() and ((mig >= lo) & (mig <= hi)).all()
     assert (fresh[:ns * 2] == 0.7).all() and (mig[:ns * 2] == 0.0).all()                     # 설정 이름으로 읽음
-    assert (fresh[ns * 2:ns * 2 + 16] == np.float32(0.21)).all() and (mig[ns * 2:ns * 2 + 16] == np.float32(-0.55)).all()
+    assert (fresh[ns * 2:ns * 2 + 16] == np.float32(-0.55)).all() and (mig[ns * 2:ns * 2 + 16] == np.float32(-0.55)).all()
     assert (fresh[-5:-2] == 0.5).all() and (mig[-5:-2] == 0.25).all()                         # 숫자
     assert np.allclose(fresh[-2:], [0.1, 0.2]) and np.allclose(mig[-2:], 0.3)                 # 함수
     assert sig[0] == np.float32(0.05) and sig[-1] == np.float32(0.02) and lo[ns * 2] == -2.0

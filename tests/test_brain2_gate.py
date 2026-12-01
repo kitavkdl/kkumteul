@@ -122,25 +122,29 @@ def test_blocks_and_genes_registered():
     gt = lab.gene("gate")[0]
     assert np.allclose(gt, [0.1, 0.1, 4.0, 2.0, 0.5, 2.0, 0.5, 1.5, 1.0, 0.4])
     th = lab.gene("gate_theta")[0]
-    assert np.allclose(th[:b2.CH_WM0], 0.21) and np.allclose(th[b2.CH_WM0:], 0.74)
+    assert np.allclose(th[:b2.CH_WM0], -0.55) and np.allclose(th[b2.CH_WM0:], 0.74)       # 새 개체도 열린 채 태어난다(세계에서 굶던 까닭 — config 주석)
     th_old = Lab(fresh=False).gene("gate_theta")[0]
     assert np.allclose(th_old[:b2.CH_WM0], -0.55) and np.allclose(th_old[b2.CH_WM0:], 0.74)
 
 
-def test_new_agent_gate_is_mostly_closed_and_migrated_open():
-    """타고난 문턱: 새 개체의 문은 g ≈ 0.3 · 넘어온 개체는 g ≈ 0.9 · 앞이마 통로는 g ≈ 0.05(조용한 입력 · 보상 없음)."""
+def test_innate_gate_open_and_theta_021_mostly_closed():
+    """타고난 문턱: 새 개체 · 넘어온 개체 모두 g ≈ 0.9(포화가 아닌 자리) · 앞이마 통로는 g ≈ 0.05(조용한 입력 · 보상 없음).
+    문턱 유전자를 0.21로 올린 개체(옛 기본값)의 문은 g ≈ 0.3 — 이 꼴로 태어나면 세계에서 못 먹고 굶는다(조각 7 뒤 실측)."""
     rng = np.random.default_rng(0)
     got = {}
-    for fresh in (True, False):
-        lab = Lab(seed=2, fresh=fresh)
+    for fresh in (True, False, None):
+        lab = Lab(seed=2, fresh=fresh is not False)
+        if fresh is None:
+            lab.gene("gate_theta")[:, :b2.CH_WM0] = 0.21
         for _ in range(12):
             lab.step(ctx_obs(lab, rng), body_of())
         g = lab.block("gate")[0]
         got[fresh] = (float(g[b2.CH_FWD]), float(g[b2.CH_JAW]), float(g[b2.CH_WM0]))
-    print(f"\n[타고난 문] 새 개체 앞 · 턱 · 앞이마 {np.round(got[True], 3)} · 넘어온 개체 {np.round(got[False], 3)}")
-    assert 0.15 < got[True][0] < 0.45 and 0.15 < got[True][1] < 0.45
-    assert 0.8 < got[False][0] < 0.97 and 0.8 < got[False][1] < 0.97
-    assert got[True][2] < 0.1 and got[False][2] < 0.1
+    print(f"\n[타고난 문] 새 개체 앞 · 턱 · 앞이마 {np.round(got[True], 3)} · 넘어온 개체 {np.round(got[False], 3)} · 문턱 0.21 {np.round(got[None], 3)}")
+    assert 0.15 < got[None][0] < 0.45 and 0.15 < got[None][1] < 0.45
+    for fresh in (True, False):
+        assert 0.8 < got[fresh][0] < 0.97 and 0.8 < got[fresh][1] < 0.97
+    assert got[True][2] < 0.1 and got[False][2] < 0.1 and got[None][2] < 0.1
 
 
 # ======================= 시험 5 =======================
@@ -202,8 +206,9 @@ def test_go_nogo_start_at_one_and_floor():
 
 
 def test_nogo_ceiling_recovers():
-    """벌만 2,000번: N ≤ 10에서 멈추고(문은 닫힘) · 그 뒤 보상 400번이면 문 > 0.5로 돌아옴(문이 영영 닫힌 채 굳지 않는다)."""
-    lab = _bare_lab()
+    """벌만 2,000번: N ≤ 10에서 멈추고(문은 닫힘) · 그 뒤 보상 400번이면 문 > 0.5로 돌아옴(문이 영영 닫힌 채 굳지 않는다).
+    G · N의 끝과 되돌아옴만 보려고 도파민 기준선은 끈다 — 켜면 스텝마다 똑같이 오는 벌은 수백 스텝 뒤 "평소"가 되어 문이 다시 열린다(행동과 무관한 벌은 가릴 것이 없다)."""
+    lab = _bare_lab(brain2_da_base_tau=0.0)
     rng = np.random.default_rng(2)
     for _ in range(2000):
         lab.step(ctx_obs(lab, rng), body_of(), rew=np.array([-1.0]))
@@ -326,6 +331,7 @@ def test_wanting_needs_dopamine():
     먹이 보상: 앞 통로 문이 열린 몫의 확률로 한 입(먹은 양 BI_ATE 0.1 · 에너지 +0.1 → 항상성 보상 + 아편계 → 다음 스텝의 좋아함). 에너지는 0.6으로 돌아간다."""
     def learn(seed: int, da_gain: float) -> float:
         lab = Lab(seed=seed, brain2_gate_explore=0.3)
+        lab.gene("gate_theta")[:, :b2.CH_WM0] = 0.21                # 조금 닫힌 채(g ≈ 0.3) 시작해 배워서 여는 꼴을 본다(기본 문턱은 열린 채라 차가 안 보인다)
         lab.gene("nm_gain")[:, b2.NM_DA] = da_gain
         rng = np.random.default_rng(seed + 20)
         energy, ate, gs = 0.6, 0.0, []
@@ -470,3 +476,55 @@ def test_cost_nonnegative_and_zero_default():
         tot += parts
     print(f"\n[뇌 값] 50스텝 합 쉬는 값 {tot[0]:.4f} · 활동비 {tot[1]:.4f} · 배움 값 {tot[2]:.4f} (모두 0보다 크다)")
     assert (tot > 0).all()
+
+
+# ======================= 도파민 기준선(깔린 발화) — 세계에서 문이 닫히던 까닭 =======================
+def _free_reward_room(tau: float, seed: int, steps: int = 2000, p: float = 0.02) -> dict:
+    """행동과 무관하게, 언제 올지 모르는 보상(스텝마다 확률 p로 1)이 오는 방. 시야는 스텝마다 여섯 칸 가운데 하나(평소 상태의 겉질 무늬가 여럿).
+    문턱은 넘어온 꼴(−0.55 — 열린 채 시작)."""
+    lab = Lab(seed=seed, brain2_da_base_tau=tau)
+    lab.gene("gate_theta")[:, :b2.CH_WM0] = -0.55
+    rng = np.random.default_rng(seed + 7)
+    base = np.zeros((1, lab.cfg.n_in), dtype=np.float32)
+    base[:, 2 * lab.cfg.vision_sectors + 7] = 1.0
+    dts, rs, gates = [], [], []
+    for _ in range(steps):
+        obs = base.copy()
+        obs[0, int(lab.groups[0, 0]) + int(rng.integers(0, 6))] = 1.0
+        r = 1.0 if rng.random() < p else 0.0
+        lab.step(obs, body_of(), rew=np.array([r]))
+        dts.append(float(lab.block("delta")[0, b2.DE_TILDE]))
+        rs.append(r)
+        gates.append(float(lab.block("gate")[0, :b2.CH_WM0].mean()))
+    dts, rs, gates = np.array(dts), np.array(rs), np.array(gates)
+    late = np.arange(steps) >= steps // 2
+    return {"gate0": gates[:20].mean(), "gate_end": gates[-300:].mean(), "drip": float(np.median(dts[late & (rs == 0)])),
+            "burst": float(dts[late & (rs > 0)].mean()), "base": float(lab.block("da_base")[0, 0])}
+
+
+def test_da_baseline_swallows_waiting_drip_and_gates_stay_open():
+    """보상이 언제 올지 모르면 보상 없는 스텝마다 δ̃가 조금 음수(−(1 − γ)V ÷ 눈금)이고 드문 보상 때만 크게 양수다(평균은 0 둘레).
+    기준선이 없으면(tau 0) 그 잔 음수가 평소 상태의 문을 닫는다(열린 문 0.93 → 0.3 아래 — 세계에서 무리가 굶던 까닭).
+    기준선이 있으면 잔 음수는 기준선이 삼키고(보상 없는 스텝의 δ̃ 가운데값 ≈ 0) 터짐은 그대로 크며, 문은 닫히지 않는다."""
+    for seed in (0, 1):
+        off = _free_reward_room(0.0, seed)
+        on = _free_reward_room(200.0, seed)
+        print(f"\n[기준선 seed {seed}] 끔: 잔 음수 {off['drip']:.3f} · 터짐 {off['burst']:.1f} · 문 {off['gate0']:.2f} → {off['gate_end']:.2f} / "
+              f"켬: 잔 음수 {on['drip']:.3f} · 터짐 {on['burst']:.1f} · 문 {on['gate0']:.2f} → {on['gate_end']:.2f} · 기준선 {on['base']:.3f}")
+        assert off["base"] == 0.0 and off["drip"] < -0.05 and off["gate_end"] < 0.3, off
+        assert abs(on["drip"]) < 0.1 and abs(on["drip"]) < 0.5 * abs(off["drip"]) + 0.05 and on["base"] < -0.05 and on["burst"] > 5.0, on
+        assert on["gate_end"] >= on["gate0"] - 0.05, on
+
+
+def test_da_baseline_keeps_real_dips():
+    """기준선은 큰 차를 잘라서 따라가므로 짧고 큰 빠짐(벌 · 기대한 보상이 빠짐)은 그대로 음수로 남는다: 벌(r = −1) 한 스텝의 δ̃ < −5,
+    그 한 스텝에 기준선은 clip ÷ tau보다 더 움직이지 않는다."""
+    lab = Lab(seed=0)
+    rng = np.random.default_rng(3)
+    for _ in range(300):
+        lab.step(ctx_obs(lab, rng), body_of(), rew=np.array([0.0]))
+    b0 = float(lab.block("da_base")[0, 0])
+    lab.step(ctx_obs(lab, rng), body_of(), rew=np.array([-1.0]))
+    dt, b1 = float(lab.block("delta")[0, b2.DE_TILDE]), float(lab.block("da_base")[0, 0])
+    print(f"\n[기준선 · 벌] δ̃ {dt:.2f} · 기준선 {b0:.4f} → {b1:.4f}")
+    assert dt < -5.0 and abs(b1 - b0) <= lab.cfg.brain2_da_base_clip / lab.cfg.brain2_da_base_tau + 1e-9

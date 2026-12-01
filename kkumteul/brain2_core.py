@@ -34,6 +34,7 @@ from .brain2 import (BQ_COST_ACT, BQ_COST_PLAST, BQ_COST_REST, BQ_EXPLORE, BQ_EX
                      GT_TAU_CH, GT_TAU_STN, K_ACT_SUM, K_CH_A, K_COST, K_CTX_ACT, K_DW, K_GATE, K_GATE_PREV, K_GO, K_NOGO,
                      K_STN, LOOP_OF, N_CH, N_LOOPS)
 from .brain2 import BQ_GATE_DA_CLIP, BQ_GATE_ELIG, BQ_PFC_LEARN, L_NC
+from .brain2 import BQ_DA_BASE_CLIP, BQ_DA_BASE_TAU, K_DA_BASE
 from .config import ACT_SLEEP, BOUT_NM
 from .rng import S_B2_CLOCK, S_B2_EXPLORE, normal
 
@@ -384,6 +385,7 @@ def bg_step(b, g, L, P, h, n_hidden, key_id, step):
     if L[L_SW_CRITIC] == 0:
         b[L[K_DELTA] + DE_RAW] = 0.0
         b[L[K_DELTA] + DE_TILDE] = 0.0
+        b[L[K_DA_BASE]] = 0.0
         for i in range(nx + nk):
             b[kv + i] = 0.0
             b[ke + i] = 0.0
@@ -433,7 +435,20 @@ def _critic(b, g, L, P):
     # 눈금: 제 보상 크기의 아주 느린 평균(쓰고 나서 갱신)
     scale = max(b[L[K_REW_SCALE]], P[BQ_SCALE_FLOOR])
     b[L[K_DELTA] + DE_RAW] = delta
-    b[L[K_DELTA] + DE_TILDE] = min(max(delta / scale, -_DT_MAX), _DT_MAX)
+    dt = min(max(delta / scale, -_DT_MAX), _DT_MAX)
+    # 도파민 기준선(깔린 발화): 보상이 언제 올지 모르면 보상 없는 스텝마다 δ = −(1 − γ)V의 잔 음수가 서고 드문 보상 때만 크게 양수다(평균은 0).
+    # 그 잔 음수를 그대로 배우면 "보상 직전이 아닌 모든 상태"의 문이 한쪽으로만 닫힌다(세계 실측) — 기다림의 값은 깔린 도파민(ρ)이 맡는 몫이다(Niv 2007).
+    # 그래서 터짐 · 빠짐은 기준선에 대한 차로 읽는다. 기준선은 느리게 따라가되 큰 차는 잘라서(짧은 터짐은 기준선을 못 옮긴다) 따라간다. 쓰고 나서 고친다
+    tau_b = P[BQ_DA_BASE_TAU]
+    if tau_b >= 1.0:
+        base = b[L[K_DA_BASE]]
+        ph = dt - base
+        cb = max(P[BQ_DA_BASE_CLIP], 0.0)
+        b[L[K_DA_BASE]] = base + min(max(ph, -cb), cb) / tau_b
+        dt = min(max(ph, -_DT_MAX), _DT_MAX)
+    else:
+        b[L[K_DA_BASE]] = 0.0
+    b[L[K_DELTA] + DE_TILDE] = dt
     b[L[K_REW_SCALE]] += (abs(r) - b[L[K_REW_SCALE]]) / max(g[gcr + CR_SCALE_TAU], 1.0)
     b[L[K_V_PREV]] = v_now
     # TD(λ): 걸음을 앞 입력의 크기로 나눠 빠른 배움에서도 발산하지 않게 한다
