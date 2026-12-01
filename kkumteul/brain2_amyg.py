@@ -24,7 +24,8 @@ from .brain2 import (AO_ATT_C, AO_ATT_S, AO_ATTR, AO_DW, AO_F0, AO_FC, AO_FEAR, 
                      K_AM_ZS, K_PERSIST, K_SC_OUT, L_SW_AMYG, L_SW_SC, N_CTX, N_SIG, N_US, N_Z, N_ZS, PS_FEAR, SENS_PER, US_FOOD, US_OTHER,
                      US_PAIN, US_TOUCH, SCO_WIN)
 from .brain2 import CBO_LOST, CBO_PAIN_EFF, CBO_TOUCH_SHARE, K_CB_OUT, L_SW_CB, US_LOST
-from .brain2 import G_SOC_ASSOC, K_SOC_OUT, L_SW_SOC, SOO_GATE
+from .brain2 import G_SOC_ASSOC, K_SOC_OUT, L_SW_PLACE, L_SW_SOC, SOO_GATE
+from .brain2_place import place_ctx_bias
 from .rng import S_B2_EXPAND, normal, u01
 
 _NCELL_SIG = N_ZS
@@ -174,6 +175,8 @@ def ctx_step(b, g, L, P, obs, groups, ex):
             if w != 0.0:
                 a += w * inp[j]
         score[c] = a
+    if L[L_SW_PLACE] != 0:                                         # 조각 12나: 위치 어림이 맥락에 얹힌다(세기 brain2_place_ctx — 0이면 안 닿는다)
+        place_ctx_bias(b, L, P, score)
     zc = np.zeros(N_CTX)
     _top_k(score, max(1, int(round(P[BQ_AM_CTX_FRAC] * N_CTX))), zc)
     for i in range(N_CTX):

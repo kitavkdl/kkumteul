@@ -23,9 +23,10 @@ from .brain2 import (AO_FEAR, AO_FOCUS, AO_SURP, AO_US0, BI_NM0, BQ_AM_FACE_ON, 
                      HO_GATE, HO_MW, HO_NCA, HO_NEV, HO_NOV, HO_NOV_SLOW, HO_OXT, HO_PRESS, HO_REC_P, HO_REC_R, HO_SIMMAX,
                      HO_SINCE, HO_VAL, HO_WROTE, HP_ID_CTX, HP_ID_CX, HP_STR_MIN, HPP_CA_GAIN, HPP_FAM_GAIN, HPP_OXT_FLOOR,
                      HPP_THETA, K_AM_OUT, K_AM_ZCTX, K_AM_ZS, K_GATE, K_HP_CA, K_HP_CKEY, K_HP_EV, K_HP_OUT, K_HP_XBAR, K_NM_BURST,
-                     K_PERSIST, K_REW, K_X, L_H, L_NX, L_SW_HIPP, N_CA, N_CTX, N_HEV, N_HEV_CH, N_HEV_X, N_HO, N_SIG, N_US, N_ZS,
-                     NM_NA, NM_OXT, PS_FEAR, R_TOT, SENS_PER, US_OTHER, US_PAIN, US_TOUCH)
+                     K_PERSIST, K_REW, K_X, L_H, L_NX, L_SW_HIPP, L_SW_PLACE, L_SW_SR, N_CA, N_CTX, N_HEV, N_HEV_CH, N_HEV_X, N_HO, N_SIG, N_US, N_ZS,
+                     NM_NA, NM_OXT, PS_FEAR, R_TOT, SENS_PER, US_OTHER, US_PAIN, US_TOUCH, BQ_SR_MIN, BQ_PL_SIG_ONLY)
 from .brain2_amyg import _sig_code
+from .brain2_place import place_clear, place_fix, place_store, sr_clear, sr_step
 
 N_PERS = 5      # 한 스텝에 알아보는 개체 수의 위 끝: 주목 · 양옆 둘 · 맞은 방위 · 닿은 방위
 
@@ -224,6 +225,10 @@ def hipp_step(b, g, L, P, body, groups, sens, ex):
             st *= ev_leak
             if st <= HP_STR_MIN:
                 _clear_slot(b, base, HEV_W)
+                if L[L_SW_PLACE] != 0:                              # 조각 12나: 칸이 비워지면 그 칸의 위치 내용 · 이어짐 지도의 행 · 열도 비운다
+                    place_clear(b, L, e)
+                if L[L_SW_SR] != 0:
+                    sr_clear(b, L, e)
             else:
                 b[base + HEV_STR] = st
 
@@ -370,6 +375,17 @@ def hipp_step(b, g, L, P, body, groups, sens, ex):
             rec_r /= wsum
             rec_p /= wsum
 
+    if L[L_SW_PLACE] != 0:                                          # 조각 12나: 표지(떠올린 사건이 지금과 아주 닮음)를 보면 위치 어림을 그 사건의 위치 쪽으로 당긴다(쓰기 앞 — 새 칸은 당긴 위치를 담는다)
+        fe = best_e
+        if fe >= 0 and P[BQ_PL_SIG_ONLY] > 0.5:                     # 서명 부호가 같이 닮을 때만 표지: 지금 개체가 보이고 그 사건 칸에도 서명 열쇠가 있어야
+            n0e = 0
+            for q in range(HEV_ZS_N):
+                if b[kev + fe * HEV_W + q] > 0.0:
+                    n0e += 1
+            if n0e == 0 or ncur[0] == 0.0:
+                fe = -1
+        place_fix(b, L, P, fe, simmax)
+
     # ---- ④ 쓰기 문: 노르아드레날린 터짐 + 낯섦 + 편도체 놀람 > 문턱(유전) ----
     na = min(max(b[L[K_NM_BURST] + NM_NA], 0.0), 1.0)
     surp = min(max(b[ka + AO_SURP], 0.0), 1.0)
@@ -379,6 +395,9 @@ def hipp_step(b, g, L, P, body, groups, sens, ex):
     if write and (na + surp) < 0.3 and 0.0 < since <= P[BQ_HP_REFR]:    # 낯섦뿐인 쓰기는 앞 쓰기에서 몇 스텝 지나야(낯설어서 스텝마다 쓰이지 않게). since 0 = 아직 쓴 적 없음
         write = False
     wrote = 0.0
+    s_cur = -1                                                      # 이어짐 지도가 보는 "지금 가장 닮은 칸"(쓴 스텝은 쓴 칸 — 그 칸이 지금의 일이다)
+    if best_e >= 0 and simmax >= P[BQ_SR_MIN]:
+        s_cur = best_e
     if write:
         tgt = -1
         merged = False
@@ -399,6 +418,13 @@ def hipp_step(b, g, L, P, body, groups, sens, ex):
         s_w = min(1.0, P[BQ_HP_S_NOV] * nov + na + surp)
         old_s = b[base + HEV_STR]
         _clear_slot(b, base, HEV_W)
+        s_cur = tgt
+        if not merged and old_s > HP_STR_MIN and L[L_SW_SR] != 0:    # 조각 12나: 다른 일이 칸을 덮으면 이어짐 지도의 그 칸 행 · 열을 비운다(같은 일을 덮는 쓰기는 그대로 둔다)
+            sr_clear(b, L, tgt)
+        if L[L_SW_PLACE] != 0:                                      # 조각 12나: 사건 칸의 내용에 그때의 위치 어림을 담는다(같은 일을 덮을 땐 먼저 담긴 위치를 둔다)
+            if not merged:
+                place_clear(b, L, tgt)
+            place_store(b, L, tgt, merged)
         for q in range(HEV_KEY_N):
             b[base + q] = ckey[q]
         b[base + HEV_R] = min(max(b[L[K_REW] + R_TOT], -2.0), 2.0)
@@ -450,6 +476,9 @@ def hipp_step(b, g, L, P, body, groups, sens, ex):
     tx = max(P[BQ_HP_XBAR_TAU], 1.0)
     for i in range(nx):
         b[kxb + i] += (b[kx + i] - b[kxb + i]) / tx
+
+    if L[L_SW_SR] != 0:                                             # 조각 12나: 이어짐 지도 — 가장 닮은 칸이 바뀌면 앞 칸의 행을 고치고 떠올린 값을 센다(배움 값은 해마의 것에 더한다)
+        dw += sr_step(b, g, L, P, s_cur)
 
     # ---- ⑤ 개체 칸 쓰기: 알아본 개체마다 US의 부호 × 크기를 값에 쌓고 낯익음 · 세기를 올린다(옥시토신 곱) ----
     if m_w > 0.0 and npers > 0:

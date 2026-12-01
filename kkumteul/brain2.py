@@ -25,8 +25,8 @@ from .config import (ACT_ATTACK, ACT_CARRY, ACT_DEPOSIT, ACT_GIVE, ACT_REPRO, AC
                      BIN_SPIN, BIN_FATIGUE, BIN_TEMP, BOUT_JAW, IN_HEAR, N_INTERNAL, N_TASTE_IN,
                      TASTE_VAL, TASTE_VIS, N_TASTE_VIS, N_BRAIN_IN, NM_5HT, NM_CORT, NM_DA, NM_NA, NM_OXT)
 
-B2_VERSION = 9      # 배치가 바뀌면 올린다. L[0]에 실리고, 체크포인트의 것과 다르면 읽기를 거부한다(세계에 끼울 때 정한다)
-B2_READABLE = (3, 4, 5, 6, 7, 8, 9)    # 읽을 수 있는 체크포인트 버전: 3 → 4 → 5 → 6 → 7 → 8 → 9는 블록을 끝에만 덧붙였으므로 뒤를 채워 읽는다(World.load_arrays · checkpoint.load)
+B2_VERSION = 10     # 배치가 바뀌면 올린다. L[0]에 실리고, 체크포인트의 것과 다르면 읽기를 거부한다(세계에 끼울 때 정한다)
+B2_READABLE = (3, 4, 5, 6, 7, 8, 9, 10)    # 읽을 수 있는 체크포인트 버전: 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10은 블록을 끝에만 덧붙였으므로 뒤를 채워 읽는다(World.load_arrays · checkpoint.load)
 
 # ---- 크기 상수 ----
 N_CH = 16           # 통로 수
@@ -59,16 +59,16 @@ N_BI = BI_AGE + 1
 BT2_REST, BT2_ACT, BT2_PLAST, N_BT2 = range(4)
 
 # ---- 스위치(병변 실험): L에 실린다. 이름 차례가 곧 L_SW0 이후의 칸 차례다 ----
-SWITCHES = ("stem", "nm", "thal", "critic", "gate", "stn", "clock", "wm", "sleep", "amyg", "hipp", "sc", "replay", "replay_rem", "cb", "soc")
+SWITCHES = ("stem", "nm", "thal", "critic", "gate", "stn", "clock", "wm", "sleep", "amyg", "hipp", "sc", "replay", "replay_rem", "cb", "soc", "place", "sr")
 
 # ---- 배치표 L의 머리(버전 · dims · 스위치 열). 칸 번호는 이름 붙은 상수로만 읽는다 ----
 (L_VERSION, L_H, L_NC, L_NWM, L_NM, L_NK, L_NS, L_NCLK, L_NX, L_NB, L_NG,
  L_SW_STEM, L_SW_NM, L_SW_THAL, L_SW_CRITIC, L_SW_GATE, L_SW_STN, L_SW_CLOCK, L_SW_WM, L_SW_SLEEP, L_SW_AMYG, L_SW_HIPP, L_SW_SC, L_SW_REPLAY, L_SW_REPLAY_REM,
- L_SW_CB, L_SW_SOC) = range(27)
+ L_SW_CB, L_SW_SOC, L_SW_PLACE, L_SW_SR) = range(29)
 L_SW0 = L_SW_STEM
 L_DIMS = ("H", "NC", "NWM", "NM", "NK", "NS", "NCLK", "NX")      # L_H부터 이 차례로 실린다
-MAX_BLOCKS = 80                    # 상태 블록 · 유전자 블록이 각각 가질 수 있는 수(L 안에 자리를 미리 잡아 둔다). 조각 12가에서 상태 블록이 64를 채워 64 → 80(L은 저장 안 한다)
-L_K0 = 27                          # 상태 블록 시작 칸들이 L_K0 + 블록 순서에 실린다
+MAX_BLOCKS = 96                    # 상태 블록 · 유전자 블록이 각각 가질 수 있는 수(L 안에 자리를 미리 잡아 둔다). 조각 12가에서 상태 블록이 64를 채워 64 → 80, 조각 12나에서 84개가 되어 80 → 96(L은 저장 안 한다)
+L_K0 = 29                          # 상태 블록 시작 칸들이 L_K0 + 블록 순서에 실린다
 L_G0 = L_K0 + MAX_BLOCKS           # 유전자 블록 시작 칸들
 N_L = L_G0 + MAX_BLOCKS
 
@@ -202,6 +202,22 @@ BQ_SOC_NA = _bq("brain2_soc_na")
 BQ_SOC_SAME = _bq("brain2_soc_same")
 BQ_SOC_TRACE = _bq("brain2_soc_trace")
 BQ_SOC_TRACK = _bq("brain2_soc_track")
+# 조각 12나: 위치 어림 · 이어짐 지도(설계 8.2). 새 숫자는 모두 임시 결정(config.py의 brain2_place_* · brain2_sr_*)
+BQ_PL_STEP = _bq("brain2_place_step")
+BQ_PL_TURN = _bq("brain2_place_turn")
+BQ_PL_NOISE_D = _bq("brain2_place_noise_dist")
+BQ_PL_NOISE_T = _bq("brain2_place_noise_turn")
+BQ_PL_MARK = _bq("brain2_place_mark")
+BQ_PL_PULL = _bq("brain2_place_pull")
+BQ_PL_GOOD = _bq("brain2_place_good_min")
+BQ_PL_SIG_ONLY = _bq("brain2_place_sig_only")
+BQ_PL_CTX = _bq("brain2_place_ctx")
+BQ_PL_CTX_SIGMA = _bq("brain2_place_ctx_sigma")
+BQ_PL_CTX_RANGE = _bq("brain2_place_ctx_range")
+BQ_SR_ALPHA = _bq("brain2_sr_alpha")
+BQ_SR_GAMMA = _bq("brain2_sr_gamma")
+BQ_SR_MIN = _bq("brain2_sr_min")
+BQ_SR_HOLD = _bq("brain2_sr_hold")
 
 # ---- 상태 · 유전자 블록 목록(조각마다 제 블록을 뒤에 덧붙인다) ----
 STATE_BLOCKS: list[tuple[str, str]] = []
@@ -553,6 +569,31 @@ def _soc_out_default(c):
 G_SOC_OUT = _gene_block("soc_out", "NC", _soc_out_default, _soc_out_default, 0.1, -3.0, 3.0)         # 기대 위반 → 통로 문턱
 G_SOC_ASSOC = _gene_block("soc_assoc", "1", "brain2_soc_assoc", "brain2_soc_assoc", 0.05, 0.0, 3.0)   # 기대 위반 → 편도체 연합 가능성
 
+# ---- 조각 12나: 위치 어림(경로 적분) · 이어짐 지도(후속 표상)(설계 8.2). 새 블록은 끝에만 덧붙인다(버전 3 ~ 9 줄이 버전 10 줄의 앞머리) ----
+(PLS_X, PLS_Y, PLS_TH, PLS_PATH, PLS_NFIX, PLS_AGE) = range(6)
+# K_PL_S: 위치 어림 p = (x, y)(뇌 단위 — 태어난 자리가 원점 · 처음 머리 방향이 x축) · 머리 방향 어림 θ(rad) · 마지막 표지(또는 출생) 뒤 걸은 거리 어림 · 표지로 당긴 횟수 · 본 스텝 수
+PL_EW = 3                     # 사건 칸마다 위치 내용의 길이: [있나 0/1 · x · y](사건 칸 hp_ev와 같은 번호 — 칸이 덮이면 같이 덮인다)
+(PLO_X, PLO_Y, PLO_TH, PLO_HAS, PLO_GX, PLO_GY, PLO_DIST, PLO_COS, PLO_SIN, PLO_R, PLO_SLOT, PLO_FIXED, PLO_PATH, PLO_N_FIX, PLO_AGE,
+ PLO_NPL) = range(16)
+N_PLO = 16
+# K_PL_OUT: 위치 어림 x · y · 머리 방향 · "좋았던 곳"이 있나 · 그곳으로 가는 벡터(뇌 단위 · 어림 좌표) · 거리 · 그 방향(제 머리 방향 기준) cos · sin · 그곳의 보상 · 그 사건 칸 번호 ·
+# 이번 스텝에 표지로 당겼나 · 마지막 표지 뒤 걸은 거리 · (누계) 당긴 횟수 · 본 스텝 수 · 위치가 적힌 사건 칸 수
+N_SRO = 12
+(SRS_PREV, SRS_GAP, SRS_V, SRS_VPREV, SRS_NUPD, SRS_NCLR) = range(6)
+# K_SR_S: 앞 스텝의 "가장 닮은 칸" 번호 + 1(0 = 없음) · 알아보는 칸이 없던 스텝 수 · 지금 떠올린 값 · 앞 스텝의 떠올린 값(비평가가 V(앞)에 쓴다) · (누계) 표를 고친 횟수 · 행 · 열을 비운 횟수
+(SRO_V, SRO_S, SRO_ROW, SRO_LINKED, SRO_DW, SRO_NUPD, SRO_NCLR, SRO_NSTATE, SRO_MAXLINK, SRO_AGE) = range(10)
+# K_SR_OUT: 떠올린 값 Σⱼ M[s, j] · (칸 j의 보상) · 지금 가장 닮은 칸 번호(−1 = 없음) · 그 행의 합 · 그 칸에서 이어진 칸 수(M[s, j] > 0.01) · 이번 스텝 배움 값 Σ|ΔM| ·
+# (누계) 표를 고친 횟수 · 행 · 열을 비운 횟수 · 표에 든 칸(행이 0이 아닌) 수 · M의 가장 큰 값 · 본 스텝 수
+
+K_PL_S = _state_block("pl_s", "6")                                # 위치 어림 · 머리 방향 어림 · 걸은 거리(PLS_*)
+K_PL_EV = _state_block("pl_ev", f"{N_HEV * PL_EW}")               # 사건 칸마다 그때의 위치 어림(PL_EW)
+K_PL_OUT = _state_block("pl_out", f"{N_PLO}")                     # 위치 어림 읽는 자리(PLO_*)
+K_SR_M = _state_block("sr_m", f"{N_HEV * N_HEV}")                 # 이어짐 지도 M(칸 i의 일 다음에 칸 j의 일이 얼마나 오는가의 할인된 기대 — 줄 i = [i * N_HEV, (i + 1) * N_HEV))
+K_SR_S = _state_block("sr_s", "6")                                # 이어짐 지도의 상태(SRS_*)
+K_SR_OUT = _state_block("sr_out", f"{N_SRO}")                     # 이어짐 지도 읽는 자리(SRO_*)
+
+G_SR_GAIN = _gene_block("sr_gain", "1", "brain2_sr_gain", "brain2_sr_gain", 0.05, 0.0, 3.0)   # 이어짐 지도가 떠올린 값이 비평가의 V에 더해지는 무게
+
 GATE_MIN, GATE_MAX = 0.05, 10.0               # G · N의 아래 · 위 끝(설계 6.2: 위 끝에서 멈추고 보상이 돌아오면 다시 열린다)
 
 
@@ -754,6 +795,7 @@ from . import brain2_sc as _sc  # noqa: E402
 from . import brain2_replay as _replay  # noqa: E402
 from . import brain2_cb as _cb  # noqa: E402
 from . import brain2_soc as _soc  # noqa: E402
+from . import brain2_place as _place  # noqa: E402
 
 _NO_SENS = np.zeros(1)      # 몸 쪽 감각 묶음이 없는 호출(조각 8 앞의 시험 · 편도체를 안 쓰는 호출)이 넘기는 빈 묶음
 _NO_EX = np.zeros(1)
@@ -818,6 +860,7 @@ def agent_post(b, g, L, P, h, n_hidden, act, out_map, body, key_id, step):
     _core.nm_step(b, g, L, P, body)
     _core.motor_step(b, g, L, P, act, out_map)
     _cb.cb_post(b, g, L, P, h, n_hidden, act, out_map)  # 소뇌(조각 12가): 명령 사본 · 감각 · 겉질 맥락 → 다음 스텝의 감각 예측. 배움 값을 K_DW에 더한다(brain_cost 앞)
+    _place.place_post(b, g, L, P, act, out_map, key_id, step)   # 위치 어림(조각 12나): 문을 지난 명령의 사본으로 경로 적분 → "좋았던 곳의 방향"(brain_cost 앞 — 난수는 새 용도 S_B2_PLACE)
     return _core.brain_cost(b, g, L, P)
 
 
