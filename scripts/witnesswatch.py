@@ -6,7 +6,8 @@
                                    [--out 결과.json] [--max-ctrl 4] [--seed 0] [--gap 20] [--retreat 5] [--clean-gap 1000] [--boot 200]
 
 --code: 그 체크포인트를 만든 코드 사본(안에 kkumteul/ 이 있는 폴더). 안 주면 이 스크립트가 든 레포의 코드로 읽는다.
---set:  읽은 뒤 덮어쓸 설정.   --seed: 부트스트랩 다시 뽑기.   --clean-gap: 깨끗한 사건 간격(기본 2 × window — 아래).
+--set:  읽은 뒤 덮어쓸 설정(유전자의 처음 값인 설정은 이미 사는 개체에 안 먹는다 — 그런 것은 --zero-gene 블록이름:칸 으로 읽는 동안 유전자 칸을 0으로 누른다).
+--seed: 부트스트랩 다시 뽑기.   --clean-gap: 깨끗한 사건 간격(기본 2 × window — 아래).
 
 정의
   침 사건   stealwatch.replay_attack의 다시 셈이 낸 실제 침 A → B(스텝 t). 자발 침(충동 구간이 아닌 개체의 침)만 사건으로 쓴다(충동 침은 수만 센다).
@@ -386,7 +387,26 @@ def _post_pre(S, num, den):
 
 
 # ---------------------------------------------------------------- 세계 읽기
-def watch(world, steps, window=500, max_ctrl=4, seed=0, gap=20, retreat=5, clean_gap=None, boot=200):
+def gene_cols(cfg, specs):
+    """'블록이름:칸' 목록 → 유전자 줄(b2g)의 열 번호 목록. 예: am_us:4 = 편도체 US 통로 무게의 다섯째(남의 아픔)."""
+    if not specs:
+        return []
+    from kkumteul import brain2
+    tab = brain2.block_table(cfg, genes=True)
+    cols = []
+    for sp in specs:
+        name, _, idx = str(sp).partition(":")
+        if name not in tab:
+            raise ValueError(f"유전자 블록이 없다: {name} (있는 것: {', '.join(tab)})")
+        start, n = tab[name]
+        k = int(idx) if idx else 0
+        if not (0 <= k < n):
+            raise ValueError(f"{name}의 칸은 0 ~ {n - 1}이다: {k}")
+        cols.append(start + k)
+    return cols
+
+
+def watch(world, steps, window=500, max_ctrl=4, seed=0, gap=20, retreat=5, clean_gap=None, boot=200, zero_genes=()):
     from kkumteul import stages as st
     cfg = world.cfg
     if not cfg.conflict_enabled:
@@ -398,6 +418,7 @@ def watch(world, steps, window=500, max_ctrl=4, seed=0, gap=20, retreat=5, clean
         cfg = world.cfg
     vr = float(cfg.vision_range)
     s = world.s
+    zcols = gene_cols(cfg, zero_genes)
     steps = int(steps)
     t0 = int(world.step_no)
     tr = WitnessTracker(window, max_ctrl, t0, gap, retreat, clean_gap)
@@ -410,6 +431,8 @@ def watch(world, steps, window=500, max_ctrl=4, seed=0, gap=20, retreat=5, clean
     try:
         for _ in range(steps):
             t = int(world.step_no)
+            if zcols:
+                world.s.b2g[:, zcols] = 0.0    # 스텝마다 다시 누른다(새끼가 물려받으며 변이로 0에서 벗어나지 않게)
             world.step()
             if not box:
                 raise RuntimeError("공격 단계가 안 돌았다")
@@ -535,6 +558,7 @@ def main(argv=None) -> int:
     ap.add_argument("--boot", type=int, default=200)
     ap.add_argument("--code", default=None, help="체크포인트를 만든 코드 사본 폴더(안에 kkumteul/)")
     ap.add_argument("--set", nargs="*", default=[], help="읽은 뒤 덮어쓸 설정 이름=값")
+    ap.add_argument("--zero-gene", nargs="*", default=[], help="읽는 동안 0으로 누를 유전자 칸 블록이름:칸 (예: am_us:4 — --set으로는 이미 사는 개체의 유전자가 안 바뀐다)")
     ap.add_argument("--out", default=None)
     a = ap.parse_args(argv)
     if a.window < 1 or a.max_ctrl < 1:
@@ -551,8 +575,8 @@ def main(argv=None) -> int:
     if a.set:
         world.set_config(world.cfg.with_overrides(list(a.set)))
     t_start = time.time()
-    res = watch(world, a.steps, a.window, a.max_ctrl, a.seed, a.gap, a.retreat, a.clean_gap, a.boot)
-    res = {"ckpt": Path(p).name, "ckpt_step": int(meta["step"]), "set": list(a.set), "seconds": round(time.time() - t_start, 1), **res}
+    res = watch(world, a.steps, a.window, a.max_ctrl, a.seed, a.gap, a.retreat, a.clean_gap, a.boot, a.zero_gene)
+    res = {"ckpt": Path(p).name, "ckpt_step": int(meta["step"]), "set": list(a.set), "zero_gene": list(a.zero_gene), "seconds": round(time.time() - t_start, 1), **res}
     print(table(res))
     print(f"\n읽기 걸린 시간 {res['seconds']}초 (체크포인트 열기 제외) · 스텝당 {res['seconds'] / max(res['steps'], 1):.3f}초")
     if "caveats" in res:

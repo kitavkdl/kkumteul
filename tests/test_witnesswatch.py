@@ -256,3 +256,18 @@ def test_watch_leaves_world_unchanged_and_replay_matches():
     assert json.loads(json.dumps(res, ensure_ascii=False))["steps"] == 150
     assert "metrics" in res and res["counts"]["pairs_A"] > 0 and res["counts"]["pairs_D"] > 0
     assert res["caveats"] and any("시야각" in c for c in res["caveats"])
+
+
+# ---------------------------------------------------------------- ⑨ --zero-gene: 유전자 칸 번호
+def test_gene_cols_maps_block_and_index_and_rejects_unknown():
+    from kkumteul import brain2 as b2m
+    cfg = small("stage4", "conflict")
+    tab = b2m.block_table(cfg, genes=True)
+    assert ww.gene_cols(cfg, []) == []
+    name = next(iter(tab))
+    start, n = tab[name]
+    assert ww.gene_cols(cfg, [name]) == [start] and ww.gene_cols(cfg, [f"{name}:{n - 1}"]) == [start + n - 1]
+    with pytest.raises(ValueError):
+        ww.gene_cols(cfg, ["no_such_block:0"])
+    with pytest.raises(ValueError):
+        ww.gene_cols(cfg, [f"{name}:{n}"])
