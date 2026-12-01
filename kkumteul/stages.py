@@ -17,7 +17,7 @@ from .config import (COAL_MARKED, NORM_COAL_ONS, ACT_ATTACK, ACT_DEPOSIT, ACT_GI
                      N_NORM_VIS, N_TASTE_IN, N_TASTE_VIS, NORM_AIMS, NORM_FULL, NORM_INERT_SYM, NORM_LOCAL, NORM_MEM, NORM_MODES,
                      NORM_OBS_MODES, NORM_SAWPUN, NORM_SELF, NORM_SRCS, NORM_VIS,
                      OBS_BLIND, OBS_OUTCOME, SRC_SIG, SRC_TAKE, TASTE_VIS)
-from .kernels import (C_ATTACKS, C_FERTILE, C_GIFTS, C_NFIELD, C_NFOOD, KIND_A, L_BASAL, L_BRAIN, L_DISCARD, L_LOST,
+from .kernels import (BT_SLOTS, C_ATTACKS, C_FERTILE, C_GIFTS, C_NFIELD, C_NFOOD, KIND_A, L_BASAL, L_BRAIN, L_DISCARD, L_LOST,
                       L_MOVE, L_SPAWN, NT_ALIVE_STEPS, NT_ATK_COST, NT_ATK_VOL_MARKED, NT_ATK_VOL_PLAIN, NT_EXPO,
                       NT_OPP_MARKED, NT_OPP_OTHER, NT_OPP_OTHER_LINE, NT_OPP_OTHER_SIM0, NT_OPP_PLAIN, NT_OPP_SELF,
                       NT_PUN, NT_PUN_2ND, NT_PUN_3_KIN, NT_PUN_3_LINE, NT_PUN_3_SIM0, NT_PUN_3_STR, NT_PUN_COST,
@@ -1455,7 +1455,7 @@ def niche_world(step, s, fs, isp, mult=1.0):
     field_cap = isp[I_FIELD_CAP]
     k = 0
     while s.budget[1] >= e_food:
-        n_food = s.counters[C_NFIELD] if field_cap != 0 else s.counters[C_NFOOD]
+        n_food = s.counters[C_NFIELD] if field_cap != 0 else s.counters[C_NFOOD] - int(s.bush_tot[BT_SLOTS])    # 덤불 칸은 상한에 안 센다
         if n_food >= isp[I_FOOD_CAP] and isp[I_CAP_REPLACE] == 0:
             s.ledger[L_DISCARD] += s.budget[1]
             s.budget[1] = 0.0

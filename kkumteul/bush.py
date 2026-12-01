@@ -1,0 +1,227 @@
+"""붙박이 열매 덤불: 생물이 쌓지 않아도 세계가 "지킬 것"(오래 남고 막을 수 있는 고정 자원 터)을 준다. 읽는 법 docs/bush.md.
+
+- 덤불은 먹이 칸 하나(KIND_BUSH)다. 자리는 씨앗이 정하고(bush_xy) 판 내내 안 바뀐다. 칸은 절대 사라지지 않는다:
+  통째로 먹히지 않고(kernels.eat가 건너뛴다), 안 썩고(spoil_food가 건너뛴다), 들 수 없고(carry가 건너뛴다),
+  먹이 상한 · 가장 오래된 것 밀어내기에 안 걸리고, 운석(strike)에도 칸은 남는다(든 양만 0으로, 장부 L_LOST). f_energy가 지금 든 양이다.
+  덤불이 몇 번째 k인지는 먹이 칸의 f_owner(더미 전용 칸을 빌린다)에 적는다.
+- 다시 자람(bush_pass, 스텝 앞 · spawn_food 앞): 덤불마다 bush_regrow가 들어온다. bush_cap을 넘는 몫은 흩어진 보통 먹이의 유입 예산
+  (budget[0])으로 넘긴다 — 그래서 이 장치가 세계에 넣는 총에너지는 스텝마다 늘 bush_n × bush_regrow다. 덤불에 들어가는 몫은 세계에
+  들어오는 순간 L_SPAWN에 적는다(보통 먹이 유입과 같은 뜻). 넘긴 몫은 나중에 spawn_food가 먹이로 놓을 때 L_SPAWN에 적힌다.
+  스텝 앞에서 "덤불 칸이 bush_n개보다 적으면 빠진 k를 든 양 0으로 놓는다"로 지어, 새 세계에서도 옛(꺼진) 체크포인트에서 켜 갈라 돌릴 때도 된다.
+- 뜯기(bush_eat, kernels.eat 바로 뒤): 덤불 중심에서 bush_reach 안에 있고 · 살아 있고 · 깨어 있고 · 에너지가 e_max 아래이고 · 턱 문이 열린
+  개체가 n마리면 각자 min(bush_bite, 든 양) / n까지만 뜯는다(몸의 남은 자리 e_max − energy까지). 뜯은 것은 개체 쪽에서 보통 먹기와 똑같이
+  적힌다(먹은 양 · 먹은 알 수 · 맛 기억 · 끼니 기록 · 먹었음 감각).
+- 난수는 rng.S_BUSH(자리만, 상태 없이)만 쓴다. 스텝 중에는 난수를 안 부른다.
+
+대조 팔(bush_arm): bush = 본 장치 / scatter = 덤불 칸을 안 놓고 bush_n × bush_regrow를 스텝마다 전부 흩어진 보통 먹이 유입으로 넣는다.
+"""
+from __future__ import annotations
+
+import numpy as np
+from numba import njit
+
+from .kernels import (BP_JAW, BP_ON, BT_EATEN, BT_IN, BT_LOST, BT_OVER, BT_SHARED, BT_SLOTS, BT_SOLO, C_EATEN, C_FOOD_CURSOR,
+                      KIND_BUSH, KIND_CORPSE, L_SPAWN, P_E_MAX, P_H, P_TASTE_RATE, P_W, Q_FIELD_CAP, Q_JUV_COUNT, Q_JUV_STEPS, Q_SEED,
+                      Q_SOC, Q_TASTE_GENE, Q_TASTE_IN0, _note_know, _place_food, _poison_slot, _wdiff, C_NFOOD)
+from .rng import S_BUSH, u01
+
+ARMS = {"bush": 0, "scatter": 1}
+ARM_BUSH, ARM_SCATTER = 0, 1
+
+# 덤불 설정 묶음 bush_p(저장 안 하는 세계 배열) 칸. kernels의 P_* · Q_*, stages의 F_* · I_* 칸 수는 시험이 고정하므로 따로 둔다
+(BP_ENABLED, BP_ARM, BP_N, BP_REGROW, BP_CAP, BP_REACH2, BP_BITE, N_BSP) = range(8)
+
+
+def pack_bush_params(cfg) -> np.ndarray:
+    p = np.zeros(N_BSP, dtype=np.float64)
+    p[BP_ENABLED] = 1.0 if cfg.bush_enabled else 0.0
+    p[BP_ARM] = float(ARMS[cfg.bush_arm])
+    p[BP_N] = float(cfg.bush_n)
+    p[BP_REGROW] = cfg.bush_regrow
+    p[BP_CAP] = cfg.bush_cap
+    p[BP_REACH2] = cfg.bush_reach * cfg.bush_reach
+    p[BP_BITE] = cfg.bush_bite
+    return p
+
+
+def bush_xy(cfg) -> tuple[np.ndarray, np.ndarray]:
+    """그 설정(seed · bush_n · world_w · world_h)이 정하는 덤불 자리 전부(길이 bush_n, float64). 커널이 덤불 칸을 놓는 자리와
+    비트 단위로 같고, 덤불 칸이 없는 대조 팔(scatter)에서도 같은 자리를 돌려준다."""
+    n = int(cfg.bush_n)
+    seed = int(cfg.seed)
+    xs = np.empty(n, dtype=np.float64)
+    ys = np.empty(n, dtype=np.float64)
+    for k in range(n):
+        xs[k] = u01(seed, S_BUSH, k, 0) * cfg.world_w
+        ys[k] = u01(seed, S_BUSH, k, 1) * cfg.world_h
+    return xs, ys
+
+
+@njit(cache=True)
+def bush_pass(t, s, fp, ip):
+    """스텝 앞(spawn_food 앞): 빠진 덤불 칸을 놓고, 덤불마다 bush_regrow를 넣고, 상한을 넘는 몫은 흩어진 먹이 유입으로 넘긴다."""
+    bp = s.bush_p
+    n = int(bp[BP_N])
+    regrow = bp[BP_REGROW]
+    if int(bp[BP_ARM]) == ARM_SCATTER or n == 0:
+        total = n * regrow
+        s.budget[0] += total
+        s.bush_tot[BT_OVER] += total
+        s.bush_tot[BT_SLOTS] = 0.0
+        return
+    seed = ip[Q_SEED]
+    w = fp[P_W]
+    hgt = fp[P_H]
+    field_cap = ip[Q_FIELD_CAP]
+    cap = bp[BP_CAP]
+    nf = s.fx.shape[0]
+    slot = np.full(n, -1, dtype=np.int64)
+    for j in range(nf):
+        if s.f_alive[j] and s.f_kind[j] == KIND_BUSH:
+            kk = s.f_owner[j]
+            if kk >= 0 and kk < n and slot[kk] < 0:
+                slot[kk] = j
+    for kk in range(n):
+        if slot[kk] < 0:
+            px = u01(seed, S_BUSH, kk, 0) * w
+            py = u01(seed, S_BUSH, kk, 1) * hgt
+            if _place_food(s, px, py, 0.0, KIND_BUSH, t, field_cap):
+                j = s.counters[C_FOOD_CURSOR] - 1
+                s.f_owner[j] = kk
+                slot[kk] = j
+    placed = 0
+    for kk in range(n):
+        if slot[kk] >= 0:
+            placed += 1
+    s.bush_tot[BT_SLOTS] = float(placed)     # 상한 셈에서 빼는 수(make_room · store_room)
+    for kk in range(n):
+        j = slot[kk]
+        add = 0.0
+        if j >= 0:
+            room = cap - s.f_energy[j]
+            if room >= regrow:
+                add = regrow
+            elif room > 0.0:
+                add = room
+            s.f_energy[j] += add
+            s.ledger[L_SPAWN] += add
+            s.bush_tot[BT_IN] += add
+        over = regrow - add
+        if over > 0.0:
+            s.budget[0] += over
+            s.bush_tot[BT_OVER] += over
+
+
+@njit(cache=True, inline="always")
+def _can_bite(s, i, xc, yc, reach2, w, hgt, e_max, jaw_gate):
+    if not s.alive[i] or s.asleep[i] > 0.0:
+        return False
+    if jaw_gate and s.jaw_ok[i] == 0:
+        return False                 # 몸 2.0: 턱 문이 닫혀 있으면 못 뜯는다(보통 먹기와 같다)
+    if s.energy[i] >= e_max:
+        return False
+    ddx = _wdiff(s.x[i] - xc, w)
+    ddy = _wdiff(s.y[i] - yc, hgt)
+    return ddx * ddx + ddy * ddy <= reach2
+
+
+@njit(cache=True)
+def bush_eat(step, s, fp, ip):
+    """kernels.eat 바로 뒤: 덤불마다 곁의 n마리가 각자 min(bush_bite, 든 양) / n까지만 뜯는다. 먹은 양은 개체 쪽에서 보통 먹기와 같은 꼴로 적힌다
+    (독 아님 · 미숙기 효율 1 — 사체와 같다). 칸 번호 오름차순으로 덤불을 돌고, 한 덤불의 몫은 먼저 정해 두므로 개체 순서에 안 기댄다."""
+    bp = s.bush_p
+    reach2 = bp[BP_REACH2]
+    bite = bp[BP_BITE]
+    n = s.x.shape[0]
+    w = fp[P_W]
+    hgt = fp[P_H]
+    e_max = fp[P_E_MAX]
+    taste = ip[Q_TASTE_IN0] >= 0
+    rate0 = fp[P_TASTE_RATE]
+    gene = taste and ip[Q_TASTE_GENE] != 0
+    soc = taste and ip[Q_SOC] != 0
+    juv_count = ip[Q_JUV_COUNT] != 0
+    juv_steps = ip[Q_JUV_STEPS]
+    kp = _poison_slot(step, ip)
+    body_p = s.body_p
+    jaw_gate = body_p[BP_ON] != 0.0 and body_p[BP_JAW] != 0.0
+    for j in range(s.fx.shape[0]):
+        if not s.f_alive[j] or s.f_kind[j] != KIND_BUSH or s.f_energy[j] <= 0.0 or bite <= 0.0:
+            continue
+        xc = s.fx[j]
+        yc = s.fy[j]
+        nc = 0
+        for i in range(n):
+            if _can_bite(s, i, xc, yc, reach2, w, hgt, e_max, jaw_gate):
+                nc += 1
+        if nc == 0:
+            continue
+        avail = s.f_energy[j]
+        if bite < avail:
+            avail = bite
+        share = avail / nc
+        took = 0.0
+        for i in range(n):
+            if not _can_bite(s, i, xc, yc, reach2, w, hgt, e_max, jaw_gate):
+                continue
+            gain = share
+            room = e_max - s.energy[i]
+            if room < gain:
+                gain = room
+            if gain <= 0.0:
+                continue
+            took += gain
+            # 보통 먹기(kernels.eat)의 독 아닌 길과 같은 장부
+            s.counters[C_EATEN] += 1
+            s.n_meal[i] += 1
+            if taste:
+                rate = rate0
+                if gene:
+                    rate = rate0 + s.taste_g[i]
+                    if rate < 0.0:
+                        rate = 0.0
+                    elif rate > 1.0:
+                        rate = 1.0
+                s.taste_m[i, 0] += rate * (1.0 - s.taste_m[i, 0])
+                if juv_count and s.age[i] <= juv_steps:
+                    _note_know(s, i, kp, 1, fp)
+                if soc and s.meal_o[i] != -1.0:
+                    s.meal_k[i] = 0
+                    s.meal_o[i] = 1.0
+            s.energy[i] += gain
+            s.eaten[i] += gain
+            s.ate[i] = 1.0
+            if nc == 1:
+                s.bush_tot[BT_SOLO] += 1.0
+            else:
+                s.bush_tot[BT_SHARED] += 1.0
+        s.f_energy[j] -= took
+        s.bush_tot[BT_EATEN] += took
+
+
+def bush_off(s) -> None:
+    """덤불 장치를 끌 때(World.set_config): 든 양이 있는 덤불 칸은 사체로 바꾸고(에너지는 그대로 세계 안), 빈 칸은 비운다."""
+    m = s.f_alive & (s.f_kind == KIND_BUSH)
+    full = m & (s.f_energy > 0.0)
+    empty = m & ~full
+    s.bush_tot[BT_LOST] += float(s.f_energy[full].sum())    # 덤불에서 떠난 양(사체로 간다. 장부에는 안 적는다)
+    s.f_kind[full] = KIND_CORPSE
+    s.f_owner[full] = -1
+    s.f_alive[empty] = False
+    s.f_energy[empty] = 0.0
+    s.f_owner[empty] = -1
+    s.counters[C_NFOOD] -= int(empty.sum())
+    s.bush_tot[BT_SLOTS] = 0.0
+
+
+def bush_stats(s) -> dict:
+    """덤불 통계. bush_in(덤불에 들어간 양) · bush_over(상한을 넘어 흩어진 먹이 유입으로 넘긴 양) · bush_eaten(뜯어 먹힌 양) ·
+    bush_solo · bush_shared(혼자 / 나눠 뜯은 개체-덤불-스텝 수) · bush_stock(지금 덤불들에 든 양, 누계가 아니라 현재값).
+    잔여 칸: lost(운석 · 끄기로 잃은 양), n_bushes(지금 놓인 덤불 수). 항등식: in − eaten − lost = stock."""
+    t = s.bush_tot
+    m = s.f_alive & (s.f_kind == KIND_BUSH)
+    return {
+        "in": float(t[BT_IN]), "over": float(t[BT_OVER]), "eaten": float(t[BT_EATEN]),
+        "solo": float(t[BT_SOLO]), "shared": float(t[BT_SHARED]), "stock": float(s.f_energy[m].sum()),
+        "lost": float(t[BT_LOST]), "n_bushes": int(m.sum()),
+    }

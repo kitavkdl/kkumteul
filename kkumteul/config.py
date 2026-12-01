@@ -349,6 +349,17 @@ class Config:
     pile_decay: float = 0.002     # 더미가 스텝마다 썩는 비율(반감기 약 350스텝, L_LOST). 임시 결정
     pile_min_frac: float = 0.01   # 남은 에너지가 food_energy의 이 비율 아래면 더미가 사라진다. 임시 결정(한 번 쌓은 몫 0.045보다 작게)
 
+    # --- 붙박이 열매 덤불 (기본은 꺼짐. 읽는 법 docs/bush.md) ---
+    # 켜면 씨앗이 정한 자리에 사라지지 않는 덤불 칸(KIND_BUSH) bush_n개가 놓이고, 스텝마다 덤불마다 bush_regrow가 다시 자란다.
+    # 곁에서 뜯는 개체 n마리는 스텝마다 bush_bite / n씩만 뜯는다(혼자면 통째로, 둘이면 반씩). 숫자는 모두 임시 결정이다
+    bush_enabled: bool = False
+    bush_arm: str = "bush"        # bush = 본 장치 / scatter = 대조 팔(덤불 칸을 안 놓고 같은 총에너지를 흩어진 보통 먹이 유입으로 넣는다)
+    bush_n: int = 32              # 덤불 수. 임시 결정
+    bush_regrow: float = 0.012    # 스텝마다 덤불 하나에 다시 자라는 양. 임시 결정(덤불 장치가 넣는 총에너지 = bush_n × bush_regrow)
+    bush_cap: float = 4.0         # 덤불 하나에 들어갈 수 있는 상한. 넘는 몫은 흩어진 보통 먹이 유입으로 넘어간다. 임시 결정
+    bush_reach: float = 3.0       # 덤불 중심에서 이 거리 안의 개체가 뜯는다(중심 거리). 임시 결정
+    bush_bite: float = 0.03       # 스텝마다 덤불 하나에서 뜯을 수 있는 합계. 곁의 n마리가 나눠 bush_bite / n씩. 임시 결정
+
     # --- 대조 실행 (T14) ---
     passive: bool = False         # True면 자연 출생·사망을 끄고 기록된 사건을 무작위 개체에 적용
 
@@ -826,6 +837,7 @@ class Config:
         if self.feed_enabled and not self.juv_enabled:
             raise ValueError("feed_enabled는 미숙기(juv_enabled)가 켜져 있어야 쓸 수 있다")
         self._validate_pile()
+        self._validate_bush()
         self._validate_norm()
         self._validate_body()
         self._validate_brain2()
@@ -868,6 +880,16 @@ class Config:
             raise ValueError("pile_rate는 0 이상이어야 한다")
         if self.pile_enabled and self.n_out <= ACT_DEPOSIT:
             raise ValueError("pile_enabled는 쌓기 출력(ACT_DEPOSIT)이 있는 크기가 필요하다")
+
+    def _validate_bush(self) -> None:
+        """덤불 설정 검사(값 범위는 장치가 꺼져 있어도 본다)."""
+        if self.bush_arm not in ("bush", "scatter"):
+            raise ValueError(f"bush_arm은 bush · scatter 중 하나여야 한다: {self.bush_arm!r}")
+        if self.bush_n < 0:
+            raise ValueError("bush_n은 0 이상이어야 한다")
+        for name in ("bush_regrow", "bush_cap", "bush_reach", "bush_bite"):
+            if getattr(self, name) < 0:
+                raise ValueError(f"{name}은 0 이상이어야 한다")
 
     def _validate_norm(self) -> None:
         """규범의 씨앗 설정 검사. 의존 키는 기본값이 아닐 때만 요구한다(기본값은 늘 있으므로 옛 설정이 통과하게)."""

@@ -217,7 +217,9 @@ KIND_CORPSE = 2      # 죽은 개체가 남긴 먹이. 어느 쪽이 독이든 �
 KIND_MEAT = 3        # 쓰러진 큰 사냥감이 남긴 고기. 사체처럼 늘 먹을 수 있고 들판 알이 아니며, 사체보다 빨리 썩는다
 KIND_PILE = 4        # 쌓기(ACT_DEPOSIT)로 쌓은 더미(pile_enabled). 사체처럼 늘 먹을 수 있고 시야에서는 보통 먹이처럼 양수로 보이며,
                      # 누구나 먹을 수 있다. 부패는 spoil_food가 아니라 pile.py의 pile_pass가 따로 맡는다
-ALWAYS_EDIBLE = (KIND_CORPSE, KIND_MEAT, KIND_PILE)    # 독이 아니고 들판 알 수에도 세지 않는 종류(한 곳에서만 정한다)
+KIND_BUSH = 5        # 붙박이 열매 덤불(bush_enabled). 사라지지 않는 고정 칸: 통째로 먹히지 않고 · 안 썩고 · 들 수 없고 · 상한에 안 걸린다.
+                     # 시야에서는 보통 먹이처럼 양수로 보인다(든 양이 0이어도). 뜯는 길은 bush.py의 bush_eat
+ALWAYS_EDIBLE = (KIND_CORPSE, KIND_MEAT, KIND_PILE, KIND_BUSH)    # 독이 아니고 들판 알 수에도 세지 않는 종류(한 곳에서만 정한다)
 TOUCH_HIT = 2.0      # 이번 스텝에 공격을 맞은 개체의 닿음 감각(그냥 닿으면 1.0)
 
 
@@ -236,7 +238,7 @@ def note_hit(s, j, step, ddx, ddy, amt):
         s.hit_dx[j] += amt * ddx / d
         s.hit_dy[j] += amt * ddy / d
 
-OTHER_SAVED = ["counters", "ledger", "budget", "trail", "soil", "pile_tot"]
+OTHER_SAVED = ["counters", "ledger", "budget", "trail", "soil", "pile_tot", "bush_tot"]
 # 크기가 설정에 따라 달라도 되는 평생 상태(체크포인트와 크기가 다르면 0에서 시작한다)
 LIFETIME_FLEX = ("epost", "epre_h", "epre_in", "Hin", "Hrec", "proto", "link", "elig_in", "elig_rec")
 # 노드 섭동을 켰을 때만 크게 잡는 배열
@@ -250,13 +252,13 @@ HASH_DEFAULTS = {"elig_in": 0, "elig_rec": 0, "a_held": -1, "f_holder": -1, "f_d
                  "da_avg": 0, "b2": 0, "b2g": 0,
                  "sig_g": 0, "sig_ng": 0, "bsig": 0, "see_slot": -1, "see_c": 0, "see_sig": 0, "see_face": 0, "face": 0,
                  "lost": 0, "hit_in": 0, "touch_in": 0, "ctc_bear": 0, "pain_new": 0, "e_last": 0, "held_last": 0, "own": 0,
-                 "f_owner": -1, "f_otag": -1, "f_ax": 0, "f_ay": 0, "pile_tot": 0}
+                 "f_owner": -1, "f_otag": -1, "f_ax": 0, "f_ay": 0, "pile_tot": 0, "bush_tot": 0}
 # 저장하지 않는 필드 가운데 기본값이 0이 아닌 것(alloc_state가 채운다)
 UNSAVED_DEFAULTS = {"mark_vslot": -2, "mark_vid": -2, "pun_role": -1, "hitby_id": -1, "hitby_t": -1, "hitby_own": -1,
                     "own_sig_id": -1, "sync_near": -1, "sync_take_id": -1, "hand_sig": np.nan, "jaw_ok": 1, "hit_t": -1}
 OTHER_SCRATCH = ["a_start", "a_items", "f_start", "f_items", "cursor", "bbuf", "dbuf", "dbuf_f", "grad_tab",
                  "norm_tab", "norm_tab_role", "norm_hist", "norm_blind", "sync_tot", "body_p", "body_tot",
-                 "b2_p", "b2_l", "b2_tot", "b2_gt", "b2_grp", "b2_om", "pile_p", "pile_head", "pile_next"]
+                 "b2_p", "b2_l", "b2_tot", "b2_gt", "b2_grp", "b2_om", "pile_p", "pile_head", "pile_next", "bush_p"]
 
 # ---- 졸업표(grad_tab[TAG_ROWS][N_GT], 저장하지 않는 세계 배열): 행은 태그(범위 밖은 접는다), 칸은 아래 GT_* ----
 TAG_ROWS = 8
@@ -370,6 +372,15 @@ PT_FAILED = 4      # 놓을 자리가 없어 잃은 양(장부 L_LOST로 갔다)
 PT_BUF = 5         # 흩어 돌려주는 팔(scatter)에서 아직 먹이 한 알이 못 된 몫(세계 안의 에너지다 — 장부 잔차에 든다)
 PT_SERIAL = 6      # 더미 장치가 난수를 뽑은 횟수(난수 번호의 일련번호)
 N_PT = 8
+# ---- bush_tot 칸(덤불 장치의 누계, 에너지 양. 저장한다. 설계 docs/bush.md) ----
+BT_IN = 0          # 덤불에 들어간 양(장부 L_SPAWN)
+BT_OVER = 1        # 덤불 상한을 넘어(또는 scatter 팔이라) 흩어진 보통 먹이 유입으로 넘긴 양
+BT_EATEN = 2       # 덤불에서 개체가 뜯어 먹은 양
+BT_SOLO = 3        # 혼자 뜯은 개체-스텝 수(덤불마다 센다)
+BT_SHARED = 4      # 둘 이상이 나눠 뜯은 개체-스텝 수
+BT_LOST = 5        # 운석으로 잃은 양(장부 L_LOST) + 장치를 끌 때 사체로 옮긴 양
+BT_SLOTS = 6       # (누계 아님) 지금 놓인 덤불 칸 수. bush_pass가 스텝마다 다시 센다. 먹이 상한 셈에서 이만큼을 뺀다
+N_BUSH_T = 8
 
 # ---- ledger 칸 (에너지 장부) ----
 L_SPAWN = 0      # 먹이로 세계에 들어온 에너지
@@ -617,6 +628,9 @@ def alloc_state(cfg) -> State:
     d["pile_p"] = pack_pile_params(cfg)                 # 더미 설정 묶음(저장 안 함)
     d["pile_head"] = np.full(ncell, -1, dtype=np.int32)       # 칸마다 더미 목록의 머리(저장 안 함, 매 스텝 pile_pass가 다시 짓는다)
     d["pile_next"] = np.full(nf, -1, dtype=np.int32)          # 더미 목록의 다음 칸(저장 안 함)
+    from .bush import pack_bush_params                  # 지연 import: bush.py가 이 파일을 불러온다
+    d["bush_tot"] = np.zeros(N_BUSH_T, dtype=np.float64)    # 덤불 누계(저장한다)
+    d["bush_p"] = pack_bush_params(cfg)                 # 덤불 설정 묶음(저장 안 함)
     d["b2_p"] = pack_brain_params(cfg)                   # 뇌 2.0 설정 묶음(저장 안 함)
     d["b2_l"] = b2_l                                     # 뇌 2.0 배치표(저장 안 함)
     d["b2_tot"] = np.zeros(N_BT2, dtype=np.float64)      # 뇌 값 누계(저장 안 함)
@@ -760,7 +774,7 @@ def _evict_oldest(s, field_cap):
     best = -1
     born = 0
     for j in range(s.fx.shape[0]):
-        if not s.f_alive[j] or (field_cap != 0 and not is_field(s, j)):
+        if not s.f_alive[j] or (field_cap != 0 and not is_field(s, j)) or s.f_kind[j] == KIND_BUSH:
             continue
         if best < 0 or s.f_born[j] < born:
             best = j
@@ -777,7 +791,7 @@ def _evict_oldest(s, field_cap):
 def make_room(s, cap, replace, field_cap):
     """새 먹이 한 알을 놓아도 되는가. 상한에 닿았으면 replace일 때만 가장 오래된 것을 치우고 True.
     field_cap이면 들판 알 수로, 아니면 칸 점유 수로 상한과 견준다."""
-    n = s.counters[C_NFIELD] if field_cap != 0 else s.counters[C_NFOOD]
+    n = s.counters[C_NFIELD] if field_cap != 0 else s.counters[C_NFOOD] - int(s.bush_tot[BT_SLOTS])    # 덤불 칸은 상한에 안 센다
     if n < cap:
         return True
     if replace == 0:
@@ -792,7 +806,7 @@ def evict_stored(s, field_cap):
     best = -1
     born = 0
     for j in range(s.fx.shape[0]):
-        if not s.f_alive[j] or s.f_holder[j] >= 0 or is_field(s, j):
+        if not s.f_alive[j] or s.f_holder[j] >= 0 or is_field(s, j) or s.f_kind[j] == KIND_BUSH:
             continue
         if best < 0 or s.f_born[j] < born:
             best = j
@@ -809,7 +823,7 @@ def evict_stored(s, field_cap):
 def store_room(s, field_cap):
     """들판 아닌 물건 하나를 더 둘 자리가 있는가. 들판 아닌 물건은 개체 칸 수(max_agents)까지만 둔다.
     찼으면 evict_stored로 자리를 내 보고 그 결과를 돌려준다. 들판 알 수를 세는 세계(field_cap)에서만 부른다."""
-    if s.counters[C_NFOOD] - s.counters[C_NFIELD] < s.x.shape[0]:
+    if s.counters[C_NFOOD] - s.counters[C_NFIELD] - int(s.bush_tot[BT_SLOTS]) < s.x.shape[0]:
         return True
     return evict_stored(s, field_cap)
 
@@ -859,8 +873,8 @@ def spoil_food(step, s, fp, ip, rate_mult=1.0):
     rate = fp[P_SPOIL_RATE] * rate_mult
     floor = fp[P_SPOIL_MIN]
     for j in range(s.fx.shape[0]):
-        if not s.f_alive[j] or step - s.f_born[j] < after or s.f_kind[j] == KIND_PILE:
-            continue    # 더미는 pile.py의 pile_pass가 따로 썩힌다
+        if not s.f_alive[j] or step - s.f_born[j] < after or s.f_kind[j] == KIND_PILE or s.f_kind[j] == KIND_BUSH:
+            continue    # 더미는 pile.py의 pile_pass가 따로 썩히고, 덤불은 안 썩는다
         r = rate
         if s.f_kind[j] == KIND_MEAT:
             r = rate * fp[P_MEAT_SPOIL]
@@ -1376,8 +1390,8 @@ def carry(step, s, fp, ip):
                 c = yy * gw + xx
                 for p in range(s.f_start[c], s.f_start[c + 1]):
                     j = s.f_items[p]
-                    if not s.f_alive[j] or s.f_holder[j] >= 0:
-                        continue
+                    if not s.f_alive[j] or s.f_holder[j] >= 0 or s.f_kind[j] == KIND_BUSH:
+                        continue    # 덤불은 들 수 없다
                     ddx = _wdiff(s.fx[j] - xi, w)
                     ddy = _wdiff(s.fy[j] - yi, hgt)
                     d2 = ddx * ddx + ddy * ddy
@@ -1492,8 +1506,8 @@ def eat(step, s, fp, ip):
                 c = yy * gw + xx
                 for p in range(s.f_start[c], s.f_start[c + 1]):
                     j = s.f_items[p]
-                    if not s.f_alive[j] or s.f_holder[j] >= 0:
-                        continue    # 든 물건은 먹지 않는다(먹으려면 내려놓는다)
+                    if not s.f_alive[j] or s.f_holder[j] >= 0 or s.f_kind[j] == KIND_BUSH:
+                        continue    # 든 물건은 먹지 않는다(먹으려면 내려놓는다). 덤불은 통째로 먹지 않는다(bush_eat가 뜯는다)
                     ddx = _wdiff(s.fx[j] - xi, w)
                     ddy = _wdiff(s.fy[j] - yi, hgt)
                     if ddx * ddx + ddy * ddy > r2:
@@ -2703,6 +2717,12 @@ def strike(step, s, fp, ip, x, y, radius, kill_prob, burn_food, stream_seed, nd)
             ddx = _wdiff(s.fx[j] - x, w)
             ddy = _wdiff(s.fy[j] - y, hgt)
             if ddx * ddx + ddy * ddy > r2:
+                continue
+            if s.f_kind[j] == KIND_BUSH:
+                # 덤불 칸은 남는다: 든 양만 사라진다(장부 L_LOST)
+                s.ledger[L_LOST] += s.f_energy[j]
+                s.bush_tot[BT_LOST] += s.f_energy[j]
+                s.f_energy[j] = 0.0
                 continue
             _drop_food_slot(s, j, ip[Q_FIELD_CAP])
             s.ledger[L_LOST] += s.f_energy[j]

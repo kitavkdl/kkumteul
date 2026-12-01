@@ -9,6 +9,7 @@ import numpy as np
 from . import animals as an
 from . import body as bd
 from . import brain2 as b2m
+from . import bush as bl
 from . import pile as pl
 from . import kernels as k
 from . import stages as st
@@ -62,6 +63,8 @@ class World:
                      "n_spare_out", "world_w", "world_h", "cell", "max_animals"):
             if getattr(old, name) != getattr(cfg, name):
                 raise ValueError(f"{name}은 실행 중에 바꿀 수 없다(배열 크기가 달라진다)")
+        if old.bush_enabled and cfg.bush_enabled and old.bush_n != cfg.bush_n:
+            raise ValueError("bush_n은 켠 채로는 실행 중에 바꿀 수 없다(껐다 다시 켠다)")
         cfg.validate()
         # taste_g·soc_g는 지우지 않는다(속도 유전자는 장치를 끄고 켜도 몸에 남는다, 설계 5절)
         # juv_*를 런타임에 바꿔도 유전체는 그대로(미숙기 손잡이는 상태가 아니라 매 스텝 읽는 설정이다)
@@ -106,6 +109,9 @@ class World:
         self.s.pile_p[:] = pl.pack_pile_params(cfg)      # 저장 안 하는 더미 설정 묶음(pile.py · after_move · eat가 읽는다)
         if old.pile_enabled and not cfg.pile_enabled:
             pl.pile_off(self.s)     # 끈다: 남은 더미는 사체로, 흩어 돌려줄 쌓인 몫은 L_LOST로(장부가 닫히게)
+        self.s.bush_p[:] = bl.pack_bush_params(cfg)      # 저장 안 하는 덤불 설정 묶음(bush.py가 읽는다)
+        if old.bush_enabled and (not cfg.bush_enabled or cfg.bush_arm != old.bush_arm):
+            bl.bush_off(self.s)     # 끈다(또는 대조 팔로 바꾼다): 든 덤불은 사체로, 빈 덤불 칸은 비운다
         if cfg.body_enabled and not old.body_enabled:
             self.init_body()        # 새로 켠다: 산 개체에 턱 편향·반사 처음 값을 넣는다(갈라 켜는 길)
         elif old.body_enabled and not cfg.body_enabled:
@@ -336,6 +342,8 @@ class World:
             g = grass * (1.0 - cfg.prey_inflow_frac)
         if niche:
             st.niche_world(t, s, fs, isp, g)
+        if cfg.bush_enabled:
+            bl.bush_pass(t, s, fp, ip)              # 덤불: 빠진 칸을 놓고 다시 자라게 하고 상한 넘는 몫은 흩어진 먹이 유입으로(spawn_food 앞)
         k.spawn_food(t, s, fp, ip, g)
         if cfg.spoil_enabled:
             k.spoil_food(t, s, fp, ip, self.spoil_mult(t))
@@ -398,6 +406,8 @@ class World:
         if cfg.carry_enabled:
             k.carry(t, s, fp, ip)
         k.eat(t, s, fp, ip)
+        if cfg.bush_enabled and cfg.bush_arm != "scatter":
+            bl.bush_eat(t, s, fp, ip)               # 덤불: 곁의 n마리가 각자 bush_bite / n씩 뜯는다(juv_pass · watch_meals 앞)
         if ip[k.Q_JUV_COUNT]:
             # 곁 머무름 계수기·졸업표(juv_enabled 또는 juv_measure). 격자를 안 쓰는 읽기 전용 측정이라 watch_meals 앞에 둔다
             k.juv_pass(t, s, fp, ip)
@@ -576,6 +586,8 @@ class World:
             m.update(s.soil.tobytes())
         if s.pile_tot.any():                # 더미를 안 쓴 세계는 넣지 않는다(더미 장치가 생기기 전 해시와 같게)
             m.update(s.pile_tot.tobytes())
+        if s.bush_tot.any():                # 덤불을 안 쓴 세계는 넣지 않는다
+            m.update(s.bush_tot.tobytes())
         return m.hexdigest()
 
     # ---- 졸업표(저장하지 않는다: 이 프로세스가 미숙기 전체를 본 새끼만 쌓인다) ----
@@ -776,6 +788,9 @@ class World:
             ps = pl.pile_stats(s)       # 통계 넷(deposited · owner_ate · other_ate · rot)과 잔여 칸. 읽는 법 docs/pile.md
             for key, v in ps.items():
                 out[f"pile_{key}"] = v
+        if self.cfg.bush_enabled:
+            for key, v in bl.bush_stats(s).items():     # 덤불 통계. 읽는 법 docs/bush.md
+                out[f"bush_{key}"] = v
         if self.cfg.huddle_enabled:
             out["huddle_cut_mean"] = float(s.huddle_cut[a].mean()) if n else 0.0
         if self.cfg.prey_enabled:
