@@ -136,8 +136,9 @@ class WitnessTracker:
 
     # -- 한 스텝
     def update(self, t, alive_ids, awake, view_i, view_j, view_d2, touch_i, touch_j, line_i, line_j, tl_i, tl_j, cmd_i, cmd_j,
-               hit_att=(), hit_vic=(), hit_imp=(), fear=None):
-        """t: 스텝(연속). alive_ids: 산 개체 id · awake: 그 개체가 깨어 있는가 · fear: 그 개체의 두려움(없으면 None).
+               hit_att=(), hit_vic=(), hit_imp=(), fear=None, ev_ok=None):
+        """ev_ok: 침마다 사건으로 쓸지(bool · 없으면 자발 침 전부) — 안 쓰는 침도 '누가 쳤나' · 침 줄에는 그대로 든다(ownwatch가 덤불 곁 침만 고를 때 쓴다).
+        t: 스텝(연속). alive_ids: 산 개체 id · awake: 그 개체가 깨어 있는가 · fear: 그 개체의 두려움(없으면 None).
         view_*: 시야 반지름 안인 산 짝(무방향, id) · view_d2: 거리². touch_*: 닿은 짝(무방향, id) · line_*: 그쪽이 깨어 있어 닿은 줄이 생김 ·
         tl_*: 그 줄에서 닿는 대상이 상대(줄이 있어야 함) · cmd_*: 그 가운데 치기 명령 > 0. 침: hit_att → hit_vic(id) · hit_imp(충동 구간 침)."""
         t = int(t)
@@ -186,8 +187,9 @@ class WitnessTracker:
         self.buf_keys_peak = max(self.buf_keys_peak, self.buf_keys)
         while self.pending and self.pending[0]["due"] <= t:
             self._evaluate(self.pending.popleft())
-        if len(hk):
-            self._detect(t, al, aw, vi, vj, vd, ha[sp], hv[sp])
+        ev = sp if ev_ok is None else sp & np.asarray(ev_ok, dtype=bool)
+        if ev.any():
+            self._detect(t, al, aw, vi, vj, vd, ha[ev], hv[ev])
         if t % 1000 == 0:
             self.last_use = {k_: v for k_, v in self.last_use.items() if t - v <= self.clean_gap}
             self.last_att = {k_: v for k_, v in self.last_att.items() if t - v <= self.W}
