@@ -64,8 +64,9 @@ class World:
                      "n_spare_out", "world_w", "world_h", "cell", "max_animals"):
             if getattr(old, name) != getattr(cfg, name):
                 raise ValueError(f"{name}은 실행 중에 바꿀 수 없다(배열 크기가 달라진다)")
-        if old.bush_enabled and cfg.bush_enabled and old.bush_n != cfg.bush_n:
-            raise ValueError("bush_n은 켠 채로는 실행 중에 바꿀 수 없다(껐다 다시 켠다)")
+        if old.bush_enabled and cfg.bush_enabled and old.bush_n > cfg.bush_n:
+            # 늘리기는 된다: 자리는 (seed, k)만으로 정해져 옛 덤불은 그대로 있고, 빠진 k만 스텝 앞에서 든 양 0으로 놓인다(bush_pass)
+            raise ValueError("bush_n은 켠 채로는 실행 중에 줄일 수 없다(껐다 다시 켠다)")
         cfg.validate()
         # taste_g·soc_g는 지우지 않는다(속도 유전자는 장치를 끄고 켜도 몸에 남는다, 설계 5절)
         # juv_*를 런타임에 바꿔도 유전체는 그대로(미숙기 손잡이는 상태가 아니라 매 스텝 읽는 설정이다)

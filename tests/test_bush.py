@@ -594,6 +594,25 @@ def test_switch_off_turns_stocked_bushes_into_corpses_and_drops_empty_ones():
         w2.set_config(small(bush_enabled=True, bush_n=16))
 
 
+def test_bush_n_grows_in_place():
+    """켠 채로 bush_n을 늘리면 옛 덤불(자리 · 든 양)은 그대로 있고 새 k만 든 양 0으로 놓인다. 총주입 = 새 bush_n × bush_regrow."""
+    w = World(small(bush_enabled=True, bush_n=8, seed=3))
+    w.run(20)
+    s = w.s
+    old = {int(s.f_owner[j]): (float(s.fx[j]), float(s.fy[j])) for j in bushes(w)}
+    assert len(old) == 8
+    w.set_config(small(bush_enabled=True, bush_n=16, bush_regrow=0.006, seed=3))
+    before = w.summary()
+    w.run(10)
+    new = {int(s.f_owner[j]): (float(s.fx[j]), float(s.fy[j])) for j in bushes(w)}
+    assert len(new) == 16 and all(new[kk] == old[kk] for kk in old)
+    xs, ys = bl.bush_xy(w.cfg)
+    assert all(new[kk] == (xs[kk], ys[kk]) for kk in range(16))
+    st = w.summary()
+    got = (st["bush_in"] + st["bush_over"]) - (before["bush_in"] + before["bush_over"])
+    assert got == pytest.approx(16 * 0.006 * 10, rel=1e-9)
+
+
 # ---------------------------------------------------------------- 설정 검사
 def test_config_validation():
     with pytest.raises(ValueError):
