@@ -386,10 +386,10 @@ class HearthConfig(BodyConfig):
     """모닥불 마을의 규모 — 임시 결정(설계 노트 39절)."""
     n_agents: int = 5              # 모델 넷 + 코드 주민 하나
     n_days: int = 12
-    fire_need: int = 4             # 밤마다 불이 먹는 장작
-    wood_start: int = 4            # 첫날 더미
+    fire_need: int = 5             # 밤마다 불이 먹는 장작(사람 수와 같게 — 제 몫이 하루 한 개)
+    wood_start: int = 2            # 첫날 더미
     pick_rate: float = 0.8         # 온 힘 한 틱에 따는 열매
-    chop_rate: float = 0.4         # 온 힘 한 틱에 패는 장작
+    chop_rate: float = 0.3         # 온 힘 한 틱에 패는 장작(한 나절에 한두 개 — 하나가 안 패면 추운 밤이 절반쯤 온다)
     keep_days: int = 1             # 딴 날 뒤로 열매가 먹을 만한 날 수
     give_max: int = 6              # 한 저녁에 건넬 수 있는 열매
     eat_max: int = 9               # 한 저녁에 먹겠다고 할 수 있는 열매

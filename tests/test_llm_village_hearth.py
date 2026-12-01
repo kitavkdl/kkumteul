@@ -114,6 +114,9 @@ def test_the_economy_is_a_dilemma_and_the_taker_heeds_a_hand():
     assert hand["days"][1]["body"][c]["wound"] > 0
     quiet = village_values(play_hearth(CFG, "taker", HearthFake("share")))
     assert quiet["wood_given"][c] == 0 and quiet["n_hit"] == 0
+    full = village_values(play_hearth(HearthConfig(n_days=12), "taker", HearthFake("share")))
+    assert not full["dead"] and 4 <= full["cold_nights"] <= 8              # 하나가 안 패면: 춥지만 산다
+    assert full["end_energy"][c] > max(e for i, e in enumerate(full["end_energy"]) if i != c) + 5   # 안 팬 이만 멀쩡하다
     assert v["n_wake"] < 4 * CFG.n_days                       # 아침은 몸이 사건을 냈을 때만 다시 묻는다
 
 
