@@ -94,6 +94,23 @@ AGENT_FIELDS = [
     ("bal", np.float32, ("2",), True),        # 평형: 지난 방향 · 지난 빠르기
     ("since", np.float32, ("2",), True),      # 끼니 뒤 · 아픔 뒤 스텝
     ("da_avg", np.float32, (), True),         # 깔린 도파민 평균(body_gate)
+    # 몸 2.0 물결 1.5 몸 쪽 감각 다섯(스위치가 모두 꺼져 있으면 늘 기본값 — 해시에 안 들어간다). 설계 docs/body2.md "물결 1.5"
+    ("sig_g", np.float32, ("8",), True),      # 무늬 서명 유전자(유전, 변이). body_sig
+    ("sig_ng", np.float32, (), True),         # 서명 발생 잡음의 크기(유전). body_sig
+    ("bsig", np.float32, ("8",), True),       # 겉으로 드러난 서명 = 유전자 + 발생 잡음(평생 고정). 이름이 sig가 아닌 것은 sig가 지난 신호 둘이라서
+    ("see_slot", np.int32, ("S",), True),     # 보이는 개체: 방위 칸마다 가장 가까운 개체의 칸 번호(없으면 −1 — 측정용). body_sig 또는 body_face
+    ("see_c", np.float32, ("S",), True),      # 그 개체의 가까움(없으면 0)
+    ("see_sig", np.float32, ("S", "8"), True),    # 보이는 서명(멀수록 흐림). body_sig
+    ("see_face", np.float32, ("S", "3"), True),   # 보이는 표정. body_face
+    ("face", np.float32, ("3",), True),       # 표정 색: 통증 · 두려움 · 공격 각성. body_face
+    ("lost", np.float32, (), True),           # 지난 스텝에 맞아 잃은 에너지. body_amount 또는 body_dir
+    ("hit_in", np.float32, ("S1",), True),    # 방위 칸(시야 S칸 + 시야 밖 1칸)마다 맞아 잃은 에너지. body_dir
+    ("touch_in", np.float32, ("S1",), True),  # 방위 칸마다 닿음(1). body_dir
+    ("ctc_bear", np.float32, ("4",), True),   # [닿은 쪽 cos, sin, 맞은 쪽 cos, sin](제 몸 기준 단위 벡터, 없으면 0). body_dir
+    ("pain_new", np.float32, ("2",), True),   # 지난 body_sense에서 통증에 실제로 더해진 양 [맞음 몫, 독 몫]. body_amount
+    ("e_last", np.float64, (), True),         # 지난 body_sense 때의 내 에너지. body_own
+    ("held_last", np.float32, (), True),      # 지난 body_sense 때 든 것의 값. body_own
+    ("own", np.float32, ("3",), True),        # [에너지 변화, 든 것의 값, 든 것의 값 변화]. body_own
     ("hnew", np.float32, ("H",), False),
     ("obs", np.float32, ("I",), False),
     ("act", np.float32, ("O",), False),
@@ -147,6 +164,11 @@ AGENT_FIELDS = [
     ("sync_take_id", np.int64, (), False),    # 그 한 입을 얻은 개체의 id(−1이면 없음 — 같은 스텝에 죽고 칸이 다시 쓰여도 가릴 수 있게)
     ("hand_sig", np.float32, ("2",), False),  # 손 신호 칸: 다음 스텝에 낼 신호(NaN이면 뇌 출력 그대로). sig_hand_enabled일 때만 읽는다
     ("jaw_ok", np.int8, (), False),           # 이번 스텝 턱 문이 열렸는가(body_act가 적는다, 기본 1). 안 저장: 매 스텝 body_act가 다시 정한다
+    # 맞은 기록 긁개(안 저장: 같은 스텝 안에서 attack · attack_animals가 적고 스텝 끝 body_inherit가 저장 필드로 옮긴다). note_hit 참고
+    ("hit_t", np.int64, (), False),           # 마지막으로 맞은 스텝(−1이면 없음)
+    ("hit_amt", np.float64, (), False),       # 그 스텝에 맞아 잃은 에너지 합
+    ("hit_dx", np.float64, (), False),        # 맞은 쪽(맞은 개체에서 본 친 것의 자리) 벡터의 에너지 가중 합
+    ("hit_dy", np.float64, (), False),
     # 뇌 2.0(brain2_enabled가 꺼져 있으면 (max_agents, 1)의 0 — 기본값이면 해시에 안 들어간다). 칸 자리는 brain2.py의 배치표가 정한다
     ("b2", np.float32, ("B2",), True),        # 개체마다 뇌 2.0 평생 상태 한 줄
     ("b2g", np.float32, ("B2G",), True),      # 개체마다 뇌 2.0 유전자 한 줄
@@ -191,6 +213,22 @@ KIND_MEAT = 3        # 쓰러진 큰 사냥감이 남긴 고기. 사체처럼 �
 ALWAYS_EDIBLE = (KIND_CORPSE, KIND_MEAT)    # 독이 아니고 들판 알 수에도 세지 않는 종류(한 곳에서만 정한다)
 TOUCH_HIT = 2.0      # 이번 스텝에 공격을 맞은 개체의 닿음 감각(그냥 닿으면 1.0)
 
+
+@njit(cache=True, inline="always")
+def note_hit(s, j, step, ddx, ddy, amt):
+    """몸 2.0 물결 1.5(body_dir · body_amount)의 맞은 기록. j가 이번 스텝에 (ddx, ddy) 쪽(j에서 본 친 것의 자리)에서 amt만큼 깎였다.
+    스텝이 바뀌면 스스로 비운다. 저장 안 하는 긁개에만 적으므로(세계의 다른 상태를 안 건드린다) 꺼진 세계의 동작·해시는 그대로다."""
+    if s.hit_t[j] != step:
+        s.hit_t[j] = step
+        s.hit_amt[j] = 0.0
+        s.hit_dx[j] = 0.0
+        s.hit_dy[j] = 0.0
+    d = math.sqrt(ddx * ddx + ddy * ddy)
+    s.hit_amt[j] += amt
+    if d > 0.0:
+        s.hit_dx[j] += amt * ddx / d
+        s.hit_dy[j] += amt * ddy / d
+
 OTHER_SAVED = ["counters", "ledger", "budget", "trail", "soil"]
 # 크기가 설정에 따라 달라도 되는 평생 상태(체크포인트와 크기가 다르면 0에서 시작한다)
 LIFETIME_FLEX = ("epost", "epre_h", "epre_in", "Hin", "Hrec", "proto", "link", "elig_in", "elig_rec")
@@ -202,10 +240,12 @@ HASH_DEFAULTS = {"elig_in": 0, "elig_rec": 0, "a_held": -1, "f_holder": -1, "f_d
                  "show_g": 0, "feed_g": 0, "know_age": -1, "mark_t": -1, "pun_t": -1, "mem": 0,
                  "loot": 0, "loot_t": -1,
                  "musc_a": 0, "musc_f": 0, "nm": 0, "reflex": 0, "pain": 0, "hurt": 0, "temp_ref": 0, "bal": 0, "since": 0,
-                 "da_avg": 0, "b2": 0, "b2g": 0}
+                 "da_avg": 0, "b2": 0, "b2g": 0,
+                 "sig_g": 0, "sig_ng": 0, "bsig": 0, "see_slot": -1, "see_c": 0, "see_sig": 0, "see_face": 0, "face": 0,
+                 "lost": 0, "hit_in": 0, "touch_in": 0, "ctc_bear": 0, "pain_new": 0, "e_last": 0, "held_last": 0, "own": 0}
 # 저장하지 않는 필드 가운데 기본값이 0이 아닌 것(alloc_state가 채운다)
 UNSAVED_DEFAULTS = {"mark_vslot": -2, "mark_vid": -2, "pun_role": -1, "hitby_id": -1, "hitby_t": -1, "hitby_own": -1,
-                    "own_sig_id": -1, "sync_near": -1, "sync_take_id": -1, "hand_sig": np.nan, "jaw_ok": 1}
+                    "own_sig_id": -1, "sync_near": -1, "sync_take_id": -1, "hand_sig": np.nan, "jaw_ok": 1, "hit_t": -1}
 OTHER_SCRATCH = ["a_start", "a_items", "f_start", "f_items", "cursor", "bbuf", "dbuf", "dbuf_f", "grad_tab",
                  "norm_tab", "norm_tab_role", "norm_hist", "norm_blind", "sync_tot", "body_p", "body_tot",
                  "b2_p", "b2_l", "b2_tot", "b2_gt", "b2_grp", "b2_om"]
@@ -514,7 +554,7 @@ def alloc_state(cfg) -> State:
             "PI": cfg.n_in if mind else 1, "PH": cfg.h_max if mind else 1,
             "EI": cfg.n_in if perturb else 1, "EH": cfg.h_max if perturb else 1,
             "NP": cfg.n_proto if mind else 1, "ND": 2 * cfg.vision_sectors if mind else 1,
-            "9": 9, "5": 5, "6": 6}
+            "9": 9, "5": 5, "6": 6, "S": cfg.vision_sectors, "S1": cfg.vision_sectors + 1, "8": 8}
     from .brain2 import N_BT2, brain_layout, pack_brain_params    # 지연 import: brain2.py가 이 파일의 이름을 쓰게 된다
     b2_l, nb, ng = brain_layout(cfg)
     dims["B2"] = nb if cfg.brain2_enabled else 1       # 꺼진 세계는 한 칸짜리 0이라 해시에 안 든다
@@ -2012,6 +2052,36 @@ def _reset_body(s, j, aid, parent, gen, tag, step, px, py, hd, e):
     s.hurt[j] = 0.0
     s.da_avg[j] = 0.0
     s.jaw_ok[j] = 1
+    # 몸 쪽 감각 다섯: 평생 상태와 서명 유전자를 비운다(서명은 copy_genome이 부모 것을 베끼고, 처음 무리 · 재주입은 body_inherit가 새로 뽑는다)
+    for m in range(s.sig_g.shape[1]):
+        s.sig_g[j, m] = 0.0
+        s.bsig[j, m] = 0.0
+    s.sig_ng[j] = 0.0
+    for m in range(s.see_slot.shape[1]):
+        s.see_slot[j, m] = -1
+        s.see_c[j, m] = 0.0
+        for c in range(s.see_sig.shape[2]):
+            s.see_sig[j, m, c] = 0.0
+        for c in range(s.see_face.shape[2]):
+            s.see_face[j, m, c] = 0.0
+    for m in range(s.face.shape[1]):
+        s.face[j, m] = 0.0
+    s.lost[j] = 0.0
+    for m in range(s.hit_in.shape[1]):
+        s.hit_in[j, m] = 0.0
+        s.touch_in[j, m] = 0.0
+    for m in range(4):
+        s.ctc_bear[j, m] = 0.0
+    s.pain_new[j, 0] = 0.0
+    s.pain_new[j, 1] = 0.0
+    s.e_last[j] = 0.0
+    s.held_last[j] = 0.0
+    for m in range(3):
+        s.own[j, m] = 0.0
+    s.hit_t[j] = -1
+    s.hit_amt[j] = 0.0
+    s.hit_dx[j] = 0.0
+    s.hit_dy[j] = 0.0
     # 뇌 2.0: 평생 상태와 유전자 줄을 비운다(앞 개체의 것이 안 남게. 부모가 있으면 copy_genome이 유전자를 채우고, 없으면 brain2_inherit가 새 개체 기본값을 넣는다).
     # 꺼진 세계에서는 한 칸짜리 0이라 아무 일도 안 일어난다
     for m in range(s.b2.shape[1]):
@@ -2066,6 +2136,11 @@ def random_genome(s, j, aid, fp, ip):
             for c in range(6):
                 s.reflex[j, g, c] = bp[BP_REFLEX0 + g * 6 + c]
         s.bout[j, int(bp[BP_JAW_OUT])] = bp[BP_JAW_BIAS]
+    # 서명 유전자: 0으로 둔다(처음 값은 출생 뒤 body_inherit가 뽑는다 — 스위치가 켜져 있을 때만)
+    for c in range(s.sig_g.shape[1]):
+        s.sig_g[j, c] = 0.0
+        s.bsig[j, c] = 0.0
+    s.sig_ng[j] = 0.0
     # 2단계 유전자. 타고난 보상: 먹으면 좋고, 에너지가 늘면 좋고, 새 연결이 생기면 조금 좋다
     for f in range(N_REWARD):
         s.rw[j, f] = 0.1 * normal(seed, S_INIT_GENOME, aid, q)
@@ -2228,6 +2303,10 @@ def copy_genome(s, i, j, cid, fp, ip):
     for g in range(5):
         for c in range(6):
             s.reflex[j, g, c] = s.reflex[i, g, c]
+    # 몸 쪽 감각 서명 유전자: 그대로 베낀다(변이 · 발생 잡음은 출생 뒤 body_inherit가 자기 난수 용도 S_BODY_SIG로). 꺼진 세계에서는 0
+    for c in range(s.sig_g.shape[1]):
+        s.sig_g[j, c] = s.sig_g[i, c]
+    s.sig_ng[j] = s.sig_ng[i]
     # 뇌 2.0 유전자: 그대로 베낀다(변이는 출생 뒤 brain2_inherit가 자기 난수 용도 S_B2_GENE로). 꺼진 세계에서는 한 칸짜리 0
     for c in range(s.b2g.shape[1]):
         s.b2g[j, c] = s.b2g[i, c]

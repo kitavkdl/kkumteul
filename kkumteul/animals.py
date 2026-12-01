@@ -362,6 +362,7 @@ def attack_animals(step, s, fa, ia):
         loss = strike / s.an_natt[j]
         s.energy[i] -= loss
         s.ledger[k.L_LOST] += loss
+        k.note_hit(s, i, step, k._wdiff(s.an_x[j] - s.x[i], w), k._wdiff(s.an_y[j] - s.y[i], h), loss)    # 몸 쪽 감각: 반격이 온 쪽
         s.touch[i] = k.TOUCH_HIT
         s.counters[k.C_PREY_HITS] += 1
     killed = 0

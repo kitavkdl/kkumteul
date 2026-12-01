@@ -413,6 +413,25 @@ class Config:
     body_reflex_sigma: float = 0.05   # 출생 때 반사 칸마다 정규 변이
     body_reflex_clip: float = 3.0     # 반사 값은 ±이 값에서 자른다
 
+    # --- 몸 2.0 물결 1.5: 몸 쪽 감각 다섯 (모두 기본 꺼짐. body_enabled가 켜져 있을 때만 뜻이 있다) ---
+    # 개체별 세계 상태 배열에만 쓰고 뇌 입력(obs)에는 넣지 않는다(뇌 배선은 뇌 2.0이 한다). 비용도 에너지 이동도 없다. 숫자는 모두 임시 결정이다
+    body_sig: bool = False            # 무늬 서명(유전되는 8차원 · 평생 고정)과 방위 칸마다 가장 가까운 개체의 서명을 보는 것
+    body_dir: bool = False            # 닿음 · 아픔의 방위(시야 S칸 + 시야 밖 1칸)
+    body_face: bool = False           # 표정 색(통증 · 두려움 · 공격 각성 — 남이 본다)
+    body_amount: bool = False         # 통증의 양(맞아 잃은 에너지에 비례해 아프다)
+    body_own: bool = False            # 에너지 변화 · 든 것의 값 · 든 것의 값 변화
+    body_sig_init: float = 0.5        # 처음 무리의 서명 유전자 = 이 값 × 표준 정규(±1에서 자름)
+    body_sig_sigma: float = 0.05      # 출생 때 서명 유전자 칸마다 정규 변이
+    body_sig_noise0: float = 0.15     # 처음 무리의 발생 잡음 크기
+    body_sig_noise_sigma: float = 0.02    # 출생 때 발생 잡음 크기의 변이
+    body_sig_noise_max: float = 0.5   # 발생 잡음 크기의 상한(하한은 0)
+    body_sig_blur: float = 0.3        # 멀리 볼수록 서명이 흐려진다: 보이는 서명 += 이 값 × (1 − 가까움) × 표준 정규
+    body_pain_ref: float = 0.2        # body_amount: 맞은 몫 = body_pain_hit × min(1, 잃은 에너지 ÷ 이 값) — 온 힘의 공격 한 번에 잃는 양
+    body_face_up: float = 0.7         # 표정이 목표보다 낮을 때 한 스텝에 따라잡는 몫
+    body_face_decay: float = 0.2      # 표정이 목표보다 높을 때 한 스텝에 가라앉는 몫(천천히 — 몇 스텝 이어지는지는 몸이 정한다)
+    body_face_na: float = 1.0         # 두려움 목표 = 이 값 × 노르아드레날린 + 아래 값 × 코르티솔(0~1로 자름)
+    body_face_cort: float = 0.5
+
     # --- 뇌 2.0 "가" 단계 (기본은 꺼짐. 설계 docs/superpowers/specs/2026-11-30-brain-design.md) ---
     # 켜려면 입력·출력 크기 preset=brain2_size(대조 갈래도 같은 크기)에 mind_enabled·body_enabled가 필요하다. 숫자는 모두 임시 결정이다.
     # 아래 스위치는 brain2_enabled가 켜져 있을 때만 뜻이 있다(병변 실험용). 모두 끄면 행동이 몸 2.0 세계와 같다
@@ -901,6 +920,17 @@ class Config:
                 raise ValueError(f"{name}은 0 이상이어야 한다(음수 비용은 에너지를 만든다)")
         if self.body_since_scale <= 0 or self.body_reflex_clip <= 0:
             raise ValueError("body_since_scale·body_reflex_clip은 양수여야 한다")
+        for name in ("body_sig_init", "body_face_up", "body_face_decay"):
+            if not (0.0 <= getattr(self, name) <= 1.0):
+                raise ValueError(f"{name}은 0과 1 사이여야 한다")
+        for name in ("body_sig_sigma", "body_sig_noise0", "body_sig_noise_sigma", "body_sig_noise_max", "body_sig_blur",
+                     "body_face_na", "body_face_cort"):
+            if getattr(self, name) < 0:
+                raise ValueError(f"{name}은 0 이상이어야 한다")
+        if self.body_pain_ref <= 0:
+            raise ValueError("body_pain_ref는 양수여야 한다")
+        if self.body_sig_noise0 > self.body_sig_noise_max:
+            raise ValueError("body_sig_noise0은 body_sig_noise_max 이하여야 한다")
         if self.body_enabled:
             if self.n_in < self.body_in0 + N_BODY_IN or self.n_out < self.body_out0 + N_BODY_OUT:
                 raise ValueError("body_enabled는 몸 블록 크기가 필요하다: preset=body_size")
@@ -1071,6 +1101,10 @@ FIRST_MEALS = 10     # 측정: 개체의 첫 이만큼 끼니에서 독 비율�
 # 출력은 확장 출력 바로 뒤(절대 번호 = Config.body_out0 + BOUT_*). 칸이 꺼져 있으면 입력은 0, 출력은 안 읽는다
 N_BODY_IN = 48
 N_BODY_OUT = 12
+# 몸 2.0 물결 1.5(몸 쪽 감각 다섯): 서명 차원 · 표정 칸. 개체별 세계 상태 배열에만 쓰고 뇌 입력 크기(N_BODY_IN)는 안 바꾼다
+N_SIG = 8
+N_FACE = 3
+FACE_PAIN, FACE_FEAR, FACE_ANGER = range(3)    # 표정 칸: 통증 · 두려움 · 공격 각성
 # 뇌 2.0 블록(설계 15절): 입력은 몸 2.0 블록 바로 뒤(절대 번호 = Config.brain_in0 + 칸). 꺼져 있으면 0 — 칸의 뜻은 뒤 조각이 정한다
 N_BRAIN_IN = 40
 BIN_PAIN = 0         # 통증
@@ -1140,10 +1174,13 @@ def preset(name: str) -> dict:
     table["body_size"] = {**table["norm_size"], "n_spare_in": table["norm_size"]["n_spare_in"] + N_BODY_IN,
                           "n_spare_out": table["norm_size"]["n_spare_out"] + N_BODY_OUT}
     table["body"] = {**table["body_size"], "body_enabled": True}
+    # 몸 쪽 감각 다섯을 모두 켠 몸(물결 1.5): 입출력 크기는 body와 같다
+    table["body_sense"] = {**table["body"], "body_sig": True, "body_dir": True, "body_face": True, "body_amount": True,
+                           "body_own": True}
     # 뇌 2.0 블록 크기만 올린다(대조 갈래용: 변이 난수 자리와 시냅스 유지비가 같게). 입력은 몸 블록 뒤, 출력은 그대로
     table["brain2_size"] = {**table["body_size"], "n_spare_in": table["body_size"]["n_spare_in"] + N_BRAIN_IN}
     table["brain2"] = {**table["brain2_size"], "body_enabled": True, "brain2_enabled": True}
     if name not in table:
         raise ValueError(f"모르는 preset: {name} (stage1~stage4, conflict, kinds, ext, harsh, harsh2, taste, taste_size, "
-                         "norm_size, norm, body_size, body, brain2_size, brain2)")
+                         "norm_size, norm, body_size, body, body_sense, brain2_size, brain2)")
     return table[name]

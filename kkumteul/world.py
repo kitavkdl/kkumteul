@@ -106,6 +106,8 @@ class World:
             self.init_body()        # 새로 켠다: 산 개체에 턱 편향·반사 처음 값을 넣는다(갈라 켜는 길)
         elif old.body_enabled and not cfg.body_enabled:
             self.clear_body()       # 끈다: 몸 상태와 반사를 지운다(다시 켜면 처음 값에서)
+        elif cfg.body_enabled:
+            self._switch_senses(self._sense_flags(old), self._sense_flags(cfg))   # 몸 쪽 감각 다섯을 갈라 켜고 끈다
         # 뇌 2.0: 설정 묶음 · 배치표(스위치) · 유전자 표를 다시 채운다(저장 안 하는 배열이라 제자리에서)
         L, nb, ng = b2m.brain_layout(cfg)
         self.s.b2_p[:] = b2m.pack_brain_params(cfg)
@@ -146,6 +148,7 @@ class World:
         s.reflex[a] = s.body_p[k.BP_REFLEX0:k.BP_REFLEX0 + N_NM * N_REFLEX_IN].reshape(N_NM, N_REFLEX_IN).astype(np.float32)
         s.bal[a, 0] = s.heading[a]
         s.bal[a, 1] = np.hypot(s.vx[a], s.vy[a])
+        self._switch_senses((False,) * 5, self._sense_flags(cfg))      # 몸 쪽 감각 다섯 가운데 켜진 것도 산 개체에 맞춘다
 
     def clear_body(self) -> None:
         """몸의 평생 상태·반사 유전자를 모두 0으로, 턱 문은 열림(1)으로. 유전체가 아닌 상태가 꺼진 세계에 남지 않게 한다."""
@@ -153,6 +156,50 @@ class World:
         for name in ("musc_a", "musc_f", "nm", "reflex", "pain", "hurt", "temp_ref", "bal", "since", "da_avg"):
             getattr(s, name)[...] = 0.0
         s.jaw_ok[:] = 1
+        self._switch_senses((True,) * 5, (False,) * 5)
+
+    @staticmethod
+    def _sense_flags(cfg) -> tuple:
+        """몸 쪽 감각 다섯(sig · dir · face · amount · own)이 실제로 켜져 있는가(body_enabled가 꺼져 있으면 모두 꺼짐)."""
+        on = cfg.body_enabled
+        return (on and cfg.body_sig, on and cfg.body_dir, on and cfg.body_face, on and cfg.body_amount, on and cfg.body_own)
+
+    def _switch_senses(self, old, new) -> None:
+        """몸 쪽 감각 스위치가 바뀐 만큼 산 개체의 상태를 맞춘다: 꺼지면 그 감각의 저장 필드를 기본값으로 지우고, 새로 켜지면
+        산 개체마다 처음 값을 넣는다(서명은 새로 뽑아 드러냄, 에너지 기준은 지금 값). 갈라 켜는 길 · 끄는 길 모두 여기를 지난다."""
+        s = self.s
+        a = s.alive
+        o_sig, o_dir, o_face, o_amt, o_own = old
+        n_sig, n_dir, n_face, n_amt, n_own = new
+        if o_sig and not n_sig:
+            for name in ("sig_g", "sig_ng", "bsig", "see_sig"):
+                getattr(s, name)[...] = 0.0
+        if o_face and not n_face:
+            s.face[...] = 0.0
+            s.see_face[...] = 0.0
+        if not (n_sig or n_face):
+            s.see_slot[...] = -1
+            s.see_c[...] = 0.0
+        if (o_dir or o_amt) and not (n_dir or n_amt):
+            s.lost[...] = 0.0
+        if o_dir and not n_dir:
+            for name in ("hit_in", "touch_in", "ctc_bear"):
+                getattr(s, name)[...] = 0.0
+        if o_amt and not n_amt:
+            s.pain_new[...] = 0.0
+        if o_own and not n_own:
+            for name in ("own", "e_last", "held_last"):
+                getattr(s, name)[...] = 0.0
+        if n_sig and not o_sig:
+            bd.body_init_sig(s, self.ip)        # 산 개체마다 서명을 새로 뽑고 드러낸다(처음 무리와 같은 식)
+        if n_own and not o_own:
+            s.e_last[a] = s.energy[a]           # 첫 감각의 변화가 0이 되게
+            hh = s.a_held[a]
+            val = np.zeros(int(a.sum()), dtype=np.float32)
+            ok = hh >= 0
+            ok[ok] = s.f_alive[hh[ok]] & (s.f_holder[hh[ok]] == np.flatnonzero(a)[ok])
+            val[ok] = s.f_energy[hh[ok]]
+            s.held_last[a] = val
 
     # ---- 들기: 물건 칸 ----
     def recount_field(self) -> None:
@@ -693,6 +740,11 @@ class World:
                 out["body_fatigue_mean"] = float(s.musc_f[a].mean())       # 근육 아홉의 지친 몫 평균
                 out["body_pain_mean"] = float(s.pain[a].mean())
                 out["body_jaw_shut_frac"] = float((s.jaw_ok[a] == 0).mean())      # 지금 턱 문이 닫힌 개체 몫
+                if self.cfg.body_sig:
+                    out["body_sig_spread"] = float(s.bsig[a].std(axis=0).mean())      # 산 개체 서명의 차원별 표준편차 평균
+                if self.cfg.body_face:
+                    fm = s.face[a].mean(axis=0)
+                    out["body_face_mean_pain"], out["body_face_mean_fear"], out["body_face_mean_anger"] = (float(fm[0]), float(fm[1]), float(fm[2]))
             # 누계(이 프로세스가 돈 것만 — 저장 안 함)
             out["body_cost_muscle"] = float(bt[bd.BT_COST_MUSCLE])
             out["body_cost_hormone"] = float(bt[bd.BT_COST_HORMONE])

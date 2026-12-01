@@ -539,3 +539,615 @@ def test_turning_body_on_and_off_sets_and_clears_state(tmp_path):
     wc, _ = ckpt.load(path, base)
     wc.run(60)
     assert not wc.s.musc_a.any() and not wc.s.reflex.any()
+
+
+# ======================= 물결 1.5: 몸 쪽 감각 다섯 =======================
+SENSE_SW = ("body_sig", "body_dir", "body_face", "body_amount", "body_own")
+SENSE_SAVED = ("sig_g", "sig_ng", "bsig", "see_slot", "see_c", "see_sig", "see_face", "face", "lost", "hit_in", "touch_in",
+               "ctc_bear", "pain_new", "e_last", "held_last", "own")
+
+
+def _all_default(s) -> bool:
+    for name in SENSE_SAVED:
+        v = getattr(s, name)
+        if not (v == k.HASH_DEFAULTS[name]).all():
+            return False
+    return True
+
+
+def _grid(w):
+    """개체 격자를 지금 위치로 다시 짓는다(스텝 밖에서 body_sense · k.sense를 부를 때)."""
+    s = w.s
+    k.build_grid(s.x, s.y, s.alive, w.fp[k.P_INV_CELL], int(w.ip[k.Q_GW]), int(w.ip[k.Q_GH]), s.a_start, s.a_items, s.cursor)
+
+
+def _place(w, q, x, y, hd=0.0):
+    w.s.x[q], w.s.y[q], w.s.heading[q] = x, y, hd
+
+
+def _bin(theta, fov, nsec):
+    """제 몸 기준 방위 θ의 시야 칸(시야 밖이면 nsec)."""
+    theta = (theta + np.pi) % (2 * np.pi) - np.pi
+    if abs(theta) > fov / 2:
+        return nsec
+    return min(nsec - 1, max(0, int(np.floor((theta + fov / 2) / fov * nsec))))
+
+
+def test_sense_defaults_preset_and_field_registration():
+    c = Config()
+    for name in SENSE_SW:
+        assert getattr(c, name) is False, name
+    assert cfgmod.N_SIG == 8 and cfgmod.N_FACE == 3 and (cfgmod.FACE_PAIN, cfgmod.FACE_FEAR, cfgmod.FACE_ANGER) == (0, 1, 2)
+    p = cfgmod.preset("body_sense")
+    assert p == {**cfgmod.preset("body"), **{name: True for name in SENSE_SW}}
+    c = small("body_sense")
+    assert c.body_enabled and all(getattr(c, name) for name in SENSE_SW) and c.n_in == small("body").n_in
+    with pytest.raises(ValueError) as e:
+        cfgmod.preset("모르는 이름")
+    assert "body_sense" in str(e.value)
+    info = {f[0]: f for f in k.AGENT_FIELDS}
+    for name in SENSE_SAVED:
+        assert info[name][3] is True and name in k.SAVED_FIELDS and name in k.HASH_DEFAULTS, name
+    assert k.HASH_DEFAULTS["see_slot"] == -1 and all(k.HASH_DEFAULTS[n] == 0 for n in SENSE_SAVED if n != "see_slot")
+    for name in ("hit_t", "hit_amt", "hit_dx", "hit_dy"):
+        assert info[name][3] is False and name not in k.SAVED_FIELDS
+    assert k.UNSAVED_DEFAULTS["hit_t"] == -1
+    assert rngmod.S_BODY_SIG == 45 and rngmod.S_BODY_BLUR == 46 and rngmod.S_B2_CLOCK == 44
+    # 칸 수를 안 늘린 것: 머리와 P · Q · F · I 칸
+    assert k.N_BP_HEAD == 34 and k.N_FP == 80 and k.N_IP == 37
+    for bad in (dict(body_pain_ref=0.0), dict(body_sig_blur=-0.1), dict(body_face_up=1.5), dict(body_sig_noise0=0.9),
+                dict(body_sig_init=2.0), dict(body_face_cort=-1.0)):
+        with pytest.raises(ValueError):
+            body_cfg(**bad)
+    # 몸이 꺼져 있으면 스위치가 켜져 있어도 뜻이 없다(오류도 없다)
+    off = small("body_size", body_sig=True, body_dir=True, body_face=True, body_amount=True, body_own=True)
+    off.validate()
+    assert bd.pack_body_params(off)[bd.BP_SIG] == 0.0 and bd.pack_body_params(small("body_sense"))[bd.BP_SIG] == 1.0
+
+
+def test_sense_switches_off_keep_new_fields_default_and_noted_hits_stay_in_scratch():
+    w = World(body_cfg())
+    w.s.bout[:, ACT_ATTACK] = 0.5          # 서로 쳐서 맞은 기록 긁개가 쓰이게
+    w.run(200)
+    s = w.s
+    assert s.counters[k.C_ATTACKS] > 0 and (s.hit_t >= 0).any()      # 긁개는 쓰였고
+    assert _all_default(s)                                            # 저장 필드는 그대로
+    assert not any(kk.startswith(("body_sig", "body_face")) for kk in w.summary())
+    # 같은 세계를 몸 쪽 감각 설정 숫자만 바꿔 돌려도 해시가 같다(스위치가 꺼져 있으면 숫자는 뜻이 없다)
+    w2 = World(body_cfg(body_sig_blur=0.9, body_pain_ref=0.05, body_face_up=0.1))
+    w2.s.bout[:, ACT_ATTACK] = 0.5
+    w2.run(200)
+    assert w.state_hash() == w2.state_hash()
+
+
+# ---- 서명 ----
+def test_signature_is_drawn_per_agent_reproducible_and_bounded():
+    w = World(body_cfg(body_sig=True))
+    w.step()                                             # 처음 무리: 첫 스텝 끝의 body_inherit가 서명을 뽑는다
+    s = w.s
+    a = np.flatnonzero(s.alive)
+    sg, sv = s.sig_g[a], s.bsig[a]
+    assert sg.shape[1] == 8 and (np.abs(sg) <= 1).all() and (np.abs(sv) <= 1).all()
+    assert (np.abs(sg).sum(axis=1) > 0).all() and (s.sig_ng[a] == np.float32(w.cfg.body_sig_noise0)).all()
+    assert sg.std(axis=0).min() > 0.3 and sv.std(axis=0).min() > 0.3          # 개체마다 다르다(0.5 × 정규 ≈ σ 0.5)
+    d = np.linalg.norm(sv[:, None, :] - sv[None, :, :], axis=2)
+    assert d[np.triu_indices(len(a), 1)].min() > 0.0
+    assert not np.allclose(sg, sv)                                            # 발생 잡음이 더해졌다
+    assert w.summary()["body_sig_spread"] == pytest.approx(float(sv.std(axis=0).mean()), rel=1e-6) and w.summary()["body_sig_spread"] > 0.3
+    w2 = World(body_cfg(body_sig=True))
+    w2.step()
+    assert (w2.s.bsig == s.bsig).all() and (w2.s.sig_g == s.sig_g).all()      # 같은 씨앗이면 같다
+    w3 = World(body_cfg(body_sig=True, seed=w.cfg.seed + 1))
+    w3.step()
+    assert not (w3.s.bsig == s.bsig).all()
+
+
+def test_signature_is_inherited_with_mutation_and_siblings_differ():
+    w = World(body_cfg(body_sig=True))
+    w.step()
+    s = w.s
+    step = w.step_no
+    free = np.flatnonzero(~s.alive)
+    assert len(free) >= 3
+    others = [q for q in np.flatnonzero(s.alive) if q != 0]
+    parent_g = s.sig_g[0].copy()
+    parent_ng = float(s.sig_ng[0])
+    kids = [int(free[0]), int(free[1]), int(free[2])]
+    for nb, j in enumerate(kids):
+        k._child(s, 0, j, step, w.fp, w.ip, 1.0, k.BIRTH_NATURAL, nb)
+        assert (s.sig_g[j] == parent_g).all() and s.sig_ng[j] == np.float32(parent_ng) and s.bsig[j].sum() == 0.0   # 변이 전: 그대로 베낀다
+    bd.body_inherit(step, s, w.fp, w.ip, 1.0)
+    assert (s.sig_g[0] == parent_g).all()                                   # 부모는 안 바뀐다
+    dev = [float(np.linalg.norm(s.sig_g[j] - parent_g)) for j in kids]
+    strangers = [float(np.linalg.norm(s.sig_g[q] - parent_g)) for q in others]
+    assert 0.0 < max(dev) < 0.3 and np.mean(strangers) > 5 * np.mean(dev) and max(dev) < np.percentile(strangers, 5)   # 부모와 가깝고 남보다 훨씬 가깝다
+    kg = np.array([s.sig_g[j] for j in kids])
+    assert not (kg[0] == kg[1]).all()                                       # 형제의 유전자도 변이가 다르다
+    sv = np.array([s.bsig[j] for j in kids])
+    sib = [float(np.linalg.norm(sv[0] - sv[1])), float(np.linalg.norm(sv[0] - sv[2])), float(np.linalg.norm(sv[1] - sv[2]))]
+    assert min(sib) > 0.05                                                  # 형제의 드러난 서명은 서로 다르다(발생 잡음)
+    for j in kids:                                                          # 발생 잡음의 크기도 유전되고 [0, max] 안
+        assert abs(float(s.sig_ng[j]) - parent_ng) < 0.12 and 0.0 <= s.sig_ng[j] <= w.cfg.body_sig_noise_max
+        assert (np.abs(s.bsig[j]) <= 1.0).all() and (np.abs(s.sig_g[j]) <= 1.0).all()
+    ng = np.array([s.sig_ng[j] for j in kids])
+    assert len(set(ng.tolist())) == 3
+    # 변이가 꺼져 있으면 유전자는 그대로(발생 잡음만 드러남)
+    w = World(body_cfg(body_sig=True, mutation_enabled=False))
+    w.step()
+    s = w.s
+    j = int(np.flatnonzero(~s.alive)[0])
+    k._child(s, 0, j, w.step_no, w.fp, w.ip, 1.0, k.BIRTH_NATURAL, 0)
+    bd.body_inherit(w.step_no, s, w.fp, w.ip, 1.0)
+    assert (s.sig_g[j] == s.sig_g[0]).all() and s.sig_ng[j] == s.sig_ng[0] and not (s.bsig[j] == s.bsig[0]).all()
+
+
+def test_signature_drifts_in_a_running_world_and_stays_valid():
+    w = World(body_cfg(body_sig=True))
+    w.run(500)
+    s = w.s
+    a = s.alive
+    assert s.counters[k.C_BIRTHS] > 0 and s.gen[a].max() >= 1
+    assert (np.abs(s.bsig[a]) <= 1).all() and (s.sig_ng[a] >= 0).all() and (s.sig_ng[a] <= w.cfg.body_sig_noise_max).all()
+    assert (np.abs(s.sig_g[a]).sum(axis=1) > 0).all()
+
+
+# ---- 보이는 서명 ----
+def _see_world(**kw):
+    w = hand_world(3, body_sig=True, body_face=True, **kw)
+    bd.body_init_sig(w.s, w.ip)
+    return w
+
+
+def test_visible_signature_nearest_per_sector_and_blur_with_distance():
+    w = _see_world()
+    s = w.s
+    cfg = w.cfg
+    nsec = cfg.vision_sectors
+    vr = float(cfg.vision_range)
+    # B가 A의 바로 앞 가까이: 중앙 칸들에 B만 보이고 서명이 거의 그대로 보인다
+    _place(w, 0, 100.0, 100.0, 0.0)
+    _place(w, 1, 105.0, 100.0, np.pi)         # B는 A를 마주 본다
+    _place(w, 2, 20.0, 200.0)
+    _grid(w)
+    bd.body_sense(1, s, w.fp, w.ip)
+    lit = np.flatnonzero(s.see_slot[0] == 1)
+    assert len(lit) >= 1 and set(lit) <= {3, 4} and (s.see_slot[0][[q for q in range(nsec) if q not in lit]] == -1).all()
+    c_near = 1.0 - (5.0 - 1.0) / vr
+    assert (s.see_c[0][lit] == pytest.approx(c_near, abs=1e-6)) and s.see_c[0][[q for q in range(nsec) if q not in lit]].sum() == 0.0
+    near_err = np.abs(s.see_sig[0][lit[0]] - s.bsig[1]).mean()
+    assert near_err < 0.15
+    assert s.see_slot[1].tolist().count(0) >= 1 and s.see_slot[2].max() == -1       # 서로 보이고, 먼 개체 C는 아무도 못 본다
+    # 멀리 두면 오차가 더 크다(여러 스텝의 평균)
+    def mean_err(dist):
+        _place(w, 1, 100.0 + dist, 100.0)
+        _grid(w)
+        errs = []
+        for t in range(2, 42):
+            bd.body_sense(t, s, w.fp, w.ip)
+            q = int(np.flatnonzero(s.see_slot[0] == 1)[0])
+            errs.append(np.abs(s.see_sig[0][q] - s.bsig[1]).mean())
+        return float(np.mean(errs))
+    e_near, e_far = mean_err(3.0), mean_err(0.85 * vr)
+    assert e_near < 0.06 and e_far > 3.0 * e_near and e_far > 0.1, (e_near, e_far)
+    # 같은 스텝이면 같은 값(상태 없는 난수)
+    bd.body_sense(50, s, w.fp, w.ip)
+    v1 = s.see_sig.copy()
+    bd.body_sense(50, s, w.fp, w.ip)
+    assert (s.see_sig == v1).all()
+    # 흐림 0이면 정확히 그 서명
+    w.s.body_p[bd.BP_SIG_BLUR] = 0.0
+    bd.body_sense(51, s, w.fp, w.ip)
+    q = int(np.flatnonzero(s.see_slot[0] == 1)[0])
+    assert (s.see_sig[0][q] == s.bsig[1]).all()
+
+
+def test_visible_signature_behind_and_occlusion_by_nearer_agent():
+    w = _see_world()
+    s = w.s
+    # 등 뒤는 어느 칸에도 안 보인다
+    _place(w, 0, 100.0, 100.0, 0.0)
+    _place(w, 1, 92.0, 100.0)
+    _place(w, 2, 20.0, 200.0)
+    _grid(w)
+    bd.body_sense(1, s, w.fp, w.ip)
+    assert (s.see_slot[0] == -1).all() and s.see_c[0].sum() == 0.0 and not s.see_sig[0].any()
+    assert s.see_slot[1].tolist().count(0) >= 1            # B(방향 0)는 앞쪽의 A를 본다 — 보임은 서로 따로다
+    # 같은 방향에 둘: 가까운 쪽만
+    _place(w, 1, 108.0, 100.0)
+    _place(w, 2, 118.0, 100.0)
+    _grid(w)
+    bd.body_sense(2, s, w.fp, w.ip)
+    seen = set(s.see_slot[0].tolist()) - {-1}
+    assert seen == {1}
+    # 비스듬히 둘이 갈라 있으면 둘 다 보인다(다른 칸)
+    _place(w, 1, 108.0, 106.0)
+    _place(w, 2, 108.0, 94.0)
+    _grid(w)
+    bd.body_sense(3, s, w.fp, w.ip)
+    assert set(s.see_slot[0].tolist()) - {-1} == {1, 2}
+    # 시야 안 가까움이 같은 칸에서는 더 가까운 쪽이 이긴다
+    assert (s.see_c[0] >= 0).all() and ((s.see_slot[0] >= 0) == (s.see_c[0] > 0)).all()
+
+
+def test_visible_signature_lights_the_same_sectors_as_the_agent_vision_channel():
+    w = _see_world()
+    s = w.s
+    nsec = w.cfg.vision_sectors
+    rng = np.random.default_rng(5)
+    for trial in range(4):
+        for q in range(3):
+            _place(w, q, float(rng.uniform(90, 125)), float(rng.uniform(90, 125)), float(rng.uniform(-np.pi, np.pi)))
+        _grid(w)
+        k.sense(trial, s, w.fp, w.ip)
+        bd.body_sense(trial + 1, s, w.fp, w.ip)
+        for q in range(3):
+            obs_lit = s.obs[q, nsec:2 * nsec] > 0
+            assert (obs_lit == (s.see_c[q] > 0)).all(), (trial, q)
+            assert np.allclose(s.obs[q, nsec:2 * nsec][obs_lit], s.see_c[q][obs_lit], atol=1e-6)
+
+
+# ---- 맞은 방위와 통증의 양 ----
+def _hit_world(**kw):
+    """A(0)를 B(1)가 치는 세계. 구경꾼 C(2)는 멀리 둔다."""
+    w = hand_world(3, body_sig=True, body_dir=True, body_face=True, body_amount=True, **kw)
+    s = w.s
+    bd.body_init_sig(s, w.ip)
+    s.bout[1, ACT_ATTACK] = 5.0
+    _place(w, 2, 20.0, 200.0)
+    w.step()                      # 처음 무리의 첫 스텝은 "태어난" 스텝이라 맞은 기록을 안 옮긴다 — 아무도 안 닿은 채 한 스텝 보낸다
+    return w
+
+
+def _setup_hit(w, theta_deg):
+    r = 2.3
+    th = np.deg2rad(theta_deg)
+    _place(w, 0, 100.0, 100.0, 0.0)
+    _place(w, 1, 100.0 + r * np.cos(th), 100.0 + r * np.sin(th), th + np.pi)
+    return th
+
+
+def test_hit_direction_amount_and_bearing_front_left_and_behind():
+    for theta_deg, behind in ((40.0, False), (180.0, True)):
+        w = _hit_world()
+        s = w.s
+        nsec = w.cfg.vision_sectors
+        fov = float(w.cfg.vision_fov)
+        th = _setup_hit(w, theta_deg)
+        e0 = float(s.energy[0])
+        w.step()
+        assert s.counters[k.C_ATTACKS] >= 1 and s.touch[0] == k.TOUCH_HIT
+        dmg = w.cfg.attack_damage * float(s.act[1, ACT_ATTACK])
+        assert 0.05 < dmg < 0.2
+        assert s.lost[0] == pytest.approx(dmg, rel=1e-4)
+        assert s.lost[1] == 0.0 and s.lost[2] == 0.0 and s.hit_in[1].sum() == 0.0
+        hin = s.hit_in[0]
+        assert hin.sum() == pytest.approx(float(s.lost[0]), rel=1e-5)
+        lit = np.flatnonzero(hin > 0)
+        assert len(lit) == 1
+        want = _bin(th - float(s.heading[0]), fov, nsec)
+        assert int(lit[0]) == want == (nsec if behind else 6)
+        # 켜진 칸이 A가 B를 보는 시야 칸에 든다(등 뒤면 시야 밖 칸)
+        seen_b = np.flatnonzero(s.see_slot[0] == 1)
+        if behind:
+            assert len(seen_b) == 0 and hin[nsec] > 0
+        else:
+            assert int(lit[0]) in set(seen_b.tolist())
+        # 닿음: 맞기만 했으면 맞은 방위와 같은 칸
+        assert s.touch_in[0].sum() == 1.0 and s.touch_in[0][want] == 1.0 and s.touch_in[1].sum() == 0.0
+        # 방위 벡터: 제 몸 기준 맞은 쪽의 단위 벡터
+        bear = s.ctc_bear[0]
+        rel = th - float(s.heading[0])
+        assert bear[2] == pytest.approx(np.cos(rel), abs=1e-4) and bear[3] == pytest.approx(np.sin(rel), abs=1e-4)
+        assert bear[0] == pytest.approx(bear[2], abs=1e-6) and bear[1] == pytest.approx(bear[3], abs=1e-6)
+        assert abs(float(s.energy[0]) - (e0 - dmg)) < 0.05          # 잃은 에너지(기초 대사 등 다른 값은 작다)
+        # 다음 스텝: 통증의 양이 잃은 양에 비례해 오른다
+        pain0 = float(s.pain[0])
+        w.s.bout[1, ACT_ATTACK] = -5.0
+        w.step()
+        want_pain = w.cfg.body_pain_hit * min(1.0, dmg / w.cfg.body_pain_ref)
+        assert s.pain_new[0, 0] == pytest.approx(want_pain * (1.0 - pain0 * (1 - w.cfg.body_pain_decay)), rel=1e-3)
+        assert s.pain_new[0, 1] == 0.0 and s.pain_new[1].sum() == 0.0
+        assert s.lost[0] == pytest.approx(w.cfg.attack_damage * float(s.act[1, ACT_ATTACK]), rel=1e-4)   # 근육이 천천히 풀려 이번에도 맞았다
+
+
+def test_pain_amount_scales_with_loss_and_default_stays_flat():
+    w = hand_world(2, body_amount=True)
+    s = w.s
+    for lost, want in ((0.2, 1.0), (0.05, 0.25), (0.4, 1.0), (0.0, 0.0)):
+        s.pain[:] = 0.0
+        s.lost[:] = 0.0
+        s.lost[0] = lost
+        s.touch[0] = k.TOUCH_HIT
+        bd.body_sense(1, s, w.fp, w.ip)
+        assert s.pain_new[0, 0] == pytest.approx(want, abs=1e-6) and s.pain[0] == pytest.approx(want, abs=1e-6), lost
+    # 이미 아프면 (1 − 통증)만큼만, 독 몫은 따로
+    s.pain[:] = 0.5
+    s.lost[0] = 0.1
+    s.hurt[0] = 1.0
+    s.touch[0] = k.TOUCH_HIT
+    bd.body_sense(2, s, w.fp, w.ip)
+    p = 0.5 * 0.9
+    hitp = 0.5 * (1 - p)
+    assert s.pain_new[0, 0] == pytest.approx(hitp, abs=1e-6)
+    assert s.pain_new[0, 1] == pytest.approx(0.5 * (1 - p - hitp), abs=1e-6)
+    assert s.pain[0] == pytest.approx(p + hitp + s.pain_new[0, 1], abs=1e-6)
+    # 스위치가 꺼져 있으면 꼬리표 그대로(맞으면 1 − 통증만큼 오름)이고 pain_new는 안 쓴다
+    w = hand_world(2)
+    s = w.s
+    s.lost[0] = 0.05
+    s.touch[0] = k.TOUCH_HIT
+    bd.body_sense(1, s, w.fp, w.ip)
+    assert s.pain[0] == 1.0 and not s.pain_new.any()
+    # 통증 스위치가 꺼져 있으면 pain_new도 0
+    w = hand_world(2, body_amount=True, body_pain=False)
+    s = w.s
+    s.lost[0] = 0.3
+    s.touch[0] = k.TOUCH_HIT
+    bd.body_sense(1, s, w.fp, w.ip)
+    assert not s.pain_new.any() and s.pain[0] == 0.0
+
+
+def test_dir_without_amount_and_amount_without_dir_each_write_their_own_fields():
+    w = hand_world(2, body_dir=True)
+    s = w.s
+    s.bout[1, ACT_ATTACK] = 5.0
+    w.step()
+    _place(w, 0, 100.0, 100.0, 0.0)
+    _place(w, 1, 102.3, 100.0, np.pi)
+    w.step()
+    assert s.lost[0] > 0 and s.hit_in[0].sum() == pytest.approx(float(s.lost[0]), rel=1e-5) and not s.pain_new.any()
+    assert s.hit_in[0][4] > 0 or s.hit_in[0][3] > 0        # 정면
+    w = hand_world(2, body_amount=True)
+    s = w.s
+    s.bout[1, ACT_ATTACK] = 5.0
+    w.step()
+    _place(w, 0, 100.0, 100.0, 0.0)
+    _place(w, 1, 102.3, 100.0, np.pi)
+    w.step()
+    assert s.lost[0] > 0 and not s.hit_in.any() and not s.touch_in.any() and not s.ctc_bear.any()
+
+
+def test_plain_touch_without_hit_points_away_from_the_push():
+    w = hand_world(2, body_dir=True)
+    s = w.s
+    w.step()
+    _place(w, 0, 100.0, 100.0, 0.0)
+    _place(w, 1, 101.5, 100.0, 0.0)              # 겹쳐서 밀린다(B가 A의 정면)
+    w.step()
+    assert s.touch[0] == 1.0 and s.lost[0] == 0.0 and not s.hit_in.any()
+    assert s.touch_in[0].sum() == 1.0 and s.touch_in[0][3] + s.touch_in[0][4] == 1.0        # 정면 가운데 칸
+    assert s.ctc_bear[0][0] > 0.9 and abs(s.ctc_bear[0][1]) < 0.3 and s.ctc_bear[0][2] == 0.0 and s.ctc_bear[0][3] == 0.0
+    assert s.touch_in[1].sum() == 1.0 and s.touch_in[1][w.cfg.vision_sectors] == 1.0     # B는 등으로 닿았다(시야 밖)
+    # 닿지 않은 개체는 0
+    w.s.x[1] = 150.0
+    w.step()
+    assert not s.touch_in.any()
+
+
+# ---- 표정 ----
+def test_face_rises_when_hit_decays_slowly_and_bystander_sees_it():
+    w = hand_world(3, body_sig=True, body_dir=True, body_face=True, body_amount=True)
+    s = w.s
+    bd.body_init_sig(s, w.ip)
+    s.bout[1, ACT_ATTACK] = 5.0
+    w.step()
+    # A(0)를 B(1)가 치고, 구경꾼 C(2)는 둘을 비스듬히 바라본다(A와 B가 다른 칸에 보인다)
+    _place(w, 0, 100.0, 100.0, 0.0)
+    th = np.deg2rad(40.0)
+    _place(w, 1, 100.0 + 2.3 * np.cos(th), 100.0 + 2.3 * np.sin(th), th + np.pi)
+    mid = np.array([100.0 + 1.15 * np.cos(th), 100.0 + 1.15 * np.sin(th)])
+    nvec = np.array([-np.sin(th), np.cos(th)])
+    c_pos = mid + 7.0 * nvec
+    _place(w, 2, float(c_pos[0]), float(c_pos[1]), float(np.arctan2(*(-nvec[::-1]))))
+    w.step()
+    face_b = s.face[1].copy()
+    assert s.face[0][cfgmod.FACE_PAIN] == 0.0                       # A는 이번 스텝에 맞았고 통증은 다음 스텝 감각에서 오른다
+    assert face_b[cfgmod.FACE_ANGER] > 0.4 and face_b[cfgmod.FACE_PAIN] == 0.0   # 치는 B의 공격 각성(근육이 켜지는 만큼 오른다)
+    s.bout[1, ACT_ATTACK] = -5.0                                    # B가 그친다
+    w.step()
+    pain_a = [float(s.face[0][cfgmod.FACE_PAIN])]
+    assert pain_a[0] > 0.3
+    assert s.face[2].max() < 0.05                                    # 구경꾼은 맞지도 치지도 않았다
+    # 구경꾼 C의 시야에 A와 B의 표정이 그대로 보인다(같은 스텝 끝의 값이 아니라 body_sense 시점 = 직전 스텝 끝의 값)
+    before = s.face.copy()
+    w.step()
+    sa = np.flatnonzero(s.see_slot[2] == 0)
+    sb = np.flatnonzero(s.see_slot[2] == 1)
+    assert len(sa) >= 1 and len(sb) >= 1
+    for q in sa:
+        assert np.allclose(s.see_face[2, q], before[0], atol=1e-6)
+    for q in sb:
+        assert np.allclose(s.see_face[2, q], before[1], atol=1e-6)
+    assert before[0][cfgmod.FACE_PAIN] > 0.1 and s.see_face[2, sa[0], cfgmod.FACE_PAIN] > 0.1
+    # 통증 표정은 천천히 내려간다(여러 스텝에 걸쳐 단조로 줄고, 첫 스텝에 다 사라지지 않는다)
+    series = [float(s.face[0][cfgmod.FACE_PAIN])]
+    for t in range(40):
+        w.step()
+        series.append(float(s.face[0][cfgmod.FACE_PAIN]))
+    peak = max(series[:3])
+    drop = series[3:]
+    assert all(b <= a + 1e-6 for a, b in zip(drop, drop[1:]))
+    assert drop[0] > 0.5 * peak and drop[-1] < 0.1 * peak and sum(1 for v in drop if v > 0.5 * peak) >= 2
+
+
+def test_face_targets_and_switches():
+    w = hand_world(2, body_face=True)
+    s = w.s
+    cfg = w.cfg
+    # 두려움 = 노르아드레날린 · 코르티솔, 공격 각성 = 치기 근육의 일하는 몫, 통증 = 통증 수치
+    s.nm[0, cfgmod.NM_NA] = 0.4
+    s.nm[0, cfgmod.NM_CORT] = 0.2
+    s.pain[0] = 0.6
+    s.musc_a[0, cfgmod.M_STRIKE] = 0.0
+    for t in range(60):
+        s.nm[0, cfgmod.NM_NA] = 0.4
+        s.nm[0, cfgmod.NM_CORT] = 0.2
+        s.pain[0] = 0.6
+        bd.body_act(t, s, w.fp, w.ip, 1.0)         # 분비 갱신이 수치를 조금 움직인다 — 목표는 갱신 뒤의 수치로 잰다
+    assert s.face[0][cfgmod.FACE_PAIN] == pytest.approx(0.6, abs=1e-3)
+    want_fear = min(1.0, 1.0 * float(s.nm[0, cfgmod.NM_NA]) + 0.5 * float(s.nm[0, cfgmod.NM_CORT]))
+    assert s.face[0][cfgmod.FACE_FEAR] == pytest.approx(want_fear, abs=1e-3) and want_fear > 0.4
+    assert s.face[1].sum() < 0.05
+    # 오름은 빠르고(0.7) 내림은 느리다(0.2)
+    s.face[:] = 0.0
+    s.pain[:] = 1.0
+    bd.body_act(0, s, w.fp, w.ip, 1.0)
+    assert s.face[0][cfgmod.FACE_PAIN] == pytest.approx(0.7, abs=1e-6)
+    s.pain[:] = 0.0
+    bd.body_act(1, s, w.fp, w.ip, 1.0)
+    assert s.face[0][cfgmod.FACE_PAIN] == pytest.approx(0.7 * 0.8, abs=1e-6)
+    # 근육이 꺼져 있으면 공격 각성은 뇌의 공격 출력(양의 몫)
+    w = hand_world(2, body_face=True, body_muscle=False)
+    s = w.s
+    s.act[0, ACT_ATTACK] = 0.5
+    s.act[1, ACT_ATTACK] = -0.5
+    bd.body_act(0, s, w.fp, w.ip, 1.0)
+    assert s.face[0][cfgmod.FACE_ANGER] == pytest.approx(0.35, abs=1e-6) and s.face[1][cfgmod.FACE_ANGER] == 0.0
+    # 통증 · 분비 스위치가 꺼져 있으면 그 칸의 목표는 0
+    w = hand_world(2, body_face=True, body_pain=False, body_gland=False)
+    s = w.s
+    s.pain[:] = 0.9
+    s.nm[:] = 0.9
+    bd.body_act(0, s, w.fp, w.ip, 1.0)
+    assert s.face[0][cfgmod.FACE_PAIN] == 0.0 and s.face[0][cfgmod.FACE_FEAR] == 0.0
+    # 스위치가 꺼져 있으면 아무것도 안 쓴다
+    w = hand_world(2)
+    w.s.pain[:] = 1.0
+    bd.body_act(0, w.s, w.fp, w.ip, 1.0)
+    assert not w.s.face.any()
+
+
+# ---- 든 것 · 에너지 변화 ----
+def test_own_energy_change_and_held_value():
+    w = hand_world(2, body_own=True)
+    s = w.s
+    bd.body_sense(0, s, w.fp, w.ip)                       # 처음 무리의 첫 감각: 변화 0
+    assert (s.own[:, 0] == 0.0).all() and (s.own[:, 2] == 0.0).all() and (s.e_last == 3.0).all()
+    s.energy[0] = 2.5
+    s.energy[1] = 3.25
+    bd.body_sense(1, s, w.fp, w.ip)
+    assert s.own[0, 0] == pytest.approx(-0.5, abs=1e-6) and s.own[1, 0] == pytest.approx(0.25, abs=1e-6)
+    assert (s.own[:, 1] == 0.0).all() and (s.own[:, 2] == 0.0).all()
+    bd.body_sense(2, s, w.fp, w.ip)                       # 아무 일도 없으면 변화 0
+    assert (s.own[:, 0] == 0.0).all()
+    # 먹이를 든다: 든 것의 값 = 먹이의 에너지, 변화 = 지난 감각과의 차
+    assert k._place_food(s, float(s.x[0]), float(s.y[0]), 1.7, k.KIND_A, 0, int(w.cfg.field_cap))
+    j = int(np.flatnonzero(s.f_alive)[0])
+    s.a_held[0] = j
+    s.f_holder[j] = 0
+    bd.body_sense(3, s, w.fp, w.ip)
+    assert s.own[0, 1] == pytest.approx(1.7, abs=1e-6) and s.own[0, 2] == pytest.approx(1.7, abs=1e-6) and s.own[1, 1] == 0.0
+    bd.body_sense(4, s, w.fp, w.ip)
+    assert s.own[0, 1] == pytest.approx(1.7, abs=1e-6) and s.own[0, 2] == pytest.approx(0.0, abs=1e-6)
+    # 먹이가 사라졌거나 다른 개체가 들고 있으면 빈손으로 본다
+    s.f_alive[j] = False
+    bd.body_sense(5, s, w.fp, w.ip)
+    assert s.own[0, 1] == 0.0 and s.own[0, 2] == pytest.approx(-1.7, abs=1e-6)
+    # 새로 태어난 개체는 변화 0으로 시작
+    s.f_alive[j] = False
+    s.a_held[0] = -1
+    w2 = World(body_cfg(body_own=True))
+    w2.step()
+    s2 = w2.s
+    jj = int(np.flatnonzero(~s2.alive)[0])
+    k._child(s2, 0, jj, w2.step_no, w2.fp, w2.ip, 1.0, k.BIRTH_NATURAL, 0)
+    s2.energy[jj] = 1.1
+    bd.body_inherit(w2.step_no, s2, w2.fp, w2.ip, 1.0)
+    assert s2.e_last[jj] == pytest.approx(1.1) and s2.held_last[jj] == 0.0
+    w2.step()
+    assert s2.own[jj, 0] == pytest.approx(float(s2.energy[jj]) - 1.1 + 0.0, abs=2.0) and abs(s2.own[jj, 0]) < 0.5
+    # 스위치가 꺼져 있으면 안 쓴다
+    w = hand_world(2)
+    w.s.energy[0] = 1.0
+    bd.body_sense(1, w.s, w.fp, w.ip)
+    assert not w.s.own.any() and not w.s.e_last.any()
+
+
+# ---- 전부 켠 세계 ----
+def test_full_sense_world_conserves_energy_and_resume_equals_uncut(tmp_path):
+    cfg = body_cfg("body_sense", season_enabled=True, season_period=120, winter_len=50, huddle_enabled=True)
+    w = World(cfg)
+    w.s.bout[:, ACT_ATTACK] = 0.5
+    w.run(200)
+    s = w.s
+    a = s.alive
+    assert s.bsig[a].any() and s.face[a].any() and s.hit_in[a].any() and s.own[a].any() and s.see_c[a].any() and s.pain_new[a].any()
+    assert s.see_sig[a].any() and s.see_face[a].any() and s.touch_in[a].any() and s.ctc_bear[a].any() and s.lost[a].any()
+    arrays = {kk: v.copy() for kk, v in w.state_arrays().items()}
+    step0 = w.step_no
+    path = ckpt.save(w, tmp_path / "ck")
+    w.run(120)
+    want = w.state_hash()
+    w.check_sane()
+    assert rel_residual(w) < 1e-9
+    sm = w.summary()
+    assert sm["pop"] > 10 and "body_sig_spread" in sm and 0.0 <= sm["body_face_mean_pain"] <= 1.0
+    assert 0.0 <= sm["body_face_mean_fear"] <= 1.0 and 0.0 <= sm["body_face_mean_anger"] <= 1.0
+    bal = w.energy_balance()
+    assert abs(bal["residual"]) / (bal["spawn"] + bal["inject"]) < 1e-9
+    w2 = World(cfg, populate=False)
+    w2.step_no = step0
+    assert w2.load_arrays(arrays)
+    w2.run(120)
+    assert w2.state_hash() == want
+    w3, _ = ckpt.load(path)
+    assert w3.s.body_p[bd.BP_SIG] == 1.0
+    w3.run(120)
+    assert w3.state_hash() == want
+    w4 = World(cfg)
+    w4.s.bout[:, ACT_ATTACK] = 0.5
+    w4.run(320)
+    assert w4.state_hash() == want
+
+
+def test_sense_switches_do_not_change_the_world_dynamics():
+    """서명 · 방위 · 표정 · 든 것은 뇌 입력에 안 들어가고 비용도 없으니 켜도 개체 수 · 에너지 · 위치가 같다(저장 필드만 늘어난다).
+    통증의 양(body_amount)은 통증 수치를 바꿔 호르몬을 거쳐 행동에 닿으므로 여기서 뺀다."""
+    base = World(body_cfg(season_enabled=True, season_period=120, winter_len=50))
+    sens = World(body_cfg(season_enabled=True, season_period=120, winter_len=50, body_sig=True, body_dir=True, body_face=True,
+                          body_own=True))
+    for w in (base, sens):
+        w.s.bout[:, ACT_ATTACK] = 0.5
+        w.run(150)
+    a, b = base.s, sens.s
+    assert (a.alive == b.alive).all() and (a.ids == b.ids).all()
+    assert np.array_equal(a.energy, b.energy) and np.array_equal(a.x, b.x) and np.array_equal(a.pain[a.alive], b.pain[b.alive])
+    assert (a.counters[:k.N_COUNTERS_BASE] == b.counters[:k.N_COUNTERS_BASE]).all() and (a.ledger == b.ledger).all()
+
+
+# ---- 갈라 켜기 · 끄기 ----
+def test_turning_senses_on_midway_and_off_again():
+    base = body_cfg()
+    w = World(base)
+    w.s.bout[:, ACT_ATTACK] = 0.5
+    w.run(60)
+    s = w.s
+    assert _all_default(s)
+    on = Config.from_dict({**base.to_dict(), **{name: True for name in SENSE_SW}})
+    w.set_config(on)
+    a = np.flatnonzero(s.alive)
+    sv = s.bsig[a]
+    assert (np.abs(sv).sum(axis=1) > 0).all() and (np.abs(s.sig_g[a]).sum(axis=1) > 0).all()
+    assert (s.sig_ng[a] == np.float32(on.body_sig_noise0)).all()
+    d = np.linalg.norm(sv[:, None, :] - sv[None, :, :], axis=2)
+    assert d[np.triu_indices(len(a), 1)].min() > 0.0                    # 서로 다른 서명
+    assert (s.e_last[a] == s.energy[a]).all() and (s.held_last[a] == 0.0).all()
+    assert (np.abs(sv) <= 1).all()
+    w.run(120)
+    assert s.face[s.alive].any() and s.hit_in[s.alive].any() and s.own[s.alive].any()
+    assert rel_residual(w) < 1e-9
+    # 하나만 끈다: 그 감각의 필드만 지워진다
+    w.set_config(Config.from_dict({**on.to_dict(), "body_face": False}))
+    assert not w.s.face.any() and not w.s.see_face.any() and w.s.bsig[w.s.alive].any()
+    w.run(20)
+    assert not w.s.face.any() and w.s.see_c[w.s.alive].any()
+    # 다 끈다(몸은 켠 채): 모든 새 필드가 기본값
+    w.set_config(base)
+    assert _all_default(w.s)
+    w.run(30)
+    assert _all_default(w.s) and rel_residual(w) < 1e-9
+    # 몸을 통째로 껐다 켜도 같다
+    w.set_config(on)
+    assert w.s.bsig[w.s.alive].any()
+    w.set_config(small("stage4", "conflict", "body_size"))
+    assert _all_default(w.s)
