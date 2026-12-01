@@ -25,7 +25,7 @@ from .config import (ACT_ATTACK, ACT_CARRY, ACT_DEPOSIT, ACT_GIVE, ACT_REPRO, AC
                      BIN_SPIN, BIN_FATIGUE, BIN_TEMP, BOUT_JAW, IN_HEAR, N_INTERNAL, N_TASTE_IN,
                      TASTE_VAL, TASTE_VIS, N_TASTE_VIS, N_BRAIN_IN, NM_5HT, NM_CORT, NM_DA, NM_NA, NM_OXT)
 
-B2_VERSION = 2      # 배치가 바뀌면 올린다. L[0]에 실리고, 체크포인트의 것과 다르면 읽기를 거부한다(세계에 끼울 때 정한다)
+B2_VERSION = 3      # 배치가 바뀌면 올린다. L[0]에 실리고, 체크포인트의 것과 다르면 읽기를 거부한다(세계에 끼울 때 정한다)
 
 # ---- 크기 상수 ----
 N_CH = 16           # 통로 수
@@ -131,6 +131,7 @@ BQ_PFC_LEARN = _bq("brain2_gate_pfc_learn")       # 앞이마 통로(작업 기�
 BQ_WM_SIGMA = _bq("brain2_wm_sigma")              # 새 개체의 작업 기억 읽기 무게 W를 뽑는 폭(init_agent)
 BQ_DA_BASE_TAU = _bq("brain2_da_base_tau")        # 도파민 기준선(깔린 발화)이 δ̃를 따라가는 시간 상수(스텝). 0 = 기준선 없음(δ̃ 그대로)
 BQ_DA_BASE_CLIP = _bq("brain2_da_base_clip")      # 기준선이 한 스텝에 따라가는 차의 윗 · 아래 끝(짧고 큰 터짐은 기준선을 못 옮긴다)
+BQ_GATE_ELIG_ACT = _bq("brain2_gate_elig_act")   # 적격 흔적에 앞 스텝의 제안 크기(K_CH_U)를 곱하는 몫(0 = 옛 꼴)
 # (음수 δ의 도파민 폭 κ_neg는 조각 5부터 유전자 G_CRITIC에 있다 — nm_step이 거기서 읽는다)
 
 # ---- 상태 · 유전자 블록 목록(조각마다 제 블록을 뒤에 덧붙인다) ----
@@ -301,6 +302,7 @@ G_GATE = _gene_block("gate", "10", _gate_vals, _gate_vals, 0.02, 0.0, 50.0)
 # ---- 조각 7: 세계에 끼우기 ----
 K_HURT_LAST = _state_block("hurt_last", "1")     # 지난 스텝 끝에 본 독 아픔(s.hurt). body_sense가 같은 스텝 안에서 읽고 지우므로 스텝 끝 갈고리가 옮겨 적어 둔다(BI_HURT의 원천)
 K_DA_BASE = _state_block("da_base", "1")         # 도파민 기준선: δ ÷ 눈금의 느린 평균(큰 차는 잘라서 따라간다). δ̃ = δ ÷ 눈금 − 이 값
+K_CH_U = _state_block("ch_u", "NC")              # 통로마다 이번 스텝에 겉질이 낸 제안의 크기 ∈ [0, 1](motor_step이 문을 곱하기 전에 적는다 — 다음 스텝의 gate_learn이 "앞 스텝에 한 일"로 읽는다). 출력이 없는 통로(앞이마)는 1
 
 GATE_MIN, GATE_MAX = 0.05, 10.0               # G · N의 아래 · 위 끝(설계 6.2: 위 끝에서 멈추고 보상이 돌아오면 다시 열린다)
 

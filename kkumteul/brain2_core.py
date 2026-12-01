@@ -33,7 +33,7 @@ from .brain2 import (BQ_COST_ACT, BQ_COST_PLAST, BQ_COST_REST, BQ_EXPLORE, BQ_EX
                      GATE_MAX, GATE_MIN, GT_ALPHA_G, GT_ALPHA_N, GT_K_H, GT_K_RHO, GT_K_STN, GT_K_W, GT_KAPPA, GT_SLOPE,
                      GT_TAU_CH, GT_TAU_STN, K_ACT_SUM, K_CH_A, K_COST, K_CTX_ACT, K_DW, K_GATE, K_GATE_PREV, K_GO, K_NOGO,
                      K_STN, LOOP_OF, N_CH, N_LOOPS)
-from .brain2 import BQ_GATE_DA_CLIP, BQ_GATE_ELIG, BQ_PFC_LEARN, L_NC
+from .brain2 import BQ_GATE_DA_CLIP, BQ_GATE_ELIG, BQ_GATE_ELIG_ACT, BQ_PFC_LEARN, CH_VOICE0, CH_VOICE1, K_CH_U, L_NC
 from .brain2 import BQ_DA_BASE_CLIP, BQ_DA_BASE_TAU, K_DA_BASE
 from .config import ACT_SLEEP, BOUT_NM
 from .rng import S_B2_CLOCK, S_B2_EXPLORE, normal
@@ -576,7 +576,7 @@ def nm_step(b, g, L, P, body):
 @njit(cache=True)
 def gate_learn(b, g, L, P, da):
     """문의 3인자 배움(설계 6.2 · OpAL): G_c ← max(하한, G_c + α_G · da · e_c ⊙ G_c) · N_c ← max(하한, N_c − α_N · da · e_c ⊙ N_c).
-    da = 도파민 터짐(δ > 0이면 한 것을 더 하게 G↑ N↓ · δ < 0이면 삼가게). 적격 흔적은 한 스텝짜리다: e_c = g_c · x̂ ÷ ‖x̂‖² — 이 입력으로 낸 문 g_c(K_GATE)와
+    da = 도파민 터짐(δ > 0이면 한 것을 더 하게 G↑ N↓ · δ < 0이면 삼가게). 적격 흔적은 한 스텝짜리다: e_c = g_c · m_c · x̂ ÷ ‖x̂‖²(m_c = (1 − k) + k × 앞 스텝의 제안 크기 K_CH_U · k = brain2_gate_elig_act · 0이면 m_c = 1) — 이 입력으로 낸 문 g_c(K_GATE)와
     그때의 입력 x̂(K_X_PREV) — 닫힌 문도 바닥(brain2_gate_elig_floor)만큼은 배운다. 곱셈 항을 안 빼므로 G · N은 [GATE_MIN, GATE_MAX]에서 멈추고 부호가 거꾸로 오면 다시 움직인다. 바뀐 크기 Σ|ΔG| + |ΔN|을 K_DW에 더한다."""
     nc, nx = L[L_NC], L[L_NX]
     kxp, kgt, kg, kn, gg = L[K_X_PREV], L[K_GATE], L[K_GO], L[K_NOGO], L[G_GATE]
@@ -587,6 +587,8 @@ def gate_learn(b, g, L, P, da):
         return
     inv = 1.0 / (1e-3 + n2)
     floor = min(max(P[BQ_GATE_ELIG], 0.0), 1.0)
+    ka = min(max(P[BQ_GATE_ELIG_ACT], 0.0), 1.0)                # "한 일"의 몫: 0이면 옛 꼴 그대로(곱하지 않는다 — 비트까지 같다)
+    ku = L[K_CH_U]
     ag = min(max(g[gg + GT_ALPHA_G], 0.0), 1.0) * da
     an = min(max(g[gg + GT_ALPHA_N], 0.0), 1.0) * da
     dw = 0.0
@@ -595,6 +597,8 @@ def gate_learn(b, g, L, P, da):
         if c >= CH_WM0 and not pfc_learn:
             continue                                            # 앞이마 통로의 문은 "가"에서 배우지 않는다(타고난 꼴 그대로)
         gc = max(b[kgt + c], floor)                             # 닫힌 문도 바닥만큼은 배운다(안 그러면 문이 닫힌 채 굳는다)
+        if ka > 0.0:
+            gc *= (1.0 - ka) + ka * b[ku + c]                   # 앞 스텝에 이 통로로 낸 제안이 없었으면 그만큼 공 · 벌을 안 받는다
         if gc <= 0.0:
             continue
         base = c * nx
@@ -726,6 +730,23 @@ def motor_step(b, g, L, P, act, out_map):
     ncol = act.shape[0]
     total = 0.0
     if L[L_SW_GATE] != 0:
+        ku = L[K_CH_U]
+        for c in range(nc):                                         # 문을 곱하기 전의 제안 크기(통로마다): 앞뒤 · 왼오른은 제 부호 쪽만 · 소리는 |u| · 나머지는 양수 쪽(음수 = 안 함)
+            sign = out_map[c, 1]
+            m = 1.0                                                 # 출력이 없는 통로(앞이마)는 늘 1
+            if sign != 0:
+                m = 0.0
+                col = out_map[c, 0]
+                if col < ncol:
+                    u = act[col]
+                    if u != u:
+                        u = 0.0
+                    if c == CH_VOICE0 or c == CH_VOICE1:
+                        m = abs(u)
+                    else:
+                        m = max(sign * u, 0.0)
+                    m = min(m, 1.0)
+            b[ku + c] = m
         kg = L[K_GATE]
         for c in range(nc):
             sign = out_map[c, 1]
