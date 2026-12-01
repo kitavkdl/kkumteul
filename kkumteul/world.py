@@ -8,6 +8,7 @@ import numpy as np
 
 from . import animals as an
 from . import body as bd
+from . import brain2 as b2m
 from . import kernels as k
 from . import stages as st
 from .config import (ACT_ATTACK, ACT_CARRY, BOUT_JAW, EXT_CARRY, EXT_PREY, EXT_SEASON, N_NM, N_REFLEX_IN, WHEN_NEAR, Config,
@@ -49,6 +50,8 @@ class World:
         if populate:
             nb = k.populate_initial(self.s, cfg.init_agents, cfg.max_age, self.fp, self.ip)
             self._take_births(nb)
+            if cfg.brain2_enabled:
+                self.init_brain2(fresh=True)    # 처음 무리: 새 개체 기본값 + 개체마다 뽑은 작업 기억 읽기 무게(첫 스텝의 갈고리가 쓰기 전에)
 
     # ---- 설정 바꾸기(분기) ----
     def set_config(self, cfg: Config) -> None:
@@ -103,6 +106,34 @@ class World:
             self.init_body()        # 새로 켠다: 산 개체에 턱 편향·반사 처음 값을 넣는다(갈라 켜는 길)
         elif old.body_enabled and not cfg.body_enabled:
             self.clear_body()       # 끈다: 몸 상태와 반사를 지운다(다시 켜면 처음 값에서)
+        # 뇌 2.0: 설정 묶음 · 배치표(스위치) · 유전자 표를 다시 채운다(저장 안 하는 배열이라 제자리에서)
+        L, nb, ng = b2m.brain_layout(cfg)
+        self.s.b2_p[:] = b2m.pack_brain_params(cfg)
+        self.s.b2_l[:] = L
+        gt, grp, om = b2m.brain_tables(cfg)
+        self.s.b2_gt[:] = gt
+        self.s.b2_grp[:] = grp
+        self.s.b2_om[:] = om
+        if cfg.brain2_enabled and not old.brain2_enabled:
+            self.s = self.s._replace(b2=np.zeros((cfg.max_agents, nb), dtype=np.float32),
+                                     b2g=np.zeros((cfg.max_agents, ng), dtype=np.float32))
+            self.init_brain2()      # 새로 켠다: 산 개체를 옛 뇌와 같게 넘어온 꼴로(문이 거의 열림 · G = N = 1 · 비평가 0)
+        elif old.brain2_enabled and not cfg.brain2_enabled:
+            self.clear_brain2()     # 끈다: 뇌 상태와 유전자를 지운다(다시 켜면 넘어온 꼴에서)
+
+    # ---- 뇌 2.0 ----
+    def init_brain2(self, fresh: bool = False) -> None:
+        """산 개체 모두의 뇌 2.0 줄을 채운다. fresh=False(기본, 꺼진 세계에서 켤 때): 넘어온 꼴 기본값(문턱 −0.55로 문 g ≈ 0.9 · 시상 편향 6 · 작업 기억 읽기 무게 0).
+        fresh=True(처음부터 켠 세계의 처음 무리): 새 개체 기본값에 읽기 무게를 개체마다 뽑는다. 죽은 칸은 0이다."""
+        s, cfg = self.s, self.cfg
+        s.b2[...] = 0.0
+        s.b2g[...] = 0.0
+        b2m.init_brain2_agents(s, b2m.gene_defaults(cfg, fresh), fresh)
+
+    def clear_brain2(self) -> None:
+        """뇌 2.0 상태와 유전자를 지우고 배열을 한 칸짜리 0으로 돌린다(꺼진 세계의 모양 · 해시)."""
+        n = self.cfg.max_agents
+        self.s = self.s._replace(b2=np.zeros((n, 1), dtype=np.float32), b2g=np.zeros((n, 1), dtype=np.float32))
 
     # ---- 몸 2.0 ----
     def init_body(self) -> None:
@@ -278,15 +309,22 @@ class World:
                              s.an_x, s.an_y, an.ANIMAL_PREY, cfg.prey_radius, cfg.vision_range, cfg.vision_fov,
                              cfg.world_w, cfg.world_h)
         body = cfg.body_enabled
+        brain2 = cfg.brain2_enabled
         if body:
             bd.body_sense(t, s, fp, ip)             # 몸 2.0: 통증·온도·평형·고유감각·호르몬·시간 감각(감각들이 다 쓴 뒤)
         if mind:
             st.mind_update(s, fs, isp)
-            if body and cfg.body_da_learn:
+            if brain2:
+                b2m.brain2_pre(t, s, fp, ip)        # 뇌 2.0: 뇌간 → 시상 → 뇌 블록 입력, mod = 앞 스텝의 도파민 터짐(body_gate 자리)
+                if not cfg.brain2_nm and cfg.body_da_learn:
+                    bd.body_gate(s)                 # 조절물질 핵을 끈 병변이면 임시 도파민 문이 맡는다(몸 세계와 같게)
+            elif body and cfg.body_da_learn:
                 bd.body_gate(s)                     # 임시: 학습 조절 신호를 도파민 수치의 변화로 덮는다(뇌 설계가 나오면 갈아 끼운다)
             st.think_plastic(t, s, fs, isp)
         else:
             k.think(s)
+        if brain2:
+            b2m.brain2_post(t, s, fp, ip, basal)    # 뇌 2.0: 기저핵 → 조절물질 → 운동핵(s.act를 문 지난 명령으로 덮음) · 뇌 값 빼기
         if body:
             bd.body_act(t, s, fp, ip, basal)        # 몸 2.0: 뇌 출력을 근육·분비 명령으로 읽고 옛 행동 칸을 힘으로 덮는다
         if mind or social:
@@ -341,6 +379,8 @@ class World:
         self._take_births(nb)
         if body:
             bd.body_inherit(t, s, fp, ip, basal)    # 몸 2.0: 새로 태어난 개체의 반사 변이·평형 맞춤, 추위 적어 두기
+        if brain2:
+            b2m.brain2_inherit(t, s, fp, ip)        # 뇌 2.0: 새로 태어난 개체의 유전자 변이·처음 상태, 독 아픔 옮겨 적기
         self.step_no = t + 1
         s.counters[k.C_STEP] = self.step_no
 
@@ -657,6 +697,19 @@ class World:
             out["body_cost_muscle"] = float(bt[bd.BT_COST_MUSCLE])
             out["body_cost_hormone"] = float(bt[bd.BT_COST_HORMONE])
             out["body_cost_arousal"] = float(bt[bd.BT_COST_AROUSAL])
+        if self.cfg.brain2_enabled:
+            L2, bt2 = s.b2_l, s.b2_tot
+            if n:
+                def cols(name_k: int, width: int) -> np.ndarray:
+                    return s.b2[:, L2[name_k]:L2[name_k] + width][a]       # 열을 먼저 자른다(행 전체를 복사하지 않게)
+                out["b2_da_burst_mean"] = float(cols(b2m.K_NM_BURST, b2m.N_NM7)[:, b2m.NM_DA].mean())   # 도파민 터짐 평균
+                out["b2_gate_mean"] = float(cols(b2m.K_GATE, b2m.CH_WM0).mean())                         # 운동 통로 열둘의 문 평균(앞이마 넷 뺌)
+                out["b2_asleep_frac"] = float(cols(b2m.K_SLEEP, 5)[:, b2m.SL_ASLEEP].mean())             # 잠 스위치가 켜진 개체 몫
+                out["b2_nogo_mean"] = float(cols(b2m.K_NOGO, int(L2[b2m.L_NC] * L2[b2m.L_NX])).mean())   # NoGo 가중치 평균
+            out["b2_cost"] = float(bt2.sum())                       # 누계(이 프로세스가 돈 것만 — 저장 안 함): 쉬는 값 + 활동비 + 배움 값
+            out["b2_cost_rest"] = float(bt2[b2m.BT2_REST])
+            out["b2_cost_act"] = float(bt2[b2m.BT2_ACT])
+            out["b2_cost_plast"] = float(bt2[b2m.BT2_PLAST])
         if self.cfg.huddle_enabled:
             out["huddle_cut_mean"] = float(s.huddle_cut[a].mean()) if n else 0.0
         if self.cfg.prey_enabled:

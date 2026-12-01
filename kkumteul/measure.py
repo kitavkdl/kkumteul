@@ -29,6 +29,7 @@ import numpy as np
 
 from . import checkpoint as ckpt
 from . import kernels as k
+from .brain2 import refuse_brain2
 from .config import ACT_ATTACK, FIRST_MEALS, Config
 from .world import World
 
@@ -49,6 +50,7 @@ def t95(df: int) -> float:
 
 
 def extract_genomes(world: World) -> dict:
+    refuse_brain2(world.cfg, "유전체 뽑기")
     a = np.flatnonzero(world.s.alive)
     g = {name: getattr(world.s, name)[a].copy() for name in GENOME}
     g["gen"] = world.s.gen[a].copy()
@@ -100,6 +102,7 @@ def check_same_shape(a: dict, b: dict) -> None:
 
 
 def arena_config(cfg: Config, seed: int, n_total: int) -> Config:
+    refuse_brain2(cfg, "겨루기 마당")
     d = cfg.to_dict()
     d.update(seed=seed, mutation_enabled=False, min_agents=0, passive=False, init_agents=0)
     if n_total > d["max_agents"]:

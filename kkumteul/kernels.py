@@ -208,7 +208,7 @@ UNSAVED_DEFAULTS = {"mark_vslot": -2, "mark_vid": -2, "pun_role": -1, "hitby_id"
                     "own_sig_id": -1, "sync_near": -1, "sync_take_id": -1, "hand_sig": np.nan, "jaw_ok": 1}
 OTHER_SCRATCH = ["a_start", "a_items", "f_start", "f_items", "cursor", "bbuf", "dbuf", "dbuf_f", "grad_tab",
                  "norm_tab", "norm_tab_role", "norm_hist", "norm_blind", "sync_tot", "body_p", "body_tot",
-                 "b2_p", "b2_l", "b2_tot"]
+                 "b2_p", "b2_l", "b2_tot", "b2_gt", "b2_grp", "b2_om"]
 
 # ---- 졸업표(grad_tab[TAG_ROWS][N_GT], 저장하지 않는 세계 배열): 행은 태그(범위 밖은 접는다), 칸은 아래 GT_* ----
 TAG_ROWS = 8
@@ -558,6 +558,8 @@ def alloc_state(cfg) -> State:
     d["b2_p"] = pack_brain_params(cfg)                   # 뇌 2.0 설정 묶음(저장 안 함)
     d["b2_l"] = b2_l                                     # 뇌 2.0 배치표(저장 안 함)
     d["b2_tot"] = np.zeros(N_BT2, dtype=np.float64)      # 뇌 값 누계(저장 안 함)
+    from .brain2 import brain_tables
+    d["b2_gt"], d["b2_grp"], d["b2_om"] = brain_tables(cfg)    # 유전자 표(새 처음 값 · σ · 아래 · 위) · 감각 묶음 · 통로 출력 지도(저장 안 함)
     for name, v in HASH_DEFAULTS.items():
         d[name][...] = v    # 옛 체크포인트에 없는 필드는 이 값 그대로 남는다(a_held가 0이면 0번 칸을 든 꼴이 된다)
     for name, v in UNSAVED_DEFAULTS.items():
@@ -2010,6 +2012,12 @@ def _reset_body(s, j, aid, parent, gen, tag, step, px, py, hd, e):
     s.hurt[j] = 0.0
     s.da_avg[j] = 0.0
     s.jaw_ok[j] = 1
+    # 뇌 2.0: 평생 상태와 유전자 줄을 비운다(앞 개체의 것이 안 남게. 부모가 있으면 copy_genome이 유전자를 채우고, 없으면 brain2_inherit가 새 개체 기본값을 넣는다).
+    # 꺼진 세계에서는 한 칸짜리 0이라 아무 일도 안 일어난다
+    for m in range(s.b2.shape[1]):
+        s.b2[j, m] = 0.0
+    for m in range(s.b2g.shape[1]):
+        s.b2g[j, m] = 0.0
     s.counters[C_NALIVE] += 1
 
 
@@ -2220,6 +2228,9 @@ def copy_genome(s, i, j, cid, fp, ip):
     for g in range(5):
         for c in range(6):
             s.reflex[j, g, c] = s.reflex[i, g, c]
+    # 뇌 2.0 유전자: 그대로 베낀다(변이는 출생 뒤 brain2_inherit가 자기 난수 용도 S_B2_GENE로). 꺼진 세계에서는 한 칸짜리 0
+    for c in range(s.b2g.shape[1]):
+        s.b2g[j, c] = s.b2g[i, c]
 
 
 # ---- 죽음 ----

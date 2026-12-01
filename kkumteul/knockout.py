@@ -42,6 +42,7 @@ import numpy as np
 from . import checkpoint as ckpt
 from . import kernels as k
 from . import measure
+from .brain2 import refuse_brain2
 from . import stages as st
 from .config import (ACT_ATTACK, ACT_SIG0, ACT_THRUST, ACT_TURN, IN_HEAR, IN_HORM, IN_KIN, IN_SAWEAT, IN_TRAIL,
                      N_INTERNAL, N_NORM_IN, N_NORM_VIS, N_TASTE_IN, N_TASTE_VIS, NORM_LOCAL, NORM_MEM, NORM_SAWPUN,
@@ -147,6 +148,7 @@ def knockout(cfg: Config, channel: str, tag: int = 0, mode: str = "zero", seed: 
 
     주의(시야 막기 + 규범 세계): 시야 칸 묶음에 표시 시야가 들어 있어, sense 뒤에 지운 표시 시야를 norm_sense가 도로
     채워도 norm_sense 뒤에 한 번 더 지운다(zero는 넷 뒤 모두에서 같은 칸을 지운다)."""
+    refuse_brain2(cfg, "입력 막기")
     if mode not in MODES:
         raise ValueError(f"모르는 막기 방식: {mode} (가능: {', '.join(MODES)})")
     cols = np.asarray(columns(cfg, channel), dtype=np.int64)
@@ -293,6 +295,7 @@ def _corr(a: np.ndarray, b: np.ndarray) -> float:
 
 def describe(path: Path, steps: int = 500) -> dict:
     world, _ = ckpt.load(Path(path))
+    refuse_brain2(world.cfg, "신호 풀이")
     s, cfg = world.s, world.cfg
     if not cfg.social_enabled:
         return {"ckpt": str(path), "note": "사회 감각이 꺼진 세계라 신호가 없다"}

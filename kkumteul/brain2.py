@@ -17,7 +17,7 @@
 import ast
 
 import numpy as np
-from numba import njit
+from numba import njit, prange
 
 from .rng import S_B2_GENE as _S_B2_GENE, normal as _rng_normal
 
@@ -128,6 +128,7 @@ BQ_GATE_ATTACK = _bq("brain2_gate_attack")        # 공격 각성이 치기 통�
 BQ_GATE_DA_CLIP = _bq("brain2_gate_da_clip")      # 문의 배움이 읽는 도파민 신호 δ̃의 윗 · 아래 끝(선형 · 끝에서만 자른다)
 BQ_GATE_ELIG = _bq("brain2_gate_elig_floor")     # 적격 흔적의 문 값 바닥(닫힌 문도 이만큼은 배운다)
 BQ_PFC_LEARN = _bq("brain2_gate_pfc_learn")       # 앞이마 통로(작업 기억 칸)의 문도 Go/NoGo로 배우는가(꺼짐 = 타고난 꼴 그대로)
+BQ_WM_SIGMA = _bq("brain2_wm_sigma")              # 새 개체의 작업 기억 읽기 무게 W를 뽑는 폭(init_agent)
 # (음수 δ의 도파민 폭 κ_neg는 조각 5부터 유전자 G_CRITIC에 있다 — nm_step이 거기서 읽는다)
 
 # ---- 상태 · 유전자 블록 목록(조각마다 제 블록을 뒤에 덧붙인다) ----
@@ -294,6 +295,9 @@ G_GO0 = _gene_block("go0", "NC", "brain2_gate_g0", "brain2_gate_g0", 0.02, 0.05,
 G_NOGO0 = _gene_block("nogo0", "NC", "brain2_gate_n0", "brain2_gate_n0", 0.02, 0.05, 10.0)
 G_THETA = _gene_block("gate_theta", "NC", _theta_default(True), _theta_default(False), 0.02, -3.0, 3.0)
 G_GATE = _gene_block("gate", "10", _gate_vals, _gate_vals, 0.02, 0.0, 50.0)
+
+# ---- 조각 7: 세계에 끼우기 ----
+K_HURT_LAST = _state_block("hurt_last", "1")     # 지난 스텝 끝에 본 독 아픔(s.hurt). body_sense가 같은 스텝 안에서 읽고 지우므로 스텝 끝 갈고리가 옮겨 적어 둔다(BI_HURT의 원천)
 
 GATE_MIN, GATE_MAX = 0.05, 10.0               # G · N의 아래 · 위 끝(설계 6.2: 위 끝에서 멈추고 보상이 돌아오면 다시 열린다)
 
@@ -512,3 +516,210 @@ def agent_post(b, g, L, P, h, n_hidden, act, out_map, body, key_id, step):
     _core.nm_step(b, g, L, P, body)
     _core.motor_step(b, g, L, P, act, out_map)
     return _core.brain_cost(b, g, L, P)
+
+
+# =====================================================================================================================
+# 조각 7: 세계에 끼우기 — 몸 신호 채우기 · 출생(init_agent) · 변이 · 갈고리 셋(brain2_pre · brain2_post · brain2_inherit)
+# =====================================================================================================================
+from .body import BP_TEMP as _BP_TEMP                                                      # noqa: E402
+from .kernels import L_BRAIN as _L_BRAIN, P_E_REPRO as _P_E_REPRO, Q_MAX_AGE as _Q_MAX_AGE  # noqa: E402
+from .kernels import Q_MUT as _Q_MUT, Q_SEED as _Q_SEED                                    # noqa: E402
+
+MUT_FLOOR = 0.1          # 상대 변이의 바닥: 변이 폭 = σ × max(|값|, MUT_FLOOR) × 정규 난수. 0인 칸도 σ × 0.1씩은 움직인다
+
+
+def brain_tables(cfg) -> tuple:
+    """세계가 들고 있는 저장 안 하는 표 셋: 유전자 표 (4, NG)(새 개체 처음 값 · σ · 아래 끝 · 위 끝, float32) ·
+    감각 묶음 int64 (NS, 3) · 통로 출력 지도 int64 (NC, 2). 갈고리(njit)가 cfg 없이 읽는다."""
+    sig, lo, hi = gene_bounds(cfg)
+    gt = np.stack([gene_defaults(cfg, True), sig, lo, hi]).astype(np.float32)
+    return gt, sense_groups(cfg), out_map_of(cfg)
+
+
+def refuse_brain2(cfg, who: str = "") -> None:
+    """측정 · 옮기기 도구가 뇌 2.0 세계를 받으면 멈춘다(유전체 모양이 옛 뇌와 달라 읽을 수 없다 — 옮기기는 "다" 단계)."""
+    if cfg.brain2_enabled:
+        raise NotImplementedError(f"뇌 2.0 세계는 아직 못 읽는다{(' — ' + who) if who else ''}(측정 · 옮기기 도구는 \"다\" 단계에서 뇌 2.0을 읽게 한다)")
+
+
+@njit(cache=True)
+def _fill_one(body, energy, musc_f, temp_ref, pain, ate, touch, nm, age, hurt_last, e_repro, max_age, temp_on):
+    """한 개체의 몸 신호 묶음(BI_*)을 세계 상태에서 채운다. 추위는 몸의 온도 감각과 같은 차(지금 추위 − 적응 기준)."""
+    for q in range(body.shape[0]):
+        body[q] = 0.0
+    body[BI_ENERGY] = energy / e_repro
+    f = 0.0
+    for m in range(musc_f.shape[0]):
+        f += musc_f[m]
+    body[BI_FATIGUE] = f / musc_f.shape[0]
+    if temp_on:
+        body[BI_TEMP] = temp_ref[1] - temp_ref[0]
+    body[BI_HURT] = hurt_last
+    body[BI_PAIN] = pain
+    body[BI_ATE] = ate / e_repro
+    body[BI_TOUCH] = min(max(touch, 0.0), 1.0)           # 몸의 반사와 같은 눈금(맞은 닿음 2.0도 1)
+    for g in range(5):
+        body[BI_NM0 + g] = nm[g]
+    body[BI_AGE] = age / max_age
+
+
+@njit(cache=True)
+def _body_all(alive, energy, musc_f, temp_ref, pain, ate, touch, nm, age, b2, L, e_repro, max_age, temp_on, out):
+    kh = L[K_HURT_LAST]
+    for i in range(alive.shape[0]):
+        if alive[i]:
+            _fill_one(out[i], energy[i], musc_f[i], temp_ref[i], pain[i], ate[i], touch[i], nm[i], age[i], b2[i, kh],
+                      e_repro, max_age, temp_on)
+
+
+def body_signals(s, fp, ip) -> np.ndarray:
+    """세계 상태에서 몸 신호 묶음 (max_agents, N_BI)을 채운다(`_fill_body` — 죽은 칸은 0). 갈고리 둘이 쓰는 것과 같은 식."""
+    out = np.zeros((s.alive.shape[0], N_BI), dtype=np.float64)
+    _body_all(s.alive, s.energy, s.musc_f, s.temp_ref, s.pain, s.ate, s.touch, s.nm, s.age, s.b2, s.b2_l,
+              fp[_P_E_REPRO], float(ip[_Q_MAX_AGE]), s.body_p[_BP_TEMP] != 0.0, out)
+    return out
+
+
+@njit(cache=True)
+def init_agent(b, g, L, P, gdef, key_id, fresh):
+    """태어난(또는 넘어온) 개체의 줄을 채운다: 평생 상태 b는 0으로 비우고 유전자 g는 gdef(새 개체 또는 넘어온 개체의 기본값)로 두고,
+    새 개체(fresh)는 작업 기억 읽기 무게 W를 개체마다 N(0, σ)로 뽑는다(넘어온 개체는 0 — 옛 뇌에 없던 것). 마지막으로 init_gate가
+    문의 G · N과 시상밑핵을 처음 값으로 채운다. K_DRIVE의 둘째 칸은 0(= 앞 스텝 없음)."""
+    for q in range(b.shape[0]):
+        b[q] = 0.0
+    for q in range(g.shape[0]):
+        g[q] = gdef[q]
+    if fresh:
+        draw_wm_w(g, L, int(P[BQ_SEED]), key_id, P[BQ_WM_SIGMA])
+    init_gate(b, g, L)
+
+
+@njit(cache=True)
+def mutate_genes(g, gt, seed, key_id):
+    """유전자 한 줄에 상대 변이: v ← v + σ × max(|v|, MUT_FLOOR) × N(0, 1), 이어서 [아래, 위]로 묶는다.
+    블록마다 σ가 하나라 눈금이 섞인 블록(τ 수백 대 문턱 0 ~ 1)에서 절대 변이는 문턱 쪽에만 닿는다 — 값에 비례하게 해서 둘 다 움직인다.
+    σ = 0인 칸은 그대로. 난수는 (씨앗, S_B2_GENE, 새 개체 id, 유전자 칸 번호)."""
+    for c in range(g.shape[0]):
+        sg = gt[1, c]
+        if sg > 0.0:
+            v = float(g[c])
+            v += sg * max(abs(v), MUT_FLOOR) * _rng_normal(seed, _S_B2_GENE, key_id, c)
+            lo, hi = gt[2, c], gt[3, c]
+            if v < lo:
+                v = lo
+            elif v > hi:
+                v = hi
+            g[c] = v
+
+
+@njit(cache=True, parallel=True)
+def _pre_par(alive, ids, b2, b2g, L, P, obs, groups, step, energy, musc_f, temp_ref, pain, ate, touch, nm, age, hurt_last_col,
+             e_repro, max_age, temp_on):
+    """개체마다 agent_pre. 병렬 커널이라 상태 묶음을 거치지 않고 배열을 직접 받는다(제 줄만 쓴다)."""
+    n = alive.shape[0]
+    for i in prange(n):
+        if not alive[i]:
+            continue
+        body = np.zeros(N_BI)
+        _fill_one(body, energy[i], musc_f[i], temp_ref[i], pain[i], ate[i], touch[i], nm[i], age[i], b2[i, hurt_last_col],
+                  e_repro, max_age, temp_on)
+        agent_pre(b2[i], b2g[i], L, P, obs[i], body, groups, ids[i], step)
+
+
+@njit(cache=True, parallel=True)
+def _post_par(alive, ids, b2, b2g, L, P, h, n_hidden, act, out_map, step, energy, musc_f, temp_ref, pain, ate, touch, nm, age,
+              hurt_last_col, e_repro, max_age, temp_on):
+    """개체마다 agent_post. 이번 스텝의 뇌 값(에너지)을 개체마다 돌려준다(빼기 · 장부는 순차 꼬리가 한다)."""
+    n = alive.shape[0]
+    cost = np.zeros(n)
+    for i in prange(n):
+        if not alive[i]:
+            continue
+        body = np.zeros(N_BI)
+        _fill_one(body, energy[i], musc_f[i], temp_ref[i], pain[i], ate[i], touch[i], nm[i], age[i], b2[i, hurt_last_col],
+                  e_repro, max_age, temp_on)
+        cost[i] = agent_post(b2[i], b2g[i], L, P, h[i], int(n_hidden[i]), act[i], out_map, body, ids[i], step)
+    return cost
+
+
+@njit(cache=True)
+def _cost_tail(alive, energy, ledger, tot, b2, L, cost):
+    """순차 꼬리: 뇌 값을 몸의 에너지에서 빼는 동시에 장부의 뇌 칸에 더하고 갈래별 누계(BT2_*)에 쌓는다. 뇌 값은 빼기만 한다."""
+    kc = L[K_COST]
+    for i in range(alive.shape[0]):
+        if not alive[i]:
+            continue
+        c = cost[i]
+        if c > 0.0:
+            energy[i] -= c
+            ledger[_L_BRAIN] += c
+            tot[BT2_REST] += b2[i, kc]
+            tot[BT2_ACT] += b2[i, kc + 1]
+            tot[BT2_PLAST] += b2[i, kc + 2]
+
+
+@njit(cache=True)
+def _inherit_par(alive, birth_step, parent, ids, hurt, b2, b2g, L, P, gt, seed, mut, step):
+    """스텝 끝(출생 뒤): 이번 스텝에 태어난 개체를 채우고, 산 개체마다 이번 스텝의 독 아픔을 옮겨 적는다(다음 스텝의 BI_HURT).
+    - 부모가 있는 새끼(자연 출생 · 재투입 복제 · 대조): 유전자는 copy_genome이 부모의 것을 베껴 놓았다 → 변이 → 문 처음 값.
+    - 부모가 없는 새 개체의 유전자 줄이 비었으면(앞 개체의 것은 _reset_body가 지웠다) 새 개체 기본값 + W 뽑기.
+      처음 무리는 World가 만들 때 이미 채웠으므로 줄이 안 비어 건너뛴다."""
+    kh = L[K_HURT_LAST]
+    n = alive.shape[0]
+    for j in range(n):
+        if not alive[j]:
+            continue
+        if birth_step[j] == step:
+            if parent[j] >= 0:
+                if mut:
+                    mutate_genes(b2g[j], gt, seed, ids[j])
+                for q in range(b2.shape[1]):
+                    b2[j, q] = 0.0
+                init_gate(b2[j], b2g[j], L)
+            else:
+                empty = True
+                for q in range(b2g.shape[1]):
+                    if b2g[j, q] != 0.0:
+                        empty = False
+                        break
+                if empty:
+                    init_agent(b2[j], b2g[j], L, P, gt[0], ids[j], True)
+        b2[j, kh] = hurt[j]
+
+
+def brain2_pre(step, s, fp, ip) -> None:
+    """감각 · 마음 갱신 뒤, 겉질 앞(`body_gate`가 있던 자리): 개체마다 agent_pre(뇌간 → 시상 → 뇌 블록 입력). 겉질의 학습 조절 신호 mod를
+    앞 스텝의 도파민 터짐으로 덮는다(nm 스위치가 켜져 있을 때만 — 꺼지면 world.step이 임시 도파민 문 body_gate에 맡긴다)."""
+    L = s.b2_l
+    _pre_par(s.alive, s.ids, s.b2, s.b2g, L, s.b2_p, s.obs, s.b2_grp, step, s.energy, s.musc_f, s.temp_ref, s.pain, s.ate, s.touch,
+             s.nm, s.age, L[K_HURT_LAST], fp[_P_E_REPRO], float(ip[_Q_MAX_AGE]), s.body_p[_BP_TEMP] != 0.0)
+    if L[L_SW_NM] != 0:
+        a = s.alive
+        s.mod[a] = s.b2[a, L[K_NM_BURST] + NM_DA]
+
+
+def brain2_post(step, s, fp, ip, basal_mult=1.0) -> None:
+    """겉질 뒤 · body_act 앞: 개체마다 agent_post(기저핵 → 조절물질 → 운동핵이 s.act를 문 지난 명령으로 덮음). 뇌 값은 에너지에서 빼고 장부에 올린다."""
+    L = s.b2_l
+    cost = _post_par(s.alive, s.ids, s.b2, s.b2g, L, s.b2_p, s.h, s.n_hidden, s.act, s.b2_om, step, s.energy, s.musc_f, s.temp_ref,
+                     s.pain, s.ate, s.touch, s.nm, s.age, L[K_HURT_LAST], fp[_P_E_REPRO], float(ip[_Q_MAX_AGE]),
+                     s.body_p[_BP_TEMP] != 0.0)
+    _cost_tail(s.alive, s.energy, s.ledger, s.b2_tot, s.b2, L, cost)
+
+
+def brain2_inherit(step, s, fp, ip) -> None:
+    """스텝 끝(body_inherit 뒤): 이번 스텝에 태어난 개체의 유전자 변이와 처음 상태, 독 아픔 옮겨 적기."""
+    _inherit_par(s.alive, s.birth_step, s.parent, s.ids, s.hurt, s.b2, s.b2g, s.b2_l, s.b2_p, s.b2_gt, int(ip[_Q_SEED]),
+                 ip[_Q_MUT] != 0, step)
+
+
+def init_brain2_agents(s, gdef: np.ndarray, fresh: bool) -> None:
+    """산 개체 모두를 gdef(유전자 기본값 한 줄)로 채운다 — 처음 무리(fresh) · 꺼진 세계에서 넘어온 개체(not fresh)."""
+    _init_all(s.alive, s.ids, s.b2, s.b2g, s.b2_l, s.b2_p, gdef.astype(np.float32), fresh)
+
+
+@njit(cache=True)
+def _init_all(alive, ids, b2, b2g, L, P, gdef, fresh):
+    for j in range(alive.shape[0]):
+        if alive[j]:
+            init_agent(b2[j], b2g[j], L, P, gdef, ids[j], fresh)

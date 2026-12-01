@@ -11,6 +11,7 @@ from pathlib import Path
 import numpy as np
 
 from . import SOURCE_HASH, STATE_VERSION, __version__
+from .brain2 import B2_VERSION
 from .config import N_ACTIONS, N_STAGE_IN, N_STAGE_OUT, Config
 from .world import World
 
@@ -64,6 +65,8 @@ def save(world: World, ckpt_dir: Path, extra: dict | None = None) -> Path:
         "npz_sha256": file_sha256(path),
         "summary": world.summary(),
     }
+    if world.cfg.brain2_enabled:
+        meta["b2_version"] = B2_VERSION        # 뇌 2.0 배치(블록 차례 · 길이)의 버전 — 다르면 읽기를 거부한다
     meta.update(extra or {})
     atomic_write_bytes(path.with_suffix(".json"), json.dumps(meta, indent=1).encode())
     return path
@@ -94,6 +97,8 @@ def load(path: Path, cfg: Config | None = None, verify: bool = True) -> tuple[Wo
         raise ValueError(f"체크포인트 파일이 기록과 다르다(깨졌거나 바뀌었다): {path}")
     if meta["state_version"] != STATE_VERSION:
         raise ValueError(f"상태 형식이 다르다: {meta['state_version']} != {STATE_VERSION}")
+    if meta.get("b2_version", B2_VERSION) != B2_VERSION:
+        raise ValueError(f"뇌 2.0 배치 버전이 다르다: {meta['b2_version']} != {B2_VERSION}(블록 차례가 바뀐 코드로는 이 체크포인트를 못 읽는다)")
     cd = _min_size(meta["config"])
     if cfg is not None:
         cd["n_spare_in"] = max(cd["n_spare_in"], cfg.n_spare_in)
