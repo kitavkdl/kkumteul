@@ -84,6 +84,8 @@ BQ_DRIVE_N = _bq("brain2_drive_n")
 BQ_DRIVE_M = _bq("brain2_drive_m")
 BQ_THAL_SIGMA = _bq("brain2_thal_sigma")
 BQ_THAL_NA = _bq("brain2_thal_na_dishab")
+BQ_THAL_ACH = _bq("brain2_thal_ach")              # 아세틸콜린이 문을 여는 세기(문 g = σ(편향 + c · 아세틸콜린))
+BQ_THAL_CLOSE = _bq("brain2_thal_pain_close")     # 아편계 · 노르아드레날린 터짐이 통증 문을 닫는 세기
 BQ_X_SIGMA = _bq("brain2_x_sigma")
 BQ_CLK_BASES = _bq("brain2_clk_bases")
 BQ_CLK_WIDTH = _bq("brain2_clk_width")
@@ -186,6 +188,38 @@ K_NM_AUX = _state_block("nm_aux", "2")
 G_NM_BIAS = _gene_block("nm_bias", "NM", "brain2_nm_bias", "brain2_nm_bias", 0.02, -1.0, 1.0)
 G_NM_GAIN = _gene_block("nm_gain", "NM", "brain2_nm_gain", "brain2_nm_gain", 0.02, 0.0, 3.0)
 
+# ---- 조각 4: 시상(설계 5.1) ----
+# sense_groups의 줄 번호(묶음 이름이 아니라 감각 종류의 자리 — 어느 칸이 먹이인지는 안 적는다 ✱). 이득 행렬의 기본값(초파리 꼴: 허기가 냄새 · 맛을 키움)만 쓴다
+SG_SMELL, SG_TASTE_VIS, SG_TASTE_VAL = 3, 5, 6
+TH_RHO, TH_KAPPA, TH_NORM, TH_BIAS, TH_FLOOR = range(5)    # G_THAL: 묶음마다 이 다섯 칸(묶음 m의 칸 = m * 5 + 위 번호)
+N_TH = 5
+
+K_ADAPT = _state_block("adapt", "NTH")           # 시상을 거치는 칸마다 적응 상태 a(묶음 차례대로 이어 붙임)
+K_THAL_GATE = _state_block("thal_gate", "NS")    # 묶음마다 이번 스텝에 문이 통과시킨 몫(바닥 + (1 − 바닥) · g) ∈ [바닥, 1]
+K_DRIVE_DEV = _state_block("drive_dev", "NK")    # 충동마다 |설정점 − 몸 값|(stem_step이 쓴다 — 시상의 이득이 읽는다)
+
+
+def _thal_default(fresh: bool):
+    def f(c):
+        row = [c.brain2_thal_rho, c.brain2_thal_kappa if fresh else c.brain2_thal_kappa_mig,
+               c.brain2_thal_norm if fresh else c.brain2_thal_norm_mig,
+               c.brain2_thal_bias if fresh else c.brain2_thal_bias_mig, c.brain2_thal_floor]
+        return np.tile(np.asarray(row, dtype=np.float64), len(sense_groups(c)))
+    return f
+
+
+def _thal_gain_default(fresh: bool):
+    def f(c):
+        m = np.zeros((len(sense_groups(c)), N_NK + N_NM7))
+        if fresh:
+            m[[SG_SMELL, SG_TASTE_VIS, SG_TASTE_VAL], 0] = c.brain2_thal_gain_taste    # 에너지 충동(0번) × 냄새 · 맛
+        return m.reshape(-1)
+    return f
+
+
+G_THAL = _gene_block("thal", "NS*5", _thal_default(True), _thal_default(False), 0.02, -10.0, 10.0)
+G_THAL_GAIN = _gene_block("thal_gain", "NS*(NK+7)", _thal_gain_default(True), _thal_gain_default(False), 0.02, -3.0, 3.0)
+
 # ---- 뇌 블록 입력 40칸의 차례(obs[P[BQ_IN0] + 칸]). agent_pre 끝에서 채운다. 조각 2는 D · r · A · S, 뒤 조각이 제 칸을 채운다 ----
 BIN2_D = 0              # 충동 D
 BIN2_R = 1              # 앞 스텝의 타고난 보상 r
@@ -227,8 +261,10 @@ def sense_groups(cfg) -> np.ndarray:
 def brain_dims(cfg) -> dict:
     """블록 길이 식이 읽는 크기들. H 은닉 최대 · NC 통로 · NWM 작업 기억 칸 · NM 조절물질 · NK 충동 · NS 감각 묶음 · NCLK 시계 · NX 기저핵 입력."""
     h = int(cfg.h_max)
-    return {"H": h, "NC": N_CH, "NWM": N_WM, "NM": N_NM7, "NK": N_NK, "NS": len(sense_groups(cfg)), "NCLK": N_CLK,
-            "NX": 2 * h + 2 * N_WM + 2 + N_CLK}
+    groups = sense_groups(cfg)
+    return {"H": h, "NC": N_CH, "NWM": N_WM, "NM": N_NM7, "NK": N_NK, "NS": len(groups), "NCLK": N_CLK,
+            "NX": 2 * h + 2 * N_WM + 2 + N_CLK,
+            "NTH": int(groups[:, 1].sum())}    # NTH: 시상을 거치는 감각 칸 수(L 머리에는 안 실린다 — 블록 길이 식만 읽는다)
 
 
 def _eval_len(expr: str, dims: dict) -> int:

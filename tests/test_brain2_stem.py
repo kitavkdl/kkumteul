@@ -245,4 +245,7 @@ def test_stem_blocks_and_genes_registered():
     g = b2.gene_defaults(cfg, True)
     s0 = ge["setpoint"][0]
     assert g[s0] == 1.0 and (g[s0 + 1:s0 + 4] == 0).all()
-    assert np.array_equal(g, b2.gene_defaults(cfg, False))                 # 이 부위의 기본값은 새 · 넘어온 개체가 같다
+    gm = b2.gene_defaults(cfg, False)
+    for name, _ in (("setpoint", 4), ("drive_w", 4), ("rew_w", 4), ("sleep", 10), ("persist", 3)):   # 이 부위의 기본값은 새 · 넘어온 개체가 같다(시상 유전자는 다르다)
+        s, n = ge[name]
+        assert np.array_equal(g[s:s + n], gm[s:s + n])

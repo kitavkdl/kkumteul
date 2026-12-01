@@ -482,6 +482,8 @@ class Config:
     brain2_thal_floor: float = 0.2        # 잠들었을 때 문의 바닥 몫
     brain2_thal_na_dishab: float = 1.0    # 노르아드레날린 터짐이 κ를 낮추는 세기
     brain2_thal_gain_taste: float = 0.5   # 이득 행렬 가운데 0이 아닌 것: 허기 × 맛 · 냄새 묶음
+    brain2_thal_ach: float = 2.0          # 아세틸콜린이 문을 여는 세기 c(깬 값 0.6 → 편향에 +1.2). 넘어온 개체(편향 6)가 한 칸도 안 달라지게 1e-3 안으로 여는 값
+    brain2_thal_pain_close: float = 2.0   # 아편계 · 노르아드레날린 터짐이 통증 문을 닫는 세기(통증 문은 주의가 아니라 이 둘이 닫는다 — 설계 5.1)
     # 입력(6.0): 기저핵 입력 x̂의 잡음 · 사건 시계(가우스 바탕 수·폭·빠르기·잡음)와 작업 기억 칸의 빠르기
     brain2_x_sigma: float = 0.5
     brain2_clk_bases: int = 6
@@ -911,7 +913,8 @@ class Config:
         for name in ("brain2_w_energy", "brain2_w_fatigue", "brain2_w_temp", "brain2_w_hurt", "brain2_cost_rest",
                      "brain2_cost_act", "brain2_cost_plast", "brain2_gate_alpha_g", "brain2_gate_alpha_n",
                      "brain2_critic_alpha", "brain2_wm_sigma", "brain2_wm_k", "brain2_nm_gain", "brain2_nm_na_pain",
-                     "brain2_nm_opi_ate", "brain2_nm_opi_touch", "brain2_nm_drive_gain"):
+                     "brain2_nm_opi_ate", "brain2_nm_opi_touch", "brain2_nm_drive_gain", "brain2_thal_ach",
+                     "brain2_thal_pain_close", "brain2_thal_na_dishab", "brain2_thal_gain_taste"):
             if getattr(self, name) < 0:
                 raise ValueError(f"{name}은 0 이상이어야 한다(음수 값은 에너지를 만든다)")
         if not (self.brain2_critic_gamma <= self.brain2_critic_gamma_max <= 0.98):

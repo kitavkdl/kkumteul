@@ -1,7 +1,7 @@
 """뇌 2.0 "가" 단계의 부위 함수. 모두 한 개체의 줄(b · g)만 만진다 — 세계 갈고리와 시험 틀(Lab)이 같은 함수를 부른다.
 
 배치표 L · 설정 묶음 P · 블록 상수(K_ · G_)는 brain2.py에 있다. 병렬 커널이 부르므로 상태 묶음을 거치지 않고 배열을 직접 받는다.
-stem_step은 조각 2, nm_step은 조각 3이 채웠다. 나머지 부위는 아직 비어 있다 — 뒤 조각이 제 함수를 채운다.
+stem_step은 조각 2, nm_step은 조각 3, thal_step은 조각 4가 채웠다. 나머지 부위는 아직 비어 있다 — 뒤 조각이 제 함수를 채운다.
   stem_step  뇌간 · 시상하부(조각 2)      nm_step    조절물질 핵(조각 3)       thal_step  시상(조각 4)
   bg_step    기저핵(조각 5 · 6)           motor_step 운동핵(조각 6)           brain_cost 뇌 값(조각 6)
 """
@@ -15,6 +15,8 @@ from .brain2 import (AX_PAIN, AX_STRESS, BI_ATE, BI_ENERGY, BI_FATIGUE, BI_HURT,
                      BQ_NM_RBAR_TAU, BQ_NM_STRESS_TAU, BQ_WAKE_PAIN, DE_TILDE, DR_NOW, DR_PREV, G_DRIVE_W, G_NM_BIAS,
                      G_NM_GAIN, G_PERSIST, G_REW_W, G_SETPOINT, G_SLEEP, GP_BASE, GP_GAIN, GP_TAU, GS_A_C, GS_A_H,
                      GS_A_N, GS_A_P, GS_T, GS_T_U, GS_TAU_S, GS_TAU_W, GS_THETA_OFF, GS_THETA_ON, K_DELTA, K_DRIVE,
+                     BQ_THAL_ACH, BQ_THAL_CLOSE, BQ_THAL_NA, BQ_THAL_SIGMA, G_THAL, G_THAL_GAIN, K_ADAPT, K_DRIVE_DEV,
+                     K_THAL_GATE, L_NM, L_SW_THAL, N_TH, TH_BIAS, TH_FLOOR, TH_KAPPA, TH_NORM, TH_RHO,
                      K_NM_AUX, K_NM_BURST, K_NM_DRIVE, K_NM_PREV, K_NM_TONIC, K_PAIN_PREV, K_PERSIST, K_RBAR, K_REW,
                      K_SLEEP, K_SLEEP_BIAS, L_NK, L_SW_NM, L_SW_SLEEP, L_SW_STEM, NM_5HT, NM_ACH, NM_CORT, NM_DA, NM_NA,
                      NM_OPI, NM_OXT, PS_A, PS_FEAR, R_H, R_L, R_P, R_TOT, RB_FAST, RB_LIFE, SL_ASLEEP, SL_COUNT, SL_PSI,
@@ -56,8 +58,10 @@ def stem_step(b, g, L, P, body):
         n = P[BQ_DRIVE_N]
         m = max(P[BQ_DRIVE_M], 1e-3)
         acc = 0.0
+        kdv = L[K_DRIVE_DEV]
         for k in range(L[L_NK]):
             dev = min(abs(g[gsp + k] - _need(body, k)), _DEV_MAX)
+            b[kdv + k] = dev                                    # 시상의 이득(몸 상태 × 감각 묶음)이 읽는다
             acc += max(g[gdw + k], 0.0) * dev ** n
         d_new = acc ** (1.0 / m)
         has_prev = b[kd + DR_PREV] != 0.0                       # 0이면 앞 스텝이 없다(막 태어남)
@@ -89,6 +93,7 @@ def stem_step(b, g, L, P, body):
             b[ke + i] = 0.0
         for i in range(4):
             b[kr + i] = 0.0
+            b[L[K_DRIVE_DEV] + i] = 0.0
         b[kp] = 0.0
 
     # ---- 잠 스위치 ----
@@ -137,8 +142,73 @@ def stem_step(b, g, L, P, body):
 
 @njit(cache=True)
 def thal_step(b, g, L, P, obs, groups):
-    """② 시상: 적응 · 이득 · 정규화 · 문. obs를 제자리에서 덮는다."""
-    return
+    """② 시상: 적응 → 몸 상태의 이득 → 나눗셈 정규화 → 문(설계 5.1). obs의 감각 묶음 칸을 제자리에서 덮는다(뇌 블록 · 내부 상태 칸은 안 건드린다).
+
+    칸마다: a ← a + ρ(raw − a) · 나가는 값 v = raw − κ_eff · a(부호는 안 뒤집는다 — 길든 뒤 쉬어도 되튐이 없다) · κ_eff = κ × (1 − 노르아드레날린 터짐 × 세기).
+    이득 = 1 + Σ 이득행렬 × [충동마다의 모자람 · 깔린 수치 일곱]. 정규화: (1 − n)·v + n·v/(σ + Σ|raw|) — 풀은 **들어온 값(적응 전)**의 합이다
+    (길든 칸이 풀을 줄여 도로 키우는 일이 없고, 딴 칸이 길든 칸의 영향을 안 받는다). 문: g = σ(편향 + c · 아세틸콜린)이고
+    통증 묶음은 σ(편향 − c' · (아편계 + 노르아드레날린 터짐)). 잠든 동안 보통 묶음은 g = 0(통증 · 큰 소리 묶음은 열림). 지나가는 몫 = 바닥 + (1 − 바닥) · g."""
+    ns = groups.shape[0]
+    kgate = L[K_THAL_GATE]
+    if L[L_SW_THAL] == 0:                                       # 병변: obs 그대로 · 상태 칸은 안 건드린다(적응도 안 쌓고 문 칸은 0 그대로)
+        return
+    ka, gt, gg = L[K_ADAPT], L[G_THAL], L[G_THAL_GAIN]
+    nk, nm = L[L_NK], L[L_NM]
+    ncol = nk + nm
+    kdv, kt, kb = L[K_DRIVE_DEV], L[K_NM_TONIC], L[K_NM_BURST]
+    asleep = L[L_SW_SLEEP] != 0 and b[L[K_SLEEP] + SL_ASLEEP] > 0.5
+    ach = b[kt + NM_ACH]
+    opi = max(b[kb + NM_OPI], 0.0)
+    na = max(b[kb + NM_NA], 0.0)
+    dishab = min(max(1.0 - P[BQ_THAL_NA] * na, 0.0), 1.0)
+    sigma = max(P[BQ_THAL_SIGMA], 1e-3)
+    off = 0
+    for m in range(ns):
+        start, n, kind = groups[m, 0], groups[m, 1], groups[m, 2]
+        t = gt + m * N_TH
+        rho = min(max(g[t + TH_RHO], 0.0), 0.98)
+        kappa = min(max(g[t + TH_KAPPA], 0.0), 1.0) * dishab
+        nmix = min(max(g[t + TH_NORM], 0.0), 1.0)
+        floor = min(max(g[t + TH_FLOOR], 0.0), 1.0)
+        # 몸 상태의 이득
+        gain = 1.0
+        for k in range(nk):
+            gain += g[gg + m * ncol + k] * b[kdv + k]
+        for j in range(nm):
+            gain += g[gg + m * ncol + nk + j] * b[kt + j]
+        gain = min(max(gain, 0.0), 5.0)
+        pool = 0.0                                              # 정규화 풀: 들어온 값의 크기 합
+        for i in range(n):
+            raw = obs[start + i]
+            if raw != raw:
+                raw = 0.0
+            pool += abs(raw)
+        # 문
+        if kind == 1:
+            x = g[t + TH_BIAS] - P[BQ_THAL_CLOSE] * (opi + na)
+        else:
+            x = g[t + TH_BIAS] + P[BQ_THAL_ACH] * ach
+        x = min(max(x, -30.0), 30.0)
+        gm = 1.0 / (1.0 + math.exp(-x))
+        if asleep and kind == 0:
+            gm = 0.0
+        pas = floor + (1.0 - floor) * gm
+        b[kgate + m] = pas
+        scale = (1.0 - nmix) + nmix / (sigma + pool)
+        for i in range(n):
+            raw = obs[start + i]
+            if raw != raw:
+                raw = 0.0
+            a = b[ka + off + i]
+            a += rho * (raw - a)                                # 적응: 그 칸에만 듣는다
+            b[ka + off + i] = a
+            v = raw - kappa * a
+            if raw >= 0.0:                                      # 길든 값이 입력의 부호를 뒤집지 않는다
+                v = max(v, 0.0)
+            else:
+                v = min(v, 0.0)
+            obs[start + i] = v * gain * scale * pas
+        off += n
 
 
 @njit(cache=True)

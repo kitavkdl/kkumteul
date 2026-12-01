@@ -248,4 +248,7 @@ def test_nm_blocks_and_genes_registered():
     g = b2.gene_defaults(cfg, True)
     s0, b0 = ge["nm_gain"][0], ge["nm_bias"][0]
     assert (g[s0:s0 + 7] == 1.0).all() and (g[b0:b0 + 7] == 0.0).all()
-    assert np.array_equal(g, b2.gene_defaults(cfg, False))
+    gm = b2.gene_defaults(cfg, False)
+    for name in ("nm_bias", "nm_gain"):                                    # 이 부위의 기본값은 새 · 넘어온 개체가 같다(시상 유전자는 다르다)
+        s, n = ge[name]
+        assert np.array_equal(g[s:s + n], gm[s:s + n])
