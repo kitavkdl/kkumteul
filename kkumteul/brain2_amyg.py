@@ -24,6 +24,7 @@ from .brain2 import (AO_ATT_C, AO_ATT_S, AO_ATTR, AO_DW, AO_F0, AO_FC, AO_FEAR, 
                      K_AM_ZS, K_PERSIST, K_SC_OUT, L_SW_AMYG, L_SW_SC, N_CTX, N_SIG, N_US, N_Z, N_ZS, PS_FEAR, SENS_PER, US_FOOD, US_OTHER,
                      US_PAIN, US_TOUCH, SCO_WIN)
 from .brain2 import CBO_LOST, CBO_PAIN_EFF, CBO_TOUCH_SHARE, K_CB_OUT, L_SW_CB, US_LOST
+from .brain2 import G_SOC_ASSOC, K_SOC_OUT, L_SW_SOC, SOO_GATE
 from .rng import S_B2_EXPAND, normal, u01
 
 _NCELL_SIG = N_ZS
@@ -437,6 +438,19 @@ def amyg_step(b, g, L, P, body, groups, sens, ex):
             if b[kzl + i] > 0.0 and b[kzs + i] == 0.0:
                 a_new = max(floor, (1.0 - eta) * (1.0 - b[ka + i]) + eta * f_off_max)
                 b[ka + i] = 1.0 - a_new
+
+    # 사회 예측(조각 13): 남이 평소와 달랐다는 기대 위반이 서면 그 순간 켜진 단서의 연합 가능성(주의)이 오른다. 무게(유전자)가 0이면 안 닿는다.
+    # 단서 칸마다 연합 가능성 ← 연합 가능성 + η · (min(1, 무게 × 기대 위반 신호) − 연합 가능성)⁺ (b[ka]는 1 − 연합 가능성이다)
+    if L[L_SW_SOC] != 0:
+        w_soc = min(max(g[L[G_SOC_ASSOC]], 0.0), 3.0)
+        s_soc = b[L[K_SOC_OUT] + SOO_GATE]
+        if w_soc > 0.0 and s_soc > 0.0:
+            tgt = min(w_soc * s_soc, 1.0)
+            for i in range(N_ZS):
+                if b[kzs + i] > 0.0:
+                    av = 1.0 - b[ka + i]
+                    if tgt > av:
+                        b[ka + i] = 1.0 - (av + eta * (tgt - av))
 
     # ---- ⑤ 흔적(갈아 끼우는 꼴 — 쌓지 않는다) · 두려움 · 끌림 ----
     tr = P[BQ_AM_TRACE]

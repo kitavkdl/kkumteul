@@ -131,12 +131,12 @@ def fear_of(lab: Lab, s) -> float:
 # 틀: 배치 · 버전 · 설정 · 끄기
 # =====================================================================================================================
 def test_layout_appends_only_and_version():
-    assert b2.B2_VERSION == 8 and b2.B2_READABLE == (3, 4, 5, 6, 7, 8) and b2.MAX_BLOCKS == 80
-    assert b2.SWITCHES[-1] == "cb" and len(b2.SWITCHES) == 15 and b2.L_SW_CB == b2.L_SW0 + 14 and b2.L_K0 == b2.L_SW0 + 15
+    assert b2.B2_VERSION == 9 and b2.B2_READABLE == (3, 4, 5, 6, 7, 8, 9) and b2.MAX_BLOCKS == 80
+    assert b2.SWITCHES[-2] == "cb" and len(b2.SWITCHES) == 16 and b2.L_SW_CB == b2.L_SW0 + 14 and b2.L_K0 == b2.L_SW0 + 16
     names = [n for n, _ in b2.STATE_BLOCKS]
-    assert names[-7:] == ["cb_w", "cb_z", "cb_yhat", "cb_rs", "cb_sin", "cb_prev", "cb_out"] and names[-8] == "rp_out"       # 새 상태 블록은 끝에만
+    assert names[-14:-7] == ["cb_w", "cb_z", "cb_yhat", "cb_rs", "cb_sin", "cb_prev", "cb_out"] and names[-15] == "rp_out"       # 새 상태 블록은 끝에만(조각 13의 사회 예측 블록이 그 뒤에 덧붙었다)
     gnames = [e[0] for e in b2.GENE_BLOCKS]
-    assert gnames[-1] == "cb_use" and gnames[-2] == "rp_par"
+    assert gnames[-3] == "cb_use" and gnames[-4] == "rp_par"
     assert rngmod.S_B2_EXPAND == 48 and rngmod.S_BUSH == 49                                                  # 이 조각은 난수를 안 쓴다 — 용도 번호 그대로
     cfg = Lab(n=1, **CB).cfg
     assert len(b2._BQ) == len(b2.pack_brain_params(cfg))
@@ -227,10 +227,12 @@ def test8_cold_start_and_empty_sens_and_lesion():
     lab = mk(0)
     o = stepf(lab, False)
     assert o[b2.CBO_AGE] == 1 and not o[b2.CBO_SURP] and o[b2.CBO_TOUCH_SHARE] == 1.0       # 첫 스텝: 예측이 없어 날것 그대로
-    cb_before = lab.b[:, b2.block_table(lab.cfg)["cb_w"][0]:].copy()
+    tab = b2.block_table(lab.cfg)
+    cb_w0, cb_out0 = tab["cb_w"][0], tab["cb_out"][0]                                       # (소뇌 블록은 읽는 자리 앞까지 — 뒤에 사회 예측 블록이 덧붙었다)
+    cb_before = lab.b[:, cb_w0:cb_out0].copy()
     lab.lesion("cb")
     train_touch(lab, sig_of(0, 1), rounds=2, hit=0.5)
-    assert cbo(lab)[b2.CBO_AGE] == 1 and np.array_equal(lab.b[:, b2.block_table(lab.cfg)["cb_w"][0]:][:, :cb_before.shape[1] - b2.N_CBO], cb_before[:, :-b2.N_CBO])    # 스위치를 끄면 그때부터 소뇌 상태가 안 움직인다(읽는 자리만 0으로 둔다)
+    assert cbo(lab)[b2.CBO_AGE] == 1 and np.array_equal(lab.b[:, cb_w0:cb_out0], cb_before)    # 스위치를 끄면 그때부터 소뇌 상태가 안 움직인다(읽는 자리만 0으로 둔다)
 
 
 # =====================================================================================================================
@@ -516,7 +518,7 @@ def test_checkpoint_still_refuses_other_versions(tmp_path):
     w = World(small("stage4", "conflict", "brain2_cb"))
     w.run(5)
     path = ckpt.save(w, tmp_path / "ck")
-    for bad in (2, 9):
+    for bad in (2, 10):
         meta = json.loads(path.with_suffix(".json").read_text())
         meta["b2_version"] = bad
         path.with_suffix(".json").write_text(json.dumps(meta))

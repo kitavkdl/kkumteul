@@ -698,6 +698,24 @@ class Config:
     brain2_cb_touch_on: float = 0.3       # 뺏김은 남이 만든 닿음(y − ŷ의 닿음)이 이 위인 스텝에서만 선다
     brain2_cb_use_pain: float = 1.0       # 유전자 처음 값: 편도체가 읽는 아픔에서 소뇌가 예측한 몫을 빼는 정도(0 = 안 뺌 · 1 = 남이 만든 몫만 읽는다)
     brain2_cb_use_touch: float = 1.0      # 유전자 처음 값: 닿음 US에 대해서도 같게
+    # 사회 예측(설계 8.4 — "나" 단계 조각 13): 주목 대상의 다음 움직임 · 표정을 예측하고 빗나간 크기를 "기대 위반"으로 낸다. 켜려면 brain2_amyg가 필요하다(서명 부호 · 몸 쪽 감각). 숫자는 모두 임시 결정이다
+    brain2_soc: bool = False              # 사회 예측 스위치(기본 꺼짐 — 꺼지면 앞 조각(소뇌) 코드와 비트까지 같다)
+    brain2_soc_frac: float = 0.1          # 과립 칸(192) 가운데 켜지는 몫(가장 센 약 10%)
+    brain2_soc_fan: int = 6               # 과립 칸 하나가 받는 움직임 · 표정 · 거리 쪽 입력 수(성긴 투사 · 1 ~ 13)
+    brain2_soc_fan_sig: int = 12          # 과립 칸 하나가 받는 서명 부호(160칸 가운데 켜진 8칸) 쪽 입력 수(0 ~ 24 — 0이면 서명이 예측에 안 쓰인다)
+    brain2_soc_sig_gain: float = 1.5      # 서명 부호 입력의 세기(0이면 서명을 예측에 안 쓰는 대조 팔 — 개체를 가리는 몫을 가른다)
+    brain2_soc_eta: float = 0.5           # 푸르키네 출력의 배움 빠르기 η: W += η · ε · z ÷ ‖z‖² (소뇌와 같은 정규화 델타 규칙)
+    brain2_soc_leak: float = 1e-4         # 배운 것이 스텝마다 새는 몫
+    brain2_soc_rs_tau: float = 200.0      # 칸마다 |ε|의 "최근 크기"(기대 위반의 분모)를 따라가는 시간 상수(스텝 — 오차를 센 스텝만 센다)
+    brain2_soc_floor: float = 0.05        # 기대 위반 = |ε| ÷ (최근 크기 + 이 값)
+    brain2_soc_on: float = 1.5            # 기대 위반(제곱평균 제곱근)이 이 위인 만큼이 터짐 · 문턱 신호가 된다
+    brain2_soc_na: float = 0.5            # 기대 위반의 문턱 위 몫 → 노르아드레날린 터짐 = tanh(이 값 × 몫). 0이면 안 잇는다
+    brain2_soc_same: float = 0.5          # 앞 스텝 주목 대상의 서명 부호가 이 몫 이상 이번에도 켜져 있으면 "같은 개체"(멀리 보이면 서명에 잡음이 끼어 켜진 칸 몇 개가 바뀐다)
+    brain2_soc_track: bool = True         # 대상의 위치를 "주목 칸 하나"가 아니라 그 개체가 걸친(서명 부호가 같은) 방위 칸 모두의 평균으로 잰다. 끄면 설계 글 그대로(주목 칸의 방위) — 시선이 같은 개체가 걸친 이웃 칸 사이를 오가면 개체가 안 움직였는데도 방위가 바뀐 "가짜 움직임"이 선다(작은 세계 실측)
+    brain2_soc_trace: float = 0.5         # 행동에 잇는 기대 위반 신호가 스텝마다 가라앉는 몫(1이면 안 가라앉음 · 0이면 선 스텝에만). 시선이 한 칸에 오래 안 머물러 한 스텝짜리 신호는 문에 닿기 전에 끝나므로 짧게 이어 준다
+    brain2_soc_out_strike: float = 0.0    # 기대 위반(0 ~ 1) → 치기 통로 문턱(유전자 처음 값 · 0이면 남이 평소와 달라도 무심 · 음수면 평소와 다른 개체를 더 침 · 양수면 덜 침 — 실험 팔용)
+    brain2_soc_out_fwd: float = 0.0       # 기대 위반 → 앞 통로 문턱(양수면 평소와 다른 개체를 피함 · 음수면 다가감)
+    brain2_soc_assoc: float = 0.0         # 유전자 처음 값: 기대 위반이 편도체의 연합 가능성(그 순간 켜진 단서의 주의)을 키우는 무게(0이면 안 잇는다)
 
     # --- 기록 ---
     stats_every: int = 5000
@@ -1183,6 +1201,18 @@ class Config:
             raise ValueError("brain2_cb_fan은 1 ~ 16이어야 한다")
         if self.brain2_enabled and self.brain2_cb and not self.brain2_amyg:
             raise ValueError("brain2_cb는 펼침 층 · 편도체 brain2_amyg가 켜져 있어야 쓸 수 있다(소뇌가 가른 남이 만든 닿음 · 아픔이 편도체의 US에 곱해지고, 몸 쪽 감각 묶음을 읽는다)")
+        for name in ("brain2_soc_frac", "brain2_soc_eta", "brain2_soc_leak", "brain2_soc_same", "brain2_soc_trace"):
+            if not (0.0 <= getattr(self, name) <= 1.0):
+                raise ValueError(f"{name}은 0 ~ 1이어야 한다")
+        for name in ("brain2_soc_rs_tau", "brain2_soc_floor", "brain2_soc_on", "brain2_soc_na", "brain2_soc_sig_gain", "brain2_soc_assoc"):
+            if getattr(self, name) < 0.0:
+                raise ValueError(f"{name}은 0 이상이어야 한다")
+        if self.brain2_soc_frac <= 0.0 or self.brain2_soc_rs_tau < 1.0 or self.brain2_soc_floor <= 0.0:
+            raise ValueError("brain2_soc_frac · brain2_soc_floor는 0보다 크고 brain2_soc_rs_tau는 1 이상이어야 한다")
+        if not (1 <= self.brain2_soc_fan <= 13) or not (0 <= self.brain2_soc_fan_sig <= 24):
+            raise ValueError("brain2_soc_fan은 1 ~ 13, brain2_soc_fan_sig는 0 ~ 24여야 한다")
+        if self.brain2_enabled and self.brain2_soc and not self.brain2_amyg:
+            raise ValueError("brain2_soc는 펼침 층 · 편도체 brain2_amyg가 켜져 있어야 쓸 수 있다(주목 대상의 서명 부호가 같은 개체인지 가르고 몸 쪽 감각 묶음을 읽는다)")
         if self.brain2_enabled and self.brain2_sc and not self.brain2_amyg:
             raise ValueError("brain2_sc는 펼침 층 · 편도체 brain2_amyg가 켜져 있어야 쓸 수 있다(상구가 고른 주목 칸의 개체가 편도체의 단서이고, 편도체 값이 두드러짐에 든다)")
         if self.brain2_enabled and self.brain2_hipp and not self.brain2_amyg:
@@ -1413,7 +1443,9 @@ def preset(name: str) -> dict:
     table["brain2_replay"] = {**table["brain2_sc"], "brain2_replay": True}
     # 뇌 2.0 + ... + 되돌려 틀기 + 소뇌(조각 12가). 입출력 크기는 brain2와 같다
     table["brain2_cb"] = {**table["brain2_replay"], "brain2_cb": True}
+    # 뇌 2.0 + ... + 소뇌 + 사회 예측(조각 13). 입출력 크기는 brain2와 같다
+    table["brain2_soc"] = {**table["brain2_cb"], "brain2_soc": True}
     if name not in table:
         raise ValueError(f"모르는 preset: {name} (stage1~stage4, conflict, kinds, ext, harsh, harsh2, taste, taste_size, "
-                         "norm_size, norm, body_size, body, body_sense, brain2_size, brain2, brain2_amyg, brain2_hipp, brain2_sc, brain2_replay, brain2_cb)")
+                         "norm_size, norm, body_size, body, body_sense, brain2_size, brain2, brain2_amyg, brain2_hipp, brain2_sc, brain2_replay, brain2_cb, brain2_soc)")
     return table[name]
