@@ -3,10 +3,11 @@
 체크포인트를 열어 N스텝 더 돌리며 읽는다. 세계의 동작 · 난수는 바꾸지 않는다(계수기 norm_measure만 켠다 — stealwatch · ctxwatch와 같다).
 
     python scripts/meetwatch.py <체크포인트.npz 또는 실행 폴더> [--steps 20000] [--code <코드 사본 폴더>] [--set 이름=값 ...]
-                                [--out 결과.json] [--gap 20] [--retreat 5] [--min-hits 3] [--seed 0]
+                                [--out 결과.json] [--gap 20] [--retreat 5] [--min-hits 3] [--seed 0] [--age-bins 100,300,600,1000,1500]
 
 --code: 그 체크포인트를 만든 코드 사본(안에 kkumteul/ 이 있는 폴더). 안 주면 이 스크립트가 든 레포의 코드로 읽는다.
 --set:  읽은 뒤 덮어쓸 설정.   --seed: 방향 쏠림의 동전 던지기 모의(기대값은 정확한 이항 계산이고, 모의는 맞는지 보는 확인용)에만 쓴다.
+--age-bins: ㉤ 나이 칸 경계(쉼표로 구분, 기본 100,300,600,1000,1500 → <100 · 100~299 · … · 1500+).
 
 정의
   닿음   한 스텝에 A와 B가 모두 살아 있고(공격 단계 직전 상태) 에너지 > 0이며 닿는 거리 안(엔진의 치기가 닿는 거리와 같은 식 —
@@ -27,8 +28,13 @@
   bins        ㉠ 만남 번호 칸(1 · 2~5 · 6~19 · 20+)별 만남 수 · 길이 · 만남당 · 줄당 치기율(자발 · 충동) · 명령 몫 · ㉢ 물러난 몫, 그리고 1~5 대 20+ 비
   friend      ㉡ 친한 적 비 = 만남 번호 ≥ 4의 치기율 ÷ 번호 1의 치기율(만남당 · 줄당) · 같은 짝 안: 4번 이상 만난 짝만 1번째 만남 대 4번째 이후
   direction   ㉣ 침 ≥ --min-hits인 짝의 방향 쏠림(많이 친 쪽의 몫 평균 · 동전 던지기 기대값 · 한쪽만 친 짝의 몫)
+  age         ㉤ 나이 칸 안에서 다시 센 만남 번호별 자발 줄당 치기율. 거듭 만날수록 개체가 늙고 늙은 개체가 본디 덜 칠 수 있어, 위 ㉡의 비가 나이와 섞였는지 가른다.
+              나이 = 치는 쪽(방향별)의 **만남 시작 때** 나이, 칸 = --age-bins. 줄 · 자발 침을 방향별로 쌓아 만남이 닫힐 때 (치는 쪽 나이 칸, 만남 번호)에 더한다
+              (충동 침은 뺀다). by_age(나이 칸 × 번호 칸) · friend_by_age(칸마다 번호 ≥ 4 ÷ 번호 1) · standardized(직접 표준화: 번호 1 만남의 줄이 나이 칸에
+              든 몫을 가중으로 번호 칸마다 Σ w_a · 줄당 치기율(a) — 줄이 0인 나이 칸은 빼고 가중을 다시 1로 맞춤, 뺀 몫은 dropped_weight; 표준화 비 · 가공 안 한 비) ·
+              age_line_share(번호 칸별 줄의 나이 분포). 나이를 못 읽는 옛 코드면 이 절은 없다.
 
-메모리: 줄을 쌓지 않는다. 짝별 누적(한 번이라도 닿은 짝이 살아 있는 동안 — 한 쪽이 죽으면 합쳐 비운다) · 만남 번호 칸별 합계뿐이다.
+메모리: 줄을 쌓지 않는다. 짝별 누적(한 번이라도 닿은 짝이 살아 있는 동안 — 한 쪽이 죽으면 합쳐 비운다) · 만남 번호 칸별 합계 · 나이 칸 × 번호 칸 합계뿐이다.
 """
 import argparse
 import json
@@ -55,9 +61,11 @@ KIND_TEXT = {"sp": "자발", "im": "충동"}
 QTY = ("N", "lines", "tgtl", "cmd", "hs", "hi", "mhs", "mhi", "wd_den", "wd_num")
 INT_COLS = ("nm", "last", "start", "cur_lines", "cur_tl", "cur_cmd", "cur_sp", "cur_im", "pair_lines", "tot_sp0", "tot_sp1", "tot_im0",
             "tot_im1", "first_lines", "first_sp", "first_im", "first_mhs", "first_mhi", "late_lines", "late_sp", "late_im", "late_n",
-            "late_mhs", "late_mhi")
+            "late_mhs", "late_mhi", "cur_ln0", "cur_ln1", "cur_sp0", "cur_sp1", "age_lo", "age_hi")
 BOOL_COLS = ("born", "kin", "open", "leftc")
 KEY_SHIFT = 32
+AGE_EDGES = (100, 300, 600, 1000, 1500)
+AGE_QTY = ("N", "lines", "hs", "mhs")         # 나이 칸 합계: 방향 수 · 줄 · 자발 침 · 자발 침이 있던 방향 수
 
 
 # ---------------------------------------------------------------- 닿는 짝 모으기
@@ -109,8 +117,11 @@ class MeetTracker:
     """닿은 짝마다 만남을 번호 매기며 센다. update()로 한 스텝의 닿은 짝 · 줄 · 침을 넣고, sweep()으로 가끔 끝난 만남 · 죽은 짝을 비우고,
     finish()로 읽기 끝에 남은 것을 닫는다. 만남이 끝나면 번호 칸별 합계(acc)에 더하고, 짝이 끝나면 분포 · 방향 · 같은 짝 안 비교에 더한다."""
 
-    def __init__(self, gap=20, retreat=5, t_first=0, initial_ids=(), cap=4096):
+    def __init__(self, gap=20, retreat=5, t_first=0, initial_ids=(), cap=4096, age_edges=AGE_EDGES):
         self.gap, self.retreat, self.t_first = int(gap), int(retreat), int(t_first)
+        self.age_edges = tuple(int(e) for e in age_edges)
+        self.age_seen = False                                              # update()가 나이를 받은 적이 있는가
+        self.age_acc = {q: np.zeros((len(self.age_edges) + 1, NUM_CAP + 1)) for q in AGE_QTY}   # [나이 칸][만남 번호] — 치는 쪽 방향별
         self.initial = np.unique(np.asarray(list(initial_ids), dtype=np.int64))
         self.n, self.cap = 0, int(cap)
         self.lo = np.zeros(cap, dtype=np.int64)
@@ -145,10 +156,13 @@ class MeetTracker:
         return (np.minimum(a, b).astype(np.int64) << KEY_SHIFT) | np.maximum(a, b).astype(np.int64)
 
     # -- 한 스텝
-    def update(self, t, id_i, id_j, line_i, line_j, tl_i, tl_j, cmd_i, cmd_j, kin, hit_att=(), hit_vic=(), hit_imp=()):
+    def update(self, t, id_i, id_j, line_i, line_j, tl_i, tl_j, cmd_i, cmd_j, kin, hit_att=(), hit_vic=(), hit_imp=(), age_i=None, age_j=None):
         """t: 스텝. 닿은 짝(중복 없음)마다: id_i · id_j(개체 id) · line_*(그쪽이 깨어 있어 줄이 생김) · tl_*(그 줄에서 닿는 대상이 상대) ·
-        cmd_*(그 줄 가운데 치기 명령 > 0) · kin(가까운 친척). 침: hit_att → hit_vic(id) · hit_imp(충동 구간 침)."""
+        cmd_*(그 줄 가운데 치기 명령 > 0) · kin(가까운 친척). 침: hit_att → hit_vic(id) · hit_imp(충동 구간 침).
+        age_i · age_j(선택): 닿은 짝마다 그 스텝의 두 개체 나이. 주면 방향별 줄 · 자발 침을 치는 쪽의 만남 시작 때 나이 칸으로 쌓는다."""
         t = int(t)
+        if age_i is not None:
+            self.age_seen = True
         id_i, id_j = np.asarray(id_i, dtype=np.int64), np.asarray(id_j, dtype=np.int64)
         line_i, line_j, tl_i, tl_j, cmd_i, cmd_j = (np.asarray(v, dtype=bool) for v in (line_i, line_j, tl_i, tl_j, cmd_i, cmd_j))
         m = len(id_i)
@@ -182,6 +196,7 @@ class MeetTracker:
             c = self.c
             # 줄 · 대상 · 명령은 lo 쪽 + hi 쪽의 합만 만남에 쌓는다(방향별 합은 침에만 둔다)
             ln = line_i.astype(np.int32) + line_j
+            ln_lo, ln_hi = np.where(swap, line_j, line_i), np.where(swap, line_i, line_j)       # 방향별 줄(나이 표용)
             tl = tl_i.astype(np.int32) + tl_j
             cm = cmd_i.astype(np.int32) + cmd_j
             opened, last = c["open"][rows], c["last"][rows]
@@ -195,10 +210,16 @@ class MeetTracker:
                 c["open"][nr] = True
                 c["start"][nr] = t
                 c["leftc"][nr] = (t == self.t_first)
-                for q in ("cur_lines", "cur_tl", "cur_cmd", "cur_sp", "cur_im"):
+                for q in ("cur_lines", "cur_tl", "cur_cmd", "cur_sp", "cur_im", "cur_ln0", "cur_ln1", "cur_sp0", "cur_sp1"):
                     c[q][nr] = 0
+                if age_i is not None:                                      # 만남 시작 때 lo 쪽 · hi 쪽 나이
+                    ai, aj = np.asarray(age_i), np.asarray(age_j)
+                    c["age_lo"][nr] = np.where(swap, aj, ai)[newm]
+                    c["age_hi"][nr] = np.where(swap, ai, aj)[newm]
             c["last"][rows] = t
             c["cur_lines"][rows] += ln
+            c["cur_ln0"][rows] += ln_lo
+            c["cur_ln1"][rows] += ln_hi
             c["pair_lines"][rows] += ln
             c["cur_tl"][rows] += tl
             c["cur_cmd"][rows] += cm
@@ -217,6 +238,9 @@ class MeetTracker:
                 np.add.at(self.c["cur_" + kind], rr[sel], 1)
                 np.add.at(self.c["tot_" + kind + "0"], rr[sel & fwd], 1)
                 np.add.at(self.c["tot_" + kind + "1"], rr[sel & ~fwd], 1)
+                if kind == "sp":                                           # 나이 표용 방향별 자발 침(충동은 뺀다)
+                    np.add.at(self.c["cur_sp0"], rr[sel & fwd], 1)
+                    np.add.at(self.c["cur_sp1"], rr[sel & ~fwd], 1)
 
     # -- 만남 · 짝 마무리
     def _group_masks(self, r):
@@ -244,6 +268,12 @@ class MeetTracker:
                 self.acc[g][q] += np.bincount(num[mk], weights=np.asarray(v, dtype=np.float64)[mk], minlength=NUM_CAP + 1)
             u, cu = np.unique(lines[mk], return_counts=True)
             self.length[g].update(dict(zip(u.tolist(), cu.tolist())))
+        if self.age_seen:                                                  # 치는 쪽 방향마다 (나이 칸, 번호)에 더한다
+            for d in (0, 1):
+                ab = np.searchsorted(self.age_edges, c["age_hi" if d else "age_lo"][r], side="right")
+                ln_d, hs_d = c["cur_ln%d" % d][r], c["cur_sp%d" % d][r]
+                for q, v in (("N", ln_d > 0), ("lines", ln_d), ("hs", hs_d), ("mhs", hs_d > 0)):
+                    np.add.at(self.age_acc[q], (ab, num), np.asarray(v, dtype=np.float64))
         m = c["nm"][r]
         f = r[m == 1]
         if len(f):
@@ -336,6 +366,8 @@ class MeetTracker:
         out["friend"] = {g: friend_summary(self.acc[g]) for g in GROUPS}
         out["same_pair"] = {g: same_summary(self.same[g]) for g in ("all", "born")}
         out["direction"] = direction_summary(self.direction, min_hits, seed)
+        if self.age_seen:
+            out["age"] = age_summary(self.age_acc, self.age_edges)
         return out
 
 
@@ -430,6 +462,63 @@ def same_summary(blocks):
     return out
 
 
+def age_names(edges):
+    """나이 칸 이름: <100 · 100~299 · … · 1500+."""
+    e = list(edges)
+    return [f"<{e[0]}"] + [f"{e[k_]}~{e[k_ + 1] - 1}" for k_ in range(len(e) - 1)] + [f"{e[-1]}+"]
+
+
+def age_summary(age_acc, edges):
+    """㉤ 나이 칸(치는 쪽의 만남 시작 때 나이) 안에서 다시 센 만남 번호별 자발 줄당 치기율 · 직접 표준화.
+    age_acc[q][나이 칸][번호]: q = N(줄이 있던 방향 수) · lines · hs(자발 침) · mhs(자발 침이 있던 방향 수)."""
+    names = age_names(edges)
+    na = len(names)
+
+    def cell(a, lo, hi):
+        s = {q: float(age_acc[q][a, lo:hi + 1].sum()) for q in AGE_QTY}
+        return {"dirs": int(s["N"]), "lines": int(s["lines"]), "hits": int(s["hs"]), "per_line": _div(s["hs"], s["lines"]),
+                "per_dir": _div(s["mhs"], s["N"])}
+    out = {"edges": [int(e) for e in edges], "names": names}
+    out["by_age"] = {names[a]: {nm: cell(a, lo, hi) for nm, lo, hi in NUM_BINS} for a in range(na)}
+    fb = {}
+    for a in range(na):
+        f, la = cell(a, 1, 1), cell(a, 4, NUM_CAP)
+        fb[names[a]] = {"first": f["per_line"], "late": la["per_line"],
+                        "ratio": (la["per_line"] / f["per_line"]) if f["per_line"] and la["per_line"] is not None else None,
+                        "first_lines": f["lines"], "late_lines": la["lines"]}
+    out["friend_by_age"] = fb
+    first_lines = np.array([cell(a, 1, 1)["lines"] for a in range(na)], dtype=np.float64)
+    w = first_lines / first_lines.sum() if first_lines.sum() > 0 else None
+    out["weights"] = None if w is None else {names[a]: float(w[a]) for a in range(na)}
+
+    def std(lo, hi):
+        """번호 lo ~ hi 칸의 표준화 치기율: 줄이 0인 나이 칸은 빼고 가중을 다시 1로 맞춘다."""
+        if w is None:
+            return {"per_line": None, "dropped_weight": None}
+        cs = [cell(a, lo, hi) for a in range(na)]
+        use = np.array([c_["lines"] > 0 for c_ in cs])
+        wu = float(w[use].sum())
+        if wu <= 0:
+            return {"per_line": None, "dropped_weight": float(w[~use].sum())}
+        rate = sum(float(w[a]) * cs[a]["per_line"] for a in range(na) if use[a]) / wu
+        return {"per_line": float(rate), "dropped_weight": float(w[~use].sum())}
+    st_ = {"by_num": {nm: std(lo, hi) for nm, lo, hi in NUM_BINS}, "late": std(4, NUM_CAP)}
+    f1, fl = st_["by_num"]["1"]["per_line"], st_["late"]["per_line"]
+    st_["late_over_first"] = (fl / f1) if f1 and fl is not None else None
+    raw = {}
+    for key, lo, hi in (("first", 1, 1), ("late", 4, NUM_CAP)):
+        lines = float(age_acc["lines"][:, lo:hi + 1].sum())
+        raw[key] = _div(float(age_acc["hs"][:, lo:hi + 1].sum()), lines)
+    st_["raw_late_over_first"] = (raw["late"] / raw["first"]) if raw["first"] and raw["late"] is not None else None
+    st_["raw"] = raw
+    out["standardized"] = st_
+    out["age_line_share"] = {}
+    for nm, lo, hi in NUM_BINS:
+        ls = np.array([cell(a, lo, hi)["lines"] for a in range(na)], dtype=np.float64)
+        out["age_line_share"][nm] = {names[a]: (float(ls[a] / ls.sum()) if ls.sum() > 0 else None) for a in range(na)}
+    return out
+
+
 def _coin_expect(n):
     """침 n번의 방향을 동전으로 정했을 때 많이 친 쪽의 몫(max ÷ n)의 기대값(정확한 이항)."""
     p = [math.comb(n, k_) / (1 << n) for k_ in range(n + 1)]
@@ -461,7 +550,7 @@ def direction_summary(cnt, min_hits, seed):
 
 
 # ---------------------------------------------------------------- 세계 읽기
-def watch(world, steps, gap=20, retreat=5, min_hits=3, seed=0, sweep_every=250):
+def watch(world, steps, gap=20, retreat=5, min_hits=3, seed=0, sweep_every=250, age_edges=AGE_EDGES):
     from kkumteul import stages as st
     cfg = world.cfg
     if not cfg.conflict_enabled:
@@ -475,7 +564,7 @@ def watch(world, steps, gap=20, retreat=5, min_hits=3, seed=0, sweep_every=250):
     steps = int(steps)
     n_slots = len(s.alive)
     t0 = int(world.step_no)
-    tr = MeetTracker(gap, retreat, t0, s.ids[s.alive].tolist())
+    tr = MeetTracker(gap, retreat, t0, s.ids[s.alive].tolist(), age_edges=age_edges)
     box = []
     orig = sw._install(st, box)
     pops, bad, seen, rows_all, imp_cmd, asleep_hits = [], 0, 0, 0, 0, 0
@@ -511,9 +600,13 @@ def watch(world, steps, gap=20, retreat=5, min_hits=3, seed=0, sweep_every=250):
                 li, lj = awake[i], awake[j]
                 ti, tj = li & (tgt[i] == j), lj & (tgt[j] == i)
                 ci, cj = ti & (sn["act"][i] > 0.0), tj & (sn["act"][j] > 0.0)
-                tr.update(t, ids[i], ids[j], li, lj, ti, tj, ci, cj, cw.kin_pair(sn["parent"], ids, i, j), ids[ha], ids[hv], himp)
+                ag = sn.get("age")                       # 나이를 못 읽는 옛 코드면 None — 나이 표만 건너뛴다
+                tr.update(t, ids[i], ids[j], li, lj, ti, tj, ci, cj, cw.kin_pair(sn["parent"], ids, i, j), ids[ha], ids[hv], himp,
+                          age_i=None if ag is None else ag[i], age_j=None if ag is None else ag[j])
             else:
-                tr.update(t, [], [], [], [], [], [], [], [], [], ids[ha], ids[hv], himp)
+                ag = sn.get("age")
+                tr.update(t, [], [], [], [], [], [], [], [], [], ids[ha], ids[hv], himp,
+                          age_i=None if ag is None else [], age_j=None if ag is None else [])
             if (t - t0) % sweep_every == sweep_every - 1:
                 tr.sweep(t, ids[alive])
     finally:
@@ -547,7 +640,13 @@ def _caveats(res):
     c.append(f"물러남 = 시작 뒤 {pm['retreat']}스텝 안에 닿음이 끊기고(마지막 닿은 스텝 − 시작 < retreat) 침이 없던 만남. 닿음이 끊긴 이유가 '내가 물러남'인지 '상대가 도망"
              "(또는 흩어짐)'인지는 가르지 않는다 — 걸어 다니다 스치는 만남도 모두 든다. 물러남이 '치지 않기로 함'인 근거는 이 도구에 없다.")
     c.append("같은 짝 안 비교(friend 칸의 same_pair)는 4번 이상 만난 짝만 골라 1번째 대 4번째 이후를 견주므로, 오래 만나는 짝이 본디 덜 치는 짝이라는 고름은 걸러진다. "
-             "하지만 같은 짝도 1번째 만남 때는 둘 다 더 어리거나 굶주렸을 수 있다 — 나이 · 에너지 · 위치는 안 가른다. 치기율은 설명 변수 없이 센 몫이다.")
+             "하지만 같은 짝도 1번째 만남 때는 둘 다 더 어리거나 굶주렸을 수 있다 — "
+             + ("에너지 · 위치는 안 가른다(나이는 ㉤ 표에서 치는 쪽 나이 칸으로 따로 갈랐다). " if "age" in res else "나이 · 에너지 · 위치는 안 가른다. ")
+             + "치기율은 설명 변수 없이 센 몫이다.")
+    if "age" in res:
+        c.append("㉤ 나이는 만남 시작 때 치는 쪽(방향별)의 나이이고, 칸은 --age-bins다. 나이 칸 안에서도 에너지 · 위치 · 붐빔은 여전히 안 가른다. 만남이 길어 한 만남 안에서 "
+                 "나이가 칸을 넘는 것은 시작 때 칸으로 센다. 표준화는 번호 1 만남의 줄의 나이 구성을 가중으로 쓴 직접 표준화다(그 번호 칸에 줄이 0인 나이 칸은 빼고 가중을 "
+                 "다시 맞췄고 뺀 몫을 dropped_weight로 낸다). 자발 침만 센다(충동은 뺀다). 자는 개체의 침은 줄 없이 침만 세는 점이 여기도 같다.")
     c.append("방향 쏠림의 기대값은 침 수를 그대로 두고 방향만 동전으로 정한 정확한 이항 기대값이다(coin_simulated는 같은 분포를 --seed로 모의한 확인값). "
              "침 수가 작은 짝에서는 기대값 자체가 1에 가깝다 — 같은 침 수끼리의 차이로 읽는다.")
     c.append("방향의 침 수는 짝이 살아 있는 동안의 모든 침(만남 번호 무관)이다. 한 스텝에 닿은 짝은 줄이 둘까지이고, 줄당 치기율의 분모 줄은 '깨어 있는 A가 B와 닿은 스텝'이다.")
@@ -609,7 +708,29 @@ def table(res) -> str:
             L.append(f"  {KIND_TEXT[kind]}: 짝 0")
             continue
         L.append(f"  {KIND_TEXT[kind]}: 짝 {x['pairs']} (침 {x['hits']}) · {_f(x['share_mean'], 3)} · {_f(x['coin_expected'], 3)} · {_f(x['coin_simulated'], 3)} / {_f(x['one_sided'], 3)} · {_f(x['one_sided_expected'], 3)}")
+    if "age" in res:
+        L.extend(_age_table(res["age"]))
     return "\n".join(L)
+
+
+def _age_table(ag):
+    names = ag["names"]
+    L = ["\n[㉤ 나이 칸 안에서 — 치는 쪽의 만남 시작 때 나이]  자발 줄당 치기율 (줄 수) · 번호 칸 = 만남 번호 · 오른쪽 = 그 나이 칸의 친한 적 비(번호 ≥ 4 ÷ 번호 1)"]
+    L.append(f"  {'나이':10s}" + "".join(f"{nm:>14s}" for nm, _, _ in NUM_BINS) + f"{'친한 적 비':>12s}")
+    for a in names:
+        row = ag["by_age"][a]
+        if not sum(row[nm]["lines"] for nm, _, _ in NUM_BINS):
+            continue
+        L.append(f"  {a:10s}" + "".join(f"{_f(row[nm]['per_line'], 4)} ({row[nm]['lines']})".rjust(14) for nm, _, _ in NUM_BINS)
+                 + f"{_f(ag['friend_by_age'][a]['ratio'], 2):>12s}")
+    sd = ag["standardized"]
+    L.append(f"  {'표준화':8s}" + "".join(f"{_f(sd['by_num'][nm]['per_line'], 4):>14s}" for nm, _, _ in NUM_BINS)
+             + f"{_f(sd['late_over_first'], 2):>12s}   (번호≥4 표준화 {_f(sd['late']['per_line'], 4)} · 가공 안 한 비 {_f(sd['raw_late_over_first'], 2)}"
+             + f" · 뺀 가중 {_f(sd['late']['dropped_weight'], 3)})")
+    L.append("  줄의 나이 분포(번호 칸별 몫): " + " ".join(f"{a}" for a in names))
+    for nm, _, _ in NUM_BINS:
+        L.append(f"    {nm:6s}" + "".join(f"{_f(ag['age_line_share'][nm][a], 3):>10s}" for a in names))
+    return L
 
 
 def main(argv=None) -> int:
@@ -620,10 +741,17 @@ def main(argv=None) -> int:
     ap.add_argument("--retreat", type=int, default=5)
     ap.add_argument("--min-hits", type=int, default=3)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--age-bins", default=",".join(str(e) for e in AGE_EDGES), help="㉤ 나이 칸 경계(쉼표로 구분, 오름차순)")
     ap.add_argument("--code", default=None, help="체크포인트를 만든 코드 사본 폴더(안에 kkumteul/)")
     ap.add_argument("--set", nargs="*", default=[], help="읽은 뒤 덮어쓸 설정 이름=값")
     ap.add_argument("--out", default=None)
     a = ap.parse_args(argv)
+    try:
+        edges = tuple(int(x_) for x_ in a.age_bins.split(",") if x_.strip())
+    except ValueError:
+        raise SystemExit(f"--age-bins는 쉼표로 구분한 정수여야 한다: {a.age_bins}")
+    if not edges or list(edges) != sorted(set(edges)):
+        raise SystemExit(f"--age-bins는 겹치지 않는 오름차순이어야 한다: {a.age_bins}")
     code = Path(a.code).resolve() if a.code else Path(__file__).resolve().parents[1]
     if not (code / "kkumteul").is_dir():
         raise SystemExit(f"kkumteul/ 이 없는 폴더다: {code}")
@@ -636,7 +764,7 @@ def main(argv=None) -> int:
     if a.set:
         world.set_config(world.cfg.with_overrides(list(a.set)))
     t_start = time.time()
-    res = watch(world, a.steps, a.gap, a.retreat, a.min_hits, a.seed)
+    res = watch(world, a.steps, a.gap, a.retreat, a.min_hits, a.seed, age_edges=edges)
     res = {"ckpt": Path(p).name, "ckpt_step": int(meta["step"]), "set": list(a.set), "seconds": round(time.time() - t_start, 1), **res}
     print(table(res))
     print(f"\n읽기 걸린 시간 {res['seconds']}초 (체크포인트 열기 제외)")

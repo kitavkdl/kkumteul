@@ -62,7 +62,7 @@ def test_watch_leaves_world_unchanged_and_touch_covers_every_hit(kind):
     assert d["pairs"] > 0 and d["meetings"] >= d["pairs"] and res["bins"]["all"]["1"]["meetings"] > 0
     assert res["dist"]["kin"]["pairs"] + res["dist"]["nonkin"]["pairs"] == d["pairs"]
     assert json.loads(json.dumps(res, ensure_ascii=False))["steps"] == 150
-    assert "[0 만남 횟수 분포]" in mw.table(res) and len(mw.table(res).splitlines()) <= 40
+    assert "[0 만남 횟수 분포]" in mw.table(res) and len(mw.table(res).splitlines()) <= 60
 
 
 def test_touch_pairs_grid_matches_brute_force_with_wrap_and_small_world():
@@ -186,3 +186,127 @@ def test_direction_skew_and_coin_expectation():
     # 닿음 집합 밖에서 나온 침은 센다(0이어야 하는 값)
     tr.update(5, [], [], [], [], [], [], [], [], [], [20], [21], [False])
     assert tr.hit_orphan == 1
+
+
+# ---------------------------------------------------------------- ⑤ 나이 칸 안에서(㉤)
+def _touch_age(tr, t, a, b, age_a, age_b, hits=(), line=(1, 1)):
+    """스텝 t에 짝 (a, b)가 닿음 — 두 개체의 그 스텝 나이를 같이 준다. hits: (친 id, 맞은 id, 충동인가)."""
+    ha, hv, hi = [h[0] for h in hits], [h[1] for h in hits], [h[2] for h in hits]
+    tr.update(t, [a], [b], [line[0]], [line[1]], [0], [0], [0], [0], [0], ha, hv, hi, age_i=[age_a], age_j=[age_b])
+
+
+def test_age_direction_goes_to_striker_start_age_bin_and_meeting_number():
+    tr = mw.MeetTracker(gap=2, retreat=5, t_first=-1, initial_ids=[], age_edges=(100, 300, 600))     # 칸: <100 · 100~299 · 300~599 · 600+
+    # 짝 (1, 2): id가 큰 쪽(2)이 id_i로 들어온다(swap). lo = 1, hi = 2.
+    # 만남 1: 시작 때 나이 (id 2 = 50, id 1 = 400). 2 → 1 자발 침 1(hi → lo) · 1 → 2 충동 침 1(빠져야 함)
+    _touch_age(tr, 0, 2, 1, 50, 400, hits=[(2, 1, False), (1, 2, True)])
+    _touch_age(tr, 1, 2, 1, 51, 401)
+    # 만남 2(번호 2): 시작 때 나이 (60, 410), 이어서 나이가 칸을 넘어도(700 · 900) 시작 때 칸으로 센다. 1 → 2 자발 침 둘(lo → hi)
+    _touch_age(tr, 10, 2, 1, 60, 410)
+    _touch_age(tr, 11, 2, 1, 700, 900, hits=[(1, 2, False), (1, 2, False)])
+    # 짝 (3, 4): 3이 줄이 있고(4는 줄 없음) 3 → 4 자발 침 1. 3의 나이 120(칸 1), 4의 나이 1600(칸 3)
+    tr.update(20, [3], [4], [1], [0], [0], [0], [0], [0], [0], [3], [4], [False], age_i=[120], age_j=[1600])
+    tr.finish(1000)
+    a = tr.age_acc
+    # 만남 1: lo(1, 나이 400 → 칸 2) 줄 2 · 침 0 · hi(2, 나이 50 → 칸 0) 줄 2 · 자발 침 1(충동은 빠짐)
+    assert a["lines"][2, 1] == 2 and a["hs"][2, 1] == 0 and a["N"][2, 1] == 1 and a["mhs"][2, 1] == 0
+    assert a["lines"][0, 1] == 2 and a["hs"][0, 1] == 1 and a["N"][0, 1] == 1 and a["mhs"][0, 1] == 1
+    # 만남 2: lo(나이 410 → 칸 2) 줄 2 · 자발 침 2 · hi(나이 60 → 칸 0) 줄 2 · 침 0
+    assert a["lines"][2, 2] == 2 and a["hs"][2, 2] == 2 and a["N"][2, 2] == 1 and a["mhs"][2, 2] == 1
+    assert a["lines"][0, 2] == 2 and a["hs"][0, 2] == 0 and a["mhs"][0, 2] == 0
+    # 짝 (3, 4): lo(3, 나이 120 → 칸 1) 줄 1 · 침 1 / hi(4)는 줄이 없어 방향 수에 안 든다
+    assert a["lines"][1, 1] == 1 and a["hs"][1, 1] == 1 and a["N"][1, 1] == 1
+    assert a["lines"][3].sum() == 0 and a["N"][3].sum() == 0
+    # 나이 칸별 줄 합 = 전체 줄 합, 자발 침 합 = hits_sp(충동 침 둘은 안 든다)
+    assert a["lines"].sum() == tr.line_steps == 9 and a["hs"].sum() == tr.hit_total["sp"] == 4 and tr.hit_total["im"] == 1
+    ag = tr.result()["age"]
+    assert ag["names"] == ["<100", "100~299", "300~599", "600+"] and ag["edges"] == [100, 300, 600]
+    assert ag["by_age"]["300~599"]["1"] == {"dirs": 1, "lines": 2, "hits": 0, "per_line": 0.0, "per_dir": 0.0}
+    assert ag["by_age"]["<100"]["1"]["per_line"] == pytest.approx(0.5) and ag["by_age"]["<100"]["1"]["per_dir"] == 1.0
+    assert ag["by_age"]["300~599"]["2~5"]["per_line"] == pytest.approx(1.0)
+    assert ag["by_age"]["600+"]["1"]["per_line"] is None
+    assert json.loads(json.dumps(ag, ensure_ascii=False))["by_age"]["<100"]["1"]["dirs"] == 1
+    # 방향별 합 = 만남별 합: 기존 합 열과 어긋나지 않는다
+    assert tr.acc["all"]["lines"].sum() == 9 and tr.acc["all"]["hs"].sum() == 4
+
+
+def test_age_standardization_removes_age_mix_but_raw_ratio_does_not():
+    """나이 칸마다 번호와 무관하게 치기율이 같고(A 0.1 · B 0.4) 나이 구성만 번호에 따라 다른 가짜 자료."""
+    tr = mw.MeetTracker(gap=2, retreat=5, t_first=-1, initial_ids=[], age_edges=(100,))
+    t = [0]
+
+    def meet(lo, age, lines, hits):
+        """lo가 줄 lines개(한 스텝에 하나씩) · 자발 침 hits개(첫 스텝들)를 가진 만남 하나. 짝은 (lo, lo + 1000)."""
+        t[0] += 100                                       # 앞 만남과 gap보다 멀리
+        for s in range(lines):
+            _touch_age(tr, t[0] + s, lo, lo + 1000, age, 5, hits=[(lo, lo + 1000, False)] if s < hits else [], line=(1, 0))
+    for p in range(8):                                    # 나이 A(50) 짝 8쌍은 한 번만 만난다: 줄 10 · 침 1 (0.1)
+        meet(100 + p, 50, 10, 1)
+    for m in range(4):                                    # A 짝 하나와 B(500) 짝 둘은 네 번 만난다
+        meet(120, 50, 10, 1)                              # 모든 번호에서 A 줄당 0.1
+        for q in (200, 201):
+            meet(q, 500, 5, 2)                            # 모든 번호에서 B 줄당 0.4
+    tr.finish(10 ** 6)
+    ag = tr.result()["age"]
+    sd = ag["standardized"]
+    assert ag["names"] == ["<100", "100+"] and ag["by_age"]["<100"]["1"]["per_line"] == pytest.approx(0.1)
+    assert ag["by_age"]["100+"]["1"]["per_line"] == pytest.approx(0.4) and ag["by_age"]["100+"]["2~5"]["per_line"] == pytest.approx(0.4)
+    assert ag["by_age"]["<100"]["2~5"]["per_line"] == pytest.approx(0.1)
+    # 번호 1: A 9쌍 · B 2쌍 → 줄 A 90 · B 10, 번호 4: A 1쌍 · B 2쌍 → 줄 A 10 · B 10. 가공 안 한 비는 (5/20) ÷ (13/100) ≈ 1.92
+    assert sd["raw"]["first"] == pytest.approx(13 / 100) and sd["raw"]["late"] == pytest.approx(5 / 20)
+    assert sd["raw_late_over_first"] == pytest.approx((5 / 20) / (13 / 100)) and abs(sd["raw_late_over_first"] - 1) > 0.5
+    assert sd["by_num"]["1"]["per_line"] == pytest.approx(0.9 * 0.1 + 0.1 * 0.4)
+    assert sd["late"]["per_line"] == pytest.approx(0.13) and sd["late"]["dropped_weight"] == 0.0
+    assert sd["late_over_first"] == pytest.approx(1.0, abs=1e-9)                # 나이 구성을 맞추면 거듭 만남 효과가 없다
+    sh = ag["age_line_share"]
+    assert sh["1"]["<100"] == pytest.approx(0.9) and sh["2~5"]["<100"] == pytest.approx(0.5)
+    fb = ag["friend_by_age"]
+    assert fb["<100"]["ratio"] == pytest.approx(1.0) and fb["100+"]["ratio"] == pytest.approx(1.0)
+    assert fb["<100"]["first_lines"] == 90 and fb["100+"]["late_lines"] == 10
+    # 줄이 0인 나이 칸은 빼고 가중을 다시 맞춘다: B 줄이 없는 번호 칸(번호 6~19)은 비어서 None, 모자란 칸이 있으면 뺀 몫이 나온다
+    assert sd["by_num"]["6~19"]["per_line"] is None
+    tr2 = mw.MeetTracker(gap=2, retreat=5, t_first=-1, initial_ids=[], age_edges=(100,))
+    _touch_age(tr2, 0, 1, 2000, 50, 5, hits=[(1, 2000, False)], line=(1, 0))         # 번호 1: A 줄 1 · 침 1
+    _touch_age(tr2, 0, 2, 2001, 500, 5, line=(1, 0))                                  # 번호 1: B 줄 1 · 침 0
+    for t_ in (100, 200, 300):                                                        # A 짝만 4번까지: B는 번호 ≥ 4에 줄이 없다
+        _touch_age(tr2, t_, 1, 2000, 50, 5, line=(1, 0))
+    tr2.finish(10 ** 6)
+    s2 = tr2.result()["age"]["standardized"]
+    assert s2["by_num"]["1"]["per_line"] == pytest.approx(0.5) and s2["by_num"]["1"]["dropped_weight"] == 0.0
+    assert s2["late"]["per_line"] == 0.0 and s2["late"]["dropped_weight"] == pytest.approx(0.5)       # B 가중 0.5를 빼고 A만
+
+
+def test_without_age_no_age_key_and_other_values_unchanged():
+    def run(with_age):
+        tr = mw.MeetTracker(gap=2, retreat=5, t_first=-1, initial_ids=[])
+        for m in range(6):
+            hit = [(1, 2, False)] if m in (1, 4) else []
+            ha, hv, hi = [h[0] for h in hit], [h[1] for h in hit], [h[2] for h in hit]
+            kw = dict(age_i=[50 + m], age_j=[300]) if with_age else {}
+            tr.update(10 * m, [1], [2], [1], [1], [1], [1], [0], [0], [0], ha, hv, hi, **kw)
+        tr.finish(1000)
+        return tr.result()
+    a, b = run(False), run(True)
+    assert "age" not in a and "age" in b
+    assert {k_: v for k_, v in b.items() if k_ != "age"} == a                                # 나이를 줘도 다른 값은 그대로
+    assert mw.MeetTracker().age_seen is False
+
+
+def test_watch_age_table_matches_totals_and_leaves_world_unchanged():
+    def mk():
+        cfg = small("stage4", "conflict", world_w=96.0, world_h=96.0, max_agents=300, init_agents=150, seed=4)
+        w = World(cfg)
+        w.s.bout[:, ACT_ATTACK] = 1.0
+        return w
+    a, b = mk(), mk()
+    a.run(150)
+    res = mw.watch(b, 150, gap=5, retreat=3, min_hits=2, sweep_every=40, age_edges=(30, 80))
+    assert b.state_hash() == a.state_hash()                          # 스냅샷에 나이를 더해도 세계는 그대로
+    ag, tc = res["age"], res["touch"]
+    assert ag["names"] == ["<30", "30~79", "80+"]
+    assert sum(c_["lines"] for row in ag["by_age"].values() for nm, c_ in row.items()) == tc["line_steps"] > 0
+    assert sum(c_["hits"] for row in ag["by_age"].values() for c_ in row.values()) == tc["hits_sp"] > 0
+    tb = mw.table(res)
+    assert "[㉤ 나이 칸 안에서" in tb and "표준화" in tb and "줄의 나이 분포" in tb
+    assert any("㉤ 나이는 만남 시작 때" in c_ for c_ in res["caveats"]) and not any("나이 · 에너지 · 위치는 안 가른다" in c_ for c_ in res["caveats"])
+    assert json.loads(json.dumps(res, ensure_ascii=False))["age"]["edges"] == [30, 80]
