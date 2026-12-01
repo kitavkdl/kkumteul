@@ -528,3 +528,44 @@ def test_da_baseline_keeps_real_dips():
     dt, b1 = float(lab.block("delta")[0, b2.DE_TILDE]), float(lab.block("da_base")[0, 0])
     print(f"\n[기준선 · 벌] δ̃ {dt:.2f} · 기준선 {b0:.4f} → {b1:.4f}")
     assert dt < -5.0 and abs(b1 - b0) <= lab.cfg.brain2_da_base_clip / lab.cfg.brain2_da_base_tau + 1e-9
+
+
+# ======================= 통로별 공 나누기(차례 21 뒤) =======================
+def _punished_strike(k: float) -> tuple:
+    """겉질이 치기만 제안(u = 0.9 · 다른 칸 0)하는데 스텝마다 벌(r = −1)이 온다. 돌려주는 값 = (통로마다 N 평균, 문)."""
+    lab = _bare_lab(brain2_gate_elig_act=k, brain2_da_base_tau=0.0)
+    u = np.zeros((1, lab.cfg.n_out), dtype=np.float32)
+    u[0, 8] = 0.9                                                   # ACT_ATTACK
+    lab.u_fixed = u
+    rng = np.random.default_rng(3)
+    for _ in range(300):
+        lab.step(ctx_obs(lab, rng), body_of(), rew=np.array([-1.0]))
+    nogo = lab.block("nogo")[0].reshape(b2.N_CH, -1).mean(1)
+    return nogo, lab.block("gate")[0].copy()
+
+
+def test_elig_act_blames_only_the_acted_channel():
+    """`brain2_gate_elig_act` 1: 벌은 방금 쓴 통로(치기)의 NoGo만 키운다 — 안 쓴 통로(턱 · 번식 · 앞)는 처음 값 그대로이고 문도 열린 채.
+    0(옛 꼴): 열린 통로가 모두 같이 벌을 받아 치기와 턱의 N이 같이 자란다."""
+    n1, g1 = _punished_strike(1.0)
+    n0, g0 = _punished_strike(0.0)
+    print(f"\n[한 일] k=1: N 치기 {n1[b2.CH_STRIKE]:.3f} · 턱 {n1[b2.CH_JAW]:.3f} · 번식 {n1[b2.CH_REPRO]:.3f} · 문 치기 {g1[b2.CH_STRIKE]:.3f} · 턱 {g1[b2.CH_JAW]:.3f}"
+          f" / k=0: N 치기 {n0[b2.CH_STRIKE]:.3f} · 턱 {n0[b2.CH_JAW]:.3f} · 문 치기 {g0[b2.CH_STRIKE]:.3f} · 턱 {g0[b2.CH_JAW]:.3f}")
+    assert n1[b2.CH_STRIKE] > 1.5
+    for c in (b2.CH_JAW, b2.CH_REPRO, b2.CH_FWD, b2.CH_BACK, b2.CH_GIVE):
+        assert n1[c] == 1.0
+    assert g1[b2.CH_STRIKE] < 0.01 and g1[b2.CH_JAW] > 0.05 and g0[b2.CH_JAW] < 0.01   # 턱 문도 내려가긴 한다(벌이 이어지면 깔린 도파민이 낮아 모든 문이 무겁다) — 그래도 N은 안 자라 열 배 넘게 열려 있다
+    assert n0[b2.CH_JAW] > 1.5 and abs(n0[b2.CH_JAW] - n0[b2.CH_STRIKE]) < 0.2 * n0[b2.CH_STRIKE]
+
+
+def test_motor_writes_proposal_per_channel():
+    """K_CH_U: 앞뒤는 제 부호 쪽만 · 치기는 양수 쪽만(음수 = 안 함) · 소리는 |u| · 앞이마는 1 · 문을 곱하기 전의 값."""
+    lab = Lab()
+    lab.block("gate")[0, :] = 0.5
+    act = np.zeros((1, lab.cfg.n_out), dtype=np.float32)
+    act[0, ACT_THRUST], act[0, ACT_TURN], act[0, 8] = -0.6, 0.3, -0.7
+    core.motor_step(lab.b[0], lab.g[0], lab.L, lab.P, act[0], lab.out_map)
+    m = lab.block("ch_u")[0]
+    assert abs(m[b2.CH_BACK] - 0.6) < 1e-6 and m[b2.CH_FWD] == 0.0
+    assert abs(m[b2.CH_LEFT] - 0.3) < 1e-6 and m[b2.CH_RIGHT] == 0.0
+    assert m[b2.CH_STRIKE] == 0.0 and (m[b2.CH_WM0:] == 1.0).all()

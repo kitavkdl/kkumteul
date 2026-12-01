@@ -40,7 +40,7 @@ FAKE_GENES = [("thal", "NS*2", "brain2_thal_kappa", "brain2_thal_kappa_mig", 0.0
 def test_layout_blocks_do_not_overlap(monkeypatch):
     cfg = b2_cfg()
     L, nb, ng = b2.brain_layout(cfg)
-    assert L.dtype == np.int64 and L[b2.L_VERSION] == b2.B2_VERSION == 2
+    assert L.dtype == np.int64 and L[b2.L_VERSION] == b2.B2_VERSION == 3
     assert nb >= 1 and ng >= 1 and L[b2.L_NB] == nb and L[b2.L_NG] == ng      # 빈 목록에서도 배열이 0칸이 되지 않는다
     dims = b2.brain_dims(cfg)
     assert dims["H"] == cfg.h_max and dims["NC"] == 16 and dims["NWM"] == 4 and dims["NM"] == 7 and dims["NK"] == 4
