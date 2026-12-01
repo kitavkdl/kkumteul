@@ -25,8 +25,8 @@ from .config import (ACT_ATTACK, ACT_CARRY, ACT_DEPOSIT, ACT_GIVE, ACT_REPRO, AC
                      BIN_SPIN, BIN_FATIGUE, BIN_TEMP, BOUT_JAW, IN_HEAR, N_INTERNAL, N_TASTE_IN,
                      TASTE_VAL, TASTE_VIS, N_TASTE_VIS, N_BRAIN_IN, NM_5HT, NM_CORT, NM_DA, NM_NA, NM_OXT)
 
-B2_VERSION = 5      # 배치가 바뀌면 올린다. L[0]에 실리고, 체크포인트의 것과 다르면 읽기를 거부한다(세계에 끼울 때 정한다)
-B2_READABLE = (3, 4, 5)    # 읽을 수 있는 체크포인트 버전: 3 → 4 → 5는 블록을 끝에만 덧붙였으므로 뒤를 채워 읽는다(World.load_arrays · checkpoint.load)
+B2_VERSION = 6      # 배치가 바뀌면 올린다. L[0]에 실리고, 체크포인트의 것과 다르면 읽기를 거부한다(세계에 끼울 때 정한다)
+B2_READABLE = (3, 4, 5, 6)    # 읽을 수 있는 체크포인트 버전: 3 → 4 → 5 → 6은 블록을 끝에만 덧붙였으므로 뒤를 채워 읽는다(World.load_arrays · checkpoint.load)
 
 # ---- 크기 상수 ----
 N_CH = 16           # 통로 수
@@ -59,15 +59,15 @@ N_BI = BI_AGE + 1
 BT2_REST, BT2_ACT, BT2_PLAST, N_BT2 = range(4)
 
 # ---- 스위치(병변 실험): L에 실린다. 이름 차례가 곧 L_SW0 이후의 칸 차례다 ----
-SWITCHES = ("stem", "nm", "thal", "critic", "gate", "stn", "clock", "wm", "sleep", "amyg", "hipp")
+SWITCHES = ("stem", "nm", "thal", "critic", "gate", "stn", "clock", "wm", "sleep", "amyg", "hipp", "sc")
 
 # ---- 배치표 L의 머리(버전 · dims · 스위치 열). 칸 번호는 이름 붙은 상수로만 읽는다 ----
 (L_VERSION, L_H, L_NC, L_NWM, L_NM, L_NK, L_NS, L_NCLK, L_NX, L_NB, L_NG,
- L_SW_STEM, L_SW_NM, L_SW_THAL, L_SW_CRITIC, L_SW_GATE, L_SW_STN, L_SW_CLOCK, L_SW_WM, L_SW_SLEEP, L_SW_AMYG, L_SW_HIPP) = range(22)
+ L_SW_STEM, L_SW_NM, L_SW_THAL, L_SW_CRITIC, L_SW_GATE, L_SW_STN, L_SW_CLOCK, L_SW_WM, L_SW_SLEEP, L_SW_AMYG, L_SW_HIPP, L_SW_SC) = range(23)
 L_SW0 = L_SW_STEM
 L_DIMS = ("H", "NC", "NWM", "NM", "NK", "NS", "NCLK", "NX")      # L_H부터 이 차례로 실린다
 MAX_BLOCKS = 64                    # 상태 블록 · 유전자 블록이 각각 가질 수 있는 수(L 안에 자리를 미리 잡아 둔다)
-L_K0 = 22                          # 상태 블록 시작 칸들이 L_K0 + 블록 순서에 실린다
+L_K0 = 23                          # 상태 블록 시작 칸들이 L_K0 + 블록 순서에 실린다
 L_G0 = L_K0 + MAX_BLOCKS           # 유전자 블록 시작 칸들
 N_L = L_G0 + MAX_BLOCKS
 
@@ -429,6 +429,29 @@ G_HP_PAR = _gene_block("hp_par", "4", _hp_par, _hp_par, 0.05, 0.0, 3.0)         
 G_HP_US = _gene_block("hp_us", "5", _hp_us, _hp_us, 0.05, -3.0, 3.0)             # US 통로가 개체 칸 값에 싣는 부호 · 크기
 G_HP_OUT = _gene_block("hp_out", "NC*3", _hp_out_default, _hp_out_default, 0.1, -3.0, 3.0)   # 꺼림 · 호감 · 낯익음 → 통로 문턱
 
+# ---- 조각 9: 상구(시개 — 설계 5.2). 새 블록은 끝에만 덧붙인다(버전 3 · 4 · 5 줄이 버전 6 줄의 앞머리) ----
+N_SCO = 16                    # K_SC_OUT 길이
+(SCO_WIN, SCO_SAL, SCO_GAP, SCO_INH, SCO_SHIFT, SCO_PREV, SCO_HOLD, SCO_NCAND, SCO_COS, SCO_SIN, SCO_PRE, SCO_TURN, SCO_AMYG,
+ SCO_HIPP) = range(14)        # K_SC_OUT: 이긴 칸 + 1(0 = 없음) · 그 두드러짐(감점 뒤) · 2등과의 차(후보가 하나면 제 두드러짐) · 그 칸의 감점(0이면 뚫었거나 없음) · 시선이 바뀐 스텝인가 ·
+# 앞 스텝 이긴 칸 + 1 · 같은 칸에 머문 스텝 수 · 후보 칸 수 · 이긴 칸의 방위 cos · sin · 감점 앞 두드러짐 · 이번 스텝 향하기 명령의 기울임 · 이긴 칸의 편도체 항 · 해마 항 (14 · 15는 자리만)
+# 두드러짐 무게 SCW_*(G_SC_W의 칸): 가까움 · 움직임 · 맞은 방위 · 닿은 방위 · 남의 표정 통증 색 · 편도체 값 · 해마 개체 칸 |값| · 해마 낯섦 · 겉질의 내림(자리만)
+(SCW_NEAR, SCW_MOVE, SCW_HURT, SCW_TOUCH, SCW_FACE, SCW_AMYG, SCW_HIPP, SCW_NOV, SCW_CORTEX) = range(9)
+N_SCW = 9
+SCI_PEN, SCI_TAU = 0, 1       # G_SC_INH: 되돌아오기 억제의 감점 크기 · 가라앉는 시간 상수
+
+K_SC_CPREV = _state_block("sc_cprev", "NSEC")    # 앞 스텝의 방위 칸 가까움(움직임 = 바뀜을 센다)
+K_SC_INH = _state_block("sc_inh", "NSEC")        # 방위 칸마다 되돌아오기 억제의 감점(이긴 칸에 걸리고 시간이 가며 가라앉는다)
+K_SC_SAL = _state_block("sc_sal", "NSEC")        # 읽는 자리: 방위 칸마다 이번 스텝의 두드러짐(감점 뒤 · 후보가 아닌 칸은 0)
+K_SC_TOP = _state_block("sc_top", "NSEC")        # 겉질의 내림이 방위 칸에 싣는 몫 — 겉질 출력 칸을 늘릴 수 없어 지금은 아무도 안 쓴다(0). 쓰는 조각이 오면 여기를 채운다
+K_SC_OUT = _state_block("sc_out", f"{N_SCO}")    # 상구 출력 · 읽는 자리(SCO_*)
+
+_sc_w = lambda c: [c.brain2_sc_w_near, c.brain2_sc_w_move, c.brain2_sc_w_hurt, c.brain2_sc_w_touch, c.brain2_sc_w_face,
+                   c.brain2_sc_w_amyg, c.brain2_sc_w_hipp, c.brain2_sc_w_nov, c.brain2_sc_w_cortex]
+_sc_inh = lambda c: [c.brain2_sc_inh_pen, c.brain2_sc_inh_tau]
+G_SC_W = _gene_block("sc_w", f"{N_SCW}", _sc_w, _sc_w, 0.05, 0.0, 5.0)                   # 두드러짐의 타고난 무게
+G_SC_INH = _gene_block("sc_inh", "2", _sc_inh, _sc_inh, 0.05, 0.0, 50.0)                 # 되돌아오기 억제: 감점 크기 · 가라앉는 시간 상수
+G_SC_ORIENT = _gene_block("sc_orient", "1", "brain2_sc_orient", "brain2_sc_orient", 0.05, 0.0, 1.0)   # 향하기 반사의 세기(0이면 없음)
+
 GATE_MIN, GATE_MAX = 0.05, 10.0               # G · N의 아래 · 위 끝(설계 6.2: 위 끝에서 멈추고 보상이 돌아오면 다시 열린다)
 
 
@@ -626,6 +649,7 @@ def out_map_of(cfg) -> np.ndarray:
 from . import brain2_core as _core  # noqa: E402
 from . import brain2_amyg as _amyg  # noqa: E402
 from . import brain2_hipp as _hipp  # noqa: E402
+from . import brain2_sc as _sc  # noqa: E402
 
 _NO_SENS = np.zeros(1)      # 몸 쪽 감각 묶음이 없는 호출(조각 8 앞의 시험 · 편도체를 안 쓰는 호출)이 넘기는 빈 묶음
 _NO_EX = np.zeros(1)
@@ -646,6 +670,7 @@ def agent_pre_s(b, g, L, P, obs, body, groups, key_id, step, sens, ex):
     _core.stem_step(b, g, L, P, body)
     _amyg.ctx_step(b, g, L, P, obs, groups, ex)        # 맥락 층: 깔린 감각(시상의 습관화 앞)의 느린 평균 − 평생 평균
     _core.thal_step(b, g, L, P, obs, groups)
+    _sc.sc_step(b, g, L, P, body, groups, sens, ex)        # 상구(조각 9): 두드러짐 · 겨루기 · 되돌아오기 억제 → 주목 칸(꺼져 있으면 편도체가 조각 8의 임시 대역을 쓴다)
     _amyg.amyg_step(b, g, L, P, body, groups, sens, ex)    # 펼침 층 → 편도체 → 두려움 · 끌림(K_PERSIST의 PS_FEAR)
     _hipp.hipp_step(b, g, L, P, body, groups, sens, ex)    # 해마(조각 10): 개체 칸 · 사건 칸 · 낯섦 — 두려움을 옥시토신 × 낯익음으로 누른다
     if P[BQ_ON] > 0.5:

@@ -37,7 +37,8 @@ from .brain2 import BQ_GATE_DA_CLIP, BQ_GATE_ELIG, BQ_GATE_ELIG_ACT, BQ_PFC_LEAR
 from .brain2 import BQ_DA_BASE_CLIP, BQ_DA_BASE_TAU, K_DA_BASE
 from .brain2 import AO_ATTR, AO_DW, AO_RISE, BQ_AM_NA, G_AM_OUT, K_AM_OUT, L_SW_AMYG
 from .brain2 import BQ_HP_ACH, G_HP_OUT, HO_DW, HO_FAM, HO_NOV, HO_NOV_SLOW, HO_VAL, K_HP_OUT, L_SW_HIPP, W_NOV
-from .config import ACT_SLEEP, BOUT_NM
+from .brain2 import G_SC_ORIENT, K_SC_OUT, L_SW_SC, SCO_PRE, SCO_SIN, SCO_TURN, SCO_WIN
+from .config import ACT_SLEEP, ACT_TURN, BOUT_NM
 from .rng import S_B2_CLOCK, S_B2_EXPLORE, normal
 
 _TWO_PI = 2.0 * math.pi
@@ -808,6 +809,16 @@ def motor_step(b, g, L, P, act, out_map):
             total += abs(new)
             act[col] = new
     b[L[K_ACT_SUM]] = total
+    if L[L_SW_SC] != 0:
+        # 상구의 향하기 반사(설계 5.2 · 15절 ⑩ "문을 지난 명령 + 반사"): 이긴 칸 쪽으로 도는 기울임을 돌기 명령에 더한다(근육을 직접 움직이지 않는다 — 지금 있는 돌기 길 act[ACT_TURN]을 거친다).
+        # 시야 칸의 각 th는 왼쪽이 + 이고 돌기 명령도 왼쪽이 +이므로 sin(th)를 그대로 쓴다. 자는 동안 · 이긴 칸이 없으면 0. 이 기울임은 겉질이 낸 제안이 아니라 활동비(K_ACT_SUM)에 안 든다
+        ko = L[K_SC_OUT]
+        tilt = 0.0
+        asleep = L[L_SW_SLEEP] != 0 and b[L[K_SLEEP] + SL_ASLEEP] > 0.5
+        if b[ko + SCO_WIN] > 0.0 and not asleep and ACT_TURN < ncol:
+            tilt = g[L[G_SC_ORIENT]] * b[ko + SCO_SIN] * min(max(b[ko + SCO_PRE], 0.0), 1.0)
+            act[ACT_TURN] = min(max(act[ACT_TURN] + tilt, -1.0), 1.0)
+        b[ko + SCO_TURN] = tilt
     if L[L_SW_NM] != 0:
         o = int(P[BQ_OUT0]) + BOUT_NM
         if o + 5 <= ncol:
