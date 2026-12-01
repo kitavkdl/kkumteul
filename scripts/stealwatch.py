@@ -469,6 +469,18 @@ def _params(st, fs, isp):
             "imp_p": float(fs[st.F_NORM_IMPULSE]), "imp_len": int(isp[st.I_NORM_IMP_LEN]), "seed": int(isp[st.I_SEED])}
 
 
+def _fear_col(s):
+    """뇌 2.0의 두려움 칸(K_PERSIST의 PS_FEAR)을 개체마다 복사한다. 못 읽으면(옛 코드 · 뇌 2.0 꺼짐) None. 세계 상태는 안 건드린다."""
+    try:
+        from kkumteul import brain2 as b2m
+        col = int(s.b2_l[b2m.K_PERSIST]) + int(b2m.PS_FEAR)
+        if s.b2.ndim == 2 and 0 < col < s.b2.shape[1]:
+            return s.b2[:, col].copy()
+    except (ImportError, AttributeError, IndexError, KeyError, TypeError):
+        pass
+    return None
+
+
 def _install(st, box):
     """공격 단계를 한 겹 감싼다: 들어가기 직전 · 나온 직후 상태를 box에 복사해 둔다. 세계 상태는 안 건드린다."""
     from kkumteul.config import ACT_ATTACK
@@ -487,6 +499,7 @@ def _install(st, box):
               "mark_t": s.mark_t.copy(), "loot": s.loot.copy(), "loot_t": s.loot_t.copy(), "eaten": s.eaten.copy(),
               "parent": s.parent.copy(),               # 친척 분류용(meetwatch)
               "age": (None if getattr(s, "age", None) is None else s.age.copy()),   # 나이 칸 분류용(meetwatch) — 복사만, 옛 코드에 없으면 None
+              "fear": _fear_col(s),                    # 두려움 칸(PS_FEAR) 복사(witnesswatch) — 공격 단계 직전 값, 옛 코드 · 뇌 2.0이 없으면 None
               "start": int(u01(isp[st.I_SEED], st.S_ATTACK_ORDER, step, 0) * n)}
         orig(step, s, fs, isp)
         sn.update(post_energy=s.energy.copy(), hit_t=s.hit_t.copy(), hit_amt=s.hit_amt.copy(), hitby_id=s.hitby_id.copy(),
