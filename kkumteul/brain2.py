@@ -25,8 +25,8 @@ from .config import (ACT_ATTACK, ACT_CARRY, ACT_DEPOSIT, ACT_GIVE, ACT_REPRO, AC
                      BIN_SPIN, BIN_FATIGUE, BIN_TEMP, BOUT_JAW, IN_HEAR, N_INTERNAL, N_TASTE_IN,
                      TASTE_VAL, TASTE_VIS, N_TASTE_VIS, N_BRAIN_IN, NM_5HT, NM_CORT, NM_DA, NM_NA, NM_OXT)
 
-B2_VERSION = 4      # 배치가 바뀌면 올린다. L[0]에 실리고, 체크포인트의 것과 다르면 읽기를 거부한다(세계에 끼울 때 정한다)
-B2_READABLE = (3, 4)    # 읽을 수 있는 체크포인트 버전: 3 → 4는 블록을 끝에만 덧붙였으므로 뒤를 채워 읽는다(World.load_arrays · checkpoint.load)
+B2_VERSION = 5      # 배치가 바뀌면 올린다. L[0]에 실리고, 체크포인트의 것과 다르면 읽기를 거부한다(세계에 끼울 때 정한다)
+B2_READABLE = (3, 4, 5)    # 읽을 수 있는 체크포인트 버전: 3 → 4 → 5는 블록을 끝에만 덧붙였으므로 뒤를 채워 읽는다(World.load_arrays · checkpoint.load)
 
 # ---- 크기 상수 ----
 N_CH = 16           # 통로 수
@@ -59,15 +59,15 @@ N_BI = BI_AGE + 1
 BT2_REST, BT2_ACT, BT2_PLAST, N_BT2 = range(4)
 
 # ---- 스위치(병변 실험): L에 실린다. 이름 차례가 곧 L_SW0 이후의 칸 차례다 ----
-SWITCHES = ("stem", "nm", "thal", "critic", "gate", "stn", "clock", "wm", "sleep", "amyg")
+SWITCHES = ("stem", "nm", "thal", "critic", "gate", "stn", "clock", "wm", "sleep", "amyg", "hipp")
 
 # ---- 배치표 L의 머리(버전 · dims · 스위치 열). 칸 번호는 이름 붙은 상수로만 읽는다 ----
 (L_VERSION, L_H, L_NC, L_NWM, L_NM, L_NK, L_NS, L_NCLK, L_NX, L_NB, L_NG,
- L_SW_STEM, L_SW_NM, L_SW_THAL, L_SW_CRITIC, L_SW_GATE, L_SW_STN, L_SW_CLOCK, L_SW_WM, L_SW_SLEEP, L_SW_AMYG) = range(21)
+ L_SW_STEM, L_SW_NM, L_SW_THAL, L_SW_CRITIC, L_SW_GATE, L_SW_STN, L_SW_CLOCK, L_SW_WM, L_SW_SLEEP, L_SW_AMYG, L_SW_HIPP) = range(22)
 L_SW0 = L_SW_STEM
 L_DIMS = ("H", "NC", "NWM", "NM", "NK", "NS", "NCLK", "NX")      # L_H부터 이 차례로 실린다
 MAX_BLOCKS = 64                    # 상태 블록 · 유전자 블록이 각각 가질 수 있는 수(L 안에 자리를 미리 잡아 둔다)
-L_K0 = 21                          # 상태 블록 시작 칸들이 L_K0 + 블록 순서에 실린다
+L_K0 = 22                          # 상태 블록 시작 칸들이 L_K0 + 블록 순서에 실린다
 L_G0 = L_K0 + MAX_BLOCKS           # 유전자 블록 시작 칸들
 N_L = L_G0 + MAX_BLOCKS
 
@@ -151,6 +151,24 @@ BQ_AM_E_LEAK = _bq("brain2_amyg_e_leak")
 BQ_AM_REFR = _bq("brain2_amyg_refr")
 BQ_AM_FACE_ON = _bq("brain2_amyg_face_on")
 BQ_AM_NA = _bq("brain2_amyg_na")
+# 조각 10: 해마(설계 8.2). 길이에 안 기대는 값만 여기에 둔다(칸 수 N_CA · N_EV는 상수)
+BQ_HP_ACH = _bq("brain2_hipp_ach_nov")
+BQ_HP_PRESS = _bq("brain2_hipp_fear_press")
+BQ_HP_MATCH = _bq("brain2_hipp_ca2_match")
+BQ_HP_CA_NEAR = _bq("brain2_hipp_ca2_near")
+BQ_HP_CA_TAU = _bq("brain2_hipp_ca2_tau")
+BQ_HP_EV_TAU = _bq("brain2_hipp_ev_tau")
+BQ_HP_EV_FULL = _bq("brain2_hipp_ev_full")
+BQ_HP_EV_SHARP = _bq("brain2_hipp_ev_sharp")
+BQ_HP_EV_MIN = _bq("brain2_hipp_ev_min")
+BQ_HP_EV_MERGE = _bq("brain2_hipp_ev_merge")
+BQ_HP_W_CORTEX = _bq("brain2_hipp_w_cortex")
+BQ_HP_W_SIG = _bq("brain2_hipp_w_sig")
+BQ_HP_XBAR_TAU = _bq("brain2_hipp_xbar_tau")
+BQ_HP_NOV_TAU = _bq("brain2_hipp_nov_tau")
+BQ_HP_GATE_NOV = _bq("brain2_hipp_gate_nov")
+BQ_HP_S_NOV = _bq("brain2_hipp_s_nov")
+BQ_HP_REFR = _bq("brain2_hipp_refr")
 
 # ---- 상태 · 유전자 블록 목록(조각마다 제 블록을 뒤에 덧붙인다) ----
 STATE_BLOCKS: list[tuple[str, str]] = []
@@ -371,6 +389,46 @@ G_AM_ALPHA = _gene_block("am_alpha", "5", _am_alpha, _am_alpha, 0.05, 0.0, 1.0) 
 G_AM_PAR = _gene_block("am_par", "4", _am_par, _am_par, 0.05, 0.0, 1.0)                 # α_e · α_r · η · 연합 가능성의 바닥
 G_AM_OUT = _gene_block("am_out", "NC*2", _am_out_default, _am_out_default, 0.1, -3.0, 3.0)   # 두려움 · 끌림 → 통로 문턱
 
+# ---- 조각 10: 해마(설계 8.2). 새 블록은 끝에만 덧붙인다(버전 3 · 4 줄이 버전 5 줄의 앞머리) ----
+N_CA, CA_W = 8, 11            # 개체 칸(CA2): 칸 수 · 한 칸의 길이 — [열쇠 8(서명 부호의 켜진 칸 번호 + 1 · 0 = 빔) · 값 · 낯익음 · 세기]
+CA_KEY, CA_VAL, CA_FAM, CA_STR = 0, 8, 9, 10
+N_HEV, HEV_W = 8, 71            # 사건 칸: 칸 수 · 한 칸의 길이 — [열쇠 32 · 보상 · 아픔 · 상대 서명 8 · x̂의 두드러진 12칸(번호 + 1) · 그 값 12 · 열린 통로 4(번호 + 1) · 세기]
+HEV_ZS_N, HEV_CTX_N, HEV_CX_N = 16, 8, 8       # 열쇠 = 서명 부호의 켜진 칸 16 · 맥락 층 켜진 칸 8 · 겉질 가장 센 8칸
+HEV_KEY_N = HEV_ZS_N + HEV_CTX_N + HEV_CX_N     # 32
+HEV_R, HEV_PAIN, HEV_SIG, HEV_X, HEV_XV, HEV_CH, HEV_STR = 32, 33, 34, 42, 54, 66, 70
+N_HEV_X, N_HEV_CH = 12, 4
+HP_ID_CTX, HP_ID_CX = N_ZS, N_ZS + N_CTX     # 열쇠 번호 공간: 서명 부호 1 ~ 160 · 맥락 161 ~ 224 · 겉질 225 ~(+ 칸 번호)
+(HO_VAL, HO_FAM, HO_CASIM, HO_NOV, HO_NOV_SLOW, HO_GATE, HO_WROTE, HO_REC_R, HO_REC_P, HO_SIMMAX, HO_PRESS, HO_MW, HO_OXT,
+ HO_SINCE, HO_NEV, HO_NCA, HO_DW, HO_FOCUS) = range(18)    # K_HP_OUT: 읽는 자리 — 주목 개체의 값 · 낯익음 · 개체 칸 닮음 · 낯섦 · 낯섦의 느린 평균 · 쓰기 문 합 · 이번 스텝에 사건을 썼나 ·
+# 떠올린 보상 · 아픔 · 사건 칸 닮음 최댓값 · 두려움 누르는 곱 · 개체 칸 쓰기 곱 · 옥시토신 · 앞 사건 쓰기 뒤 스텝 수 + 1(0 = 아직 안 씀) · 쓰인 사건 칸 수 · 쓰인 개체 칸 수 · 이번 스텝 배움 값 · 주목 개체가 있나
+N_HO = 20
+HPP_THETA, HPP_OXT_FLOOR, HPP_CA_GAIN, HPP_FAM_GAIN = range(4)    # G_HP_PAR
+HP_STR_MIN = 1e-3             # 세기가 이 이하면 빈 칸
+
+K_HP_CA = _state_block("hp_ca", f"{N_CA * CA_W}")           # 개체 칸(CA2) 8 × 11
+K_HP_EV = _state_block("hp_ev", f"{N_HEV * HEV_W}")           # 사건 칸 8 × 71
+K_HP_CKEY = _state_block("hp_ckey", "8")                    # 앞 스텝 겉질의 가장 센 8칸(칸 번호 + 1 — agent_post가 쓰고 다음 스텝의 해마가 읽는다)
+K_HP_XBAR = _state_block("hp_xbar", "NX")                   # x̂의 느린 평균(두드러진 칸을 가르는 기준)
+K_HP_OUT = _state_block("hp_out", f"{N_HO}")                # 해마 출력 · 읽는 자리(HO_*)
+
+_hp_par = lambda c: [c.brain2_hipp_theta, c.brain2_hipp_oxt_floor, c.brain2_hipp_ca_gain, c.brain2_hipp_fam_gain]
+_hp_us = lambda c: [c.brain2_hipp_us_pain, c.brain2_hipp_us_food, c.brain2_hipp_us_lost, c.brain2_hipp_us_touch, c.brain2_hipp_us_other]
+
+
+def _hp_out_default(c):
+    """통로 × [꺼림(= −값) → 문턱, 호감(= +값) → 문턱, 낯익음 → 문턱]. 처음 값은 모두 0(설정으로 줄 수 있다) — 값이 −인 개체 앞에서 치기 · 다가가기를 삼가는지는 진화와 배움이 정한다."""
+    m = np.zeros((N_CH, 3))
+    m[CH_STRIKE, 0] = c.brain2_hipp_out_strike
+    m[CH_FWD, 0] = c.brain2_hipp_out_fwd
+    m[CH_FWD, 1] = c.brain2_hipp_out_like_fwd
+    m[CH_STRIKE, 2] = c.brain2_hipp_out_fam_strike
+    return m.reshape(-1)
+
+
+G_HP_PAR = _gene_block("hp_par", "4", _hp_par, _hp_par, 0.05, 0.0, 3.0)          # 쓰기 문턱 · 개체 칸 옥시토신 바닥 · 값 쓰기 크기 · 낯익음 쓰기 크기
+G_HP_US = _gene_block("hp_us", "5", _hp_us, _hp_us, 0.05, -3.0, 3.0)             # US 통로가 개체 칸 값에 싣는 부호 · 크기
+G_HP_OUT = _gene_block("hp_out", "NC*3", _hp_out_default, _hp_out_default, 0.1, -3.0, 3.0)   # 꺼림 · 호감 · 낯익음 → 통로 문턱
+
 GATE_MIN, GATE_MAX = 0.05, 10.0               # G · N의 아래 · 위 끝(설계 6.2: 위 끝에서 멈추고 보상이 돌아오면 다시 열린다)
 
 
@@ -402,7 +460,12 @@ BIN2_FEAR = 17          # 두려움(편도체 — 조각 8)
 BIN2_ATTR = 18          # 끌림(편도체)
 BIN2_ATT_C = 19         # 주목 칸의 방위 cos × 가까움(상구의 임시 대역)
 BIN2_ATT_S = 20         # 주목 칸의 방위 sin × 가까움
-BIN2_USED = 21          # 쓰는 칸 수. 나머지는 0
+BIN2_HP_VAL = 21        # 주목 개체의 개체 칸 값 × 세기(해마 — 조각 10. 모르는 개체 · 안 보이면 0)
+BIN2_HP_FAM = 22        # 주목 개체의 낯익음 × 세기
+BIN2_HP_NOV = 23        # 낯섦(사건 칸 닮음이 낮을수록 1)
+BIN2_HP_REC_R = 24      # 사건 칸에서 떠올린 보상
+BIN2_HP_REC_P = 25      # 사건 칸에서 떠올린 아픔
+BIN2_USED = 26          # 쓰는 칸 수. 나머지는 0
 
 
 # ---- 배치 ----
@@ -562,6 +625,7 @@ def out_map_of(cfg) -> np.ndarray:
 # 부위 파일을 여기서 불러온다(이 줄 위에 K_·G_ 상수가 모두 있어야 한다).
 from . import brain2_core as _core  # noqa: E402
 from . import brain2_amyg as _amyg  # noqa: E402
+from . import brain2_hipp as _hipp  # noqa: E402
 
 _NO_SENS = np.zeros(1)      # 몸 쪽 감각 묶음이 없는 호출(조각 8 앞의 시험 · 편도체를 안 쓰는 호출)이 넘기는 빈 묶음
 _NO_EX = np.zeros(1)
@@ -583,6 +647,7 @@ def agent_pre_s(b, g, L, P, obs, body, groups, key_id, step, sens, ex):
     _amyg.ctx_step(b, g, L, P, obs, groups, ex)        # 맥락 층: 깔린 감각(시상의 습관화 앞)의 느린 평균 − 평생 평균
     _core.thal_step(b, g, L, P, obs, groups)
     _amyg.amyg_step(b, g, L, P, body, groups, sens, ex)    # 펼침 층 → 편도체 → 두려움 · 끌림(K_PERSIST의 PS_FEAR)
+    _hipp.hipp_step(b, g, L, P, body, groups, sens, ex)    # 해마(조각 10): 개체 칸 · 사건 칸 · 낯섦 — 두려움을 옥시토신 × 낯익음으로 누른다
     if P[BQ_ON] > 0.5:
         i0 = int(P[BQ_IN0])
         if i0 + N_BRAIN_IN <= obs.shape[0]:            # 뇌 블록 입력 칸 쓰기(터짐 · 깔림 · 작업 기억 칸은 뒤 조각이 채운다)
@@ -604,12 +669,20 @@ def agent_pre_s(b, g, L, P, obs, body, groups, key_id, step, sens, ex):
                 obs[i0 + BIN2_ATTR] = b[ko + AO_ATTR]
                 obs[i0 + BIN2_ATT_C] = b[ko + AO_ATT_C]
                 obs[i0 + BIN2_ATT_S] = b[ko + AO_ATT_S]
+            if L[L_SW_HIPP] != 0:                          # 해마 출력(조각 10): 주목 개체의 값 · 낯익음 · 낯섦 · 떠올린 보상 · 아픔
+                kh = L[K_HP_OUT]
+                obs[i0 + BIN2_HP_VAL] = b[kh + HO_VAL]
+                obs[i0 + BIN2_HP_FAM] = b[kh + HO_FAM]
+                obs[i0 + BIN2_HP_NOV] = b[kh + HO_NOV]
+                obs[i0 + BIN2_HP_REC_R] = b[kh + HO_REC_R]
+                obs[i0 + BIN2_HP_REC_P] = b[kh + HO_REC_P]
 
 
 @njit(cache=True)
 def agent_post(b, g, L, P, h, n_hidden, act, out_map, body, key_id, step):
     """겉질 뒤: ⑦ 기저핵 → ⑧ 조절물질 핵 → ⑩ 운동핵(act를 문 지난 명령으로 덮음). 돌려주는 값 = 이번 스텝의 뇌 값(에너지)."""
     _core.bg_step(b, g, L, P, h, n_hidden, key_id, step)
+    _hipp.cortex_key(b, L, h, n_hidden)                # 해마의 사건 칸 열쇠: 이번 스텝 겉질의 가장 센 8칸(다음 스텝의 해마가 읽는다)
     _core.nm_step(b, g, L, P, body)
     _core.motor_step(b, g, L, P, act, out_map)
     return _core.brain_cost(b, g, L, P)

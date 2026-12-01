@@ -481,7 +481,7 @@ class Config:
     brain2_w_pain: float = 1.0
     brain2_w_tonic: float = 0.1
     brain2_w_like: float = 1.0
-    brain2_w_nov: float = 0.0         # 낯섦 보상. 해마가 없어 이 단계에서는 안 쓰인다
+    brain2_w_nov: float = 0.0         # 낯섦 보상 r_n = 이 값 × 해마의 낯섦(유전자 처음 값). 0이면 없음(해마 스위치 brain2_hipp가 꺼져 있으면 낯섦도 0)
     # 잠(4.3): 압력 S의 쌓임·가라앉음 시간 상수, 잠드는 문턱과 깨는 문턱, 압력에 더하는 것들, 일주기·하위 주기
     brain2_sleep_tau_w: float = 200.0
     brain2_sleep_tau_s: float = 40.0
@@ -627,6 +627,38 @@ class Config:
     brain2_amyg_floor: float = 0.2        # 연합 가능성의 바닥(늘 보던 이웃이 처음 쳤을 때 영영 못 배우지 않게)
     brain2_amyg_out_attract: float = 0.0  # 끌림이 통로 문턱을 올리는 세기(유전자 처음 값 — 두려움 쪽은 brain2_gate_fear를 앞뒤 · 돌기 통로에 쓴다)
     brain2_amyg_out_strike: float = 0.0   # 두려움이 치기 통로의 문턱을 올리는 세기(유전자 처음 값 — 0이면 "치기를 삼가라"는 식이 없다 · 양수면 두려운 상대 곁에서 삼가는 꼴로 태어난다 · 음수면 먼저 친다). 실험용 · 임시 결정
+    # 해마(설계 8.2 — "나" 단계 조각 10): 개체 칸(CA2) · 사건 칸 · 낯섦 → 아세틸콜린. 켜려면 brain2_amyg가 필요하다. 숫자는 모두 임시 결정이다
+    brain2_hipp: bool = False             # 해마 스위치(기본 꺼짐 — 꺼지면 뇌는 조각 8 그대로, 비트까지 같다)
+    brain2_hipp_theta: float = 0.5        # 사건 칸 쓰기 문턱(유전자 처음 값): 노르아드레날린 터짐 + 낯섦 × gate_nov + 편도체 놀람 > 이 값
+    brain2_hipp_gate_nov: float = 0.6     # 쓰기 문에서 낯섦(0 ~ 1)의 몫(낯섦만으로 열리려면 theta ÷ 이 값 이상 낯설어야 한다)
+    brain2_hipp_s_nov: float = 0.3        # 사건 칸 처음 세기 = min(1, 이 값 × 낯섦 + 노르아드레날린 터짐 + 놀람) — 감정이 실린 기억이 오래 가고 낯섦뿐인 기억은 먼저 덮인다
+    brain2_hipp_refr: int = 4             # 노르아드레날린 터짐 · 놀람이 약한(합 0.3 미만) 쓰기는 앞 쓰기에서 이 스텝 이상 지나야 한다(낯설어서 스텝마다 쓰이지 않게)
+    brain2_hipp_oxt_floor: float = 0.0    # 개체 칸 쓰기 곱 = 이 값 + (1 − 이 값) × 옥시토신(유전자 처음 값 · 0이면 옥시토신 0에서 아무것도 안 쌓인다 — 설계 그대로). 세계에서 닿음 반사만으론 옥시토신이 낮아 쓰는 판은 0.3쯤을 줄 것
+    brain2_hipp_ca_gain: float = 0.5      # 개체 칸 값의 한 번 쓰기 크기: 값 += 이 값 × 옥시토신 곱 × Σ(US 부호 × US 크기 × 몫) — [−1, 1]로 묶음(유전자 처음 값)
+    brain2_hipp_fam_gain: float = 0.1     # 낯익음 += 이 값 × 옥시토신 곱 × 몫 × (1 − 낯익음)(스텝마다 · 유전자 처음 값)
+    brain2_hipp_ca2_match: float = 0.5    # 같은 개체로 치는 선: 개체 서명 부호(켜진 8칸)의 겹침이 이 이상
+    brain2_hipp_ca2_near: float = 0.3     # 가까움이 이 이상인 개체만 개체 칸에 새로 쓴다(맞은 방위 · 닿은 방위의 개체는 늘 쓴다 — 멀리 흐리게 보이는 개체로 칸이 안 돌게)
+    brain2_hipp_ca2_tau: float = 4000.0   # 개체 칸 세기의 샘 시간 상수(스텝) — 읽는 값 = 값 × 세기
+    brain2_hipp_ev_tau: float = 5000.0    # 사건 칸 세기의 샘 시간 상수(스텝)
+    brain2_hipp_ev_full: float = 0.8      # 사건 칸 닮음이 이 이상이면 낯설지 않다(낯섦 = 1 − min(1, 닮음 최댓값 ÷ 이 값))
+    brain2_hipp_ev_sharp: float = 8.0     # 떠올리기 겨루기의 날카로움: 가중 = exp(이 값 × (닮음 − 닮음 최댓값))
+    brain2_hipp_ev_min: float = 0.3       # 닮음 최댓값이 이 아래면 아무것도 안 떠오른다(떠올린 값 0)
+    brain2_hipp_ev_merge: float = 0.8     # 쓸 때 닮음 최댓값이 이 이상이면 가장 약한 칸이 아니라 그 칸을 덮는다(같은 일이 칸을 다 채우지 않게)
+    brain2_hipp_w_cortex: float = 0.5     # 사건 칸 열쇠 셋(서명 · 맥락 · 겉질) 가운데 겉질 8칸 닮음의 무게(맥락은 1)
+    brain2_hipp_w_sig: float = 3.0        # 서명 부호(보이는 개체)의 무게 — 같은 곳에서 처음 보는 개체도 낯선 일이어야 한다(맥락이 같다고 닮은 일이 되지 않게)
+    brain2_hipp_xbar_tau: float = 200.0   # 기저핵 입력 x̂의 느린 평균 시간 상수(스텝) — 두드러진 12칸 = x̂ − 이 평균이 큰 칸
+    brain2_hipp_nov_tau: float = 20.0     # 낯섦의 느린 평균 시간 상수(스텝) — 아세틸콜린 깔림이 읽는다
+    brain2_hipp_ach_nov: float = 0.4      # 깬 동안 깔린 아세틸콜린에 더하는 몫 = 이 값 × 낯섦의 느린 평균(잠잘 때는 안 더함)
+    brain2_hipp_fear_press: float = 0.5   # 옥시토신 × 낯익음이 두려움 F를 누르는 세기: F × (1 − 이 값 × 옥시토신 × 주목 개체의 낯익음)
+    brain2_hipp_us_pain: float = -1.0     # 개체 칸 값에 US가 싣는 부호(유전자 처음 값): 아픔은 −(쳤다)
+    brain2_hipp_us_food: float = 1.0      # 먹이는 +(곁에서 먹었다 · 줬다)
+    brain2_hipp_us_lost: float = -1.0     # 뺏김은 −(소뇌 조각에서 원천이 생긴다 — 지금은 US가 0)
+    brain2_hipp_us_touch: float = 1.0     # 다정한 닿음은 +
+    brain2_hipp_us_other: float = -0.5    # 남의 아픔: 표정에 통증 색이 없는 곁 개체에게 −
+    brain2_hipp_out_strike: float = 0.0   # 개체 칸의 꺼림(= −값, 0 ~ 1) → 치기 통로 문턱(유전자 처음 값 · 양수면 값이 −인 개체 앞에서 치기를 삼감 · 음수면 더 침 — 실험 팔용)
+    brain2_hipp_out_fwd: float = 0.0      # 꺼림 → 앞 통로 문턱(양수면 값이 −인 개체에게 다가가기를 삼감)
+    brain2_hipp_out_like_fwd: float = 0.0   # 호감(= +값) → 앞 통로 문턱(음수면 값이 +인 개체에게 다가감)
+    brain2_hipp_out_fam_strike: float = 0.0   # 낯익음 → 치기 통로 문턱(양수면 낯익은 개체는 덜 침)
 
     # --- 기록 ---
     stats_every: int = 5000
@@ -1072,6 +1104,20 @@ class Config:
                 raise ValueError(f"{name}은 0 이상이어야 한다")
         if not (1 <= self.brain2_amyg_fan <= 8 and 1 <= self.brain2_amyg_ctx_fan <= 16):
             raise ValueError("brain2_amyg_fan은 1 ~ 8(서명 차원), brain2_amyg_ctx_fan은 1 ~ 16이어야 한다")
+        for name in ("brain2_hipp_theta", "brain2_hipp_gate_nov", "brain2_hipp_s_nov", "brain2_hipp_ca_gain", "brain2_hipp_fam_gain",
+                     "brain2_hipp_ach_nov", "brain2_hipp_fear_press", "brain2_hipp_w_cortex", "brain2_hipp_w_sig", "brain2_hipp_refr"):
+            if getattr(self, name) < 0.0:
+                raise ValueError(f"{name}은 0 이상이어야 한다")
+        for name in ("brain2_hipp_oxt_floor", "brain2_hipp_ca2_match", "brain2_hipp_ca2_near", "brain2_hipp_ev_full",
+                     "brain2_hipp_ev_min", "brain2_hipp_ev_merge", "brain2_hipp_fear_press"):
+            if not (0.0 <= getattr(self, name) <= 1.0):
+                raise ValueError(f"{name}은 0 ~ 1이어야 한다")
+        for name in ("brain2_hipp_ca2_tau", "brain2_hipp_ev_tau", "brain2_hipp_ev_sharp", "brain2_hipp_xbar_tau", "brain2_hipp_nov_tau",
+                     "brain2_hipp_ev_full"):
+            if getattr(self, name) <= 0.0:
+                raise ValueError(f"{name}은 0보다 커야 한다")
+        if self.brain2_enabled and self.brain2_hipp and not self.brain2_amyg:
+            raise ValueError("brain2_hipp는 펼침 층 · 편도체 brain2_amyg가 켜져 있어야 쓸 수 있다(개체 칸의 열쇠는 펼침 층의 서명 부호이고 US는 편도체의 통로다)")
         if self.brain2_enabled and self.brain2_amyg and not (self.body_sig and self.body_dir and self.body_face and self.body_amount):
             raise ValueError("brain2_amyg는 몸 쪽 감각 body_sig · body_dir · body_face · body_amount가 켜져 있어야 쓸 수 있다")
         if self.brain2_enabled:
@@ -1290,7 +1336,9 @@ def preset(name: str) -> dict:
     # 뇌 2.0 + 몸 쪽 감각 다섯 + 펼침 층 · 편도체(조각 8). 입출력 크기는 brain2와 같다
     table["brain2_amyg"] = {**table["brain2"], "body_sig": True, "body_dir": True, "body_face": True, "body_amount": True,
                             "body_own": True, "brain2_amyg": True}
+    # 뇌 2.0 + 몸 쪽 감각 다섯 + 펼침 층 · 편도체 + 해마(조각 10). 입출력 크기는 brain2와 같다
+    table["brain2_hipp"] = {**table["brain2_amyg"], "brain2_hipp": True}
     if name not in table:
         raise ValueError(f"모르는 preset: {name} (stage1~stage4, conflict, kinds, ext, harsh, harsh2, taste, taste_size, "
-                         "norm_size, norm, body_size, body, body_sense, brain2_size, brain2, brain2_amyg)")
+                         "norm_size, norm, body_size, body, body_sense, brain2_size, brain2, brain2_amyg, brain2_hipp)")
     return table[name]

@@ -36,6 +36,7 @@ from .brain2 import (BQ_COST_ACT, BQ_COST_PLAST, BQ_COST_REST, BQ_EXPLORE, BQ_EX
 from .brain2 import BQ_GATE_DA_CLIP, BQ_GATE_ELIG, BQ_GATE_ELIG_ACT, BQ_PFC_LEARN, CH_VOICE0, CH_VOICE1, K_CH_U, L_NC
 from .brain2 import BQ_DA_BASE_CLIP, BQ_DA_BASE_TAU, K_DA_BASE
 from .brain2 import AO_ATTR, AO_DW, AO_RISE, BQ_AM_NA, G_AM_OUT, K_AM_OUT, L_SW_AMYG
+from .brain2 import BQ_HP_ACH, G_HP_OUT, HO_DW, HO_FAM, HO_NOV, HO_NOV_SLOW, HO_VAL, K_HP_OUT, L_SW_HIPP, W_NOV
 from .config import ACT_SLEEP, BOUT_NM
 from .rng import S_B2_CLOCK, S_B2_EXPLORE, normal
 
@@ -95,7 +96,9 @@ def stem_step(b, g, L, P, body):
         # 좋아함 = w_like × 아편계 터짐의 오름분(nm_step이 앞 스텝에 쓴 터짐 − 그 앞 스텝 값). 도파민과 다른 길이다(Berridge)
         kb, kq = L[K_NM_BURST], L[K_NM_PREV]
         r_l = max(g[grw + W_LIKE], 0.0) * max(b[kb + NM_OPI] - b[kq + NM_OPI], 0.0)
-        r_n = 0.0                                               # 해마가 없어 이 단계에서는 w_nov × 낯섦 = 0
+        r_n = 0.0                                               # 해마가 꺼져 있으면 낯섦이 없어 0
+        if L[L_SW_HIPP] != 0:                                   # 해마(조각 10): 낯섦 보상 r_n = w_nov × 낯섦(앞 스텝의 값 — 해마는 이 뒤에 돈다). 무게 w_nov는 유전자이고 기본 0
+            r_n = max(g[grw + W_NOV], 0.0) * b[L[K_HP_OUT] + HO_NOV]
         b[kr + R_TOT] = r_h + r_l + r_p + r_n
         b[kr + R_H] = r_h
         b[kr + R_P] = r_p
@@ -268,7 +271,10 @@ def bg_step(b, g, L, P, h, n_hidden, key_id, step):
     ㉢ δ = r + γV(지금) − V(앞)를 내고 비평가를 배운다(걸음을 앞 입력의 크기로 나눔) → 적격 흔적에 이번 입력을 더한다 →
     ㉣ 문: 앞 입력(K_X_PREV)과 그 입력으로 낸 문으로 G · N을 배운다(이번 스텝의 도파민 터짐) → 나머지 고리 다섯의 문을 이번 x̂로 셈한다.
     δ는 설계 6.0 끝 줄의 "배운 뒤 셈"과 같은 값이다(V(지금)이 필요해서 x̂를 먼저 짓는다 — 시제품의 차례)."""
-    b[L[K_DW]] = b[L[K_AM_OUT] + AO_DW]                         # 이번 스텝의 배움 값(편도체가 먼저 적은 몫에 비평가 · 문이 더한다 — brain_cost가 읽는다. 편도체가 꺼져 있으면 0)
+    dw0 = b[L[K_AM_OUT] + AO_DW]
+    if L[L_SW_HIPP] != 0:
+        dw0 += b[L[K_HP_OUT] + HO_DW]                           # 해마가 쓴 크기(개체 칸 값 · 낯익음 · 사건 칸 세기의 바뀐 몫)도 배움 값이다
+    b[L[K_DW]] = dw0                                            # 이번 스텝의 배움 값(편도체가 먼저 적은 몫에 비평가 · 문이 더한다 — brain_cost가 읽는다. 편도체가 꺼져 있으면 0)
     if (L[L_SW_CRITIC] == 0 and L[L_SW_GATE] == 0 and L[L_SW_STN] == 0 and L[L_SW_WM] == 0 and L[L_SW_CLOCK] == 0):
         return                                                  # 기저핵 부위가 모두 병변이면 x̂도 안 짓는다(상태가 한 칸도 안 바뀐다)
     H, nwm, nk, nx = L[L_H], L[L_NWM], L[L_NK], L[L_NX]
@@ -553,6 +559,8 @@ def nm_step(b, g, L, P, body):
         ach = P[BQ_NM_ACH_SWS]                                  # 느린파 잠에 낮아야 되돌려 틀기가 겉질로 흐른다(9절)
     else:
         ach = P[BQ_NM_ACH_AWAKE]                                # "나" 단계: 해마의 낯섦이 깸의 값에 더해진다
+        if L[L_SW_HIPP] != 0:
+            ach += P[BQ_HP_ACH] * b[L[K_HP_OUT] + HO_NOV_SLOW]  # 조각 10: 낯섦의 느린 평균 × 세기(잠잘 때는 안 더한다 — 느린파 잠에 낮아야 되돌려 틀기가 흐른다)
     b[kt + NM_ACH] = (ach + g[gb + NM_ACH]) * g[gg + NM_ACH]
     tau_o = max(P[BQ_NM_OPI_TAU], 1.0)
     b[kt + NM_OPI] = b[kt + NM_OPI] + (b[kb + NM_OPI] - b[kt + NM_OPI]) / tau_o   # 터짐을 느리게 따라간다
@@ -646,6 +654,12 @@ def _gate_loop(b, g, L, P, lp, key_id, step):
     amyg = L[L_SW_AMYG] != 0                                    # 편도체가 켜지면 두려움 · 끌림 → 통로 문턱은 유전자(G_AM_OUT)가 정한다(치기를 삼가라는 식은 없다)
     attract = b[L[K_AM_OUT] + AO_ATTR]
     gao = L[G_AM_OUT]
+    hipp = L[L_SW_HIPP] != 0                                    # 해마(조각 10): 주목 개체의 꺼림(−값) · 호감(+값) · 낯익음 → 통로 문턱(유전자 G_HP_OUT · 처음 값 0)
+    hv = b[L[K_HP_OUT] + HO_VAL]
+    h_aver = max(-hv, 0.0)
+    h_like = max(hv, 0.0)
+    h_fam = b[L[K_HP_OUT] + HO_FAM]
+    ghp = L[G_HP_OUT]
     pfc = P[BQ_PFC_BURST] * (max(b[kb + NM_NA], 0.0) + P[BQ_WM_DA_W] * abs(b[kb + NM_DA]))
     seed = int(P[BQ_SEED])
     width = max(P[BQ_GATE_WIDTH], 1e-3)
@@ -723,6 +737,8 @@ def _gate_loop(b, g, L, P, lp, key_id, step):
                 th += g[gao + 2 * c] * fear + g[gao + 2 * c + 1] * attract
             elif c == CH_FWD or c == CH_BACK or c == CH_LEFT or c == CH_RIGHT:
                 th += P[BQ_GATE_FEAR] * fear
+            if hipp:
+                th += g[ghp + 3 * c] * h_aver + g[ghp + 3 * c + 1] * h_like + g[ghp + 3 * c + 2] * h_fam
             if c == CH_STRIKE:
                 th -= P[BQ_GATE_ATTACK] * aggr
         th -= k_w * ser * vplus * (2.0 * gp - 1.0)             # 버팀: 기대 값이 높을 때 세로토닌이 하던 것을 이어 가게 한다
