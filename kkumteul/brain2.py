@@ -360,6 +360,7 @@ def _am_out_default(c):
     """통로 × [두려움 → 문턱, 끌림 → 문턱]. 처음 값은 두려움 → 앞뒤 · 돌기 통로 brain2_gate_fear(조각 6의 굳기와 같은 꼴), 나머지 0. 치기를 삼가는지는 식이 아니라 진화와 배움이 정한다."""
     m = np.zeros((N_CH, 2))
     m[[CH_FWD, CH_BACK, CH_LEFT, CH_RIGHT], 0] = c.brain2_gate_fear
+    m[CH_STRIKE, 0] = c.brain2_amyg_out_strike
     m[:, 1] = c.brain2_amyg_out_attract
     return m.reshape(-1)
 

@@ -626,6 +626,7 @@ class Config:
     brain2_amyg_eta: float = 0.3          # 연합 가능성이 놀람 |ε|를 따라가는 몫 η
     brain2_amyg_floor: float = 0.2        # 연합 가능성의 바닥(늘 보던 이웃이 처음 쳤을 때 영영 못 배우지 않게)
     brain2_amyg_out_attract: float = 0.0  # 끌림이 통로 문턱을 올리는 세기(유전자 처음 값 — 두려움 쪽은 brain2_gate_fear를 앞뒤 · 돌기 통로에 쓴다)
+    brain2_amyg_out_strike: float = 0.0   # 두려움이 치기 통로의 문턱을 올리는 세기(유전자 처음 값 — 0이면 "치기를 삼가라"는 식이 없다 · 양수면 두려운 상대 곁에서 삼가는 꼴로 태어난다 · 음수면 먼저 친다). 실험용 · 임시 결정
 
     # --- 기록 ---
     stats_every: int = 5000

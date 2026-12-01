@@ -430,6 +430,14 @@ def test_fear_raises_walk_and_turn_thresholds_by_gene():
         assert lo < g_fear[b2.CH_STRIKE] - 0.1 and hi > g_fear[b2.CH_STRIKE] + 0.04, (lo, g_fear[b2.CH_STRIKE], hi)
 
 
+def test_out_strike_config_sets_gene_default_for_strike_only():
+    base, on = mk(2), mk(2, brain2_amyg_out_strike=1.5)
+    g0, g1 = base.gene("am_out").reshape(len(base.gene("am_out")), b2.N_CH, 2), on.gene("am_out").reshape(len(on.gene("am_out")), b2.N_CH, 2)
+    assert np.all(g0[:, b2.CH_STRIKE, 0] == 0.0) and np.all(g1[:, b2.CH_STRIKE, 0] == 1.5)        # 기본은 0(식 없음) · 켜면 치기 칸의 두려움 무게만
+    g1[:, b2.CH_STRIKE, 0] = 0.0
+    assert np.array_equal(g0, g1)
+
+
 def test_fear_rise_bursts_noradrenaline_and_feeds_cortex():
     s = sig(np.random.default_rng(1))
     burst = {}
