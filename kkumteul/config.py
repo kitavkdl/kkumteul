@@ -336,6 +336,19 @@ class Config:
     fert_frac: float = 0.5
     soil_use: float = 1.0         # 먹이 한 알이 날 때 그 칸에서 줄어드는 거름(1이면 넣은 만큼만 끌어온다)
 
+    # --- 더미 (기본은 꺼짐. 읽는 법 docs/pile.md) ---
+    # 켜면 쌓기(ACT_DEPOSIT) 출력이 거름 대신 그 자리의 먹이 더미(누구나 먹는다)를 쌓고, 더미는 천천히 썩는다. niche_enabled와 무관하게 돈다
+    # (niche가 같이 켜져 있으면 쌓기의 거름 몫은 이 장치로 바뀐다). 숫자는 모두 임시 결정이다
+    pile_enabled: bool = False
+    pile_arm: str = "pile"        # pile = 본 장치 / scatter = ㉠ 더미 끔(쌓은 에너지가 무작위 자리의 보통 먹이로 돌아간다) /
+                                  # move = ㉡ 더미가 무작위 칸에 놓인다(쌓은 자리와의 연결을 끊는다)
+    pile_owner_random: bool = False   # ㉢ 측정용 주인 꼬리표를 쌓은 개체가 아닌 아무 산 개체로 적는다(세계의 움직임은 그대로)
+    pile_rate: float = 0.05       # 쌓기 출력 1일 때 스텝당 내놓는 에너지. 임시 결정: deposit_rate 0.01로는 더미가 너무 작다 —
+                                  # 20스텝 쌓으면 먹이 한 알(1.0) 가까이, 한 스텝 수입(약 0.01)의 수십 배
+    pile_loss: float = 0.1        # 쌓는 중에 사라지는 비율(L_LOST). 임시 결정(deposit_loss와 같게)
+    pile_decay: float = 0.002     # 더미가 스텝마다 썩는 비율(반감기 약 350스텝, L_LOST). 임시 결정
+    pile_min_frac: float = 0.01   # 남은 에너지가 food_energy의 이 비율 아래면 더미가 사라진다. 임시 결정(한 번 쌓은 몫 0.045보다 작게)
+
     # --- 대조 실행 (T14) ---
     passive: bool = False         # True면 자연 출생·사망을 끄고 기록된 사건을 무작위 개체에 적용
 
@@ -812,6 +825,7 @@ class Config:
                 raise ValueError("teach_enabled는 먹이 종류(food_kinds_enabled)가 켜져 있어야 쓸 수 있다: preset=kinds")
         if self.feed_enabled and not self.juv_enabled:
             raise ValueError("feed_enabled는 미숙기(juv_enabled)가 켜져 있어야 쓸 수 있다")
+        self._validate_pile()
         self._validate_norm()
         self._validate_body()
         self._validate_brain2()
@@ -842,6 +856,18 @@ class Config:
             raise ValueError("n_proto는 2 이상, hear_range·trail_sat·soil_ref는 양수여야 한다")
         if 2 * int(math.ceil(self.hear_range / self.cell)) + 1 > min(gw, gh):
             raise ValueError("세계가 듣는 범위에 비해 너무 작다")
+
+    def _validate_pile(self) -> None:
+        """더미 설정 검사(값 범위는 장치가 꺼져 있어도 본다 — 기본값이 아닌 값이 조용히 들어가지 않게)."""
+        if self.pile_arm not in ("pile", "scatter", "move"):
+            raise ValueError(f"pile_arm은 pile · scatter · move 중 하나여야 한다: {self.pile_arm!r}")
+        for name in ("pile_loss", "pile_decay", "pile_min_frac"):
+            if not (0.0 <= getattr(self, name) <= 1.0):
+                raise ValueError(f"{name}은 0과 1 사이여야 한다")
+        if self.pile_rate < 0:
+            raise ValueError("pile_rate는 0 이상이어야 한다")
+        if self.pile_enabled and self.n_out <= ACT_DEPOSIT:
+            raise ValueError("pile_enabled는 쌓기 출력(ACT_DEPOSIT)이 있는 크기가 필요하다")
 
     def _validate_norm(self) -> None:
         """규범의 씨앗 설정 검사. 의존 키는 기본값이 아닐 때만 요구한다(기본값은 늘 있으므로 옛 설정이 통과하게)."""

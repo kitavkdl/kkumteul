@@ -9,6 +9,7 @@ import numpy as np
 from . import animals as an
 from . import body as bd
 from . import brain2 as b2m
+from . import pile as pl
 from . import kernels as k
 from . import stages as st
 from .config import (ACT_ATTACK, ACT_CARRY, BOUT_JAW, EXT_CARRY, EXT_PREY, EXT_SEASON, N_NM, N_REFLEX_IN, WHEN_NEAR, Config,
@@ -102,6 +103,9 @@ class World:
             # 유전체가 아니므로 후손에게는 안 간다
             self.clear_norm_state()
         self.s.body_p[:] = bd.pack_body_params(cfg)      # 저장 안 하는 몸 설정 묶음(kernels가 읽는다)
+        self.s.pile_p[:] = pl.pack_pile_params(cfg)      # 저장 안 하는 더미 설정 묶음(pile.py · after_move · eat가 읽는다)
+        if old.pile_enabled and not cfg.pile_enabled:
+            pl.pile_off(self.s)     # 끈다: 남은 더미는 사체로, 흩어 돌려줄 쌓인 몫은 L_LOST로(장부가 닫히게)
         if cfg.body_enabled and not old.body_enabled:
             self.init_body()        # 새로 켠다: 산 개체에 턱 편향·반사 처음 값을 넣는다(갈라 켜는 길)
         elif old.body_enabled and not cfg.body_enabled:
@@ -335,6 +339,8 @@ class World:
         k.spawn_food(t, s, fp, ip, g)
         if cfg.spoil_enabled:
             k.spoil_food(t, s, fp, ip, self.spoil_mult(t))
+        if cfg.pile_enabled:
+            pl.pile_pass(s, fp, ip)                 # 더미: 썩히고 보태는 목록을 다시 짓는다(격자 짓기 앞)
         if cfg.prey_enabled:
             an.spawn_prey(t, s, self.fa, self.ia)
         k.build_grid(s.x, s.y, s.alive, inv_cell, gw, gh, s.a_start, s.a_items, s.cursor)
@@ -383,6 +389,8 @@ class World:
         k.move(s, fp, ip, basal)
         if mind or niche:
             st.after_move(s, fs, isp, basal)
+        if cfg.pile_enabled:
+            pl.pile_deposit(t, s, fp, ip)           # 더미: 쌓기 출력을 내놓는다(켜져 있으면 after_move의 거름 쌓기는 쉰다)
         if cfg.animals_on:
             an.move_animals(t, s, self.fa, self.ia)
         k.build_grid(s.x, s.y, s.alive, inv_cell, gw, gh, s.a_start, s.a_items, s.cursor)
@@ -566,6 +574,8 @@ class World:
         if s.trail.any() or s.soil.any():   # 땅이 비어 있으면 넣지 않는다(1~3단계 해시가 그대로 유효하게)
             m.update(s.trail.tobytes())
             m.update(s.soil.tobytes())
+        if s.pile_tot.any():                # 더미를 안 쓴 세계는 넣지 않는다(더미 장치가 생기기 전 해시와 같게)
+            m.update(s.pile_tot.tobytes())
         return m.hexdigest()
 
     # ---- 졸업표(저장하지 않는다: 이 프로세스가 미숙기 전체를 본 새끼만 쌓인다) ----
@@ -762,6 +772,10 @@ class World:
             out["b2_cost_rest"] = float(bt2[b2m.BT2_REST])
             out["b2_cost_act"] = float(bt2[b2m.BT2_ACT])
             out["b2_cost_plast"] = float(bt2[b2m.BT2_PLAST])
+        if self.cfg.pile_enabled:
+            ps = pl.pile_stats(s)       # 통계 넷(deposited · owner_ate · other_ate · rot)과 잔여 칸. 읽는 법 docs/pile.md
+            for key, v in ps.items():
+                out[f"pile_{key}"] = v
         if self.cfg.huddle_enabled:
             out["huddle_cut_mean"] = float(s.huddle_cut[a].mean()) if n else 0.0
         if self.cfg.prey_enabled:
@@ -783,11 +797,12 @@ class World:
         L = self.s.ledger
         soil = float(self.s.soil.sum())    # 땅에 쌓인 거름도 세계 안의 에너지다
         animals = float(an.animal_energy(self.s))   # 동물 몸에 든 에너지도 세계 안의 에너지다
+        pile_buf = float(self.s.pile_tot[k.PT_BUF])   # 흩어 돌려주는 팔에서 아직 먹이 한 알이 못 된 쌓인 몫도 세계 안의 에너지다(더미 자체는 food에 든다)
         expected = (L[k.L_SPAWN] + L[k.L_INJECT] - L[k.L_BASAL] - L[k.L_BRAIN]
                     - L[k.L_MOVE] - L[k.L_BIRTH] - L[k.L_LOST])
         return {
             "agents": float(ea), "food": float(ef), "soil": soil, "animals": animals,
-            "expected": float(expected), "residual": float(ea + ef + soil + animals - expected),
+            "expected": float(expected), "residual": float(ea + ef + soil + animals + pile_buf - expected),
             "spawn": float(L[k.L_SPAWN]), "inject": float(L[k.L_INJECT]),
             "basal": float(L[k.L_BASAL]), "brain": float(L[k.L_BRAIN]),
             "move": float(L[k.L_MOVE]), "birth": float(L[k.L_BIRTH]),

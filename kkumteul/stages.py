@@ -27,6 +27,7 @@ from .kernels import (C_ATTACKS, C_FERTILE, C_GIFTS, C_NFIELD, C_NFOOD, KIND_A, 
                       NT_MARKED_STEPS, NT_SAW_PUN, NT_TAKE_ON_MARKED, NT_TAKE_SIM0, NT_VIOL_DMG_RECV,
                       NT_HIT, NT_MUTUAL, NT_RET1, NT_RET5, NT_RET20, NT_HIT_HAWK, NT_HIT_HAWK5, NT_ROB, NT_ROB_AMT,
                       NT_ROB_PUN, NT_COAL, TOUCH_HIT, note_hit, _kin_class, _norm_close_episode, _norm_row, _place_food, _wdiff, _wrap, make_room, pick_kind)
+from .pile import PP_ON
 from .rng import (S_ATTACK_ORDER, S_FERTILE, S_NORM_BLIND, S_NORM_IMPULSE, S_NORM_MIX, S_NORM_NOISE, S_PERTURB,
                   normal, u01)
 
@@ -587,7 +588,7 @@ def after_move(s, fs, isp, basal_mult=1.0):
             sp = math.sqrt(s.vx[i] * s.vx[i] + s.vy[i] * s.vy[i])
             s.trail[cell] += fs[F_WEAR] * sp
             dep = float(s.act[i, ACT_DEPOSIT])
-            if dep > 0.0 and s.energy[i] > fs[F_GIVE_MIN]:
+            if dep > 0.0 and s.energy[i] > fs[F_GIVE_MIN] and s.pile_p[PP_ON] == 0.0:    # 더미가 켜져 있으면 pile.pile_deposit이 쌓는다
                 amt = fs[F_DEP_RATE] * dep
                 s.energy[i] -= amt
                 kept = amt * (1.0 - fs[F_DEP_LOSS])

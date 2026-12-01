@@ -182,6 +182,11 @@ FOOD_FIELDS = [
     ("f_born", np.int64, True),      # 놓인 스텝(상한에서 가장 오래된 것을 고를 때, 부패의 나이를 셀 때 쓴다)
     ("f_holder", np.int32, True),    # 이 물건을 든 개체 칸(-1이면 아무도 들지 않음)
     ("f_dropped", np.int8, True),    # 1이면 들판을 떠난 적 있는 물건(들 때 켜고, 내려놓아도 1로 남는다)
+    # 더미(KIND_PILE) 전용. 더미가 아닌 먹이는 _place_food가 기본값(−1, −1, 0, 0)으로 둔다. 뇌 · 감각은 읽지 않는다
+    ("f_owner", np.int64, True),     # 더미를 쌓은 개체의 id(더미에 보태는 쪽을 가르는 데 쓴다). −1이면 더미 아님
+    ("f_otag", np.int64, True),      # 측정용 주인 꼬리표(보통 f_owner와 같다. pile_owner_random이면 쌓은 개체가 아닌 아무 산 개체)
+    ("f_ax", np.float64, True),      # 더미를 쌓은 자리(닻). 보통은 먹이 자리와 같고, 더미가 옮겨지는 대조 팔에서만 다르다
+    ("f_ay", np.float64, True),
 ]
 # 동물(사냥감 등). 개체·먹이와 따로 늘 max_animals칸이고, 산 칸만 뜻이 있다
 ANIMAL_FIELDS = [
@@ -210,7 +215,9 @@ KIND_A = 0           # 시야에서 양수로 보이는 종류
 KIND_B = 1           # 시야에서 음수로 보이는 종류
 KIND_CORPSE = 2      # 죽은 개체가 남긴 먹이. 어느 쪽이 독이든 늘 먹을 수 있고 시야에서는 양수로 보인다
 KIND_MEAT = 3        # 쓰러진 큰 사냥감이 남긴 고기. 사체처럼 늘 먹을 수 있고 들판 알이 아니며, 사체보다 빨리 썩는다
-ALWAYS_EDIBLE = (KIND_CORPSE, KIND_MEAT)    # 독이 아니고 들판 알 수에도 세지 않는 종류(한 곳에서만 정한다)
+KIND_PILE = 4        # 쌓기(ACT_DEPOSIT)로 쌓은 더미(pile_enabled). 사체처럼 늘 먹을 수 있고 시야에서는 보통 먹이처럼 양수로 보이며,
+                     # 누구나 먹을 수 있다. 부패는 spoil_food가 아니라 pile.py의 pile_pass가 따로 맡는다
+ALWAYS_EDIBLE = (KIND_CORPSE, KIND_MEAT, KIND_PILE)    # 독이 아니고 들판 알 수에도 세지 않는 종류(한 곳에서만 정한다)
 TOUCH_HIT = 2.0      # 이번 스텝에 공격을 맞은 개체의 닿음 감각(그냥 닿으면 1.0)
 
 
@@ -229,7 +236,7 @@ def note_hit(s, j, step, ddx, ddy, amt):
         s.hit_dx[j] += amt * ddx / d
         s.hit_dy[j] += amt * ddy / d
 
-OTHER_SAVED = ["counters", "ledger", "budget", "trail", "soil"]
+OTHER_SAVED = ["counters", "ledger", "budget", "trail", "soil", "pile_tot"]
 # 크기가 설정에 따라 달라도 되는 평생 상태(체크포인트와 크기가 다르면 0에서 시작한다)
 LIFETIME_FLEX = ("epost", "epre_h", "epre_in", "Hin", "Hrec", "proto", "link", "elig_in", "elig_rec")
 # 노드 섭동을 켰을 때만 크게 잡는 배열
@@ -242,13 +249,14 @@ HASH_DEFAULTS = {"elig_in": 0, "elig_rec": 0, "a_held": -1, "f_holder": -1, "f_d
                  "musc_a": 0, "musc_f": 0, "nm": 0, "reflex": 0, "pain": 0, "hurt": 0, "temp_ref": 0, "bal": 0, "since": 0,
                  "da_avg": 0, "b2": 0, "b2g": 0,
                  "sig_g": 0, "sig_ng": 0, "bsig": 0, "see_slot": -1, "see_c": 0, "see_sig": 0, "see_face": 0, "face": 0,
-                 "lost": 0, "hit_in": 0, "touch_in": 0, "ctc_bear": 0, "pain_new": 0, "e_last": 0, "held_last": 0, "own": 0}
+                 "lost": 0, "hit_in": 0, "touch_in": 0, "ctc_bear": 0, "pain_new": 0, "e_last": 0, "held_last": 0, "own": 0,
+                 "f_owner": -1, "f_otag": -1, "f_ax": 0, "f_ay": 0, "pile_tot": 0}
 # 저장하지 않는 필드 가운데 기본값이 0이 아닌 것(alloc_state가 채운다)
 UNSAVED_DEFAULTS = {"mark_vslot": -2, "mark_vid": -2, "pun_role": -1, "hitby_id": -1, "hitby_t": -1, "hitby_own": -1,
                     "own_sig_id": -1, "sync_near": -1, "sync_take_id": -1, "hand_sig": np.nan, "jaw_ok": 1, "hit_t": -1}
 OTHER_SCRATCH = ["a_start", "a_items", "f_start", "f_items", "cursor", "bbuf", "dbuf", "dbuf_f", "grad_tab",
                  "norm_tab", "norm_tab_role", "norm_hist", "norm_blind", "sync_tot", "body_p", "body_tot",
-                 "b2_p", "b2_l", "b2_tot", "b2_gt", "b2_grp", "b2_om"]
+                 "b2_p", "b2_l", "b2_tot", "b2_gt", "b2_grp", "b2_om", "pile_p", "pile_head", "pile_next"]
 
 # ---- 졸업표(grad_tab[TAG_ROWS][N_GT], 저장하지 않는 세계 배열): 행은 태그(범위 밖은 접는다), 칸은 아래 GT_* ----
 TAG_ROWS = 8
@@ -353,6 +361,15 @@ N_COUNTERS_EXT = 40     # 확장 크기 세계(Config.ext_size)의 계수기 길
 N_COUNTERS = N_COUNTERS_BASE    # 바깥 코드 호환용 이름
 N_BUDGET_BASE = 2       # [0] 보통 먹이, [1] 거름 땅에 날 먹이
 N_BUDGET_EXT = 3        # 확장 크기 세계는 한 칸이 더 있다
+# ---- pile_tot 칸(더미 장치의 누계, 에너지 양. 저장한다. 설계 docs/pile.md) ----
+PT_DEPOSITED = 0   # 더미(또는 흩어 돌려줄 몫)에 실제로 들어간 양(쌓다 잃은 몫을 뺀 것)
+PT_OWNER_ATE = 1   # 주인 꼬리표(f_otag)가 가리키는 개체가 먹은 양
+PT_OTHER_ATE = 2   # 그 밖의 개체가 먹은 양
+PT_ROT = 3         # 썩어 없어진 양(하한 아래로 내려가 통째로 지운 몫 포함)
+PT_FAILED = 4      # 놓을 자리가 없어 잃은 양(장부 L_LOST로 갔다)
+PT_BUF = 5         # 흩어 돌려주는 팔(scatter)에서 아직 먹이 한 알이 못 된 몫(세계 안의 에너지다 — 장부 잔차에 든다)
+PT_SERIAL = 6      # 더미 장치가 난수를 뽑은 횟수(난수 번호의 일련번호)
+N_PT = 8
 
 # ---- ledger 칸 (에너지 장부) ----
 L_SPAWN = 0      # 먹이로 세계에 들어온 에너지
@@ -595,6 +612,11 @@ def alloc_state(cfg) -> State:
     from .body import N_BT, pack_body_params    # 지연 import: body.py가 이 파일을 불러온다
     d["body_p"] = pack_body_params(cfg)
     d["body_tot"] = np.zeros(N_BT, dtype=np.float64)    # 몸 비용 누계(저장 안 함)
+    from .pile import pack_pile_params                  # 지연 import: pile.py가 이 파일을 불러온다
+    d["pile_tot"] = np.zeros(N_PT, dtype=np.float64)    # 더미 누계(저장한다)
+    d["pile_p"] = pack_pile_params(cfg)                 # 더미 설정 묶음(저장 안 함)
+    d["pile_head"] = np.full(ncell, -1, dtype=np.int32)       # 칸마다 더미 목록의 머리(저장 안 함, 매 스텝 pile_pass가 다시 짓는다)
+    d["pile_next"] = np.full(nf, -1, dtype=np.int32)          # 더미 목록의 다음 칸(저장 안 함)
     d["b2_p"] = pack_brain_params(cfg)                   # 뇌 2.0 설정 묶음(저장 안 함)
     d["b2_l"] = b2_l                                     # 뇌 2.0 배치표(저장 안 함)
     d["b2_tot"] = np.zeros(N_BT2, dtype=np.float64)      # 뇌 값 누계(저장 안 함)
@@ -702,6 +724,10 @@ def _place_food(s, px, py, e, kind, step, field_cap):
             s.f_born[cur] = step
             s.f_holder[cur] = -1
             s.f_dropped[cur] = 0
+            s.f_owner[cur] = -1     # 더미 전용 칸은 더미를 놓는 pile.py가 이 뒤에 채운다(다시 쓰는 칸에 낡은 주인이 안 남게)
+            s.f_otag[cur] = -1
+            s.f_ax[cur] = 0.0
+            s.f_ay[cur] = 0.0
             s.f_alive[cur] = True
             s.counters[C_NFOOD] += 1
             if field_cap != 0 and is_field(s, cur):
@@ -833,8 +859,8 @@ def spoil_food(step, s, fp, ip, rate_mult=1.0):
     rate = fp[P_SPOIL_RATE] * rate_mult
     floor = fp[P_SPOIL_MIN]
     for j in range(s.fx.shape[0]):
-        if not s.f_alive[j] or step - s.f_born[j] < after:
-            continue
+        if not s.f_alive[j] or step - s.f_born[j] < after or s.f_kind[j] == KIND_PILE:
+            continue    # 더미는 pile.py의 pile_pass가 따로 썩힌다
         r = rate
         if s.f_kind[j] == KIND_MEAT:
             r = rate * fp[P_MEAT_SPOIL]
@@ -1513,6 +1539,12 @@ def eat(step, s, fp, ip):
                     s.energy[i] += gain
                     s.eaten[i] += gain
                     s.ledger[L_LOST] += s.f_energy[j] - gain
+                    if fk == KIND_PILE:
+                        # 더미를 먹은 양의 측정(뇌에는 주지 않는다): 주인 꼬리표가 먹었나, 남이 먹었나
+                        if s.f_otag[j] == s.ids[i]:
+                            s.pile_tot[PT_OWNER_ATE] += gain
+                        else:
+                            s.pile_tot[PT_OTHER_ATE] += gain
                     s.ate[i] = 1.0
                     if s.energy[i] >= e_max:
                         full = True
