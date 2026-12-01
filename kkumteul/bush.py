@@ -15,6 +15,9 @@
   (min(bush_bite, 든 양)을 통째로). 주인이 못 뜯게 되면(자거나 · 떠나거나 · 배부르거나 · 턱을 닫거나 · 죽거나) 뜯을 수 있는 개체 가운데 중심에 가장
   가까운 개체가 새 주인이 된다. 스텝 앞(bush_pass)에서 주인의 닿음 감각이 맞음(TOUCH_HIT — 지난 스텝의 공격)이면 자리를 잃고 그 스텝에는
   그 덤불을 못 뜯는다(f_ax = 막힌 개체의 id · f_ay = 막힌 스텝 + 1). 덤불이 주는 총량은 나눠 뜯기와 같다. 난수를 안 쓴다.
+- 오래 지킬수록 자리값(bush_tenure_steps > 0 · bush_single과 함께): 덤불에 다시 자라는 양이 주인이 이어 지킨 스텝 수에 따라
+  bush_regrow × bush_tenure_lo(주인 없음 · 갓 차지함)에서 bush_regrow(bush_tenure_steps를 채움)까지 곧게 오른다. 주인이 바뀌면 처음부터.
+  덜 들어간 몫은 상한을 넘은 몫과 같은 길(흩어진 보통 먹이 유입)로 가므로 세계에 들어오는 총에너지는 그대로다. 주인이 된 스텝은 덤불 칸의 f_born에 적는다.
 - 난수는 rng.S_BUSH(자리만, 상태 없이)만 쓴다. 스텝 중에는 난수를 안 부른다.
 
 대조 팔(bush_arm): bush = 본 장치 / scatter = 덤불 칸을 안 놓고 bush_n × bush_regrow를 스텝마다 전부 흩어진 보통 먹이 유입으로 넣는다.
@@ -33,7 +36,7 @@ ARMS = {"bush": 0, "scatter": 1}
 ARM_BUSH, ARM_SCATTER = 0, 1
 
 # 덤불 설정 묶음 bush_p(저장 안 하는 세계 배열) 칸. kernels의 P_* · Q_*, stages의 F_* · I_* 칸 수는 시험이 고정하므로 따로 둔다
-(BP_ENABLED, BP_ARM, BP_N, BP_REGROW, BP_CAP, BP_REACH2, BP_BITE, BP_SINGLE, N_BSP) = range(9)
+(BP_ENABLED, BP_ARM, BP_N, BP_REGROW, BP_CAP, BP_REACH2, BP_BITE, BP_SINGLE, BP_TEN_T, BP_TEN_LO, N_BSP) = range(11)
 
 
 def pack_bush_params(cfg) -> np.ndarray:
@@ -46,6 +49,8 @@ def pack_bush_params(cfg) -> np.ndarray:
     p[BP_REACH2] = cfg.bush_reach * cfg.bush_reach
     p[BP_BITE] = cfg.bush_bite
     p[BP_SINGLE] = 1.0 if cfg.bush_single else 0.0
+    p[BP_TEN_T] = float(cfg.bush_tenure_steps) if cfg.bush_single else 0.0
+    p[BP_TEN_LO] = cfg.bush_tenure_lo
     return p
 
 
@@ -99,22 +104,6 @@ def bush_pass(t, s, fp, ip):
         if slot[kk] >= 0:
             placed += 1
     s.bush_tot[BT_SLOTS] = float(placed)     # 상한 셈에서 빼는 수(make_room · store_room)
-    for kk in range(n):
-        j = slot[kk]
-        add = 0.0
-        if j >= 0:
-            room = cap - s.f_energy[j]
-            if room >= regrow:
-                add = regrow
-            elif room > 0.0:
-                add = room
-            s.f_energy[j] += add
-            s.ledger[L_SPAWN] += add
-            s.bush_tot[BT_IN] += add
-        over = regrow - add
-        if over > 0.0:
-            s.budget[0] += over
-            s.bush_tot[BT_OVER] += over
     if bp[BP_SINGLE] != 0.0:
         # 한 마리만 뜯기: 지난 스텝에 맞은 주인은 자리를 잃고 이번 스텝에 이 덤불을 못 뜯는다(닿음 감각은 collide가 지우기 전이라 지난 스텝의 것)
         na = s.x.shape[0]
@@ -132,6 +121,35 @@ def bush_pass(t, s, fp, ip):
                         s.f_ax[j] = float(o)
                         s.f_ay[j] = float(t) + 1.0
                     break
+    ten_t = bp[BP_TEN_T]
+    ten_lo = bp[BP_TEN_LO]
+    for kk in range(n):
+        j = slot[kk]
+        add = 0.0
+        if j >= 0:
+            want = regrow
+            if ten_t > 0.0:
+                # 오래 지킬수록 자리값: 주인이 이어 지킨 스텝 수(f_born = 주인이 된 스텝)에 따라 ten_lo배 → 1배. 덜 들어간 몫은 아래에서 흩어진 먹이 유입으로
+                f = ten_lo
+                if s.f_otag[j] >= 0:
+                    held = float(t - s.f_born[j])
+                    if held >= ten_t:
+                        f = 1.0
+                    elif held > 0.0:
+                        f = ten_lo + (1.0 - ten_lo) * held / ten_t
+                want = regrow * f
+            room = cap - s.f_energy[j]
+            if room >= want:
+                add = want
+            elif room > 0.0:
+                add = room
+            s.f_energy[j] += add
+            s.ledger[L_SPAWN] += add
+            s.bush_tot[BT_IN] += add
+        over = regrow - add
+        if over > 0.0:
+            s.budget[0] += over
+            s.bush_tot[BT_OVER] += over
 
 
 @njit(cache=True, inline="always")
@@ -197,6 +215,8 @@ def bush_eat(step, s, fp, ip):
             if eater < 0:
                 s.f_otag[j] = -1
                 continue
+            if s.ids[eater] != o:
+                s.f_born[j] = step       # 주인이 바뀐 스텝(덤불 칸은 f_born을 다른 데 안 쓴다 — 자리 지킨 길이를 여기서 센다)
             s.f_otag[j] = s.ids[eater]
             nc = 1
         else:

@@ -346,6 +346,72 @@ def test_single_world_run_ledger_resume_and_switch_off():
     assert w.summary()["bush_shared"] > 0.0 and rel_residual(w) < 1e-9
 
 
+def test_tenure_regrow_rises_with_held_steps_and_total_inflow_is_the_same():
+    w = stage(bush_single=True, bush_tenure_steps=40, bush_tenure_lo=0.25)
+    s = w.s
+    j = by_k(w)
+    s.f_energy[j] = 0.0
+    s.f_otag[j] = -1
+    jj = int(j[0])
+    ids = np.flatnonzero(s.alive)
+    a, b = int(ids[0]), int(ids[1])
+    reg = w.cfg.bush_regrow
+    n = len(j)
+
+    def regrow_at(t):
+        e0 = float(s.f_energy[jj]); in0 = float(s.bush_tot[k.BT_IN]); ov0 = float(s.bush_tot[k.BT_OVER]); b0 = float(s.budget[0])
+        bl.bush_pass(t, s, w.fp, w.ip)
+        got = float(s.f_energy[jj]) - e0
+        # 덤불에 들어간 몫 + 흩어진 먹이 유입으로 넘긴 몫 = 늘 bush_n × bush_regrow
+        d_in = float(s.bush_tot[k.BT_IN]) - in0; d_ov = float(s.bush_tot[k.BT_OVER]) - ov0
+        assert d_in + d_ov == pytest.approx(n * reg, rel=1e-12) and float(s.budget[0]) - b0 == pytest.approx(d_ov, rel=1e-12)
+        s.f_energy[j] = 0.0
+        return got
+
+    assert regrow_at(10) == pytest.approx(0.25 * reg, rel=1e-12)          # 주인 없음: 아래 끝
+    s.energy[[a, b]] = 1.0
+    _near(w, jj, a, 0.2)
+    _near(w, jj, b, 1.0)
+    s.f_energy[jj] = 1.0
+    bl.bush_eat(10, s, w.fp, w.ip)
+    assert int(s.f_otag[jj]) == int(s.ids[a]) and int(s.f_born[jj]) == 10
+    assert regrow_at(11) == pytest.approx(reg * (0.25 + 0.75 * 1 / 40), rel=1e-12)
+    assert regrow_at(30) == pytest.approx(reg * (0.25 + 0.75 * 20 / 40), rel=1e-12)
+    assert regrow_at(50) == pytest.approx(reg, rel=1e-12) and regrow_at(500) == pytest.approx(reg, rel=1e-12)
+    # 주인이 그대로 뜯으면 지킨 길이는 이어진다
+    s.f_energy[jj] = 1.0
+    bl.bush_eat(60, s, w.fp, w.ip)
+    assert int(s.f_born[jj]) == 10
+    # 맞아서 쫓겨나면 그 스텝부터 아래 끝, 새 주인은 처음부터
+    s.touch[a] = k.TOUCH_HIT
+    assert regrow_at(61) == pytest.approx(0.25 * reg, rel=1e-12) and int(s.f_otag[jj]) == -1
+    s.f_energy[jj] = 1.0
+    bl.bush_eat(61, s, w.fp, w.ip)
+    assert int(s.f_otag[jj]) == int(s.ids[b]) and int(s.f_born[jj]) == 61
+    assert regrow_at(71) == pytest.approx(reg * (0.25 + 0.75 * 10 / 40), rel=1e-12)
+
+
+def test_tenure_world_run_ledger_resume_and_config_checks():
+    cfg = small(bush_enabled=True, bush_single=True, bush_tenure_steps=30, bush_n=64, bush_regrow=0.05, conflict_enabled=True)
+    w = World(cfg)
+    w.run(200)
+    st = w.summary()
+    assert st["bush_eaten"] > 0.0 and st["bush_over"] > 0.0
+    assert st["bush_in"] + st["bush_over"] == pytest.approx(200 * 64 * 0.05, rel=1e-9)
+    assert st["bush_in"] - st["bush_eaten"] - st["bush_lost"] == pytest.approx(st["bush_stock"], abs=1e-9)
+    assert rel_residual(w) < 1e-9
+    arrays = {n: v.copy() for n, v in w.state_arrays().items()}
+    w2 = World(cfg, populate=False)
+    assert w2.load_arrays(arrays)
+    w.run(60)
+    w2.run(60)
+    assert w2.state_hash() == w.state_hash()
+    with pytest.raises(ValueError):
+        small(bush_enabled=True, bush_tenure_steps=30)                 # bush_single 없이는 못 켠다
+    with pytest.raises(ValueError):
+        small(bush_enabled=True, bush_single=True, bush_tenure_lo=1.5)
+
+
 def test_body_room_limits_the_bite_and_empty_bush_gives_nothing():
     w, jj, ids = _bite_world()
     s = w.s
