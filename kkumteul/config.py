@@ -451,6 +451,8 @@ class Config:
     brain2_sleep_period: float = 400.0    # 일주기 T
     brain2_sleep_cycle: float = 10.0      # 잠 안의 하위 주기 T_u
     brain2_sleep_wake_pain: float = 0.5   # 이 통증 이상이면 잠든 개체가 바로 깨고 깬 개체는 잠들지 않는다(큰 자극 — 설계 4.3)
+    brain2_sleep_bias: float = 0.3        # 겉질의 잠 출력(−1 ~ 1)이 졸림 Z에 더하는 기울임의 크기(뜻대로 눕기는 기울임일 뿐 — 설계 4.3)
+    brain2_sleep_cortex: float = 0.0      # 수면 압력이 겉질 활동에 기대는 몫(0 = 늘 1배 · 1 = 설계 4.3의 0.5 + 0.5 × 활동). 기본은 조각 2의 꼴
     # 조절물질 핵(4.4): 터짐의 원천 · 사그라듦 · 깔린 수치. 유전자 기본값(효과의 세기 1 · 깔림의 치우침 0)은 아래 둘
     brain2_nm_gain: float = 1.0           # 조절물질마다 효과의 세기(유전자 처음 값). 터짐 · 뇌가 갖는 깔림(아세틸콜린 · 아편계)에 곱한다
     brain2_nm_bias: float = 0.0           # 깔린 수치의 치우침(유전자 처음 값)
@@ -522,6 +524,11 @@ class Config:
     brain2_gate_pfc_burst: float = 1.5    # 터짐이 앞이마 문턱을 내리는 세기
     brain2_gate_explore: float = 0.03     # 탐색 잡음 = 이 값 + 아래 값 × 깔린 노르아드레날린
     brain2_gate_explore_na: float = 0.3
+    brain2_gate_fear: float = 1.0         # 두려움이 앞뒤 · 돌기 통로의 문턱을 올리는 세기(굳기 — 이 단계의 두려움은 0이라 뜻이 없다)
+    brain2_gate_attack: float = 1.0       # 공격 각성 A가 치기 통로의 문턱을 내리는 세기
+    brain2_gate_da_clip: float = 20.0     # 문의 배움이 읽는 도파민 신호 = clip(δ̃, ±이 값) — 거의 선형. 작게 자르면(3 · tanh) 드문 보상이 눌려 먹이를 부르는 문이 닫히는 쪽으로 샌다(조각 6 실측)
+    brain2_gate_elig_floor: float = 0.1   # 배움의 적격 흔적 e = max(문, 이 값) × x̂ ÷ ‖x̂‖². 0이면 닫힌 문은 아무것도 못 배워 영영 닫힌 채 굳는다(설계 시험 · 조각 6 실측)
+    brain2_gate_pfc_learn: bool = False   # 앞이마 통로(작업 기억 칸 넷)의 문도 Go/NoGo · 깔린 도파민 · 되먹임으로 셈하는가. 꺼짐 = 조각 5의 타고난 꼴(터짐이 문턱을 내려 연다) 그대로. 켠 판은 "다" 단계에서 본다
     # 작업 기억(7.3): 읽기 가중치의 개체별 표준편차 · 잊힘 d₀ · 도파민 벗어남의 세기 · 도파민 최적
     brain2_wm_sigma: float = 0.5
     brain2_wm_d0: float = 0.02

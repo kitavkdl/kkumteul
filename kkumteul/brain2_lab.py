@@ -7,7 +7,7 @@ tanh 한 층(h = tanh(Win · obs), u = tanh(Wout · h)). 진짜 겉질 커널은
 import numpy as np
 
 from . import brain2 as b2
-from .config import Config
+from .config import ACT_SLEEP, Config
 
 
 class Lab:
@@ -48,6 +48,9 @@ class Lab:
         gen = np.random.default_rng(1_000_003 * int(seed) + 17)
         self._win = (cfg.init_w_in * gen.standard_normal((n, n_in, hmax))).astype(np.float32)
         self._wout = (cfg.init_w_out * gen.standard_normal((n, n_out, hmax))).astype(np.float32)
+        if "go" in b2.block_table(cfg):             # 문 상태(G · N · 시상밑핵)는 출생 때 유전자 처음 값으로 채운다(시험이 배치를 갈아 끼운 틀이면 건너뛴다)
+            for i in range(n):
+                b2.init_gate(self.b[i], self.g[i], self.L)
         self._hmask = (np.arange(hmax)[None, :] < self.n_hidden[:, None]).astype(np.float32)   # 안 쓰는 은닉 칸은 0
 
     # ---- 읽기 ----
@@ -68,9 +71,11 @@ class Lab:
         self.L[b2.L_SW0 + b2.SWITCHES.index(part)] = 0
 
     # ---- 한 스텝 ----
-    def step(self, obs: np.ndarray | None = None, body: np.ndarray | None = None) -> np.ndarray:
+    def step(self, obs: np.ndarray | None = None, body: np.ndarray | None = None, rew: np.ndarray | None = None) -> np.ndarray:
         """agent_pre → 대역 겉질 → agent_post. 돌려주는 값 = 문을 지난 act (n, n_out). 스텝 번호는 안에서 센다.
-        obs · body를 안 주면 지난번에 준 값을 다시 쓴다(obs는 매 스텝 들어온 값으로 되돌린 뒤 시상이 덮는다)."""
+        obs · body를 안 주면 지난번에 준 값을 다시 쓴다(obs는 매 스텝 들어온 값으로 되돌린 뒤 시상이 덮는다).
+        rew (n,)를 주면 이번 스텝의 타고난 보상 r(K_REW의 R_TOT)을 이 값으로 덮는다 — 몸 신호로 보상을 만드는 길 대신 보상을 손으로 정하는 닫힌 고리 시험용
+        (비평가 · 도파민 터짐 · 문 배움은 그 뒤로 세계와 같은 길이다)."""
         if obs is not None:
             self._obs_in[...] = obs
         if body is not None:
@@ -79,9 +84,13 @@ class Lab:
         t = self.step_no
         for i in range(self.n):
             b2.agent_pre(self.b[i], self.g[i], self.L, self.P, self.obs[i], self.body[i], self.groups, i, t)
+        if rew is not None:
+            self.block("rew")[:, b2.R_TOT] = np.asarray(rew, dtype=np.float64).reshape(self.n)
         # 대역 겉질
         self.h[...] = np.tanh(np.einsum("ni,nih->nh", self.obs, self._win)) * self._hmask
         self.u[...] = np.tanh(np.einsum("nh,noh->no", self.h, self._wout))
+        if ACT_SLEEP < self.u.shape[1]:
+            self.u[:, ACT_SLEEP] = 0.0           # 대역 겉질은 잠 출력을 안 낸다(잠의 기울임은 u_fixed로 시험한다 — 안 그러면 잠 시험이 겉질 잡음에 흔들린다)
         self.act[...] = self.u if self.u_fixed is None else np.asarray(self.u_fixed, dtype=np.float32)
         for i in range(self.n):
             self.cost_total += float(b2.agent_post(self.b[i], self.g[i], self.L, self.P, self.h[i], int(self.n_hidden[i]),

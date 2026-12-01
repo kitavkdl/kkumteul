@@ -120,6 +120,14 @@ BQ_WM_CLOSED = _bq("brain2_wm_closed")            # 앞이마 문 값이 이 아
 BQ_WM_DA_W = _bq("brain2_wm_da_weight")           # 도파민 터짐(|DA|)이 앞이마 문을 여는 세기(노르아드레날린 터짐에 대한 비)
 BQ_CLK_OPEN = _bq("brain2_clk_open")              # 칸 쓰기 몫이 이 위면 그 칸의 사건 시계가 다시 선다
 BQ_CLK_EVENT = _bq("brain2_clk_event")            # 보상 통로 값의 오름분이 이 위인 스텝이 사건
+BQ_OUT0 = _bq("body_out0")                        # 몸 출력 블록의 시작 칸(분비 출력 칸 = 이 칸 + BOUT_NM + 물질 번호)
+BQ_SLEEP_BIAS = _bq("brain2_sleep_bias")          # 겉질의 잠 출력이 졸림 Z에 더하는 기울임의 크기
+BQ_SLEEP_CTX = _bq("brain2_sleep_cortex")         # 수면 압력이 겉질 활동에 기대는 몫(0 = 지금 꼴)
+BQ_GATE_FEAR = _bq("brain2_gate_fear")            # 두려움이 앞뒤 · 돌기 통로의 문턱을 올리는 세기
+BQ_GATE_ATTACK = _bq("brain2_gate_attack")        # 공격 각성이 치기 통로의 문턱을 내리는 세기
+BQ_GATE_DA_CLIP = _bq("brain2_gate_da_clip")      # 문의 배움이 읽는 도파민 신호 δ̃의 윗 · 아래 끝(선형 · 끝에서만 자른다)
+BQ_GATE_ELIG = _bq("brain2_gate_elig_floor")     # 적격 흔적의 문 값 바닥(닫힌 문도 이만큼은 배운다)
+BQ_PFC_LEARN = _bq("brain2_gate_pfc_learn")       # 앞이마 통로(작업 기억 칸)의 문도 Go/NoGo로 배우는가(꺼짐 = 타고난 꼴 그대로)
 # (음수 δ의 도파민 폭 κ_neg는 조각 5부터 유전자 G_CRITIC에 있다 — nm_step이 거기서 읽는다)
 
 # ---- 상태 · 유전자 블록 목록(조각마다 제 블록을 뒤에 덧붙인다) ----
@@ -255,6 +263,56 @@ G_WM = _gene_block("wm", "3", _wm_vals, _wm_vals, 0.02, 0.0, 5.0)
 G_CLK_D = _gene_block("clk_d", "NWM + 4", _clk_vals, _clk_vals, 0.02, 0.3, 0.99)
 # 읽기 가중치 W(칸 4 × 은닉)는 개체마다 N(0, brain2_wm_sigma)로 뽑는다 — 기본값은 0이고 출생 때 draw_wm_w가 채운다
 G_WM_W = _gene_block("wm_w", "NWM*H", 0.0, 0.0, 0.05, -5.0, 5.0)
+
+# ---- 조각 6: 행위자 — Go/NoGo 문 · 시상밑핵 · 버팀 · 운동핵(설계 6.2) ----
+GT_ALPHA_G, GT_ALPHA_N, GT_SLOPE, GT_TAU_CH, GT_KAPPA, GT_K_RHO, GT_K_STN, GT_TAU_STN, GT_K_W, GT_K_H = range(10)   # G_GATE
+
+K_GO = _state_block("go", "NC*NX")               # Go 가중치 G(통로 × 입력 x̂) — 통로 c의 줄은 [c * NX, (c + 1) * NX)
+K_NOGO = _state_block("nogo", "NC*NX")           # NoGo 가중치 N
+K_CH_A = _state_block("ch_a", "NC")              # 통로 활성의 새는 적분기(제 문 되먹임을 더하기 전의 값)
+K_GATE = _state_block("gate", "NC")              # 이번 스텝의 문 g_c ∈ [0, 1]. 문 병변이면 늘 1
+K_GATE_PREV = _state_block("gate_prev", "NC")    # 앞 스텝의 문(0 = 앞 스텝 없음 — 되먹임은 0.5로 친다. 저장할 때 아래를 1e-6으로 묶는다)
+K_STN = _state_block("stn", "6")                 # 시상밑핵: 고리마다 지치는 몫 s(1 = 쌩쌩함. 출생 때 init_gate가 1로 둔다)
+K_DW = _state_block("dw", "1")                   # 이번 스텝의 배움 값 Σ|ΔG| + |ΔN| + |Δv|(brain_cost의 c_plast가 곱한다)
+K_ACT_SUM = _state_block("act_sum", "1")         # 이번 스텝의 활동 Σ|문 × 제안|(motor_step이 적는다 — brain_cost는 act를 못 받는다)
+K_COST = _state_block("cost", "3")               # 이번 스텝의 뇌 값 [쉬는 값 · 활동비 · 배움 값](세계의 장부 칸 BT2_REST · ACT · PLAST가 읽는다)
+K_CTX_ACT = _state_block("ctx_act", "1")         # 겉질 활동(평균 |h|)의 앞 스텝 값 — stem_step의 수면 압력이 읽는다(stem이 겉질보다 먼저 돈다)
+
+_gate_vals = lambda c: [c.brain2_gate_alpha_g, c.brain2_gate_alpha_n, c.brain2_gate_slope, c.brain2_gate_tau_ch, c.brain2_gate_kappa,
+                        c.brain2_gate_k_rho, c.brain2_gate_k_stn, c.brain2_gate_tau_stn, c.brain2_gate_k_w, c.brain2_k_h]
+
+
+def _theta_default(fresh: bool):
+    def f(c):
+        th = np.full(N_CH, c.brain2_gate_theta if fresh else c.brain2_gate_theta_mig, dtype=np.float64)
+        th[CH_WM0:CH_WM0 + N_WM] = c.brain2_gate_theta_pfc       # 앞이마 통로(작업 기억 칸)의 문턱은 새 · 넘어온 개체가 같다(g ≈ 0.05)
+        return th
+    return f
+
+
+G_GO0 = _gene_block("go0", "NC", "brain2_gate_g0", "brain2_gate_g0", 0.02, 0.05, 10.0)      # G의 처음 값(곱셈 꼴 배움은 0에서 못 떠난다 — 1 언저리)
+G_NOGO0 = _gene_block("nogo0", "NC", "brain2_gate_n0", "brain2_gate_n0", 0.02, 0.05, 10.0)
+G_THETA = _gene_block("gate_theta", "NC", _theta_default(True), _theta_default(False), 0.02, -3.0, 3.0)
+G_GATE = _gene_block("gate", "10", _gate_vals, _gate_vals, 0.02, 0.0, 50.0)
+
+GATE_MIN, GATE_MAX = 0.05, 10.0               # G · N의 아래 · 위 끝(설계 6.2: 위 끝에서 멈추고 보상이 돌아오면 다시 열린다)
+
+
+@njit(cache=True)
+def init_gate(b, g, L):
+    """태어난 개체(또는 넘어온 개체)의 문 상태: G · N = 유전자 처음 값(통로마다 한 값을 모든 입력 칸에) · 시상밑핵 s = 1. 나머지 평생 상태는 0.
+    출생을 맡는 init_agent(조각 7)와 시험 틀(Lab)이 부른다."""
+    nx, nc = L[L_NX], L[L_NC]
+    kg, kn, g0, n0 = L[K_GO], L[K_NOGO], L[G_GO0], L[G_NOGO0]
+    for c in range(nc):
+        gv = min(max(g[g0 + c], GATE_MIN), GATE_MAX)
+        nv = min(max(g[n0 + c], GATE_MIN), GATE_MAX)
+        for i in range(nx):
+            b[kg + c * nx + i] = gv
+            b[kn + c * nx + i] = nv
+    for k in range(6):
+        b[L[K_STN] + k] = 1.0
+
 
 # ---- 뇌 블록 입력 40칸의 차례(obs[P[BQ_IN0] + 칸]). agent_pre 끝에서 채운다. 조각 2는 D · r · A · S, 뒤 조각이 제 칸을 채운다 ----
 BIN2_D = 0              # 충동 D

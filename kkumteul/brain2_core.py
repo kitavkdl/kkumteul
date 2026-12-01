@@ -1,7 +1,8 @@
 """뇌 2.0 "가" 단계의 부위 함수. 모두 한 개체의 줄(b · g)만 만진다 — 세계 갈고리와 시험 틀(Lab)이 같은 함수를 부른다.
 
 배치표 L · 설정 묶음 P · 블록 상수(K_ · G_)는 brain2.py에 있다. 병렬 커널이 부르므로 상태 묶음을 거치지 않고 배열을 직접 받는다.
-stem_step은 조각 2, nm_step은 조각 3, thal_step은 조각 4가 채웠다. 나머지 부위는 아직 비어 있다 — 뒤 조각이 제 함수를 채운다.
+stem_step은 조각 2, nm_step은 조각 3, thal_step은 조각 4, bg_step의 앞 절반(x̂ · 작업 기억 · 사건 시계 · 비평가)은 조각 5, 뒤 절반(Go/NoGo 문 · 시상밑핵 · 버팀)과
+motor_step · brain_cost는 조각 6이 채웠다.
   stem_step  뇌간 · 시상하부(조각 2)      nm_step    조절물질 핵(조각 3)       thal_step  시상(조각 4)
   bg_step    기저핵(조각 5 · 6)           motor_step 운동핵(조각 6)           brain_cost 뇌 값(조각 6)
 """
@@ -27,7 +28,14 @@ from .brain2 import (AX_PAIN, AX_STRESS, BI_ATE, BI_ENERGY, BI_FATIGUE, BI_HURT,
                      EV_TOUCH, G_CLK_D, G_CRITIC, G_WM, G_WM_W, K_CLK, K_DRV_PREV, K_EVT_SIG, K_REW_SCALE, K_V_E,
                      K_V_PREV, K_V_W, K_WM, K_X, K_X_PREV, L_H, L_NWM, L_NX, L_SW_CLOCK, L_SW_CRITIC, L_SW_GATE, L_SW_STN, L_SW_WM, N_BASE,
                      N_EVT, WMG_D0, WMG_DA_OPT, WMG_K)
-from .rng import S_B2_CLOCK, normal
+from .brain2 import (BQ_COST_ACT, BQ_COST_PLAST, BQ_COST_REST, BQ_EXPLORE, BQ_EXPLORE_NA, BQ_GATE_ATTACK, BQ_GATE_FEAR, BQ_GATE_WIDTH,
+                     BQ_OUT0, BQ_SLEEP_BIAS, BQ_SLEEP_CTX, CH_BACK, CH_FWD, CH_LEFT, CH_RIGHT, CH_STRIKE, CH_WM0, G_GATE, G_THETA,
+                     GATE_MAX, GATE_MIN, GT_ALPHA_G, GT_ALPHA_N, GT_K_H, GT_K_RHO, GT_K_STN, GT_K_W, GT_KAPPA, GT_SLOPE,
+                     GT_TAU_CH, GT_TAU_STN, K_ACT_SUM, K_CH_A, K_COST, K_CTX_ACT, K_DW, K_GATE, K_GATE_PREV, K_GO, K_NOGO,
+                     K_STN, LOOP_OF, N_CH, N_LOOPS)
+from .brain2 import BQ_GATE_DA_CLIP, BQ_GATE_ELIG, BQ_PFC_LEARN, L_NC
+from .config import ACT_SLEEP, BOUT_NM
+from .rng import S_B2_CLOCK, S_B2_EXPLORE, normal
 
 _TWO_PI = 2.0 * math.pi
 _DEV_MAX = 10.0         # 충동의 한 칸 차이 상한(터무니없이 큰 입력에도 D가 터지지 않게)
@@ -113,7 +121,10 @@ def stem_step(b, g, L, P, body):
         if asleep:
             s -= s / max(g[gsl + GS_TAU_S], 1.0)
         else:
-            s += (1.0 - s) / max(g[gsl + GS_TAU_W], 1.0)        # 겉질 활동은 stem이 겉질 앞이라 못 읽는다 — 활동 1로 둔다
+            # 겉질 활동은 stem이 겉질보다 먼저 돌아 앞 스텝의 값(K_CTX_ACT)을 읽는다. 몫(brain2_sleep_cortex)이 0이면 늘 1배(조각 2의 꼴)
+            ctx = min(max(b[L[K_CTX_ACT]], 0.0), 1.0)
+            share = min(max(P[BQ_SLEEP_CTX], 0.0), 1.0)
+            s += (1.0 - s) / max(g[gsl + GS_TAU_W], 1.0) * (1.0 - share * 0.5 * (1.0 - ctx))
         s = min(max(s, 0.0), 1.0)
         psi = b[kz + SL_PSI] + _TWO_PI / max(g[gsl + GS_T], 1.0)
         if psi >= _TWO_PI:
@@ -245,12 +256,16 @@ def _micro(y, i, nb, width):
 
 @njit(cache=True)
 def bg_step(b, g, L, P, h, n_hidden, key_id, step):
-    """⑦ 기저핵: 입력 x̂ · 작업 기억 칸 · 사건 시계 · 비평가 · Go/NoGo 문(문은 조각 6이 뒤에 붙인다).
+    """⑦ 기저핵: 입력 x̂ · 작업 기억 칸 · 사건 시계 · 비평가 · Go/NoGo 문(설계 6.0 ~ 6.2).
 
-    차례: ㉠ 작업 기억 칸을 고친다(문 = 앞 스텝의 터짐 · 칸이 새로 쓰이면 그 칸의 시계가 다시 선다) · 보상 통로의 사건을 본다 →
+    차례: ㉠ 앞이마 고리(작업 기억 칸 넷 — 통로 CH_WM0 ~ 3)의 문을 셈한다 — 입력은 앞 스텝의 x̂(이번 x̂는 이 칸들의 값을 품어서 아직 없다) · 터짐은
+    앞 스텝의 것. 그 문 값이 칸의 쓰기 몫이다(`brain2_wm_closed` 아래는 0) → 작업 기억 칸을 고친다(칸이 새로 쓰이면 그 칸의 시계가 다시 선다) ·
+    보상 통로의 사건을 본다 →
     ㉡ 이번 스텝의 x̂를 짓는다(겉질 활동 양 · 음 몫 · 작업 기억 양 · 음 몫 · A · 두려움 · 사건 시계 72칸, 모두 0 이상 · σ_x + Σx로 나눔) →
-    ㉢ δ = r + γV(지금) − V(앞)를 내고 비평가를 배운다(걸음을 앞 입력의 크기로 나눔) → 적격 흔적에 이번 입력을 더한다.
+    ㉢ δ = r + γV(지금) − V(앞)를 내고 비평가를 배운다(걸음을 앞 입력의 크기로 나눔) → 적격 흔적에 이번 입력을 더한다 →
+    ㉣ 문: 앞 입력(K_X_PREV)과 그 입력으로 낸 문으로 G · N을 배운다(이번 스텝의 도파민 터짐) → 나머지 고리 다섯의 문을 이번 x̂로 셈한다.
     δ는 설계 6.0 끝 줄의 "배운 뒤 셈"과 같은 값이다(V(지금)이 필요해서 x̂를 먼저 짓는다 — 시제품의 차례)."""
+    b[L[K_DW]] = 0.0                                            # 이번 스텝의 배움 값(비평가 · 문이 더한다 — brain_cost가 읽는다)
     if (L[L_SW_CRITIC] == 0 and L[L_SW_GATE] == 0 and L[L_SW_STN] == 0 and L[L_SW_WM] == 0 and L[L_SW_CLOCK] == 0):
         return                                                  # 기저핵 부위가 모두 병변이면 x̂도 안 짓는다(상태가 한 칸도 안 바뀐다)
     H, nwm, nk, nx = L[L_H], L[L_NWM], L[L_NK], L[L_NX]
@@ -263,15 +278,18 @@ def bg_step(b, g, L, P, h, n_hidden, key_id, step):
     # ---- ㉠ 작업 기억 칸 · 사건 시계 ----
     sw_wm = L[L_SW_WM] != 0
     sw_clk = L[L_SW_CLOCK] != 0
-    # 앞이마 문(조각 6 전의 타고난 꼴): g = σ(k · (−θ + 세기 × (NA 터짐 + |DA 터짐|))) — 앞 스텝의 터짐. 닫힌 문(g < closed)은 새 값이 안 들어온다
-    drive = max(b[kb + NM_NA], 0.0) + P[BQ_WM_DA_W] * abs(b[kb + NM_DA])
-    xg = P[BQ_GATE_SLOPE] * (-P[BQ_THETA_PFC] + P[BQ_PFC_BURST] * drive)
-    xg = min(max(xg, -30.0), 30.0)
-    gate = 1.0 / (1.0 + math.exp(-xg))
+    # 앞이마 문: 통로 CH_WM0 + j의 문(Go/NoGo · 새는 적분 · 제 문 되먹임 · 시상밑핵을 거친 g). 문턱은 (타고난 θ − 세기 × (NA 터짐 + 도파민 몫 × |DA 터짐|))
+    # — 앞 스텝의 터짐. 닫힌 문(g < closed)은 새 값이 안 들어온다
+    kgt = L[K_GATE]
+    if L[L_SW_GATE] != 0:
+        _gate_loop(b, g, L, P, 5, key_id, step)
+    else:
+        for c in range(L[L_NC]):
+            b[kgt + c] = 1.0
     closed = min(max(P[BQ_WM_CLOSED], 0.0), 0.99)
-    wopen = max(gate - closed, 0.0) / (1.0 - closed)           # 칸에 새 값이 들어오는 몫 ∈ [0, 1]
     da_t = min(max(b[kt + NM_DA], 0.0), 5.0)                   # 깔린 도파민(너무 적어도 많아도 버팀이 약하다)
     for j in range(nwm):
+        wopen = max(b[kgt + CH_WM0 + j] - closed, 0.0) / (1.0 - closed)    # 칸에 새 값이 들어오는 몫 ∈ [0, 1]
         if sw_wm:
             dev = min(max(da_t - g[gw + WMG_DA_OPT], -5.0), 5.0)
             leak = min(max(g[gw + WMG_D0] * (1.0 + g[gw + WMG_K] * dev * dev), 0.0), 1.0)
@@ -316,6 +334,7 @@ def bg_step(b, g, L, P, h, n_hidden, key_id, step):
         b[kx + i] = max(hv, 0.0)
         b[kx + H + i] = max(-hv, 0.0)
         total += abs(hv)
+    b[L[K_CTX_ACT]] = min(total / max(nh, 1), 1.0)             # 겉질 활동(평균 |h|) — 다음 스텝의 수면 압력이 읽는다
     base = 2 * H
     for j in range(nwm):
         m = b[kw + j]
@@ -369,7 +388,30 @@ def bg_step(b, g, L, P, h, n_hidden, key_id, step):
             b[kv + i] = 0.0
             b[ke + i] = 0.0
         b[L[K_V_PREV]] = 0.0
-        return
+    else:
+        _critic(b, g, L, P)
+
+    # ---- ㉣ 문: 배움 → 나머지 고리 다섯의 문 ----
+    kgp = L[K_GATE_PREV]
+    nc = L[L_NC]
+    if L[L_SW_GATE] != 0:
+        gate_learn(b, g, L, P, _da_signal(b, g, L, P))
+        for lp in range(N_LOOPS - 1):
+            _gate_loop(b, g, L, P, lp, key_id, step)
+    else:
+        for c in range(nc):
+            b[kgt + c] = 1.0
+    for c in range(nc):
+        b[kgp + c] = min(max(b[kgt + c], 1e-6), 1.0)             # 다음 스텝의 "앞 스텝의 문"(0은 "앞 스텝 없음"의 표지라 아래를 묶는다)
+
+
+@njit(cache=True)
+def _critic(b, g, L, P):
+    """㉢의 몸통: δ와 TD(λ) 배움(bg_step이 x̂를 지은 뒤 부른다). |Δv|를 K_DW에 더한다."""
+    nx, nk = L[L_NX], L[L_NK]
+    kx, kxp = L[K_X], L[K_X_PREV]
+    kv, ke, kdp = L[K_V_W], L[K_V_E], L[K_DRV_PREV]
+    gcr, kt = L[G_CRITIC], L[K_NM_TONIC]
     kdev = L[K_DRIVE_DEV]
     v_now = 0.0
     v_prev = 0.0
@@ -397,15 +439,43 @@ def bg_step(b, g, L, P, h, n_hidden, key_id, step):
     # TD(λ): 걸음을 앞 입력의 크기로 나눠 빠른 배움에서도 발산하지 않게 한다
     step_size = min(max(g[gcr + CR_ALPHA], 0.0), 1.0) / (1e-3 + n_prev)
     lam = min(max(g[gcr + CR_LAMBDA], 0.0), 1.0)
+    dw = 0.0
     for i in range(nx + nk):
-        w = b[kv + i] + step_size * delta * b[ke + i]
-        b[kv + i] = min(max(w, -_V_MAX), _V_MAX)
+        w = min(max(b[kv + i] + step_size * delta * b[ke + i], -_V_MAX), _V_MAX)
+        dw += abs(w - b[kv + i])
+        b[kv + i] = w
+    b[L[K_DW]] += dw
     decay = gam * lam
     for i in range(nx):
         b[ke + i] = decay * b[ke + i] + b[kx + i]
     for k in range(nk):
         b[ke + nx + k] = decay * b[ke + nx + k] + b[kdev + k]
         b[kdp + k] = b[kdev + k]
+
+
+@njit(cache=True)
+def _da_signal(b, g, L, P):
+    """도파민 신호 = clip(δ̃, ±brain2_gate_da_clip) × 유전 이득(G_NM_GAIN[도파민]). 문의 배움이 읽는 값이다 — 이번 스텝의 δ̃(한 스텝 늦은 터짐을 읽으면 앞 스텝의
+    흔적과 짝이 안 맞는다). 이득 0이거나 nm 병변이면 0이라 "도파민 뺌"이 문 배움에도 절로 먹는다.
+    터짐(tanh · 음수는 κ_neg배)과 다른 점 둘(조각 6 실측): ① 음수를 좁히지 않는다 — 좁히면 벌 쪽 배움이 절반이라 보상이 바뀐 뒤 옛 쪽이 안 풀린다(삼가기의 크기는 α_N이 따로 맡는다 — 설계 4.4).
+    ② 거의 선형이다 — tanh로 누르면 드문 보상(+)은 1로 눌리고 잦은 작은 빠짐(−)은 그대로라 평균이 음수로 새서 먹이를 부르는 문이 닫힌다."""
+    if L[L_SW_NM] == 0:
+        return 0.0
+    dt = min(max(b[L[K_DELTA] + DE_TILDE], -_DT_MAX), _DT_MAX)
+    cl = max(P[BQ_GATE_DA_CLIP], 1e-3)
+    return min(max(dt, -cl), cl) * g[L[G_NM_GAIN] + NM_DA]
+
+
+@njit(cache=True)
+def _da_burst(b, g, L):
+    """이번 스텝의 도파민 터짐(발화율에 실리는 값) = 도파민 신호 × (음수면 κ_neg). nm_step이 K_NM_BURST에 쓴다."""
+    if L[L_SW_NM] == 0:
+        return 0.0
+    dt = min(max(b[L[K_DELTA] + DE_TILDE], -_DT_MAX), _DT_MAX)
+    da = math.tanh(dt)
+    if dt < 0.0:
+        da *= max(g[L[G_CRITIC] + CR_KAPPA], 0.0)               # 바닥 발화가 낮아 내려갈 폭이 좁다(Bayer & Glimcher 2005)
+    return da * g[L[G_NM_GAIN] + NM_DA]
 
 
 @njit(cache=True)
@@ -444,15 +514,11 @@ def nm_step(b, g, L, P, body):
     decay = P[BQ_NM_DECAY]
 
     # ---- 터짐 ----
-    dt = min(max(b[ka + DE_TILDE], -_DT_MAX), _DT_MAX)
-    da = math.tanh(dt)
-    if dt < 0.0:
-        da *= max(g[L[G_CRITIC] + CR_KAPPA], 0.0)               # 바닥 발화가 낮아 내려갈 폭이 좁다(Bayer & Glimcher 2005)
     na = max(math.tanh(P[BQ_NM_NA_PAIN] * rise), decay * b[kq + NM_NA])
     opi = max(math.tanh(P[BQ_NM_OPI_ATE] * ate + P[BQ_NM_OPI_TOUCH] * touch), decay * b[kq + NM_OPI])
     for k in range(7):
         b[kb + k] = 0.0
-    b[kb + NM_DA] = da * g[gg + NM_DA]
+    b[kb + NM_DA] = _da_burst(b, g, L)                          # 도파민 터짐(δ̃가 바닥 발화가 낮아 내려갈 폭이 좁다 — Bayer & Glimcher 2005)
     b[kb + NM_NA] = na * g[gg + NM_NA]
     b[kb + NM_OPI] = opi * g[gg + NM_OPI]
 
@@ -493,12 +559,220 @@ def nm_step(b, g, L, P, body):
 
 
 @njit(cache=True)
+def gate_learn(b, g, L, P, da):
+    """문의 3인자 배움(설계 6.2 · OpAL): G_c ← max(하한, G_c + α_G · da · e_c ⊙ G_c) · N_c ← max(하한, N_c − α_N · da · e_c ⊙ N_c).
+    da = 도파민 터짐(δ > 0이면 한 것을 더 하게 G↑ N↓ · δ < 0이면 삼가게). 적격 흔적은 한 스텝짜리다: e_c = g_c · x̂ ÷ ‖x̂‖² — 이 입력으로 낸 문 g_c(K_GATE)와
+    그때의 입력 x̂(K_X_PREV) — 닫힌 문도 바닥(brain2_gate_elig_floor)만큼은 배운다. 곱셈 항을 안 빼므로 G · N은 [GATE_MIN, GATE_MAX]에서 멈추고 부호가 거꾸로 오면 다시 움직인다. 바뀐 크기 Σ|ΔG| + |ΔN|을 K_DW에 더한다."""
+    nc, nx = L[L_NC], L[L_NX]
+    kxp, kgt, kg, kn, gg = L[K_X_PREV], L[K_GATE], L[K_GO], L[K_NOGO], L[G_GATE]
+    n2 = 0.0
+    for i in range(nx):
+        n2 += b[kxp + i] * b[kxp + i]
+    if n2 <= 0.0 or da == 0.0:
+        return
+    inv = 1.0 / (1e-3 + n2)
+    floor = min(max(P[BQ_GATE_ELIG], 0.0), 1.0)
+    ag = min(max(g[gg + GT_ALPHA_G], 0.0), 1.0) * da
+    an = min(max(g[gg + GT_ALPHA_N], 0.0), 1.0) * da
+    dw = 0.0
+    pfc_learn = P[BQ_PFC_LEARN] > 0.5
+    for c in range(nc):
+        if c >= CH_WM0 and not pfc_learn:
+            continue                                            # 앞이마 통로의 문은 "가"에서 배우지 않는다(타고난 꼴 그대로)
+        gc = max(b[kgt + c], floor)                             # 닫힌 문도 바닥만큼은 배운다(안 그러면 문이 닫힌 채 굳는다)
+        if gc <= 0.0:
+            continue
+        base = c * nx
+        for i in range(nx):
+            xi = b[kxp + i]
+            if xi == 0.0:
+                continue
+            e = gc * xi * inv
+            gv = b[kg + base + i]
+            nv = b[kn + base + i]
+            g2 = min(max(gv + ag * e * gv, GATE_MIN), GATE_MAX)
+            n2v = min(max(nv - an * e * nv, GATE_MIN), GATE_MAX)
+            dw += abs(g2 - gv) + abs(n2v - nv)
+            b[kg + base + i] = g2
+            b[kn + base + i] = n2v
+    b[L[K_DW]] += dw
+
+
+@njit(cache=True)
+def _gate_loop(b, g, L, P, lp, key_id, step):
+    """고리 lp의 통로들의 문(설계 6.2). 입력은 K_X의 지금 값(㉠에서 앞이마 고리를 셈할 때는 앞 스텝의 x̂, 나머지 고리는 이번 x̂).
+    a_c = (1 + ρ)·Go − (1 − ρ)·NoGo + 탐색 잡음 → 새는 적분기 A ← A + (a − A)/τ_ch → 제 문 되먹임 A_c' = A + k_h·(2g(앞) − 1) →
+    시상밑핵: 같은 고리 1등 · 2등이 가까우면 갈등 = max(0, 1 − 차/폭) · θ_stn = k_stn · 갈등 · s(s는 이번 스텝에 쓰고 나서 지친다) →
+    g_c = σ(k · (A_c' − κ · 딴 통로들의 평균 A' − θ_c − θ_stn)). θ_c = 타고난 θ − 앞이마 통로의 터짐 몫 + 두려움(앞뒤 · 돌기) − 공격 각성(치기) − 버팀(k_w · 세로토닌 · V⁺ · (2g(앞) − 1))."""
+    nc, nx = L[L_NC], L[L_NX]
+    kx, kg, kn, ka = L[K_X], L[K_GO], L[K_NOGO], L[K_CH_A]
+    kgt, kgp = L[K_GATE], L[K_GATE_PREV]
+    gg, gth = L[G_GATE], L[G_THETA]
+    kb, kt, kr = L[K_NM_BURST], L[K_NM_TONIC], L[K_RBAR]
+    slope = max(g[gg + GT_SLOPE], 0.0)
+    tau_ch = max(g[gg + GT_TAU_CH], 1.0)
+    kappa = min(max(g[gg + GT_KAPPA], 0.0), 1.0)
+    rho = math.tanh(min(max(g[gg + GT_K_RHO] * (b[kr + RB_FAST] - b[kr + RB_LIFE]), -20.0), 20.0))
+    k_h = g[gg + GT_K_H]
+    k_w = g[gg + GT_K_W]
+    ser = min(max(b[kt + NM_5HT], 0.0), 1.0)
+    vplus = min(max(b[L[K_V_PREV]], 0.0), _V_MAX)
+    explore = P[BQ_EXPLORE] + P[BQ_EXPLORE_NA] * min(max(b[kt + NM_NA], 0.0), 5.0)
+    fear = b[L[K_PERSIST] + PS_FEAR]
+    aggr = b[L[K_PERSIST] + PS_A]
+    pfc = P[BQ_PFC_BURST] * (max(b[kb + NM_NA], 0.0) + P[BQ_WM_DA_W] * abs(b[kb + NM_DA]))
+    seed = int(P[BQ_SEED])
+    width = max(P[BQ_GATE_WIDTH], 1e-3)
+    if lp == 5 and P[BQ_PFC_LEARN] < 0.5:
+        # 앞이마 고리(작업 기억 칸)의 타고난 꼴(조각 5의 문): g = σ(k · (−θ_c + 세기 × (NA 터짐 + 도파민 몫 × |DA 터짐|))) — Go/NoGo · 되먹임 · 겨루기 없이
+        # 터짐이 문을 연다. 앞이마 문의 배움은 brain2_gate_pfc_learn을 켠 판에서 본다(설계 7.3 — "다" 단계)
+        for c in range(nc):
+            if LOOP_OF[c] == lp:
+                x = min(max(slope * (pfc - g[gth + c]), -30.0), 30.0)
+                b[kgt + c] = 1.0 / (1.0 + math.exp(-x))
+        return
+    # ---- 활성(활동의 새는 적분) ----
+    n = 0
+    for c in range(nc):
+        if LOOP_OF[c] != lp:
+            continue
+        n += 1
+        go = 0.0
+        nogo = 0.0
+        base = c * nx
+        for i in range(nx):
+            xi = b[kx + i]
+            go += b[kg + base + i] * xi
+            nogo += b[kn + base + i] * xi
+        a = (1.0 + rho) * go - (1.0 - rho) * nogo
+        a += explore * normal(seed, S_B2_EXPLORE, key_id, step * nc + c)
+        a = min(max(a, -100.0), 100.0)
+        b[ka + c] = min(max(b[ka + c] + (a - b[ka + c]) / tau_ch, -100.0), 100.0)
+    # ---- 제 문 되먹임 · 1등 2등 · 합 ----
+    top1 = -1e30
+    top2 = -1e30
+    tot = 0.0
+    for c in range(nc):
+        if LOOP_OF[c] != lp:
+            continue
+        gp = b[kgp + c]
+        if gp <= 0.0:
+            gp = 0.5                                            # 앞 스텝이 없으면 반쯤 열린 것으로 친다
+        a_eff = b[ka + c] + k_h * (2.0 * gp - 1.0)
+        tot += a_eff
+        if a_eff > top1:
+            top2 = top1
+            top1 = a_eff
+        elif a_eff > top2:
+            top2 = a_eff
+    conflict = 0.0
+    if n > 1:
+        conflict = max(0.0, 1.0 - (top1 - top2) / width)
+    # ---- 시상밑핵 ----
+    stn = 0.0
+    ks = L[K_STN] + lp
+    if L[L_SW_STN] != 0:
+        s_now = b[ks]
+        stn = g[gg + GT_K_STN] * conflict * s_now
+        if conflict > 0.0:
+            b[ks] = s_now * (1.0 - 1.0 / max(g[gg + GT_TAU_STN], 1.0))
+        else:
+            b[ks] = 1.0
+    # ---- 문 ----
+    for c in range(nc):
+        if LOOP_OF[c] != lp:
+            continue
+        gp = b[kgp + c]
+        if gp <= 0.0:
+            gp = 0.5
+        a_eff = b[ka + c] + k_h * (2.0 * gp - 1.0)
+        others = 0.0
+        if n > 1:
+            others = (tot - a_eff) / (n - 1)
+        th = g[gth + c]
+        if c >= CH_WM0:
+            th -= pfc
+        elif c == CH_FWD or c == CH_BACK or c == CH_LEFT or c == CH_RIGHT:
+            th += P[BQ_GATE_FEAR] * fear
+        elif c == CH_STRIKE:
+            th -= P[BQ_GATE_ATTACK] * aggr
+        th -= k_w * ser * vplus * (2.0 * gp - 1.0)             # 버팀: 기대 값이 높을 때 세로토닌이 하던 것을 이어 가게 한다
+        x = slope * (a_eff - kappa * others - th - stn)
+        x = min(max(x, -30.0), 30.0)
+        b[kgt + c] = 1.0 / (1.0 + math.exp(-x))
+
+
+@njit(cache=True)
 def motor_step(b, g, L, P, act, out_map):
-    """⑩ 운동핵: act를 문 지난 명령으로 덮는다. 비어 있으면 겉질의 제안이 그대로 나간다."""
-    return
+    """⑩ 운동핵: act(겉질의 제안 u)를 문 지난 명령으로 덮는다. 같은 칸을 나눠 쓰는 앞뒤 · 왼오른은 g_앞 · u⁺ − g_뒤 · u⁻(u⁺ = max(u, 0) · u⁻ = max(−u, 0)),
+    그 밖의 통로는 g_c × u_c. 분비 출력 칸 다섯에 K_NM_DRIVE(뇌 안 신호 → 분비 기울임)를 더한다. 잠 출력 칸은 읽어서 졸림 Z의 기울임(K_SLEEP_BIAS)으로만 남기고
+    잠 스위치의 상태(잠 +1 · 깸 −1)로 덮는다(뜻대로 눕기는 기울임일 뿐). 이번 스텝의 활동 Σ|문 × 제안|은 K_ACT_SUM에 적는다. 병변이면 그 부분은 겉질의 제안이 그대로 나간다."""
+    nc = L[L_NC]
+    ncol = act.shape[0]
+    total = 0.0
+    if L[L_SW_GATE] != 0:
+        kg = L[K_GATE]
+        for c in range(nc):
+            sign = out_map[c, 1]
+            if sign == 0:
+                continue
+            col = out_map[c, 0]
+            if col >= ncol:
+                continue
+            first = True
+            for c2 in range(c):
+                if out_map[c2, 1] != 0 and out_map[c2, 0] == col:
+                    first = False
+                    break
+            if not first:
+                continue                                        # 이 칸은 앞 통로가 이미 셈했다
+            gp = -1.0
+            gn = -1.0
+            for c2 in range(c, nc):
+                if out_map[c2, 1] != 0 and out_map[c2, 0] == col:
+                    if out_map[c2, 1] > 0:
+                        gp = b[kg + c2]
+                    else:
+                        gn = b[kg + c2]
+            u = act[col]
+            if u != u:
+                u = 0.0
+            if gp >= 0.0 and gn >= 0.0:
+                new = gp * max(u, 0.0) - gn * max(-u, 0.0)
+            elif gp >= 0.0:
+                new = gp * u
+            else:
+                new = gn * u
+            total += abs(new)
+            act[col] = new
+    b[L[K_ACT_SUM]] = total
+    if L[L_SW_NM] != 0:
+        o = int(P[BQ_OUT0]) + BOUT_NM
+        if o + 5 <= ncol:
+            kd = L[K_NM_DRIVE]
+            for k in range(5):
+                act[o + k] += b[kd + k]
+    if L[L_SW_SLEEP] != 0 and ACT_SLEEP < ncol:
+        u = act[ACT_SLEEP]
+        if u != u:
+            u = 0.0
+        b[L[K_SLEEP_BIAS]] = P[BQ_SLEEP_BIAS] * min(max(u, -1.0), 1.0)
+        act[ACT_SLEEP] = 1.0 if b[L[K_SLEEP] + SL_ASLEEP] > 0.5 else -1.0
 
 
 @njit(cache=True)
 def brain_cost(b, g, L, P):
-    """이번 스텝의 뇌 값(에너지). 쉬는 값 + 활동비 + 배움 값."""
-    return 0.0
+    """이번 스텝의 뇌 값(에너지, 설계 10절): 쉬는 값 c_rest(한 스텝에 한 몫) + 활동비 c_act × (Σ|문 × 제안| + Σ|작업 기억|) + 배움 값 c_plast × (Σ|ΔG| + |ΔN| + |Δv|).
+    세 갈래를 K_COST에 남겨 세계의 장부 칸(BT2_REST · ACT · PLAST)이 읽는다. 기본 계수는 0이라 값이 0이다."""
+    act = b[L[K_ACT_SUM]]
+    kw = L[K_WM]
+    for j in range(L[L_NWM]):
+        act += abs(b[kw + j])
+    rest = max(P[BQ_COST_REST], 0.0)
+    use = max(P[BQ_COST_ACT], 0.0) * act
+    plast = max(P[BQ_COST_PLAST], 0.0) * b[L[K_DW]]
+    kc = L[K_COST]
+    b[kc] = rest
+    b[kc + 1] = use
+    b[kc + 2] = plast
+    return rest + use + plast
