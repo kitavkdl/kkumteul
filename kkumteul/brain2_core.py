@@ -42,6 +42,7 @@ from .brain2 import L_SW_REPLAY
 from .brain2 import BQ_CB_NA, BQ_CB_SURP_ON, CBO_SURP, K_CB_OUT, L_SW_CB
 from .brain2 import BQ_SOC_NA, G_SOC_OUT, K_SOC_OUT, L_SW_SOC, SOO_DW, SOO_EXCESS, SOO_GATE
 from .brain2 import G_SR_GAIN, K_SR_S, L_SW_SR, SRS_V, SRS_VPREV
+from .brain2 import CS_DW, K_CTX_S, L_SW_CTX_W3
 from .config import ACT_SLEEP, ACT_TURN, BOUT_NM
 from .rng import S_B2_CLOCK, S_B2_EXPLORE, normal
 
@@ -870,7 +871,10 @@ def brain_cost(b, g, L, P):
         act += abs(b[kw + j])
     rest = max(P[BQ_COST_REST], 0.0)
     use = max(P[BQ_COST_ACT], 0.0) * act
-    plast = max(P[BQ_COST_PLAST], 0.0) * b[L[K_DW]]
+    dw = float(b[L[K_DW]])
+    if L[L_SW_CTX_W3] != 0:
+        dw += b[L[K_CTX_S] + CS_DW]                              # 조각 14: 겉질 빠른 겹의 배움 크기 Σ|Δw_fast| · 잠에서 굳은 겹으로 옮긴 크기(겉질은 이 함수보다 먼저 돈다)
+    plast = max(P[BQ_COST_PLAST], 0.0) * dw
     kc = L[K_COST]
     b[kc] = rest
     b[kc + 1] = use

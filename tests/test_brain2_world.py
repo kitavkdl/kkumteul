@@ -269,13 +269,15 @@ def test_random_genome_birth_uses_fresh_defaults_and_draws_wm_weights():
     a = np.flatnonzero(s.alive)
     gd = b2.gene_defaults(w.cfg, True)
     gs, gn = block(w, "wm_w", genes=True)
+    ms, mn = block(w, "ctx_wm_m", genes=True)                    # 조각 14: 작업 기억 → 겉질 이득의 무게 M도 개체마다 뽑는다
     for i in a[:5]:
         row = s.b2g[i].copy()
         want = gd.copy()
         want[gs:gs + gn] = 0.0
         row_wo = row.copy()
         row_wo[gs:gs + gn] = 0.0
-        assert np.array_equal(row_wo, want)
+        row_wo[ms:ms + mn] = 0.0
+        assert np.array_equal(row_wo, want) and row[ms:ms + mn].std() > 0.2
         wm = row[gs:gs + gn]
         assert wm.std() > 0.3 and abs(wm.mean()) < 0.2           # N(0, 0.5)
     assert not np.array_equal(s.b2g[a[0]][gs:gs + gn], s.b2g[a[1]][gs:gs + gn])    # 개체마다 다르다

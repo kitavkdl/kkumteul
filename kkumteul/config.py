@@ -735,6 +735,42 @@ class Config:
     brain2_sr_min: float = 0.6            # 가장 닮은 칸이 "지금 있는 일"로 치려면 닮음이 이 이상(해마의 떠올리기 선 brain2_hipp_ev_min보다 높다 — 약한 닮음이 거짓 이어짐을 만들지 않게)
     brain2_sr_hold: int = 8               # 알아보는 칸이 없는 스텝이 이 수 이하로 이어지면 앞 칸에서 이어진 것으로 본다(0 = 한 스텝만 놓쳐도 이어짐이 끊긴다)
     brain2_sr_gain: float = 0.0           # 유전자 처음 값: 이어짐 지도가 떠올린 값(Σ M × 칸의 보상)이 비평가의 V에 더해지는 무게(0이면 읽는 자리에만 — 비평가는 모른다)
+    # 겉질 보강(설계 7절 — "다" 단계 조각 14): 세 겹 가중치 · 억제 풀 · 조절물질 이득 · 작업 기억 → 겉질 이득 · 가지치기. 스위치 다섯은 모두 기본 꺼짐이고,
+    # 하나도 안 켜면 겉질은 옛 커널(stages.think_plastic)이 그대로 돌아 앞 조각 코드와 비트까지 같다. 하나라도 켜면 겉질 한 스텝을 brain2_ctx가 맡는다. 숫자는 모두 임시 결정이다
+    brain2_ctx_w3: bool = False           # 세 겹 가중치(w = w_gen + w_fast + w_slow)와 그 배움 스위치. 켜는 순간 옛 평생 몫을 w_fast = alpha ⊙ Hin으로 옮긴다(넘어온 순간의 가중치가 같다)
+    brain2_ctx_inh: bool = False          # 억제 풀(나눗셈 정규화) 스위치: h = f(a ÷ (1 + g_I × 평균|h(앞 스텝)|))
+    brain2_ctx_nm: bool = False           # 조절물질 이득 스위치: 이득 × (1 + g_n × 노르아드레날린 터짐) · 감각 입력 항 × (1 + c_a · ACh) · 되먹임 항 × (1 − c_r · ACh)
+    brain2_ctx_wmg: bool = False          # 작업 기억 → 겉질 뉴런의 이득 스위치: 이득ᵢ = 1 + Σⱼ Mᵢⱼ · mⱼ (M은 유전 · 개체마다 뽑는다)
+    brain2_ctx_prune: bool = False        # 가지치기(발달) 스위치. 켜려면 brain2_ctx_w3과 시냅스 유지비(synapse_cost > 0)가 필요하다
+    brain2_ctx_mig: float = 0.0           # 넘어온 개체(옛 체크포인트 · 꺼진 세계에서 켠 개체)의 이득 유전자 · M · 가지치기 몫 = 새 개체 처음 값 × 이 몫. 0이면 옛 신경망과 같게 넘어온다(설계 10절) · 1이면 새 개체와 같게(분기 실험 팔용)
+    brain2_ctx_g_inh: float = 1.0         # 유전자 처음 값(새 개체): 억제 풀의 세기 g_I(0이면 옛 신경망과 같다)
+    brain2_ctx_g_na: float = 0.5          # 유전자 처음 값: 노르아드레날린 터짐이 겉질 이득을 올리는 세기 g_n
+    brain2_ctx_ach_in: float = 0.3        # 유전자 처음 값: 아세틸콜린이 감각 입력 항을 키우는 세기 c_a
+    brain2_ctx_ach_rec: float = 0.3       # 유전자 처음 값: 아세틸콜린이 되먹임 항을 줄이는 세기 c_r(항은 0 아래로 안 내려간다)
+    brain2_ctx_wm_sigma: float = 0.3      # 새 개체의 작업 기억 → 이득 무게 M(은닉 × 칸 4)을 뽑는 폭 N(0, 이 값)
+    brain2_ctx_gain_max: float = 3.0      # 작업 기억이 주는 뉴런별 이득 1 + Σ M · m의 위 끝(아래 끝은 0 — 이득은 음수가 안 된다)
+    brain2_ctx_eta_hebb: float = 0.02     # 유전자 처음 값: 빠른 겹 헤브 − Oja 항의 걸음 = eta(개체의 학습률 유전자) × (1 − 피로) × 이 값 × 아세틸콜린 × 나이 문
+    brain2_ctx_eta_da: float = 0.05       # 유전자 처음 값: 빠른 겹 도파민 항의 걸음 = eta × (1 − 피로) × 이 값 × 도파민 터짐 × 한 스텝 적격 흔적(앞 × 뒤 활동 흔적의 곱). 옛 평생 몫의 눈금(alpha_init 0.05)에 맞춘 값
+    brain2_ctx_age_k: float = 2.0         # 유전자 처음 값: 나이 문 = 1 + 이 값 × exp(−나이 ÷ τ_c)(어릴 때 빨리 배우는 결정적 시기)
+    brain2_ctx_age_tau: float = 300.0     # 유전자 처음 값: 나이 문의 시간 상수 τ_c(스텝)
+    brain2_ctx_gate_min: float = 0.3      # 빠른 겹의 배움 문(아세틸콜린 × 나이 문 + |도파민 터짐|)이 이 아래인 스텝은 건너뛴다(그 동안의 샘은 다음 배움 스텝에 한꺼번에 건다)
+    brain2_ctx_fast_tau: float = 300.0    # 빠른 겹이 새는 시간 상수(스텝 — "수백 스텝에 샘")
+    brain2_ctx_fast_cap: float = 0.2      # |w_fast|의 위 끝 = 이 값 × (|w_gen| + brain2_ctx_cap_floor × 그 뉴런으로 드는 |w_gen|의 평균)
+    brain2_ctx_slow_cap: float = 0.25     # |w_slow|의 위 끝 = 이 값 × (같은 눈금) — 굳은 겹이 타고난 가중치를 이 몫 넘게 못 바꾼다(번짐 막기 · 시험 18)
+    brain2_ctx_cap_floor: float = 0.25    # 위 끝 눈금에 더하는 뉴런 평균의 몫(0이면 w_gen이 0인 시냅스는 평생 0 — 설계 글 그대로의 "그 시냅스의 |w_gen|")
+    brain2_ctx_fast_budget: float = 0.05  # 뉴런 하나로 드는 Σ|w_fast|의 예산 = 이 값 × ‖그 뉴런의 w_gen‖₂ — 넘으면 그 뉴런의 빠른 겹을 한꺼번에 줄인다(시냅스 스케일링 · Turrigiano 2008). 시냅스마다의 위 끝만으로는 같은 쪽으로 쌓인 작은 변화의 합을 못 막는다(시험 18 실측)
+    brain2_ctx_slow_budget: float = 0.03  # 뉴런 하나로 드는 Σ|w_slow|의 예산 = 이 값 × ‖w_gen‖₂
+    brain2_ctx_tag: float = 3.0           # 꼬리표: |w_fast|가 "제 뉴런의 빠른 겹 예산 ÷ 그 뉴런으로 드는 시냅스 수"(고르게 나눈 몫)의 이 배를 넘은 시냅스만 잠에서 옮겨진다
+    brain2_ctx_consolidate: float = 0.1   # 느린파 잠 한 스텝에 꼬리표 붙은 w_fast가 w_slow로 옮겨지는 몫 × (그날 터짐이 쌓인 몫 0 ~ 1)
+    brain2_ctx_burst_ref: float = 100.0   # 깨어 있는 동안 쌓인 |도파민 터짐| + 노르아드레날린 터짐의 합이 이 값이면 옮기는 몫이 1(포획의 재료 — Frey & Morris 1997). 도파민 터짐은 보상 눈금의 하한 탓에 스텝마다 크게 서므로(먹이 방 실측: 깬 하루 240스텝에 합 200 넘음) 값이 크다
+    brain2_ctx_burst_drain: float = 0.02  # 느린파 잠 한 스텝마다 쌓인 터짐(재료)이 닳는 몫
+    brain2_ctx_slow_leak: float = 1e-4    # 굳은 겹이 느린파 잠 한 스텝마다 새는 몫("아주 느리게 샌다" — 깨어 있는 동안에는 w_slow를 한 칸도 안 만진다)
+    brain2_ctx_sleep_forget: float = 0.02 # 느린파 잠 한 스텝마다 꼬리표 없는 w_fast가 지워지는 몫(시냅스 내림 — 약한 것은 지우고 센 것만 남긴다)
+    brain2_ctx_prune_frac: float = 0.3    # 유전자 처음 값(새 개체): 어린 시기에 자르는 시냅스의 몫(0 ~ 0.9 · 넘어온 개체는 × brain2_ctx_mig)
+    brain2_ctx_prune_end: float = 400.0   # 유전자 처음 값: 가지치기가 끝나는 나이(스텝) — 이 나이까지 brain2_ctx_prune_rounds번에 나눠 자른다
+    brain2_ctx_prune_rounds: int = 4      # 자르는 횟수(1 ~ 16)
+    brain2_ctx_prune_ratio: float = 0.3   # 다음 번에 자르는 몫 ÷ 앞 번에 자른 몫(1보다 작으면 줄어드는 빠르기 — 생쥐 겉질 40% → 11%는 약 0.28, Navlakha 2015)
+    brain2_ctx_use_tau: float = 100.0     # 시냅스 쓰임(|앞 × 뒤|)의 느린 평균의 시간 상수(스텝 · 가지치기가 끝나면 더 안 잰다)
 
     # --- 기록 ---
     stats_every: int = 5000
@@ -1243,6 +1279,29 @@ class Config:
             raise ValueError("brain2_place_ctx_sigma · brain2_place_ctx_range는 0보다 크고 brain2_sr_hold는 0 이상이어야 한다")
         if self.brain2_enabled and (self.brain2_place or self.brain2_sr) and not self.brain2_hipp:
             raise ValueError("brain2_place · brain2_sr은 해마 brain2_hipp가 켜져 있어야 쓸 수 있다(위치 어림은 사건 칸의 내용이고 이어짐 지도는 사건 칸 사이의 표다)")
+        for name in ("brain2_ctx_mig", "brain2_ctx_g_inh", "brain2_ctx_g_na", "brain2_ctx_ach_in", "brain2_ctx_ach_rec", "brain2_ctx_wm_sigma",
+                     "brain2_ctx_eta_hebb", "brain2_ctx_eta_da", "brain2_ctx_age_k", "brain2_ctx_gate_min", "brain2_ctx_fast_cap",
+                     "brain2_ctx_slow_cap", "brain2_ctx_cap_floor", "brain2_ctx_consolidate", "brain2_ctx_burst_drain", "brain2_ctx_slow_leak",
+                     "brain2_ctx_sleep_forget", "brain2_ctx_prune_frac", "brain2_ctx_tag", "brain2_ctx_fast_budget", "brain2_ctx_slow_budget"):
+            if getattr(self, name) < 0.0:
+                raise ValueError(f"{name}은 0 이상이어야 한다")
+        for name in ("brain2_ctx_consolidate", "brain2_ctx_burst_drain", "brain2_ctx_slow_leak", "brain2_ctx_sleep_forget", "brain2_ctx_mig"):
+            if getattr(self, name) > 1.0:
+                raise ValueError(f"{name}은 0 ~ 1이어야 한다")
+        if (self.brain2_ctx_gain_max < 1.0 or self.brain2_ctx_age_tau <= 0.0 or self.brain2_ctx_fast_tau < 1.0 or self.brain2_ctx_burst_ref <= 0.0
+                or self.brain2_ctx_use_tau < 1.0 or self.brain2_ctx_prune_end <= 0.0):
+            raise ValueError("brain2_ctx_gain_max는 1 이상 · brain2_ctx_age_tau · brain2_ctx_burst_ref · brain2_ctx_prune_end는 0보다 크고 brain2_ctx_fast_tau · brain2_ctx_use_tau는 1 이상이어야 한다")
+        if not (0.0 <= self.brain2_ctx_prune_frac <= 0.9) or not (1 <= self.brain2_ctx_prune_rounds <= 16) or not (0.0 < self.brain2_ctx_prune_ratio <= 1.0):
+            raise ValueError("brain2_ctx_prune_frac는 0 ~ 0.9 · brain2_ctx_prune_rounds는 1 ~ 16 · brain2_ctx_prune_ratio는 0 초과 1 이하여야 한다")
+        if self.brain2_enabled and (self.brain2_ctx_w3 or self.brain2_ctx_inh or self.brain2_ctx_nm or self.brain2_ctx_wmg or self.brain2_ctx_prune):
+            if self.perturb_sigma > 0.0:
+                raise ValueError("brain2_ctx_* 스위치는 노드 섭동(perturb_sigma > 0)과 함께 쓸 수 없다(겉질 보강 커널은 헤브 꼴만 맡는다)")
+            if self.brain2_ctx_prune and not (self.brain2_ctx_w3 and self.synapse_cost > 0.0):
+                raise ValueError("brain2_ctx_prune은 세 겹 brain2_ctx_w3과 시냅스 유지비(synapse_cost > 0)가 함께 있어야 쓸 수 있다(유지비가 없으면 자를 까닭이 없다 — 설계 7.5)")
+            if self.brain2_ctx_wmg and not self.brain2_wm:
+                raise ValueError("brain2_ctx_wmg는 작업 기억 brain2_wm이 켜져 있어야 쓸 수 있다(이득을 고르는 것이 작업 기억 칸의 값이다)")
+            if self.brain2_ctx_nm and not self.brain2_nm:
+                raise ValueError("brain2_ctx_nm은 조절물질 핵 brain2_nm이 켜져 있어야 쓸 수 있다")
         if self.brain2_enabled and self.brain2_sc and not self.brain2_amyg:
             raise ValueError("brain2_sc는 펼침 층 · 편도체 brain2_amyg가 켜져 있어야 쓸 수 있다(상구가 고른 주목 칸의 개체가 편도체의 단서이고, 편도체 값이 두드러짐에 든다)")
         if self.brain2_enabled and self.brain2_hipp and not self.brain2_amyg:
@@ -1477,7 +1536,9 @@ def preset(name: str) -> dict:
     table["brain2_soc"] = {**table["brain2_cb"], "brain2_soc": True}
     # 뇌 2.0 + ... + 사회 예측 + 위치 어림 · 이어짐 지도(조각 12나). 입출력 크기는 brain2와 같다
     table["brain2_place"] = {**table["brain2_soc"], "brain2_place": True, "brain2_sr": True}
+    # 뇌 2.0 + ... + 위치 어림 · 이어짐 지도 + 겉질 보강(조각 14 — 세 겹 · 억제 풀 · 조절물질 이득 · 작업 기억 이득. 가지치기는 따로 켠다). 입출력 크기는 brain2와 같다
+    table["brain2_ctx"] = {**table["brain2_place"], "brain2_ctx_w3": True, "brain2_ctx_inh": True, "brain2_ctx_nm": True, "brain2_ctx_wmg": True}
     if name not in table:
         raise ValueError(f"모르는 preset: {name} (stage1~stage4, conflict, kinds, ext, harsh, harsh2, taste, taste_size, "
-                         "norm_size, norm, body_size, body, body_sense, brain2_size, brain2, brain2_amyg, brain2_hipp, brain2_sc, brain2_replay, brain2_cb, brain2_soc, brain2_place)")
+                         "norm_size, norm, body_size, body, body_sense, brain2_size, brain2, brain2_amyg, brain2_hipp, brain2_sc, brain2_replay, brain2_cb, brain2_soc, brain2_place, brain2_ctx)")
     return table[name]

@@ -134,6 +134,18 @@ class World:
             self.init_brain2()      # 새로 켠다: 산 개체를 옛 뇌와 같게 넘어온 꼴로(문이 거의 열림 · G = N = 1 · 비평가 0)
         elif old.brain2_enabled and not cfg.brain2_enabled:
             self.clear_brain2()     # 끈다: 뇌 상태와 유전자를 지운다(다시 켜면 넘어온 꼴에서)
+        # 겉질 보강(조각 14): 세 겹을 켜는 순간 옛 평생 몫을 w_fast = alpha ⊙ Hin으로 옮기고(넘어온 순간의 가중치가 같다), 끄는 순간 옛 꼴로 되돌리고 굳은 겹을 버린다.
+        # 가지치기를 끄면 가리개를 풀고 유지비에서 빼던 수를 0으로 돌린다
+        w3_old = old.brain2_enabled and old.brain2_ctx_w3 and old.mind_enabled
+        w3_new = cfg.brain2_enabled and cfg.brain2_ctx_w3
+        if w3_new and not w3_old:
+            b2m.ctx_fast_in(self.s)
+        elif w3_old and not w3_new:
+            b2m.ctx_fast_out(self.s, clear=cfg.brain2_enabled)
+        if not (cfg.brain2_enabled and cfg.brain2_ctx_prune):
+            self.s.syn_off[:] = 0.0
+            if old.brain2_enabled and old.brain2_ctx_prune and cfg.brain2_enabled:
+                b2m.ctx_prune_clear(self.s)
 
     # ---- 뇌 2.0 ----
     def init_brain2(self, fresh: bool = False) -> None:
@@ -151,6 +163,7 @@ class World:
         ng_old = self.b2_filled_from[1] if self.b2_filled_from else 0
         if ng_old < s.b2g.shape[1]:
             s.b2g[s.alive, ng_old:] = b2m.gene_defaults(self.cfg, False)[ng_old:]
+            b2m.fill_ctx_m(s, self.cfg, ng_old)     # 조각 14: 작업 기억 → 겉질 이득의 무게 M(넘어온 개체는 0 — brain2_ctx_mig > 0이면 그 몫만큼 개체마다 뽑는다)
 
     def clear_brain2(self) -> None:
         """뇌 2.0 상태와 유전자를 지우고 배열을 한 칸짜리 0으로 돌린다(꺼진 세계의 모양 · 해시)."""
@@ -391,7 +404,11 @@ class World:
                     bd.body_gate(s)                 # 조절물질 핵을 끈 병변이면 임시 도파민 문이 맡는다(몸 세계와 같게)
             elif body and cfg.body_da_learn:
                 bd.body_gate(s)                     # 임시: 학습 조절 신호를 도파민 수치의 변화로 덮는다(뇌 설계가 나오면 갈아 끼운다)
-            st.think_plastic(t, s, fs, isp)
+            if brain2 and b2m.ctx_active(s.b2_l):
+                # 뇌 2.0 겉질 보강(조각 14): 스위치가 하나라도 켜지면 겉질 한 스텝을 brain2_ctx가 맡는다(모두 꺼져 있으면 아래 옛 커널이 그대로 돈다 — 비트까지 같다)
+                b2m.brain2_think(t, s, fs[st.F_TRACE], 1.0 - fs[st.F_HEBB_DECAY], fs[st.F_SLEEP_FORGET], fs[st.F_SLEEP_KEEP])
+            else:
+                st.think_plastic(t, s, fs, isp)
         else:
             k.think(s)
         if brain2:

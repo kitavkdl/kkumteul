@@ -118,6 +118,7 @@ AGENT_FIELDS = [
     ("dispy", np.float64, (), False),
     ("a_hit", np.int32, (), False),           # 이번 스텝에 친 동물 칸(-1이면 없음)
     ("huddle_cut", np.float64, (), False),    # 이번 스텝 기초 대사를 줄이는 비율(뭉쳐 자기, 겨울 밖이면 0)
+    ("syn_off", np.float64, (), False),       # 유지비를 안 내는 시냅스 수(뇌 2.0 겉질 가지치기가 잘라 낸 수 — brain2_ctx가 스텝마다 적는다. 가지치기가 꺼져 있으면 늘 0)
     # 측정용 개체별 계수(태어날 때 0, 저장하지 않는다)
     ("n_meal", np.int32, (), False),          # 먹은 알 수
     ("n_poison", np.int32, (), False),        # 그 가운데 독
@@ -1246,7 +1247,7 @@ def move(s, fp, ip, basal_mult=1.0):
         if s.a_held[i] >= 0:
             c_move *= fp[P_CARRY_COST]      # 들고 있으면 이동·회전이 더 든다. 든 물건의 자리는 carry가 맞춘다
         c_move += c_follow
-        c_brain = fp[P_BRAIN] * nh / h_max + fp[P_SYN] * (nh * nh + nh * n_io) / syn_max
+        c_brain = fp[P_BRAIN] * nh / h_max + fp[P_SYN] * (nh * nh + nh * n_io - s.syn_off[i]) / syn_max    # 잘린 시냅스는 유지비를 안 낸다(syn_off는 가지치기가 꺼져 있으면 0)
         if fp[P_BRAIN_ACT] > 0.0:
             a = 0.0
             for k in range(nh):
