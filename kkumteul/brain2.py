@@ -21,7 +21,7 @@ from numba import njit
 
 from .config import (ACT_ATTACK, ACT_CARRY, ACT_DEPOSIT, ACT_GIVE, ACT_REPRO, ACT_SIG0, ACT_THRUST, ACT_TURN, BIN_PAIN,
                      BIN_SPIN, BIN_FATIGUE, BIN_TEMP, BOUT_JAW, IN_HEAR, N_INTERNAL, N_TASTE_IN,
-                     TASTE_VAL, TASTE_VIS, N_TASTE_VIS)
+                     TASTE_VAL, TASTE_VIS, N_TASTE_VIS, N_BRAIN_IN)
 
 B2_VERSION = 1      # 배치가 바뀌면 올린다. L[0]에 실리고, 체크포인트의 것과 다르면 읽기를 거부한다(세계에 끼울 때 정한다)
 
@@ -98,6 +98,7 @@ BQ_EXPLORE_NA = _bq("brain2_gate_explore_na")
 BQ_COST_REST = _bq("brain2_cost_rest")
 BQ_COST_ACT = _bq("brain2_cost_act")
 BQ_COST_PLAST = _bq("brain2_cost_plast")
+BQ_WAKE_PAIN = _bq("brain2_sleep_wake_pain")      # 이 통증 이상이면 잠든 개체가 바로 깬다
 
 # ---- 상태 · 유전자 블록 목록(조각마다 제 블록을 뒤에 덧붙인다) ----
 STATE_BLOCKS: list[tuple[str, str]] = []
@@ -124,7 +125,46 @@ def _gene_block(name: str, expr: str, fresh, migrated, sigma: float, lo: float, 
     return L_G0 + pos
 
 
-# ---- (여기에 뒤 조각의 K_·G_ 블록을 덧붙인다) ----
+# ---- 조각 2: 뇌간 · 시상하부(설계 4.1 · 4.3 · 4.5) ----
+# 블록 안의 칸 번호(b[L[K_이름] + 칸])
+DR_NOW, DR_PREV = 0, 1                      # K_DRIVE: 충동 D(지금) · D(앞 스텝)+1 (0 = 아직 앞 스텝이 없음. 첫 스텝의 r_h를 0으로 두는 표지)
+R_TOT, R_H, R_P, R_L = 0, 1, 2, 3           # K_REW: 타고난 보상 r · 항상성 r_h · 아픔 r_p · 좋아함 r_l
+PS_A, PS_FEAR = 0, 1                        # K_PERSIST: 공격 각성 A · 두려움(이 단계에서는 0)
+SL_S, SL_PSI, SL_ASLEEP, SL_COUNT, SL_STAGE = range(5)   # K_SLEEP: 압력 S · 위상 ψ · 잠들었는가 0/1 · 잠든 뒤 스텝 수 · 단계 0 깸/1 느린파/2 REM
+W_PAIN, W_TONIC, W_LIKE, W_NOV = range(4)  # G_REW_W
+(GS_TAU_W, GS_TAU_S, GS_THETA_ON, GS_THETA_OFF, GS_A_C, GS_A_N, GS_A_P, GS_A_H, GS_T, GS_T_U) = range(10)   # G_SLEEP
+GP_TAU, GP_GAIN, GP_BASE = range(3)         # G_PERSIST: τ_A · k_A · 기준
+
+K_DRIVE = _state_block("drive", "2")
+K_REW = _state_block("rew", "4")
+K_PAIN_PREV = _state_block("pain_prev", "1")
+K_PERSIST = _state_block("persist", "2")
+K_SLEEP = _state_block("sleep", "5")
+# 겉질의 잠 출력(뜻대로 눕기): 조각 6의 motor_step이 앞 스텝에 적고 stem_step의 졸림 Z가 읽는다. 블록은 조각 2에서 미리 등록한다
+K_SLEEP_BIAS = _state_block("sleep_bias", "1")
+
+# 새 개체와 넘어온 개체의 기본값이 같다(설정점 · 무게 · 잠 · 지속 상태는 옛 뇌에 없던 것). σ · 끝은 블록 하나에 한 쌍이라 칸마다 다른 눈금은 쓸 때 묶는다
+G_SETPOINT = _gene_block("setpoint", "NK", lambda c: [c.brain2_setpoint_energy, 0.0, 0.0, 0.0],
+                         lambda c: [c.brain2_setpoint_energy, 0.0, 0.0, 0.0], 0.02, 0.0, 2.0)
+G_DRIVE_W = _gene_block("drive_w", "NK", lambda c: [c.brain2_w_energy, c.brain2_w_fatigue, c.brain2_w_temp, c.brain2_w_hurt],
+                        lambda c: [c.brain2_w_energy, c.brain2_w_fatigue, c.brain2_w_temp, c.brain2_w_hurt], 0.02, 0.0, 5.0)
+G_REW_W = _gene_block("rew_w", "4", lambda c: [c.brain2_w_pain, c.brain2_w_tonic, c.brain2_w_like, c.brain2_w_nov],
+                      lambda c: [c.brain2_w_pain, c.brain2_w_tonic, c.brain2_w_like, c.brain2_w_nov], 0.02, 0.0, 5.0)
+_sleep_vals = lambda c: [c.brain2_sleep_tau_w, c.brain2_sleep_tau_s, c.brain2_sleep_on, c.brain2_sleep_off, c.brain2_sleep_a_c,
+                         c.brain2_sleep_a_n, c.brain2_sleep_a_p, c.brain2_sleep_a_h, c.brain2_sleep_period, c.brain2_sleep_cycle]
+G_SLEEP = _gene_block("sleep", "10", _sleep_vals, _sleep_vals, 0.02, 0.0, 2000.0)
+_persist_vals = lambda c: [c.brain2_persist_tau, c.brain2_persist_gain, c.brain2_persist_base]
+G_PERSIST = _gene_block("persist", "3", _persist_vals, _persist_vals, 0.02, 0.0, 1000.0)
+
+# ---- 뇌 블록 입력 40칸의 차례(obs[P[BQ_IN0] + 칸]). agent_pre 끝에서 채운다. 조각 2는 D · r · A · S, 뒤 조각이 제 칸을 채운다 ----
+BIN2_D = 0              # 충동 D
+BIN2_R = 1              # 앞 스텝의 타고난 보상 r
+BIN2_BURST0 = 2         # 조절물질 터짐 일곱(2 ~ 8) — 조각 3
+BIN2_TONIC0 = 9         # 깔린 수치 둘: 아세틸콜린 · 아편계(9 ~ 10) — 조각 3
+BIN2_A = 11             # 공격 각성 A
+BIN2_S = 12             # 수면 압력 S
+BIN2_WM0 = 13           # 작업 기억 넷(13 ~ 16) — 조각 5
+BIN2_USED = 17          # 쓰는 칸 수. 나머지는 0
 
 
 # ---- 배치 ----
@@ -275,9 +315,16 @@ from . import brain2_core as _core  # noqa: E402
 @njit(cache=True)
 def agent_pre(b, g, L, P, obs, body, groups, key_id, step):
     """감각 뒤 · 겉질 앞: ① 뇌간 · 시상하부 → ② 시상(obs를 제자리에서 덮음) → 뇌 블록 입력 칸 쓰기."""
+    r_prev = b[L[K_REW] + R_TOT]                       # 입력의 r은 앞 스텝의 것(stem_step이 덮기 전에 읽는다)
     _core.stem_step(b, g, L, P, body)
     _core.thal_step(b, g, L, P, obs, groups)
-    # 뇌 블록 입력 칸(obs[P[BQ_IN0] : P[BQ_IN0] + 40])은 뒤 조각이 채운다
+    if P[BQ_ON] > 0.5:
+        i0 = int(P[BQ_IN0])
+        if i0 + N_BRAIN_IN <= obs.shape[0]:            # 뇌 블록 입력 칸 쓰기(터짐 · 깔림 · 작업 기억 칸은 뒤 조각이 채운다)
+            obs[i0 + BIN2_D] = b[L[K_DRIVE] + DR_NOW]
+            obs[i0 + BIN2_R] = r_prev
+            obs[i0 + BIN2_A] = b[L[K_PERSIST] + PS_A]
+            obs[i0 + BIN2_S] = b[L[K_SLEEP] + SL_S]
 
 
 @njit(cache=True)

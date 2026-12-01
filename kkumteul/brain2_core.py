@@ -1,17 +1,130 @@
 """뇌 2.0 "가" 단계의 부위 함수. 모두 한 개체의 줄(b · g)만 만진다 — 세계 갈고리와 시험 틀(Lab)이 같은 함수를 부른다.
 
 배치표 L · 설정 묶음 P · 블록 상수(K_ · G_)는 brain2.py에 있다. 병렬 커널이 부르므로 상태 묶음을 거치지 않고 배열을 직접 받는다.
-틀 조각(조각 1)에서는 부위가 모두 비어 있다 — 뒤 조각이 제 함수를 채운다.
+stem_step은 조각 2가 채웠다. 나머지 부위는 아직 비어 있다 — 뒤 조각이 제 함수를 채운다.
   stem_step  뇌간 · 시상하부(조각 2)      nm_step    조절물질 핵(조각 3)       thal_step  시상(조각 4)
   bg_step    기저핵(조각 5 · 6)           motor_step 운동핵(조각 6)           brain_cost 뇌 값(조각 6)
 """
+import math
+
 from numba import njit
+
+from .brain2 import (BI_ENERGY, BI_FATIGUE, BI_HURT, BI_NM0, BI_PAIN, BI_TEMP, BQ_DRIVE_M, BQ_DRIVE_N, BQ_WAKE_PAIN,
+                     DR_NOW, DR_PREV, G_DRIVE_W, G_PERSIST, G_REW_W, G_SETPOINT, G_SLEEP, GP_BASE, GP_GAIN, GP_TAU,
+                     GS_A_C, GS_A_H, GS_A_N, GS_A_P, GS_T, GS_T_U, GS_TAU_S, GS_TAU_W, GS_THETA_OFF, GS_THETA_ON,
+                     K_DRIVE, K_PAIN_PREV, K_PERSIST, K_REW, K_SLEEP, K_SLEEP_BIAS, L_NK, L_SW_SLEEP, L_SW_STEM, PS_A,
+                     PS_FEAR, R_H, R_L, R_P, R_TOT, SL_ASLEEP, SL_COUNT, SL_PSI, SL_S, SL_STAGE, W_PAIN, W_TONIC)
+
+_TWO_PI = 2.0 * math.pi
+_DEV_MAX = 10.0         # 충동의 한 칸 차이 상한(터무니없이 큰 입력에도 D가 터지지 않게)
+_RISE_MAX = 10.0        # 통증 오름분 상한
+_A_MAX = 10.0           # 공격 각성 A 상한
+_NM_NA = 2              # 몸의 호르몬 수치 가운데 노르아드레날린의 자리(BI_NM0 + 2)
+
+
+@njit(cache=True)
+def _need(body, k):
+    """충동 k의 현재 몸 값 h_k: 에너지 · 피로 · 체온 차(크기) · 상처."""
+    if k == 0:
+        return body[BI_ENERGY]
+    if k == 1:
+        return body[BI_FATIGUE]
+    if k == 2:
+        return abs(body[BI_TEMP])
+    return body[BI_HURT]
 
 
 @njit(cache=True)
 def stem_step(b, g, L, P, body):
-    """① 뇌간 · 시상하부: 충동 · 타고난 보상 · 공격 각성 · 잠 스위치."""
-    return
+    """① 뇌간 · 시상하부: 충동 · 타고난 보상 · 공격 각성 · 잠 스위치(설계 4.1 · 4.3 · 4.5).
+
+    충동 D = (Σ w_k |h*_k − h_k|^n)^(1/m) · 항상성 보상 r_h = D(앞) − D(지금) · 아픔 r_p = −w_pain × 통증 오름분 − w_tonic × 통증 ·
+    r = r_h + r_l + r_p(r_l은 조각 3이 아편계 오름분으로 채운다 · r_n은 해마가 없어 0). 공격 각성 A는 새는 적분기(도발 = 통증의 오름분).
+    잠은 압력 S와 졸림 Z의 맞버팀 스위치. 스위치(stem · sleep)가 꺼지면 제 칸을 0으로 둔다."""
+    kd, kr, kp, ke, kz = L[K_DRIVE], L[K_REW], L[K_PAIN_PREV], L[K_PERSIST], L[K_SLEEP]
+    gsp, gdw, grw, gsl, gps = L[G_SETPOINT], L[G_DRIVE_W], L[G_REW_W], L[G_SLEEP], L[G_PERSIST]
+    pain = min(max(body[BI_PAIN], 0.0), _DEV_MAX)
+
+    if L[L_SW_STEM] != 0:
+        # ---- 충동과 항상성 보상 ----
+        n = P[BQ_DRIVE_N]
+        m = max(P[BQ_DRIVE_M], 1e-3)
+        acc = 0.0
+        for k in range(L[L_NK]):
+            dev = min(abs(g[gsp + k] - _need(body, k)), _DEV_MAX)
+            acc += max(g[gdw + k], 0.0) * dev ** n
+        d_new = acc ** (1.0 / m)
+        has_prev = b[kd + DR_PREV] != 0.0                       # 0이면 앞 스텝이 없다(막 태어남)
+        d_old = b[kd + DR_NOW]
+        r_h = (d_old - d_new) if has_prev else 0.0
+        b[kd + DR_PREV] = 1.0 + (d_old if has_prev else d_new)  # "D 앞 + 1": 0은 "없음"의 표지로 남긴다
+        b[kd + DR_NOW] = d_new
+        # ---- 아픔 · 좋아함 ----
+        rise = min(max(pain - b[kp], 0.0), _RISE_MAX)
+        r_p = -g[grw + W_PAIN] * rise - g[grw + W_TONIC] * pain
+        r_l = 0.0                                               # 조각 3: 아편계 터짐의 오름분 × w_like
+        r_n = 0.0                                               # 해마가 없어 이 단계에서는 w_nov × 낯섦 = 0
+        b[kr + R_TOT] = r_h + r_l + r_p + r_n
+        b[kr + R_H] = r_h
+        b[kr + R_P] = r_p
+        b[kr + R_L] = r_l
+        b[kp] = pain
+        # ---- 공격 각성: 느리게 새는 적분기 ----
+        tau = max(g[gps + GP_TAU], 2.0)
+        base = g[gps + GP_BASE]
+        a = base + (b[ke + PS_A] - base) * (1.0 - 1.0 / tau) + g[gps + GP_GAIN] * rise
+        b[ke + PS_A] = min(max(a, 0.0), _A_MAX)
+        b[ke + PS_FEAR] = 0.0                                   # 두려움은 이 단계에서 0(편도체는 "나" 단계)
+    else:
+        for i in range(2):
+            b[kd + i] = 0.0
+            b[ke + i] = 0.0
+        for i in range(4):
+            b[kr + i] = 0.0
+        b[kp] = 0.0
+
+    # ---- 잠 스위치 ----
+    if L[L_SW_SLEEP] != 0:
+        asleep = b[kz + SL_ASLEEP] > 0.5
+        s = b[kz + SL_S]
+        if asleep:
+            s -= s / max(g[gsl + GS_TAU_S], 1.0)
+        else:
+            s += (1.0 - s) / max(g[gsl + GS_TAU_W], 1.0)        # 겉질 활동은 stem이 겉질 앞이라 못 읽는다 — 활동 1로 둔다
+        s = min(max(s, 0.0), 1.0)
+        psi = b[kz + SL_PSI] + _TWO_PI / max(g[gsl + GS_T], 1.0)
+        if psi >= _TWO_PI:
+            psi -= _TWO_PI * math.floor(psi / _TWO_PI)
+        hunger = max(g[gsp] - body[BI_ENERGY], 0.0)             # 굶주림(에너지 설정점과의 모자람 — 오렉신)
+        na = body[BI_NM0 + _NM_NA]
+        z = (s + g[gsl + GS_A_C] * math.cos(psi) - g[gsl + GS_A_N] * na - g[gsl + GS_A_P] * pain
+             - g[gsl + GS_A_H] * hunger + b[L[K_SLEEP_BIAS]])
+        th_on = g[gsl + GS_THETA_ON]
+        th_off = min(g[gsl + GS_THETA_OFF], th_on - 0.05)       # 깨는 문턱은 잠드는 문턱보다 늘 낮다(맞버팀)
+        loud = pain >= P[BQ_WAKE_PAIN]                          # 큰 자극은 바로 깨운다
+        count = b[kz + SL_COUNT]
+        if asleep:
+            if loud or z < th_off:
+                asleep = False
+                count = 0.0
+            else:
+                count += 1.0
+        elif z > th_on and not loud:
+            asleep = True
+            count = 0.0
+        stage = 0.0
+        if asleep:                                              # 잠든 뒤로 T_u 주기: 앞 4/5 느린파 · 끝 1/5 REM
+            tu = max(g[gsl + GS_T_U], 2.0)
+            stage = 1.0 if (count % tu) < 0.8 * tu else 2.0
+        b[kz + SL_S] = s
+        b[kz + SL_PSI] = psi
+        b[kz + SL_ASLEEP] = 1.0 if asleep else 0.0
+        b[kz + SL_COUNT] = count
+        b[kz + SL_STAGE] = stage
+    else:
+        b[kz + SL_ASLEEP] = 0.0
+        b[kz + SL_COUNT] = 0.0
+        b[kz + SL_STAGE] = 0.0
 
 
 @njit(cache=True)

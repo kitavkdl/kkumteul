@@ -450,6 +450,7 @@ class Config:
     brain2_sleep_a_h: float = 0.5
     brain2_sleep_period: float = 400.0    # 일주기 T
     brain2_sleep_cycle: float = 10.0      # 잠 안의 하위 주기 T_u
+    brain2_sleep_wake_pain: float = 0.5   # 이 통증 이상이면 잠든 개체가 바로 깨고 깬 개체는 잠들지 않는다(큰 자극 — 설계 4.3)
     # 지속 상태(4.5): 공격 각성 A의 샘 시간 상수 · 오름 세기 · 기준
     brain2_persist_tau: float = 50.0
     brain2_persist_gain: float = 0.5

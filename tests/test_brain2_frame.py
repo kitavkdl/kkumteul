@@ -155,7 +155,7 @@ def test_off_world_hash_unchanged():
 # ======================= 설정 =======================
 def test_brain2_config_defaults_and_presets():
     c = Config()
-    assert c.brain2_enabled is False and c.brain2_k_h == 0.0
+    assert c.brain2_enabled is False and c.brain2_k_h == 0.4
     for name in b2.SWITCHES:
         assert getattr(c, "brain2_" + name) is True, name
     assert cfgmod.N_BRAIN_IN == 40
