@@ -111,6 +111,8 @@ class World:
         if old.pile_enabled and not cfg.pile_enabled:
             pl.pile_off(self.s)     # 끈다: 남은 더미는 사체로, 흩어 돌려줄 쌓인 몫은 L_LOST로(장부가 닫히게)
         self.s.bush_p[:] = bl.pack_bush_params(cfg)      # 저장 안 하는 덤불 설정 묶음(bush.py가 읽는다)
+        if old.bush_enabled and old.bush_single and not (cfg.bush_enabled and cfg.bush_single and cfg.bush_arm == old.bush_arm):
+            bl.bush_single_off(self.s)     # 한 마리만 뜯기를 끈다: 주인 표지를 지운다(덤불을 끄는 길보다 먼저)
         if old.bush_enabled and (not cfg.bush_enabled or cfg.bush_arm != old.bush_arm):
             bl.bush_off(self.s)     # 끈다(또는 대조 팔로 바꾼다): 든 덤불은 사체로, 빈 덤불 칸은 비운다
         if cfg.body_enabled and not old.body_enabled:
