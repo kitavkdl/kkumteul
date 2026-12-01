@@ -1,12 +1,15 @@
 """뇌 2.0 시험 틀 `Lab`: 세계 없이 뇌만 떼어 돌린다. 각본(감각 줄을 정해진 대로 넣고 수치를 읽는다)과 닫힌 고리 작은 방
 (낸 명령에 따라 다음 감각 · 보상이 바뀌는 함수 몇 줄)이 같은 틀을 쓴다.
 
-세계 갈고리와 같은 함수(`agent_pre` · `agent_post`)를 개체마다 부른다. 겉질은 이 단계에서 "대역"이다 — 씨앗으로 뽑은 고정 가중치의
-tanh 한 층(h = tanh(Win · obs), u = tanh(Wout · h)). 진짜 겉질 커널은 "다" 단계에서 들어오고, 그때까지 Lab의 시험은 겉질을 시험하지 않는다.
+세계 갈고리와 같은 함수(`agent_pre` · `agent_post`)를 개체마다 부른다. 겉질은 기본이 "대역"이다 — 씨앗으로 뽑은 고정 가중치의
+tanh 한 층(h = tanh(Win · obs), u = tanh(Wout · h)). `Lab(cortex=True)`면 진짜 겉질 커널을 세계와 같은 차례로 부른다(조각 14):
+겉질 보강 스위치(`brain2_ctx_*`)가 하나라도 켜져 있으면 `brain2_ctx.ctx_par`, 아니면 옛 커널 `stages._think_plastic_par`(순환 신경망 + 옛 평생 배움).
 """
 import numpy as np
 
 from . import brain2 as b2
+from . import brain2_ctx as b2ctx
+from . import stages as st
 from .config import ACT_SLEEP, Config
 
 
@@ -19,7 +22,7 @@ class Lab:
     `u_fixed`를 주면 겉질의 제안을 이 값으로 덮는다. `cost_total`은 지금까지의 뇌 값 합이다.
     """
 
-    def __init__(self, n: int = 1, seed: int = 0, fresh: bool = True, n_hidden: int | None = None, **cfg_overrides):
+    def __init__(self, n: int = 1, seed: int = 0, fresh: bool = True, n_hidden: int | None = None, cortex: bool = False, **cfg_overrides):
         base = Config().with_overrides(["preset=stage4", "preset=brain2"])
         self.cfg = Config.from_dict({**base.to_dict(), "seed": seed, **cfg_overrides})
         cfg = self.cfg
@@ -33,6 +36,10 @@ class Lab:
         if fresh:                                    # 작업 기억 읽기 가중치는 개체마다 뽑는다(넘어온 개체는 0 — 옛 뇌에 없던 것)
             for i in range(n):
                 b2.draw_wm_w(self.g[i], self.L, int(cfg.seed), i, float(cfg.brain2_wm_sigma))
+                b2.draw_ctx_m(self.g[i], self.L, int(cfg.seed), i, float(cfg.brain2_ctx_wm_sigma))
+        elif cfg.brain2_ctx_mig > 0.0:               # 넘어온 개체: 기본 0 — brain2_ctx_mig만큼만(init_agent와 같다)
+            for i in range(n):
+                b2.draw_ctx_m(self.g[i], self.L, int(cfg.seed), i, float(cfg.brain2_ctx_wm_sigma) * float(cfg.brain2_ctx_mig))
         n_in, n_out, hmax = cfg.n_in, cfg.n_out, cfg.h_max
         self.n_hidden = np.full(n, hmax if n_hidden is None else int(n_hidden), dtype=np.int32)
         self.obs = np.zeros((n, n_in), dtype=np.float32)
@@ -56,6 +63,30 @@ class Lab:
             for i in range(n):
                 b2.init_gate(self.b[i], self.g[i], self.L)
         self._hmask = (np.arange(hmax)[None, :] < self.n_hidden[:, None]).astype(np.float32)   # 안 쓰는 은닉 칸은 0
+        # 진짜 겉질(cortex=True): 세계의 배열과 같은 이름 · 모양. 유전 가중치는 씨앗으로 뽑고(입력 · 출력은 대역과 같은 값), 평생 몫 · 흔적은 0에서 시작한다
+        self.cortex = bool(cortex)
+        if self.cortex:
+            self.Win, self.Wout = self._win, self._wout
+            self.Wrec = (cfg.init_w_rec * gen.standard_normal((n, hmax, hmax))).astype(np.float32)
+            self.alpha = (cfg.alpha_init * gen.standard_normal((n, hmax))).astype(np.float32)      # 옛 평생 배움의 뉴런별 가소성 유전자(세 겹은 안 읽는다)
+            self.eta = np.full(n, cfg.eta_init, dtype=np.float32)
+            self.bh = np.zeros((n, hmax), dtype=np.float32)
+            self.bout = np.zeros((n, n_out), dtype=np.float32)
+            self.Hin = np.zeros((n, n_in, hmax), dtype=np.float32)
+            self.Hrec = np.zeros((n, hmax, hmax), dtype=np.float32)
+            self.epre_in = np.zeros((n, n_in), dtype=np.float32)
+            self.epre_h = np.zeros((n, hmax), dtype=np.float32)
+            self.epost = np.zeros((n, hmax), dtype=np.float32)
+            self.hnew = np.zeros((n, hmax), dtype=np.float32)
+            self.mod = np.zeros(n, dtype=np.float32)          # 학습 조절 신호(조절물질 핵이 켜져 있으면 스텝마다 앞 스텝의 도파민 터짐으로 덮는다 — brain2_pre와 같다)
+            self.fatigue = np.zeros(n, dtype=np.float32)
+            self.asleep = np.zeros(n, dtype=np.float32)       # 옛 잠 표지(세계에서는 after_think가 적는다 — 여기서는 스텝 끝에 뇌 2.0 잠 스위치의 값을 옮긴다)
+            self.age = np.zeros(n, dtype=np.int32)            # 나이(스텝 — 스텝마다 1씩 는다)
+            self.syn_off = np.zeros(n, dtype=np.float64)
+            self._alive = np.ones(n, dtype=np.bool_)
+            self._ids = np.arange(n, dtype=np.int64)
+            self._fs, self._isp = st.pack_stage_params(cfg)
+            self._elig = np.zeros((n, 1, 1), dtype=np.float32)
 
     # ---- 읽기 ----
     def block(self, name: str) -> np.ndarray:
@@ -123,14 +154,34 @@ class Lab:
             b2.agent_pre_s(self.b[i], self.g[i], self.L, self.P, self.obs[i], self.body[i], self.groups, i, t, self.sens[i], self.ex)
         if rew is not None:
             self.block("rew")[:, b2.R_TOT] = np.asarray(rew, dtype=np.float64).reshape(self.n)
-        # 대역 겉질
-        self.h[...] = np.tanh(np.einsum("ni,nih->nh", self.obs, self._win)) * self._hmask
-        self.u[...] = np.tanh(np.einsum("nh,noh->no", self.h, self._wout))
+        if self.cortex:
+            # 진짜 겉질(세계의 world.step과 같은 차례): mod = 앞 스텝의 도파민 터짐 → 겉질 보강 커널 또는 옛 커널
+            fs = self._fs
+            if self.L[b2.L_SW_NM] != 0:
+                self.mod[:] = self.b[:, self.L[b2.K_NM_BURST] + b2.NM_DA]
+            if b2.ctx_active(self.L):
+                b2ctx.ctx_par(self._alive, self.n_hidden, self.obs, self.h, self.hnew, self.u, self.Win, self.Wrec, self.bh, self.Wout,
+                              self.bout, self.alpha, self.eta, self.mod, self.fatigue, self.asleep, self.Hin, self.Hrec, self.epre_in,
+                              self.epre_h, self.epost, self.age, self.syn_off, self.b, self.g, self.L, self.P, float(fs[st.F_TRACE]),
+                              float(1.0 - fs[st.F_HEBB_DECAY]), float(fs[st.F_SLEEP_FORGET]), float(fs[st.F_SLEEP_KEEP]))
+            else:
+                st._think_plastic_par(fs, int(self.cfg.seed), t, int(self.cfg.h_max), self._alive, self._ids, self.n_hidden, self.obs, self.h,
+                                      self.hnew, self.u, self.Win, self.Wrec, self.bh, self.Wout, self.bout, self.alpha, self.eta, self.mod,
+                                      self.fatigue, self.asleep, self.Hin, self.Hrec, self.epre_in, self.epre_h, self.epost, self._elig,
+                                      self._elig)
+        else:
+            # 대역 겉질
+            self.h[...] = np.tanh(np.einsum("ni,nih->nh", self.obs, self._win)) * self._hmask
+            self.u[...] = np.tanh(np.einsum("nh,noh->no", self.h, self._wout))
         if ACT_SLEEP < self.u.shape[1]:
             self.u[:, ACT_SLEEP] = 0.0           # 대역 겉질은 잠 출력을 안 낸다(잠의 기울임은 u_fixed로 시험한다 — 안 그러면 잠 시험이 겉질 잡음에 흔들린다)
         self.act[...] = self.u if self.u_fixed is None else np.asarray(self.u_fixed, dtype=np.float32)
         for i in range(self.n):
             self.cost_total += float(b2.agent_post(self.b[i], self.g[i], self.L, self.P, self.h[i], int(self.n_hidden[i]),
                                                    self.act[i], self.out_map, self.body[i], i, t))
+        if self.cortex:
+            self.age += 1
+            if self.L[b2.L_SW_SLEEP] != 0:
+                self.asleep[:] = self.b[:, self.L[b2.K_SLEEP] + b2.SL_ASLEEP]
         self.step_no += 1
         return self.act.copy()

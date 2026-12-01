@@ -25,8 +25,8 @@ from .config import (ACT_ATTACK, ACT_CARRY, ACT_DEPOSIT, ACT_GIVE, ACT_REPRO, AC
                      BIN_SPIN, BIN_FATIGUE, BIN_TEMP, BOUT_JAW, IN_HEAR, N_INTERNAL, N_TASTE_IN,
                      TASTE_VAL, TASTE_VIS, N_TASTE_VIS, N_BRAIN_IN, NM_5HT, NM_CORT, NM_DA, NM_NA, NM_OXT)
 
-B2_VERSION = 10     # 배치가 바뀌면 올린다. L[0]에 실리고, 체크포인트의 것과 다르면 읽기를 거부한다(세계에 끼울 때 정한다)
-B2_READABLE = (3, 4, 5, 6, 7, 8, 9, 10)    # 읽을 수 있는 체크포인트 버전: 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10은 블록을 끝에만 덧붙였으므로 뒤를 채워 읽는다(World.load_arrays · checkpoint.load)
+B2_VERSION = 11     # 배치가 바뀌면 올린다. L[0]에 실리고, 체크포인트의 것과 다르면 읽기를 거부한다(세계에 끼울 때 정한다)
+B2_READABLE = (3, 4, 5, 6, 7, 8, 9, 10, 11)    # 읽을 수 있는 체크포인트 버전: 3 → 4 → … → 11은 블록을 끝에만 덧붙였으므로 뒤를 채워 읽는다(World.load_arrays · checkpoint.load)
 
 # ---- 크기 상수 ----
 N_CH = 16           # 통로 수
@@ -59,16 +59,17 @@ N_BI = BI_AGE + 1
 BT2_REST, BT2_ACT, BT2_PLAST, N_BT2 = range(4)
 
 # ---- 스위치(병변 실험): L에 실린다. 이름 차례가 곧 L_SW0 이후의 칸 차례다 ----
-SWITCHES = ("stem", "nm", "thal", "critic", "gate", "stn", "clock", "wm", "sleep", "amyg", "hipp", "sc", "replay", "replay_rem", "cb", "soc", "place", "sr")
+SWITCHES = ("stem", "nm", "thal", "critic", "gate", "stn", "clock", "wm", "sleep", "amyg", "hipp", "sc", "replay", "replay_rem", "cb", "soc", "place", "sr",
+            "ctx_w3", "ctx_inh", "ctx_nm", "ctx_wmg", "ctx_prune")
 
 # ---- 배치표 L의 머리(버전 · dims · 스위치 열). 칸 번호는 이름 붙은 상수로만 읽는다 ----
 (L_VERSION, L_H, L_NC, L_NWM, L_NM, L_NK, L_NS, L_NCLK, L_NX, L_NB, L_NG,
  L_SW_STEM, L_SW_NM, L_SW_THAL, L_SW_CRITIC, L_SW_GATE, L_SW_STN, L_SW_CLOCK, L_SW_WM, L_SW_SLEEP, L_SW_AMYG, L_SW_HIPP, L_SW_SC, L_SW_REPLAY, L_SW_REPLAY_REM,
- L_SW_CB, L_SW_SOC, L_SW_PLACE, L_SW_SR) = range(29)
+ L_SW_CB, L_SW_SOC, L_SW_PLACE, L_SW_SR, L_SW_CTX_W3, L_SW_CTX_INH, L_SW_CTX_NM, L_SW_CTX_WMG, L_SW_CTX_PRUNE) = range(34)
 L_SW0 = L_SW_STEM
 L_DIMS = ("H", "NC", "NWM", "NM", "NK", "NS", "NCLK", "NX")      # L_H부터 이 차례로 실린다
 MAX_BLOCKS = 96                    # 상태 블록 · 유전자 블록이 각각 가질 수 있는 수(L 안에 자리를 미리 잡아 둔다). 조각 12가에서 상태 블록이 64를 채워 64 → 80, 조각 12나에서 84개가 되어 80 → 96(L은 저장 안 한다)
-L_K0 = 29                          # 상태 블록 시작 칸들이 L_K0 + 블록 순서에 실린다
+L_K0 = 34                          # 상태 블록 시작 칸들이 L_K0 + 블록 순서에 실린다
 L_G0 = L_K0 + MAX_BLOCKS           # 유전자 블록 시작 칸들
 N_L = L_G0 + MAX_BLOCKS
 
@@ -218,6 +219,26 @@ BQ_SR_ALPHA = _bq("brain2_sr_alpha")
 BQ_SR_GAMMA = _bq("brain2_sr_gamma")
 BQ_SR_MIN = _bq("brain2_sr_min")
 BQ_SR_HOLD = _bq("brain2_sr_hold")
+# 조각 14: 겉질 보강(설계 7절). 새 숫자는 모두 임시 결정(config.py의 brain2_ctx_*). 유전자인 값(이득 넷 · 배움 넷 · 가지치기 둘 · M)은 여기에 없다
+BQ_CTX_GMAX = _bq("brain2_ctx_gain_max")
+BQ_CTX_GATE_MIN = _bq("brain2_ctx_gate_min")
+BQ_CTX_FAST_TAU = _bq("brain2_ctx_fast_tau")
+BQ_CTX_FAST_CAP = _bq("brain2_ctx_fast_cap")
+BQ_CTX_SLOW_CAP = _bq("brain2_ctx_slow_cap")
+BQ_CTX_CAP_FLOOR = _bq("brain2_ctx_cap_floor")
+BQ_CTX_TAG = _bq("brain2_ctx_tag")
+BQ_CTX_CONS = _bq("brain2_ctx_consolidate")
+BQ_CTX_BURST_REF = _bq("brain2_ctx_burst_ref")
+BQ_CTX_BURST_DRAIN = _bq("brain2_ctx_burst_drain")
+BQ_CTX_SLOW_LEAK = _bq("brain2_ctx_slow_leak")
+BQ_CTX_SLEEP_FORGET = _bq("brain2_ctx_sleep_forget")
+BQ_CTX_WM_SIGMA = _bq("brain2_ctx_wm_sigma")
+BQ_CTX_MIG = _bq("brain2_ctx_mig")
+BQ_CTX_PR_ROUNDS = _bq("brain2_ctx_prune_rounds")
+BQ_CTX_PR_RATIO = _bq("brain2_ctx_prune_ratio")
+BQ_CTX_USE_TAU = _bq("brain2_ctx_use_tau")
+BQ_CTX_FAST_BUDGET = _bq("brain2_ctx_fast_budget")
+BQ_CTX_SLOW_BUDGET = _bq("brain2_ctx_slow_budget")
 
 # ---- 상태 · 유전자 블록 목록(조각마다 제 블록을 뒤에 덧붙인다) ----
 STATE_BLOCKS: list[tuple[str, str]] = []
@@ -594,6 +615,43 @@ K_SR_OUT = _state_block("sr_out", f"{N_SRO}")                     # 이어짐 �
 
 G_SR_GAIN = _gene_block("sr_gain", "1", "brain2_sr_gain", "brain2_sr_gain", 0.05, 0.0, 3.0)   # 이어짐 지도가 떠올린 값이 비평가의 V에 더해지는 무게
 
+# ---- 조각 14: 겉질 보강(설계 7절 — 세 겹 가중치 · 억제 풀 · 조절물질 이득 · 작업 기억 이득 · 가지치기). 새 블록은 끝에만 덧붙인다(버전 3 ~ 10 줄이 버전 11 줄의 앞머리) ----
+(CS_ACC, CS_NSKIP, CS_DW, CS_GAIN, CS_DIV, CS_GATE, CS_NTAG, CS_MOVED, CS_NPRUNED, CS_ROUND, CS_AGE, CS_INIT, CS_PINIT, CS_NLEARN, CS_NCONS, CS_FAST_ABS,
+ CS_SLOW_ABS, CS_B) = range(18)
+N_CS = 18
+# K_CTX_S: 깨어 있는 동안 쌓인 터짐(|도파민| + 노르아드레날린 — 잠에서 옮기는 재료) · 배움 문이 닫혀 건너뛴 스텝 수(샘을 한꺼번에 걸 몫) · 이번 스텝의 배움 값 Σ|Δw_fast| + 옮긴 크기(brain_cost가 읽는다) ·
+# (읽는 자리) 이번 스텝 뉴런 이득의 평균 · 억제 풀의 나누는 값 · 배움 문 값 · 지난 잠 스텝에 꼬리표가 붙어 있던 시냅스 수 · (누계) w_slow로 옮긴 크기 · 잘린 시냅스 수 · 가지치기를 마친 횟수 · 겉질 보강 커널이 본 스텝 수 ·
+# 뉴런 눈금을 쟀나 0/1 · 가지치기 시작을 맞췄나 0/1 · (누계) 배운 스텝 수 · 옮긴 스텝 수 · (읽는 자리) 지난 배움 · 잠 스텝의 Σ|w_fast| · Σ|w_slow| · 지난 잠 스텝에 쓴 "터짐이 쌓인 몫"
+(CG_INH, CG_NA, CG_ACH_IN, CG_ACH_REC) = range(4)          # G_CTX_GAIN: g_I · g_n · c_a · c_r
+(CP_HEBB, CP_DA, CP_AGE_K, CP_AGE_TAU) = range(4)          # G_CTX_PLAST: 헤브 걸음 · 도파민 걸음 · 나이 문 κ · τ_c
+(PRG_FRAC, PRG_END) = range(2)                             # G_CTX_PRUNE: 자르는 몫 · 끝나는 나이(스텝)
+
+K_CTX_S = _state_block("ctx_s", f"{N_CS}")                 # 겉질 보강의 작은 상태 · 읽는 자리(CS_*)
+K_CTX_SCALE = _state_block("ctx_scale", "2*H")             # 뉴런마다 [드는 |w_gen|의 평균(시냅스 위 끝의 눈금) · ‖w_gen‖₂(뉴런 예산의 눈금)] — w_gen은 평생 안 바뀌므로 처음 한 번 잰다
+K_CTX_SLOW = _state_block("ctx_slow", "NIN*H + H*H")       # 굳은 겹 w_slow: 입력 → 은닉 [j * H + k] (j < NIN) 뒤에 은닉 → 은닉 [NIN * H + j * H + k]
+K_CTX_USE = _state_block("ctx_use", "NIN*H + H*H")         # 시냅스마다 쓰임 |앞 × 뒤|의 느린 평균(≥ 0). 잘린 시냅스는 −1(가리개) — 같은 차례
+
+
+def _ctx_gain_default(fresh: bool):
+    def f(c):
+        m = 1.0 if fresh else float(c.brain2_ctx_mig)       # 넘어온 개체는 0(옛 신경망과 같게) — brain2_ctx_mig로 올릴 수 있다
+        return [c.brain2_ctx_g_inh * m, c.brain2_ctx_g_na * m, c.brain2_ctx_ach_in * m, c.brain2_ctx_ach_rec * m]
+    return f
+
+
+def _ctx_prune_default(fresh: bool):
+    def f(c):
+        m = 1.0 if fresh else float(c.brain2_ctx_mig)
+        return [c.brain2_ctx_prune_frac * m, c.brain2_ctx_prune_end]
+    return f
+
+
+_ctx_plast = lambda c: [c.brain2_ctx_eta_hebb, c.brain2_ctx_eta_da, c.brain2_ctx_age_k, c.brain2_ctx_age_tau]   # noqa: E731
+G_CTX_GAIN = _gene_block("ctx_gain", "4", _ctx_gain_default(True), _ctx_gain_default(False), 0.05, 0.0, 5.0)      # 억제 풀 g_I · 노르아드레날린 이득 g_n · 아세틸콜린 c_a · c_r
+G_CTX_WM_M = _gene_block("ctx_wm_m", "NWM*H", 0.0, 0.0, 0.05, -5.0, 5.0)                                          # 작업 기억 → 뉴런 이득의 무게 M(칸 j × 은닉 k = [j * H + k] — 새 개체는 출생 때 개체마다 뽑는다)
+G_CTX_PLAST = _gene_block("ctx_plast", "4", _ctx_plast, _ctx_plast, 0.05, 0.0, 5000.0)                            # 빠른 겹의 헤브 걸음 · 도파민 걸음 · 나이 문 κ · τ_c
+G_CTX_PRUNE = _gene_block("ctx_prune", "2", _ctx_prune_default(True), _ctx_prune_default(False), 0.05, 0.0, 5000.0)   # 자르는 몫(쓸 때 0 ~ 0.9로 묶는다) · 끝나는 나이
+
 GATE_MIN, GATE_MAX = 0.05, 10.0               # G · N의 아래 · 위 끝(설계 6.2: 위 끝에서 멈추고 보상이 돌아오면 다시 열린다)
 
 
@@ -668,6 +726,7 @@ def brain_dims(cfg) -> dict:
             "NX": 2 * h + 2 * N_WM + 2 + N_CLK,
             "NTH": int(groups[:, 1].sum()),    # NTH: 시상을 거치는 감각 칸 수(L 머리에는 안 실린다 — 블록 길이 식만 읽는다)
             "NSEC": int(cfg.vision_sectors),   # 시야 칸 수(편도체의 표정 앞 값 칸)
+            "NIN": int(cfg.n_in),              # 겉질 입력 칸 수(조각 14: 굳은 겹 · 쓰임 블록의 길이 — 입력 칸이 늘면 이 두 블록이 길어져 뒤 블록이 밀린다)
             "NCI": int(groups[2:, 1].sum())}   # 맥락 층이 읽는 칸 수 = 시야 둘을 뺀 감각 묶음의 칸 수
 
 
@@ -760,6 +819,16 @@ def draw_wm_w(g, L, seed, key_id, sigma):
         g[g0 + i] = sigma * _rng_normal(seed, _S_B2_GENE, key_id, g0 + i)
 
 
+@njit(cache=True)
+def draw_ctx_m(g, L, seed, key_id, sigma):
+    """작업 기억 → 겉질 뉴런 이득의 무게 M(칸 4 × 은닉)을 개체마다 N(0, σ)로 뽑아 유전자 줄 g에 쓴다(출생 · 시험 틀이 부른다). 난수는 S_B2_GENE: (개체 id, 유전자 칸 번호) —
+    유전자 칸 번호가 제 블록의 것이라 다른 블록의 뽑기 · 변이와 안 겹친다. σ가 0이면 0으로 둔다."""
+    g0 = L[G_CTX_WM_M]
+    n = L[L_NWM] * L[L_H]
+    for i in range(n):
+        g[g0 + i] = sigma * _rng_normal(seed, _S_B2_GENE, key_id, g0 + i) if sigma > 0.0 else 0.0
+
+
 def gene_bounds(cfg) -> tuple:
     """유전자 한 줄의 (σ, 아래 끝, 위 끝) 배열 셋(모두 float32 (NG,)). 블록이 없으면 σ 0 · 끝 ±inf의 한 칸."""
     dims = brain_dims(cfg)
@@ -796,6 +865,7 @@ from . import brain2_replay as _replay  # noqa: E402
 from . import brain2_cb as _cb  # noqa: E402
 from . import brain2_soc as _soc  # noqa: E402
 from . import brain2_place as _place  # noqa: E402
+from . import brain2_ctx as _ctx  # noqa: E402
 
 _NO_SENS = np.zeros(1)      # 몸 쪽 감각 묶음이 없는 호출(조각 8 앞의 시험 · 편도체를 안 쓰는 호출)이 넘기는 빈 묶음
 _NO_EX = np.zeros(1)
@@ -944,6 +1014,9 @@ def init_agent(b, g, L, P, gdef, key_id, fresh):
         g[q] = gdef[q]
     if fresh:
         draw_wm_w(g, L, int(P[BQ_SEED]), key_id, P[BQ_WM_SIGMA])
+        draw_ctx_m(g, L, int(P[BQ_SEED]), key_id, P[BQ_CTX_WM_SIGMA])      # 조각 14: 작업 기억 → 겉질 이득의 무게 M
+    elif P[BQ_CTX_MIG] > 0.0:
+        draw_ctx_m(g, L, int(P[BQ_SEED]), key_id, P[BQ_CTX_WM_SIGMA] * P[BQ_CTX_MIG])   # 넘어온 개체: 기본 0(옛 신경망과 같게) — brain2_ctx_mig만큼만
     init_gate(b, g, L)
 
 
@@ -1067,6 +1140,54 @@ def brain2_post(step, s, fp, ip, basal_mult=1.0) -> None:
                      s.pain, s.ate, s.touch, s.nm, s.age, L[K_HURT_LAST], fp[_P_E_REPRO], float(ip[_Q_MAX_AGE]),
                      s.body_p[_BP_TEMP] != 0.0)
     _cost_tail(s.alive, s.energy, s.ledger, s.b2_tot, s.b2, L, cost)
+
+
+def ctx_active(L) -> bool:
+    """겉질 보강 스위치(조각 14)가 하나라도 켜졌는가 — 켜졌으면 world.step이 옛 겉질 커널(stages.think_plastic) 대신 brain2_think를 부른다."""
+    return bool(L[L_SW_CTX_W3] != 0 or L[L_SW_CTX_INH] != 0 or L[L_SW_CTX_NM] != 0 or L[L_SW_CTX_WMG] != 0 or L[L_SW_CTX_PRUNE] != 0)
+
+
+def brain2_think(step, s, lam, keep, sleep_forget, sleep_keep) -> None:
+    """겉질 한 스텝(조각 14 — 스위치가 하나라도 켜진 세계에서 stages.think_plastic 자리에 선다): 이득(억제 풀 · 조절물질 · 작업 기억) → h → 세 겹 배움 또는 옛 평생 배움 → 운동 제안.
+    lam · keep · sleep_forget · sleep_keep는 옛 평생 배움의 설정(활동 흔적이 남는 몫 · 1 − hebb_decay · 잠의 지움 몫 · 문턱) — 세 겹이 꺼진 팔이 옛 커널과 같은 배움을 하게 world가 넘긴다."""
+    L = s.b2_l
+    n_in, H = s.obs.shape[1], int(L[L_H])
+    if int(L[K_CTX_USE] - L[K_CTX_SLOW]) != n_in * H + H * H:
+        raise ValueError("겉질 보강: 굳은 겹 블록의 길이가 겉질의 시냅스 수와 다르다(입력 칸 수가 배치표와 다르다)")
+    _ctx.ctx_par(s.alive, s.n_hidden, s.obs, s.h, s.hnew, s.act, s.Win, s.Wrec, s.bh, s.Wout, s.bout, s.alpha, s.eta, s.mod, s.fatigue, s.asleep,
+                 s.Hin, s.Hrec, s.epre_in, s.epre_h, s.epost, s.age, s.syn_off, s.b2, s.b2g, L, s.b2_p, float(lam), float(keep), float(sleep_forget),
+                 float(sleep_keep))
+
+
+def ctx_fast_in(s) -> None:
+    """세 겹을 켜는 순간(World.set_config): 산 개체의 옛 평생 몫을 w_fast = alpha ⊙ Hin으로 옮긴다(설계 10절 — 넘어온 순간의 가중치가 같다)."""
+    _ctx.fast_from_old(s.Hin, s.Hrec, s.alpha, s.alive)
+
+
+def ctx_fast_out(s, clear: bool) -> None:
+    """세 겹을 끄는 순간: w_fast를 옛 꼴(÷ alpha · ±1)로 되돌린다. clear면(뇌 2.0은 켜진 채) 굳은 겹 · 뉴런 눈금 · 작은 상태 블록을 비운다 — 끈 팔은 굳은 겹을 안 쓴다."""
+    _ctx.fast_to_old(s.Hin, s.Hrec, s.alpha, s.alive)
+    if clear:
+        L = s.b2_l
+        s.b2[:, L[K_CTX_S]:L[K_CTX_USE]] = 0.0          # ctx_s · ctx_scale · ctx_slow(차례대로 붙어 있다)
+
+
+def ctx_prune_clear(s) -> None:
+    """가지치기를 끄는 순간: 가리개(쓰임 블록)를 풀고 잘린 수 · 횟수를 0으로 돌린다(잘렸던 시냅스는 w_gen으로 되살아난다)."""
+    L = s.b2_l
+    n = s.Win.shape[1] * int(L[L_H]) + int(L[L_H]) * int(L[L_H])
+    s.b2[:, L[K_CTX_USE]:L[K_CTX_USE] + n] = 0.0
+    for c in (CS_NPRUNED, CS_ROUND, CS_PINIT):
+        s.b2[:, L[K_CTX_S] + c] = 0.0
+
+
+def fill_ctx_m(s, cfg, ng_old: int) -> None:
+    """옛 배치에서 채워 읽은 산 개체의 M(작업 기억 → 겉질 이득): 기본은 0 그대로, brain2_ctx_mig > 0이면 그 몫의 폭으로 개체마다 뽑는다(init_agent의 넘어온 꼴과 같다)."""
+    start = block_table(cfg, genes=True)["ctx_wm_m"][0]
+    sig = float(cfg.brain2_ctx_wm_sigma) * float(cfg.brain2_ctx_mig)
+    if ng_old <= start and sig > 0.0:
+        for j in np.flatnonzero(s.alive):
+            draw_ctx_m(s.b2g[j], s.b2_l, int(cfg.seed), int(s.ids[j]), sig)
 
 
 def brain2_inherit(step, s, fp, ip) -> None:

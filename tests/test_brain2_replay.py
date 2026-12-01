@@ -77,13 +77,13 @@ def live_through_a_hit(lab: Lab, s) -> None:
 # 틀: 배치 · 버전 · 설정 · 끄기
 # =====================================================================================================================
 def test_layout_appends_only_and_version():
-    assert b2.B2_VERSION == 10 and b2.B2_READABLE == (3, 4, 5, 6, 7, 8, 9, 10)
-    assert b2.SWITCHES[-8:-4] == ("hipp", "sc", "replay", "replay_rem") and len(b2.SWITCHES) == 18 and b2.SWITCHES[-4:-2] == ("cb", "soc")
-    assert b2.L_SW_REPLAY == b2.L_SW0 + 12 and b2.L_SW_REPLAY_REM == b2.L_SW0 + 13 and b2.L_K0 == b2.L_SW0 + 18
+    assert b2.B2_VERSION == 11 and b2.B2_READABLE == (3, 4, 5, 6, 7, 8, 9, 10, 11)
+    assert b2.SWITCHES[-13:-9] == ("hipp", "sc", "replay", "replay_rem") and len(b2.SWITCHES) == 23 and b2.SWITCHES[-9:-7] == ("cb", "soc")
+    assert b2.L_SW_REPLAY == b2.L_SW0 + 12 and b2.L_SW_REPLAY_REM == b2.L_SW0 + 13 and b2.L_K0 == b2.L_SW0 + 23
     names = [n for n, _ in b2.STATE_BLOCKS]
-    assert names[-22:-20] == ["rp_credit", "rp_out"] and names[-23] == "sc_out"                                  # 새 상태 블록은 끝에만
+    assert names[-26:-24] == ["rp_credit", "rp_out"] and names[-27] == "sc_out"                                  # 새 상태 블록은 끝에만
     gnames = [e[0] for e in b2.GENE_BLOCKS]
-    assert gnames[-5] == "rp_par" and gnames[-6] == "sc_orient"
+    assert gnames[-9] == "rp_par" and gnames[-10] == "sc_orient"
     assert rngmod.S_B2_EXPAND == 48 and rngmod.S_BUSH == 49                                              # 이 조각은 난수를 안 쓴다 — 용도 번호 그대로
     cfg = Lab(n=1, **RP).cfg
     assert len(b2._BQ) == len(b2.pack_brain_params(cfg))
@@ -482,7 +482,7 @@ def test_checkpoint_still_refuses_other_versions(tmp_path):
     w = World(small("stage4", "conflict", "brain2_replay"))
     w.run(5)
     path = ckpt.save(w, tmp_path / "ck")
-    for bad in (2, 11):
+    for bad in (2, 12):
         meta = json.loads(path.with_suffix(".json").read_text())
         meta["b2_version"] = bad
         path.with_suffix(".json").write_text(json.dumps(meta))
