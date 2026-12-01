@@ -673,6 +673,14 @@ class Config:
     brain2_sc_inh_pen: float = 0.3        # 되돌아오기 억제의 감점 크기(유전자 처음 값): 방금 본 칸은 이만큼 깎인다. 0이면 한 칸에 머문다 · 아픔 · 닿음이 들어온 방위는 감점을 뚫는다
     brain2_sc_inh_tau: float = 8.0        # 감점이 가라앉는 시간 상수(스텝 · 유전자 처음 값): 매 스텝 감점 × exp(−1 ÷ 이 값)
     brain2_sc_orient: float = 0.2         # 향하기 반사의 세기(유전자 처음 값): 돌기 명령에 더하는 기울임 = 이 값 × sin(이긴 칸의 방위) × min(1, 이긴 칸의 두드러짐). 0이면 반사 없음
+    # 되돌려 틀기(잠 — 설계 9 · "나" 단계 조각 11): 느린파 잠마다 해마 사건 칸 하나를 비평가 · Go/NoGo 문에 다시 틀어 준다. 켜려면 해마 brain2_hipp와 잠 brain2_sleep이 필요하다. 숫자는 모두 임시 결정이다
+    brain2_replay: bool = False           # 되돌려 틀기 스위치(기본 꺼짐 — 꺼지면 앞 조각(상구) 코드와 비트까지 같다). 켜면 자는 동안 운동 통로의 명령도 0으로 둔다
+    brain2_replay_rem: bool = False       # REM의 소거 쪽 배움 스위치(기본 꺼짐 · 켜려면 brain2_replay) — 자리만 있다: 편도체에 아직 안 넣었다(읽는 자리 RPO_REM이 REM 스텝 수만 센다)
+    brain2_replay_alpha_c: float = 0.05   # 비평가의 되돌려 틀기 빠르기(유전자 처음 값 · 깬 때 brain2_critic_alpha 0.1보다 작게): v += 이 값 × δ × 조각 ÷ (1e-3 + ‖조각‖²)
+    brain2_replay_alpha_g: float = 0.3    # 문(Go/NoGo)의 되돌려 틀기 빠르기(유전자 처음 값): 깬 때의 α_G · α_N에 곱하는 몫
+    brain2_replay_drain: float = 0.03     # 튼 칸의 세기가 한 번에 주는 몫(해마 → 겉질로 옮겨 감)
+    brain2_replay_min: float = 0.02       # 가중(세기 × |값|)이 이 아래인 칸은 안 튼다
+    brain2_replay_pain: float = 1.0       # 칸의 값 = min(보상, −이 값 × 아픔)(아픔이 있는 칸만) — 가중과 목표 보상이 읽는다
 
     # --- 기록 ---
     stats_every: int = 5000
@@ -1136,6 +1144,15 @@ class Config:
                 raise ValueError(f"{name}은 0 이상이어야 한다")
         if self.brain2_sc_inh_tau <= 0.0 or not (0.0 <= self.brain2_sc_orient <= 1.0):
             raise ValueError("brain2_sc_inh_tau는 0보다 크고 brain2_sc_orient는 0 ~ 1이어야 한다")
+        for name in ("brain2_replay_alpha_c", "brain2_replay_alpha_g", "brain2_replay_drain", "brain2_replay_min", "brain2_replay_pain"):
+            if getattr(self, name) < 0.0:
+                raise ValueError(f"{name}은 0 이상이어야 한다")
+        if not (self.brain2_replay_alpha_c <= 1.0 and self.brain2_replay_drain <= 1.0):
+            raise ValueError("brain2_replay_alpha_c · brain2_replay_drain은 0 ~ 1이어야 한다")
+        if self.brain2_enabled and self.brain2_replay and not (self.brain2_hipp and self.brain2_sleep):
+            raise ValueError("brain2_replay는 해마 brain2_hipp와 잠 brain2_sleep이 켜져 있어야 쓸 수 있다(되돌려 틀 사건 칸이 해마에 있고 느린파 잠이 있어야 튼다)")
+        if self.brain2_enabled and self.brain2_replay_rem and not self.brain2_replay:
+            raise ValueError("brain2_replay_rem은 되돌려 틀기 brain2_replay가 켜져 있어야 쓸 수 있다")
         if self.brain2_enabled and self.brain2_sc and not self.brain2_amyg:
             raise ValueError("brain2_sc는 펼침 층 · 편도체 brain2_amyg가 켜져 있어야 쓸 수 있다(상구가 고른 주목 칸의 개체가 편도체의 단서이고, 편도체 값이 두드러짐에 든다)")
         if self.brain2_enabled and self.brain2_hipp and not self.brain2_amyg:
@@ -1362,7 +1379,9 @@ def preset(name: str) -> dict:
     table["brain2_hipp"] = {**table["brain2_amyg"], "brain2_hipp": True}
     # 뇌 2.0 + 몸 쪽 감각 다섯 + 펼침 층 · 편도체 + 해마 + 상구(조각 9). 입출력 크기는 brain2와 같다
     table["brain2_sc"] = {**table["brain2_hipp"], "brain2_sc": True}
+    # 뇌 2.0 + ... + 상구 + 되돌려 틀기(조각 11). 입출력 크기는 brain2와 같다
+    table["brain2_replay"] = {**table["brain2_sc"], "brain2_replay": True}
     if name not in table:
         raise ValueError(f"모르는 preset: {name} (stage1~stage4, conflict, kinds, ext, harsh, harsh2, taste, taste_size, "
-                         "norm_size, norm, body_size, body, body_sense, brain2_size, brain2, brain2_amyg, brain2_hipp, brain2_sc)")
+                         "norm_size, norm, body_size, body, body_sense, brain2_size, brain2, brain2_amyg, brain2_hipp, brain2_sc, brain2_replay)")
     return table[name]

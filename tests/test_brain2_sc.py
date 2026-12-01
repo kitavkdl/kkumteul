@@ -68,11 +68,11 @@ def show2(lab: Lab, a, b, ca: float = 0.6, cb: float = 0.6, **kw) -> None:
 # 틀: 배치 · 버전 · 설정 · 끄기
 # =====================================================================================================================
 def test_layout_appends_only_and_version():
-    assert b2.B2_VERSION == 6 and b2.B2_READABLE == (3, 4, 5, 6) and b2.SWITCHES[-3:] == ("amyg", "hipp", "sc")
+    assert b2.B2_VERSION == 7 and b2.B2_READABLE == (3, 4, 5, 6, 7) and b2.SWITCHES[-5:-2] == ("amyg", "hipp", "sc")
     names = [n for n, _ in b2.STATE_BLOCKS]
-    assert names[-5:] == ["sc_cprev", "sc_inh", "sc_sal", "sc_top", "sc_out"] and names[-6] == "hp_out"      # 새 상태 블록은 끝에만
+    assert names[-7:-2] == ["sc_cprev", "sc_inh", "sc_sal", "sc_top", "sc_out"] and names[-8] == "hp_out"      # 새 상태 블록은 끝에만(조각 11의 되돌려 틀기 블록이 그 뒤에 덧붙었다)
     gnames = [e[0] for e in b2.GENE_BLOCKS]
-    assert gnames[-3:] == ["sc_w", "sc_inh", "sc_orient"] and gnames[-4] == "hp_out"
+    assert gnames[-4:-1] == ["sc_w", "sc_inh", "sc_orient"] and gnames[-5] == "hp_out"
     assert rngmod.S_B2_EXPAND == 48 and rngmod.S_BUSH == 49                                                 # 이 조각은 난수를 안 쓴다 — 용도 번호 그대로
     assert len(b2._BQ) == len(b2.pack_brain_params(Lab(n=1, **SC).cfg))
     cfg = Lab(n=1, **SC).cfg
@@ -692,7 +692,7 @@ def test_checkpoint_still_refuses_other_versions(tmp_path):
     w = World(small("stage4", "conflict", "brain2_sc"))
     w.run(5)
     path = ckpt.save(w, tmp_path / "ck")
-    for bad in (2, 7):
+    for bad in (2, 8):
         meta = json.loads(path.with_suffix(".json").read_text())
         meta["b2_version"] = bad
         path.with_suffix(".json").write_text(json.dumps(meta))

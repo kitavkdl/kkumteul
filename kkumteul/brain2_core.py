@@ -38,6 +38,7 @@ from .brain2 import BQ_DA_BASE_CLIP, BQ_DA_BASE_TAU, K_DA_BASE
 from .brain2 import AO_ATTR, AO_DW, AO_RISE, BQ_AM_NA, G_AM_OUT, K_AM_OUT, L_SW_AMYG
 from .brain2 import BQ_HP_ACH, G_HP_OUT, HO_DW, HO_FAM, HO_NOV, HO_NOV_SLOW, HO_VAL, K_HP_OUT, L_SW_HIPP, W_NOV
 from .brain2 import G_SC_ORIENT, K_SC_OUT, L_SW_SC, SCO_PRE, SCO_SIN, SCO_TURN, SCO_WIN
+from .brain2 import L_SW_REPLAY
 from .config import ACT_SLEEP, ACT_TURN, BOUT_NM
 from .rng import S_B2_CLOCK, S_B2_EXPLORE, normal
 
@@ -808,6 +809,13 @@ def motor_step(b, g, L, P, act, out_map):
                 new = gn * u
             total += abs(new)
             act[col] = new
+    if L[L_SW_REPLAY] != 0 and L[L_SW_SLEEP] != 0 and b[L[K_SLEEP] + SL_ASLEEP] > 0.5:
+        # 되돌려 틀기(조각 11 · 설계 9): 자는 동안 모든 운동 통로의 문은 닫힌다(근육으로 가는 명령 0 — 잠의 근육 풀림). 되돌려 틀기가 몸을 움직이지 않게 한다.
+        # 꺼져 있으면 옛 꼴 그대로(세계의 몸이 자는 동안 명령을 따로 무시한다 — body.py)
+        for c in range(nc):
+            if out_map[c, 1] != 0 and out_map[c, 0] < ncol:
+                act[out_map[c, 0]] = 0.0
+        total = 0.0
     b[L[K_ACT_SUM]] = total
     if L[L_SW_SC] != 0:
         # 상구의 향하기 반사(설계 5.2 · 15절 ⑩ "문을 지난 명령 + 반사"): 이긴 칸 쪽으로 도는 기울임을 돌기 명령에 더한다(근육을 직접 움직이지 않는다 — 지금 있는 돌기 길 act[ACT_TURN]을 거친다).

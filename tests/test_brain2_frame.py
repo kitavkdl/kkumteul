@@ -40,7 +40,7 @@ FAKE_GENES = [("thal", "NS*2", "brain2_thal_kappa", "brain2_thal_kappa_mig", 0.0
 def test_layout_blocks_do_not_overlap(monkeypatch):
     cfg = b2_cfg()
     L, nb, ng = b2.brain_layout(cfg)
-    assert L.dtype == np.int64 and L[b2.L_VERSION] == b2.B2_VERSION == 6
+    assert L.dtype == np.int64 and L[b2.L_VERSION] == b2.B2_VERSION == 7
     assert nb >= 1 and ng >= 1 and L[b2.L_NB] == nb and L[b2.L_NG] == ng      # 빈 목록에서도 배열이 0칸이 되지 않는다
     dims = b2.brain_dims(cfg)
     assert dims["H"] == cfg.h_max and dims["NC"] == 16 and dims["NWM"] == 4 and dims["NM"] == 7 and dims["NK"] == 4
@@ -75,7 +75,7 @@ def test_layout_blocks_do_not_overlap(monkeypatch):
 
 def test_layout_head_and_switches():
     on = b2.brain_layout(b2_cfg())[0]
-    assert (on[b2.L_SW0:b2.L_SW0 + 9] == 1).all() and len(b2.SWITCHES) == 12 and b2.L_SW_AMYG == b2.L_SW0 + 9 and b2.L_SW_HIPP == b2.L_SW0 + 10 and b2.L_SW_SC == b2.L_SW0 + 11
+    assert (on[b2.L_SW0:b2.L_SW0 + 9] == 1).all() and len(b2.SWITCHES) == 14 and b2.L_SW_AMYG == b2.L_SW0 + 9 and b2.L_SW_HIPP == b2.L_SW0 + 10 and b2.L_SW_SC == b2.L_SW0 + 11 and b2.L_SW_REPLAY == b2.L_SW0 + 12 and b2.L_SW_REPLAY_REM == b2.L_SW0 + 13
     assert b2.L_SW_STEM == b2.L_SW0 and b2.L_SW_SLEEP == b2.L_SW0 + 8
     part = b2.brain_layout(b2_cfg(brain2_gate=False, brain2_stn=False))[0]
     assert part[b2.L_SW_GATE] == 0 and part[b2.L_SW_STN] == 0 and part[b2.L_SW_STEM] == 1
@@ -157,7 +157,7 @@ def test_brain2_config_defaults_and_presets():
     c = Config()
     assert c.brain2_enabled is False and c.brain2_k_h == 0.4
     for name in b2.SWITCHES:
-        assert getattr(c, "brain2_" + name) is (name not in ("amyg", "hipp", "sc")), name         # 부위 아홉은 켜짐 · 조각 8 · 10 · 9의 스위치(편도체 · 해마 · 상구)만 기본 꺼짐
+        assert getattr(c, "brain2_" + name) is (name not in ("amyg", "hipp", "sc", "replay", "replay_rem")), name         # 부위 아홉은 켜짐 · 조각 8 · 10 · 9 · 11의 스위치(편도체 · 해마 · 상구 · 되돌려 틀기 둘)만 기본 꺼짐
     assert cfgmod.N_BRAIN_IN == 40
     bs, bo = cfgmod.preset("body_size"), cfgmod.preset("brain2_size")
     assert bo == {**bs, "n_spare_in": bs["n_spare_in"] + 40}
