@@ -310,3 +310,16 @@ def test_watch_age_table_matches_totals_and_leaves_world_unchanged():
     assert "[㉤ 나이 칸 안에서" in tb and "표준화" in tb and "줄의 나이 분포" in tb
     assert any("㉤ 나이는 만남 시작 때" in c_ for c_ in res["caveats"]) and not any("나이 · 에너지 · 위치는 안 가른다" in c_ for c_ in res["caveats"])
     assert json.loads(json.dumps(res, ensure_ascii=False))["age"]["edges"] == [30, 80]
+
+
+def test_age_common_support_drops_thin_age_cells():
+    # 나이 칸 0: 번호 1 줄 5000 · 침 50, 번호 4 줄 10 · 침 5(줄이 모자란 칸 — 빼야 한다). 나이 칸 1: 번호 1 줄 4000 · 침 40, 번호 4 줄 4000 · 침 10
+    acc = {q: np.zeros((3, mw.NUM_CAP + 1)) for q in mw.AGE_QTY}
+    acc["lines"][0, 1], acc["hs"][0, 1], acc["lines"][0, 4], acc["hs"][0, 4] = 5000, 50, 10, 5
+    acc["lines"][1, 1], acc["hs"][1, 1], acc["lines"][1, 4], acc["hs"][1, 4] = 4000, 40, 4000, 10
+    out = mw.age_summary(acc, (100, 300))
+    com = out["standardized"]["common"]
+    assert com["ages"] == ["100~299"]
+    assert abs(com["late_over_first"] - 0.25) < 1e-12
+    assert abs(com["weight_share"] - 4000 / 9000) < 1e-12
+    assert out["standardized"]["late_over_first"] > 10          # 줄 10개짜리 칸이 가중 0.56을 받아 터지는 값 — common이 이를 막는다

@@ -65,6 +65,7 @@ INT_COLS = ("nm", "last", "start", "cur_lines", "cur_tl", "cur_cmd", "cur_sp", "
 BOOL_COLS = ("born", "kin", "open", "leftc")
 KEY_SHIFT = 32
 AGE_EDGES = (100, 300, 600, 1000, 1500)
+AGE_MIN_LINES = 2000                          # 같은 받침 표준화: 번호 1 · 번호 ≥ 4 줄이 둘 다 이만큼은 있어야 그 나이 칸을 쓴다
 AGE_QTY = ("N", "lines", "hs", "mhs")         # 나이 칸 합계: 방향 수 · 줄 · 자발 침 · 자발 침이 있던 방향 수
 
 
@@ -511,6 +512,17 @@ def age_summary(age_acc, edges):
         raw[key] = _div(float(age_acc["hs"][:, lo:hi + 1].sum()), lines)
     st_["raw_late_over_first"] = (raw["late"] / raw["first"]) if raw["first"] and raw["late"] is not None else None
     st_["raw"] = raw
+    # 같은 받침: 번호 1 · 번호 ≥ 4 줄이 둘 다 AGE_MIN_LINES 이상인 나이 칸만으로 다시 표준화한다(줄 몇십 개짜리 칸이 큰 가중을 받아 비를 흔드는 것을 막는다)
+    fc, lc = [cell(a, 1, 1) for a in range(na)], [cell(a, 4, NUM_CAP) for a in range(na)]
+    ok = [a for a in range(na) if fc[a]["lines"] >= AGE_MIN_LINES and lc[a]["lines"] >= AGE_MIN_LINES]
+    wc = sum(fc[a]["lines"] for a in ok)
+    com = {"min_lines": AGE_MIN_LINES, "ages": [names[a] for a in ok], "first": None, "late": None, "late_over_first": None,
+           "weight_share": _div(wc, float(first_lines.sum()))}
+    if wc > 0:
+        com["first"] = sum(fc[a]["lines"] * fc[a]["per_line"] for a in ok) / wc
+        com["late"] = sum(fc[a]["lines"] * lc[a]["per_line"] for a in ok) / wc
+        com["late_over_first"] = (com["late"] / com["first"]) if com["first"] else None
+    st_["common"] = com
     out["standardized"] = st_
     out["age_line_share"] = {}
     for nm, lo, hi in NUM_BINS:
@@ -646,7 +658,7 @@ def _caveats(res):
     if "age" in res:
         c.append("㉤ 나이는 만남 시작 때 치는 쪽(방향별)의 나이이고, 칸은 --age-bins다. 나이 칸 안에서도 에너지 · 위치 · 붐빔은 여전히 안 가른다. 만남이 길어 한 만남 안에서 "
                  "나이가 칸을 넘는 것은 시작 때 칸으로 센다. 표준화는 번호 1 만남의 줄의 나이 구성을 가중으로 쓴 직접 표준화다(그 번호 칸에 줄이 0인 나이 칸은 빼고 가중을 "
-                 "다시 맞췄고 뺀 몫을 dropped_weight로 낸다). 자발 침만 센다(충동은 뺀다). 자는 개체의 침은 줄 없이 침만 세는 점이 여기도 같다.")
+                 "다시 맞췄고 뺀 몫을 dropped_weight로 낸다). 줄이 적은 나이 칸이 큰 가중을 받으면 그 비가 흔들리므로, 번호 1 · 번호 ≥ 4 줄이 둘 다 넉넉한 나이 칸만 쓴 같은 받침 표준화(common)를 먼저 읽는다. 자발 침만 센다(충동은 뺀다). 자는 개체의 침은 줄 없이 침만 세는 점이 여기도 같다.")
     c.append("방향 쏠림의 기대값은 침 수를 그대로 두고 방향만 동전으로 정한 정확한 이항 기대값이다(coin_simulated는 같은 분포를 --seed로 모의한 확인값). "
              "침 수가 작은 짝에서는 기대값 자체가 1에 가깝다 — 같은 침 수끼리의 차이로 읽는다.")
     c.append("방향의 침 수는 짝이 살아 있는 동안의 모든 침(만남 번호 무관)이다. 한 스텝에 닿은 짝은 줄이 둘까지이고, 줄당 치기율의 분모 줄은 '깨어 있는 A가 B와 닿은 스텝'이다.")
@@ -727,6 +739,9 @@ def _age_table(ag):
     L.append(f"  {'표준화':8s}" + "".join(f"{_f(sd['by_num'][nm]['per_line'], 4):>14s}" for nm, _, _ in NUM_BINS)
              + f"{_f(sd['late_over_first'], 2):>12s}   (번호≥4 표준화 {_f(sd['late']['per_line'], 4)} · 가공 안 한 비 {_f(sd['raw_late_over_first'], 2)}"
              + f" · 뺀 가중 {_f(sd['late']['dropped_weight'], 3)})")
+    cm = sd["common"]
+    L.append(f"  같은 받침 표준화(번호 1 · 번호≥4 줄이 둘 다 {cm['min_lines']} 이상인 나이 칸 {' · '.join(cm['ages']) or '없음'} — 번호 1 줄의 {_f(cm['weight_share'], 2)}): "
+             f"1번째 {_f(cm['first'], 4)} → 4번째+ {_f(cm['late'], 4)} · 비 {_f(cm['late_over_first'], 2)}")
     L.append("  줄의 나이 분포(번호 칸별 몫): " + " ".join(f"{a}" for a in names))
     for nm, _, _ in NUM_BINS:
         L.append(f"    {nm:6s}" + "".join(f"{_f(ag['age_line_share'][nm][a], 3):>10s}" for a in names))
