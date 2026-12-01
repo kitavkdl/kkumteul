@@ -716,6 +716,25 @@ class Config:
     brain2_soc_out_strike: float = 0.0    # 기대 위반(0 ~ 1) → 치기 통로 문턱(유전자 처음 값 · 0이면 남이 평소와 달라도 무심 · 음수면 평소와 다른 개체를 더 침 · 양수면 덜 침 — 실험 팔용)
     brain2_soc_out_fwd: float = 0.0       # 기대 위반 → 앞 통로 문턱(양수면 평소와 다른 개체를 피함 · 음수면 다가감)
     brain2_soc_assoc: float = 0.0         # 유전자 처음 값: 기대 위반이 편도체의 연합 가능성(그 순간 켜진 단서의 주의)을 키우는 무게(0이면 안 잇는다)
+    # 위치 어림 · 이어짐 지도(설계 8.2 해마의 나머지 — "나" 단계 조각 12나). 둘 다 해마 brain2_hipp가 있어야 쓴다. 숫자는 모두 임시 결정이다
+    brain2_place: bool = False            # 위치 어림(경로 적분) 스위치(기본 꺼짐 — 꺼지면 앞 조각(사회 예측) 코드와 비트까지 같다)
+    brain2_place_step: float = 1.0        # 뇌가 어림하는 "추력 1 한 스텝에 나아가는 거리"(뇌 단위 — 세계의 실제 거리를 뇌는 모른다. 타고난 어림)
+    brain2_place_turn: float = 0.3        # 뇌가 어림하는 "돌기 1 한 스텝에 도는 각(rad)"(타고난 어림 — 세계의 max_turn과 같은 크기로 둔 임시 값)
+    brain2_place_noise_dist: float = 0.05 # 거리 잡음의 크기: 나아간 거리 × (1 + 이 값 × 정규 난수)(잡음이 명령 크기에 비례 — 실제로 움직인 거리는 뇌가 모른다)
+    brain2_place_noise_turn: float = 0.05 # 방향 잡음: 도는 각 += 이 값 × |돌기 명령| × 정규 난수 (rad)
+    brain2_place_mark: float = 0.8        # 표지: 떠올린 사건 칸의 닮음 최댓값이 이 이상이면 위치 어림을 그 사건의 위치 쪽으로 당긴다
+    brain2_place_pull: float = 0.3        # 표지를 본 스텝마다 위치 어림을 사건의 위치 쪽으로 당기는 몫(0 = 안 당김)
+    brain2_place_sig_only: bool = True    # 표지는 서명 부호(보이는 개체)가 같이 닮을 때만 센다(끄면 맥락 · 겉질 열쇠만 닮아도 표지 — 개체가 안 보이는 때의 "아무 일 없음" 사건이 어디서나 닮아 위치 어림을 그 자리로 끌어당긴다)
+    brain2_place_good_min: float = 0.05   # "좋았던 곳" = 사건 칸의 보상이 이 이상인 칸(그 가운데 세기 × 보상이 가장 큰 칸이 방향의 목표)
+    brain2_place_ctx: float = 0.0         # 위치 어림이 맥락 층(편도체의 맥락 부호)에 더하는 세기(설계 8.1 "느린 감각(위치 어림 …)" — 0이면 안 이음. 맥락이 장소를 따라 바뀌어 소거가 장소마다 따로 선다)
+    brain2_place_ctx_sigma: float = 4.0   # 맥락 칸마다 고정된 "선호하는 자리"(해시)의 장 폭(뇌 단위)
+    brain2_place_ctx_range: float = 12.0  # 선호하는 자리가 흩어진 범위(± 뇌 단위)
+    brain2_sr: bool = False               # 이어짐 지도(후속 표상) 스위치(기본 꺼짐 — 꺼지면 앞 조각 코드와 비트까지 같다)
+    brain2_sr_alpha: float = 0.2          # 이어짐 지도의 배움 빠르기 α_M: M[앞] += α_M × (한 칸 표시 + γ_M × M[지금] − M[앞])
+    brain2_sr_gamma: float = 0.9          # 이어짐 지도의 할인 γ_M
+    brain2_sr_min: float = 0.6            # 가장 닮은 칸이 "지금 있는 일"로 치려면 닮음이 이 이상(해마의 떠올리기 선 brain2_hipp_ev_min보다 높다 — 약한 닮음이 거짓 이어짐을 만들지 않게)
+    brain2_sr_hold: int = 8               # 알아보는 칸이 없는 스텝이 이 수 이하로 이어지면 앞 칸에서 이어진 것으로 본다(0 = 한 스텝만 놓쳐도 이어짐이 끊긴다)
+    brain2_sr_gain: float = 0.0           # 유전자 처음 값: 이어짐 지도가 떠올린 값(Σ M × 칸의 보상)이 비평가의 V에 더해지는 무게(0이면 읽는 자리에만 — 비평가는 모른다)
 
     # --- 기록 ---
     stats_every: int = 5000
@@ -1213,6 +1232,17 @@ class Config:
             raise ValueError("brain2_soc_fan은 1 ~ 13, brain2_soc_fan_sig는 0 ~ 24여야 한다")
         if self.brain2_enabled and self.brain2_soc and not self.brain2_amyg:
             raise ValueError("brain2_soc는 펼침 층 · 편도체 brain2_amyg가 켜져 있어야 쓸 수 있다(주목 대상의 서명 부호가 같은 개체인지 가르고 몸 쪽 감각 묶음을 읽는다)")
+        for name in ("brain2_place_noise_dist", "brain2_place_noise_turn", "brain2_place_good_min", "brain2_place_ctx", "brain2_place_step",
+                     "brain2_place_turn", "brain2_sr_gain"):
+            if getattr(self, name) < 0.0:
+                raise ValueError(f"{name}은 0 이상이어야 한다")
+        for name in ("brain2_place_mark", "brain2_place_pull", "brain2_sr_alpha", "brain2_sr_gamma", "brain2_sr_min"):
+            if not (0.0 <= getattr(self, name) <= 1.0):
+                raise ValueError(f"{name}은 0 ~ 1이어야 한다")
+        if self.brain2_place_ctx_sigma <= 0.0 or self.brain2_place_ctx_range <= 0.0 or self.brain2_sr_hold < 0:
+            raise ValueError("brain2_place_ctx_sigma · brain2_place_ctx_range는 0보다 크고 brain2_sr_hold는 0 이상이어야 한다")
+        if self.brain2_enabled and (self.brain2_place or self.brain2_sr) and not self.brain2_hipp:
+            raise ValueError("brain2_place · brain2_sr은 해마 brain2_hipp가 켜져 있어야 쓸 수 있다(위치 어림은 사건 칸의 내용이고 이어짐 지도는 사건 칸 사이의 표다)")
         if self.brain2_enabled and self.brain2_sc and not self.brain2_amyg:
             raise ValueError("brain2_sc는 펼침 층 · 편도체 brain2_amyg가 켜져 있어야 쓸 수 있다(상구가 고른 주목 칸의 개체가 편도체의 단서이고, 편도체 값이 두드러짐에 든다)")
         if self.brain2_enabled and self.brain2_hipp and not self.brain2_amyg:
@@ -1445,7 +1475,9 @@ def preset(name: str) -> dict:
     table["brain2_cb"] = {**table["brain2_replay"], "brain2_cb": True}
     # 뇌 2.0 + ... + 소뇌 + 사회 예측(조각 13). 입출력 크기는 brain2와 같다
     table["brain2_soc"] = {**table["brain2_cb"], "brain2_soc": True}
+    # 뇌 2.0 + ... + 사회 예측 + 위치 어림 · 이어짐 지도(조각 12나). 입출력 크기는 brain2와 같다
+    table["brain2_place"] = {**table["brain2_soc"], "brain2_place": True, "brain2_sr": True}
     if name not in table:
         raise ValueError(f"모르는 preset: {name} (stage1~stage4, conflict, kinds, ext, harsh, harsh2, taste, taste_size, "
-                         "norm_size, norm, body_size, body, body_sense, brain2_size, brain2, brain2_amyg, brain2_hipp, brain2_sc, brain2_replay, brain2_cb, brain2_soc)")
+                         "norm_size, norm, body_size, body, body_sense, brain2_size, brain2, brain2_amyg, brain2_hipp, brain2_sc, brain2_replay, brain2_cb, brain2_soc, brain2_place)")
     return table[name]

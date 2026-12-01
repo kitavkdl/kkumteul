@@ -41,6 +41,7 @@ from .brain2 import G_SC_ORIENT, K_SC_OUT, L_SW_SC, SCO_PRE, SCO_SIN, SCO_TURN, 
 from .brain2 import L_SW_REPLAY
 from .brain2 import BQ_CB_NA, BQ_CB_SURP_ON, CBO_SURP, K_CB_OUT, L_SW_CB
 from .brain2 import BQ_SOC_NA, G_SOC_OUT, K_SOC_OUT, L_SW_SOC, SOO_DW, SOO_EXCESS, SOO_GATE
+from .brain2 import G_SR_GAIN, K_SR_S, L_SW_SR, SRS_V, SRS_VPREV
 from .config import ACT_SLEEP, ACT_TURN, BOUT_NM
 from .rng import S_B2_CLOCK, S_B2_EXPLORE, normal
 
@@ -440,6 +441,11 @@ def _critic(b, g, L, P):
         v_now += b[kv + nx + k] * b[kdev + k]
         v_prev += b[kv + nx + k] * b[kdp + k]
         n_prev += b[kdp + k] * b[kdp + k]
+    if L[L_SW_SR] != 0:                                             # 조각 12나: 이어짐 지도가 떠올린 값(Σ M × 칸의 보상)이 V에 유전 무게만큼 더해진다(0이면 비평가는 모른다). 배우는 가중치 v는 그 나머지를 맡는다
+        gsr = g[L[G_SR_GAIN]]
+        if gsr != 0.0:
+            v_now += gsr * b[L[K_SR_S] + SRS_V]
+            v_prev += gsr * b[L[K_SR_S] + SRS_VPREV]
     gmax = min(P[BQ_GAMMA_MAX], 0.98)
     ser = min(max(b[kt + NM_5HT], 0.0), 1.0)
     g0 = min(max(g[gcr + CR_GAMMA], 0.0), gmax)
