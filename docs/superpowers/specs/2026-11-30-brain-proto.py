@@ -131,7 +131,9 @@ def test1_gap(kind, gap=4, iti=(6, 30), alpha=0.1, seed=0, trials=800, decay=(0.
 
 class Gate:
     """한 고리의 통로 nc개. v0: 초안 식. v1: 정규화 입력 · 걸음 정규화 · 적응하는 시상밑핵 · 새는 적분."""
-    def __init__(self, n, nc, variant, g0, alpha=0.1, k=4.0, theta=0.0, rho=0.0, rng=None):
+    def __init__(self, n, nc, variant, g0, alpha=0.1, k=4.0, theta=0.0, rho=0.0, rng=None, k_h=0.0, h_form='문턱'):
+        self.k_h, self.h_form = k_h, h_form                              # 제 문 되먹임: 기본 0 = 꺼짐(있던 호출은 그대로)
+        self.g_prev = np.full(nc, 0.5)                                   # 앞 스텝의 제 문 값(처음엔 반쯤)
         self.G = np.full((nc, n), g0); self.N = np.full((nc, n), g0)
         self.e = np.zeros((nc, n)); self.variant = variant
         self.alpha, self.k, self.theta, self.rho = alpha, k, theta, rho
@@ -145,17 +147,23 @@ class Gate:
         if self.variant == 'v1':
             self.acc += (A - self.acc) / 2.0          # 새는 적분(τ = 2스텝)
             A = self.acc
+        fb = self.k_h * (2 * self.g_prev - 1)                          # 제 문이 열린 쪽을 더 연다(앞 스텝의 값)
+        if self.h_form == '활성':
+            A = A + fb                                                  # 되먹임을 활성에 준다
         srt = np.sort(A)[::-1]
-        conflict = max(0.0, 1 - (srt[0] - srt[1]) / self.width)
+        conflict = max(0.0, 1 - (srt[0] - srt[1]) / self.width) if len(A) > 1 else 0.0   # 통로 하나면 갈등 없음
         if self.variant == 'v1':
             # 갈등이 이어지면 시상밑핵이 지친다(일시적인 "잠깐 멈춤") — 이번 스텝에 쓰고 나서 지친다
             stn = self.k_stn * conflict * self.stn_s
             self.stn_s = self.stn_s * (1 - 1 / self.tau_stn) if conflict > 0 else 1.0
             others = (A.sum() - A) / max(1, len(A) - 1) if len(A) > 1 else 0.0
-            g = 1 / (1 + np.exp(-self.k * (A - self.kappa * others - self.theta - stn)))
+            th = self.theta - fb if self.h_form == '문턱' else self.theta   # 되먹임을 문턱에 준다(통로마다)
+            g = 1 / (1 + np.exp(-self.k * (A - self.kappa * others - th - stn)))
+            self.g_prev = g
             return g, conflict
         stn = self.k_stn * conflict
         g = 1 / (1 + np.exp(-self.k * (A - A.mean() - self.theta - stn)))
+        self.g_prev = g
         return g, conflict
 
     def learn(self, delta, g, x, gl=0.45):
@@ -165,12 +173,12 @@ class Gate:
         self.N = np.maximum(self.N - self.alpha * delta * self.e * self.N, 1e-3)
 
 
-def test5(variant, g0, seed=0, n_tr=400, punish=False):
+def test5(variant, g0, seed=0, n_tr=400, punish=False, k_h=0.0, h_form='문턱'):
     """두 행동 가운데 보상 주는 쪽을 고르고, 보상이 바뀌면 옮기는가. punish: 행동 1이 벌."""
     rng = np.random.default_rng(seed)
     ctx = cortex(rng); s = np.zeros(8); s[2] = 1
     n = NH if variant == 'v0' else 2 * NH
-    gate = Gate(n, 2, variant, g0, rng=rng)
+    gate = Gate(n, 2, variant, g0, rng=rng, k_h=k_h, h_form=h_form)
     vbar = 0.0; picks = []
     for t in range(n_tr):
         x = feat(ctx(s + rng.normal(0, 0.1, 8)), variant)
@@ -206,7 +214,7 @@ def test10():
     return dict(ok=bool(hungry > 1.5 * sated), 배고픔=round(hungry, 3), 배부름=round(sated, 3))
 
 
-def test12(variant, seed=0, theta=0.0, noise=0.03, k_stn=None, tau_stn=None):
+def test12(variant, seed=0, theta=0.0, noise=0.03, k_stn=None, tau_stn=None, k_h=0.0, h_form='문턱'):
     """두 선택의 값이 가까우면 문이 늦게 열리는가 · 값이 똑같아도 끝내 열리는가(교착 없음)."""
     rng = np.random.default_rng(seed)
     n = 2 * NH if variant == 'v1' else NH
@@ -214,7 +222,7 @@ def test12(variant, seed=0, theta=0.0, noise=0.03, k_stn=None, tau_stn=None):
     for name, dG in (('먼', 0.6), ('가까운', 0.1), ('같은', 0.0)):
         lat = []
         for rep in range(40):
-            gate = Gate(n, 2, variant, 1.0, theta=theta, rng=rng)
+            gate = Gate(n, 2, variant, 1.0, theta=theta, rng=rng, k_h=k_h, h_form=h_form)
             if k_stn is not None: gate.k_stn = k_stn
             if tau_stn is not None: gate.tau_stn = tau_stn
             x = np.abs(rng.normal(0, 1, n)); x = x / x.sum()
@@ -226,8 +234,28 @@ def test12(variant, seed=0, theta=0.0, noise=0.03, k_stn=None, tau_stn=None):
                     first = t; break
             lat.append(first)
         out[name] = float(np.mean(lat))
+        if name == '같은': 못갈림 = int(np.sum(np.array(lat) >= 30))     # 30스텝 안에 안 갈린 반복 수(40번 중)
     ok = out['가까운'] > out['먼'] and out['같은'] < 29
-    return dict(ok=bool(ok), **{k: round(v, 1) for k, v in out.items()})
+    return dict(ok=bool(ok), **{k: round(v, 1) for k, v in out.items()}, 같은_못갈림=못갈림)
+
+
+def test12_loop(k_h=0.0, h_form='문턱', seed=0, steps=30, noise=0.03):
+    """통로 하나짜리 고리: NoGo가 3배가 되면 닫히는가(되먹임이 한 번 열린 문을 붙들지 않는가).
+    꼴 둘: (비김) G = N에서 30스텝 돌린 뒤 N을 3배 · (열림) G = 2N으로 열어 둔 뒤 N을 3배. 30스텝 뒤의 g."""
+    rng = np.random.default_rng(seed); n = 2 * NH
+    out = {}
+    for name, gmul in (('비김', 1.0), ('열림', 2.0)):
+        gs = []
+        for rep in range(20):
+            gate = Gate(n, 1, 'v1', 1.0, rng=rng, k_h=k_h, h_form=h_form)
+            x = np.abs(rng.normal(0, 1, n)); x = x / x.sum()
+            gate.G *= gmul
+            for t in range(steps): gate.act(x, noise=noise)
+            gate.N *= 3.0
+            for t in range(steps): g, _ = gate.act(x, noise=noise)
+            gs.append(float(g[0]))
+        out[name] = round(float(np.mean(gs)), 2); out[name + '_최대'] = round(float(np.max(gs)), 2)
+    return dict(ok=bool(out['비김_최대'] < 0.2 and out['열림_최대'] < 0.2), **out)
 
 
 # ---------- 펼침 층 · 편도체(8.0 · 8.1) ----------
@@ -471,6 +499,15 @@ if __name__ == '__main__':
             print(f' 시험5(벌) G0={g0}:', sum(r['ok'] for r in rs), '/5', rs[0])
         print(' 시험12:', test12(variant))
     print(' 시험10:', test10())
+    print('=== 제 문 되먹임 k_h (시험 12 · 씨앗 5 평균 · 5와 고리) — 꼴: 문턱에 −k_h(2g−1) / 활성에 +k_h(2g−1)')
+    for form in ('문턱', '활성'):
+        for kh in (0.0, 0.1, 0.2, 0.4):
+            rs = [test12('v1', seed=s, k_h=kh, h_form=form) for s in range(5)]
+            m = lambda key: round(float(np.mean([r[key] for r in rs])), 2)
+            t5 = [sum(test5('v1', 1.0, seed=s, punish=p, k_h=kh, h_form=form)['ok'] for s in range(5)) for p in (False, True)]
+            lp = test12_loop(k_h=kh, h_form=form)
+            print(f' 시험12 {form} k_h={kh}: 먼 {m("먼")} · 가까운 {m("가까운")} · 같은 {m("같은")}스텝(40번 중 못 가른 수 {[r["같은_못갈림"] for r in rs]})'
+                  f' · 시험5 {t5[0]}/5 · {t5[1]}/5 · 고리 NoGo×3 뒤 g {lp["비김"]} · {lp["열림"]}')
     for kind, kw in ((None, {}), ('exp', {}), ('ms', {}), ('ms', dict(noise=0.1)), ('exp', dict(iti=(6, 12))), ('ms', dict(iti=(6, 12)))):
         rs = [test1_gap(kind, seed=s, **kw) for s in range(3)]
         print(f' 시험1(틈 4스텝) 시계={kind} {kw}:', sum(r["ok"] for r in rs), '/3', rs[0])
