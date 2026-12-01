@@ -451,6 +451,21 @@ class Config:
     brain2_sleep_period: float = 400.0    # 일주기 T
     brain2_sleep_cycle: float = 10.0      # 잠 안의 하위 주기 T_u
     brain2_sleep_wake_pain: float = 0.5   # 이 통증 이상이면 잠든 개체가 바로 깨고 깬 개체는 잠들지 않는다(큰 자극 — 설계 4.3)
+    # 조절물질 핵(4.4): 터짐의 원천 · 사그라듦 · 깔린 수치. 유전자 기본값(효과의 세기 1 · 깔림의 치우침 0)은 아래 둘
+    brain2_nm_gain: float = 1.0           # 조절물질마다 효과의 세기(유전자 처음 값). 터짐 · 뇌가 갖는 깔림(아세틸콜린 · 아편계)에 곱한다
+    brain2_nm_bias: float = 0.0           # 깔린 수치의 치우침(유전자 처음 값)
+    brain2_nm_na_pain: float = 2.0        # 통증 오름 → 노르아드레날린 터짐 = tanh(이 값 × 오름분)
+    brain2_nm_opi_ate: float = 4.0        # 먹어 얻은 에너지(번식 문턱의 몫) → 아편계 터짐 = tanh(이 값 × ate + 아래 값 × 닿음)
+    brain2_nm_opi_touch: float = 0.5
+    brain2_nm_burst_decay: float = 0.4    # 터짐이 앞 스텝 값의 이 몫으로 가라앉는다(한두 스텝짜리 터짐)
+    brain2_nm_opi_tau: float = 20.0       # 깔린 아편계가 터짐을 따라가는 시간 상수(스텝)
+    brain2_nm_ach_awake: float = 0.6      # 깔린 아세틸콜린: 깸 · 느린파 잠 · REM(낯섦이 없는 이 단계의 바탕값 — 해마가 오면 깸에 낯섦을 더한다)
+    brain2_nm_ach_sws: float = 0.1
+    brain2_nm_ach_rem: float = 0.9
+    brain2_nm_rbar_tau: float = 100.0     # 보상 빠르기 r̄의 시간 상수(깔린 도파민 · Niv 2007)
+    brain2_nm_rbar_life: float = 2000.0   # r̄의 "제 평생 평균"의 시간 상수(ρ의 기준 — 바깥 상수를 건네지 않는다)
+    brain2_nm_stress_tau: float = 200.0   # 통증 · 굶주림의 느린 스트레스 적분(코르티솔 기울임)의 시간 상수
+    brain2_nm_drive_gain: float = 0.5     # 몸의 분비샘에 더할 기울임(뇌 안 신호 → 분비)의 세기
     # 지속 상태(4.5): 공격 각성 A의 샘 시간 상수 · 오름 세기 · 기준
     brain2_persist_tau: float = 50.0
     brain2_persist_gain: float = 0.5
@@ -882,18 +897,21 @@ class Config:
         for name in ("brain2_thal_rho", "brain2_thal_kappa", "brain2_thal_kappa_mig", "brain2_thal_norm",
                      "brain2_thal_norm_mig", "brain2_thal_floor", "brain2_critic_lambda", "brain2_critic_gamma",
                      "brain2_gate_kappa", "brain2_clk_noise", "brain2_wm_d0", "brain2_wm_rate0", "brain2_wm_rate1",
-                     "brain2_wm_rate2", "brain2_wm_rate3", "brain2_clk_rate_rew", "brain2_sleep_off", "brain2_sleep_on"):
+                     "brain2_wm_rate2", "brain2_wm_rate3", "brain2_clk_rate_rew", "brain2_sleep_off", "brain2_sleep_on",
+                     "brain2_nm_burst_decay", "brain2_nm_ach_awake", "brain2_nm_ach_sws", "brain2_nm_ach_rem"):
             if not (0.0 <= getattr(self, name) <= 1.0):
                 raise ValueError(f"{name}은 0과 1 사이여야 한다")
         for name in ("brain2_drive_n", "brain2_drive_m", "brain2_sleep_tau_w", "brain2_sleep_tau_s", "brain2_sleep_period",
                      "brain2_sleep_cycle", "brain2_persist_tau", "brain2_thal_sigma", "brain2_x_sigma", "brain2_clk_width",
                      "brain2_critic_scale_tau", "brain2_critic_scale_floor", "brain2_gate_slope", "brain2_gate_tau_ch",
-                     "brain2_gate_tau_stn", "brain2_gate_width"):
+                     "brain2_gate_tau_stn", "brain2_gate_width", "brain2_nm_opi_tau", "brain2_nm_rbar_tau",
+                     "brain2_nm_rbar_life", "brain2_nm_stress_tau"):
             if getattr(self, name) <= 0:
                 raise ValueError(f"{name}은 양수여야 한다(나누는 값에는 하한이 있어야 한다)")
         for name in ("brain2_w_energy", "brain2_w_fatigue", "brain2_w_temp", "brain2_w_hurt", "brain2_cost_rest",
                      "brain2_cost_act", "brain2_cost_plast", "brain2_gate_alpha_g", "brain2_gate_alpha_n",
-                     "brain2_critic_alpha", "brain2_wm_sigma", "brain2_wm_k"):
+                     "brain2_critic_alpha", "brain2_wm_sigma", "brain2_wm_k", "brain2_nm_gain", "brain2_nm_na_pain",
+                     "brain2_nm_opi_ate", "brain2_nm_opi_touch", "brain2_nm_drive_gain"):
             if getattr(self, name) < 0:
                 raise ValueError(f"{name}은 0 이상이어야 한다(음수 값은 에너지를 만든다)")
         if not (self.brain2_critic_gamma <= self.brain2_critic_gamma_max <= 0.98):

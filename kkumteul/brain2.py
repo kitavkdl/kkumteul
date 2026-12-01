@@ -21,7 +21,7 @@ from numba import njit
 
 from .config import (ACT_ATTACK, ACT_CARRY, ACT_DEPOSIT, ACT_GIVE, ACT_REPRO, ACT_SIG0, ACT_THRUST, ACT_TURN, BIN_PAIN,
                      BIN_SPIN, BIN_FATIGUE, BIN_TEMP, BOUT_JAW, IN_HEAR, N_INTERNAL, N_TASTE_IN,
-                     TASTE_VAL, TASTE_VIS, N_TASTE_VIS, N_BRAIN_IN)
+                     TASTE_VAL, TASTE_VIS, N_TASTE_VIS, N_BRAIN_IN, NM_5HT, NM_CORT, NM_DA, NM_NA, NM_OXT)
 
 B2_VERSION = 1      # 배치가 바뀌면 올린다. L[0]에 실리고, 체크포인트의 것과 다르면 읽기를 거부한다(세계에 끼울 때 정한다)
 
@@ -99,6 +99,19 @@ BQ_COST_REST = _bq("brain2_cost_rest")
 BQ_COST_ACT = _bq("brain2_cost_act")
 BQ_COST_PLAST = _bq("brain2_cost_plast")
 BQ_WAKE_PAIN = _bq("brain2_sleep_wake_pain")      # 이 통증 이상이면 잠든 개체가 바로 깬다
+BQ_NM_NA_PAIN = _bq("brain2_nm_na_pain")
+BQ_NM_OPI_ATE = _bq("brain2_nm_opi_ate")
+BQ_NM_OPI_TOUCH = _bq("brain2_nm_opi_touch")
+BQ_NM_DECAY = _bq("brain2_nm_burst_decay")
+BQ_NM_OPI_TAU = _bq("brain2_nm_opi_tau")
+BQ_NM_ACH_AWAKE = _bq("brain2_nm_ach_awake")
+BQ_NM_ACH_SWS = _bq("brain2_nm_ach_sws")
+BQ_NM_ACH_REM = _bq("brain2_nm_ach_rem")
+BQ_NM_RBAR_TAU = _bq("brain2_nm_rbar_tau")
+BQ_NM_RBAR_LIFE = _bq("brain2_nm_rbar_life")
+BQ_NM_STRESS_TAU = _bq("brain2_nm_stress_tau")
+BQ_NM_DRIVE_GAIN = _bq("brain2_nm_drive_gain")
+BQ_KAPPA_NEG = _bq("brain2_critic_kappa_neg")     # 음수 δ의 도파민 폭. 조각 5가 유전자(G_CRITIC)로 옮기면 nm_step이 거기서 읽는다
 
 # ---- 상태 · 유전자 블록 목록(조각마다 제 블록을 뒤에 덧붙인다) ----
 STATE_BLOCKS: list[tuple[str, str]] = []
@@ -155,6 +168,23 @@ _sleep_vals = lambda c: [c.brain2_sleep_tau_w, c.brain2_sleep_tau_s, c.brain2_sl
 G_SLEEP = _gene_block("sleep", "10", _sleep_vals, _sleep_vals, 0.02, 0.0, 2000.0)
 _persist_vals = lambda c: [c.brain2_persist_tau, c.brain2_persist_gain, c.brain2_persist_base]
 G_PERSIST = _gene_block("persist", "3", _persist_vals, _persist_vals, 0.02, 0.0, 1000.0)
+
+# ---- 조각 3: 조절물질 핵(설계 4.4 · 6.1의 도파민 터짐) ----
+NM_ACH, NM_OPI = 5, 6                        # 앞 다섯(NM_DA ~ NM_CORT)은 config.py의 번호. 아세틸콜린 · 아편계는 뇌가 갖는 깔림
+DE_RAW, DE_TILDE = 0, 1                      # K_DELTA: δ · δ̃ = δ ÷ 눈금(조각 5의 bg_step이 쓴다. 조각 3의 nm_step은 δ̃만 읽는다)
+RB_FAST, RB_LIFE = 0, 1                      # K_RBAR: 보상 빠르기의 느린 평균(깔린 도파민) · 그 평생 평균
+AX_PAIN, AX_STRESS = 0, 1                    # K_NM_AUX: 통증의 앞 스텝 값(NA 터짐의 오름분 셈) · 느린 스트레스 적분
+
+K_NM_BURST = _state_block("nm_burst", "NM")  # 터짐 일곱(이번 스텝 nm_step이 쓴다. 다음 스텝의 다른 부위가 읽는다)
+K_NM_TONIC = _state_block("nm_tonic", "NM")  # 깔린 수치 일곱(앞 다섯 = 몸 수치의 사본 + 치우침 · 뒤 둘 = 아세틸콜린 · 아편계)
+K_NM_PREV = _state_block("nm_prev", "NM")    # 터짐의 앞 스텝 값(stem_step의 r_l이 아편계의 오름분을 셀 때 쓴다)
+K_RBAR = _state_block("rbar", "2")
+K_NM_DRIVE = _state_block("nm_drive", "5")   # 몸의 분비샘에 더할 기울임 다섯(motor_step이 읽는다)
+K_DELTA = _state_block("delta", "2")         # 조각 5의 bg_step이 채우는 칸. 그 전에는 0이다
+K_NM_AUX = _state_block("nm_aux", "2")
+
+G_NM_BIAS = _gene_block("nm_bias", "NM", "brain2_nm_bias", "brain2_nm_bias", 0.02, -1.0, 1.0)
+G_NM_GAIN = _gene_block("nm_gain", "NM", "brain2_nm_gain", "brain2_nm_gain", 0.02, 0.0, 3.0)
 
 # ---- 뇌 블록 입력 40칸의 차례(obs[P[BQ_IN0] + 칸]). agent_pre 끝에서 채운다. 조각 2는 D · r · A · S, 뒤 조각이 제 칸을 채운다 ----
 BIN2_D = 0              # 충동 D
@@ -325,6 +355,11 @@ def agent_pre(b, g, L, P, obs, body, groups, key_id, step):
             obs[i0 + BIN2_R] = r_prev
             obs[i0 + BIN2_A] = b[L[K_PERSIST] + PS_A]
             obs[i0 + BIN2_S] = b[L[K_SLEEP] + SL_S]
+            kb, kt = L[K_NM_BURST], L[K_NM_TONIC]          # 터짐 일곱 · 깔림 둘은 앞 스텝에 nm_step이 쓴 값
+            for k in range(N_NM7):
+                obs[i0 + BIN2_BURST0 + k] = b[kb + k]
+            obs[i0 + BIN2_TONIC0] = b[kt + NM_ACH]
+            obs[i0 + BIN2_TONIC0 + 1] = b[kt + NM_OPI]
 
 
 @njit(cache=True)
