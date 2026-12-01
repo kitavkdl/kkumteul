@@ -11,6 +11,10 @@
 - 뜯기(bush_eat, kernels.eat 바로 뒤): 덤불 중심에서 bush_reach 안에 있고 · 살아 있고 · 깨어 있고 · 에너지가 e_max 아래이고 · 턱 문이 열린
   개체가 n마리면 각자 min(bush_bite, 든 양) / n까지만 뜯는다(몸의 남은 자리 e_max − energy까지). 뜯은 것은 개체 쪽에서 보통 먹기와 똑같이
   적힌다(먹은 양 · 먹은 알 수 · 맛 기억 · 끼니 기록 · 먹었음 감각).
+- 한 마리만 뜯기(bush_single): 덤불 칸의 f_otag에 차지한 개체(주인)의 id를 적는다(−1 = 없음). 주인이 뜯을 수 있는 동안은 주인만 뜯는다
+  (min(bush_bite, 든 양)을 통째로). 주인이 못 뜯게 되면(자거나 · 떠나거나 · 배부르거나 · 턱을 닫거나 · 죽거나) 뜯을 수 있는 개체 가운데 중심에 가장
+  가까운 개체가 새 주인이 된다. 스텝 앞(bush_pass)에서 주인의 닿음 감각이 맞음(TOUCH_HIT — 지난 스텝의 공격)이면 자리를 잃고 그 스텝에는
+  그 덤불을 못 뜯는다(f_ax = 막힌 개체의 id · f_ay = 막힌 스텝 + 1). 덤불이 주는 총량은 나눠 뜯기와 같다. 난수를 안 쓴다.
 - 난수는 rng.S_BUSH(자리만, 상태 없이)만 쓴다. 스텝 중에는 난수를 안 부른다.
 
 대조 팔(bush_arm): bush = 본 장치 / scatter = 덤불 칸을 안 놓고 bush_n × bush_regrow를 스텝마다 전부 흩어진 보통 먹이 유입으로 넣는다.
@@ -22,14 +26,14 @@ from numba import njit
 
 from .kernels import (BP_JAW, BP_ON, BT_EATEN, BT_IN, BT_LOST, BT_OVER, BT_SHARED, BT_SLOTS, BT_SOLO, C_EATEN, C_FOOD_CURSOR,
                       KIND_BUSH, KIND_CORPSE, L_SPAWN, P_E_MAX, P_H, P_TASTE_RATE, P_W, Q_FIELD_CAP, Q_JUV_COUNT, Q_JUV_STEPS, Q_SEED,
-                      Q_SOC, Q_TASTE_GENE, Q_TASTE_IN0, _note_know, _place_food, _poison_slot, _wdiff, C_NFOOD)
+                      Q_SOC, Q_TASTE_GENE, Q_TASTE_IN0, TOUCH_HIT, _note_know, _place_food, _poison_slot, _wdiff, C_NFOOD)
 from .rng import S_BUSH, u01
 
 ARMS = {"bush": 0, "scatter": 1}
 ARM_BUSH, ARM_SCATTER = 0, 1
 
 # 덤불 설정 묶음 bush_p(저장 안 하는 세계 배열) 칸. kernels의 P_* · Q_*, stages의 F_* · I_* 칸 수는 시험이 고정하므로 따로 둔다
-(BP_ENABLED, BP_ARM, BP_N, BP_REGROW, BP_CAP, BP_REACH2, BP_BITE, N_BSP) = range(8)
+(BP_ENABLED, BP_ARM, BP_N, BP_REGROW, BP_CAP, BP_REACH2, BP_BITE, BP_SINGLE, N_BSP) = range(9)
 
 
 def pack_bush_params(cfg) -> np.ndarray:
@@ -41,6 +45,7 @@ def pack_bush_params(cfg) -> np.ndarray:
     p[BP_CAP] = cfg.bush_cap
     p[BP_REACH2] = cfg.bush_reach * cfg.bush_reach
     p[BP_BITE] = cfg.bush_bite
+    p[BP_SINGLE] = 1.0 if cfg.bush_single else 0.0
     return p
 
 
@@ -110,6 +115,23 @@ def bush_pass(t, s, fp, ip):
         if over > 0.0:
             s.budget[0] += over
             s.bush_tot[BT_OVER] += over
+    if bp[BP_SINGLE] != 0.0:
+        # 한 마리만 뜯기: 지난 스텝에 맞은 주인은 자리를 잃고 이번 스텝에 이 덤불을 못 뜯는다(닿음 감각은 collide가 지우기 전이라 지난 스텝의 것)
+        na = s.x.shape[0]
+        for kk in range(n):
+            j = slot[kk]
+            if j < 0:
+                continue
+            o = s.f_otag[j]
+            if o < 0:
+                continue
+            for i in range(na):
+                if s.alive[i] and s.ids[i] == o:
+                    if s.touch[i] >= TOUCH_HIT:
+                        s.f_otag[j] = -1
+                        s.f_ax[j] = float(o)
+                        s.f_ay[j] = float(t) + 1.0
+                    break
 
 
 @njit(cache=True, inline="always")
@@ -145,15 +167,42 @@ def bush_eat(step, s, fp, ip):
     kp = _poison_slot(step, ip)
     body_p = s.body_p
     jaw_gate = body_p[BP_ON] != 0.0 and body_p[BP_JAW] != 0.0
+    single = bp[BP_SINGLE] != 0.0
     for j in range(s.fx.shape[0]):
         if not s.f_alive[j] or s.f_kind[j] != KIND_BUSH or s.f_energy[j] <= 0.0 or bite <= 0.0:
             continue
         xc = s.fx[j]
         yc = s.fy[j]
         nc = 0
-        for i in range(n):
-            if _can_bite(s, i, xc, yc, reach2, w, hgt, e_max, jaw_gate):
-                nc += 1
+        eater = -1
+        if single:
+            # 한 마리만 뜯기: 주인이 뜯을 수 있으면 주인, 아니면 중심에 가장 가까운 개체가 새 주인(같은 거리면 낮은 칸). 이번 스텝에 막힌 개체는 뺀다
+            o = s.f_otag[j]
+            barred = -1
+            if s.f_ay[j] == float(step) + 1.0:
+                barred = int(s.f_ax[j])
+            best = -1.0
+            for i in range(n):
+                if not _can_bite(s, i, xc, yc, reach2, w, hgt, e_max, jaw_gate) or s.ids[i] == barred:
+                    continue
+                if s.ids[i] == o:
+                    eater = i
+                    break
+                ddx = _wdiff(s.x[i] - xc, w)
+                ddy = _wdiff(s.y[i] - yc, hgt)
+                d2 = ddx * ddx + ddy * ddy
+                if best < 0.0 or d2 < best:
+                    best = d2
+                    eater = i
+            if eater < 0:
+                s.f_otag[j] = -1
+                continue
+            s.f_otag[j] = s.ids[eater]
+            nc = 1
+        else:
+            for i in range(n):
+                if _can_bite(s, i, xc, yc, reach2, w, hgt, e_max, jaw_gate):
+                    nc += 1
         if nc == 0:
             continue
         avail = s.f_energy[j]
@@ -162,7 +211,10 @@ def bush_eat(step, s, fp, ip):
         share = avail / nc
         took = 0.0
         for i in range(n):
-            if not _can_bite(s, i, xc, yc, reach2, w, hgt, e_max, jaw_gate):
+            if single:
+                if i != eater:
+                    continue
+            elif not _can_bite(s, i, xc, yc, reach2, w, hgt, e_max, jaw_gate):
                 continue
             gain = share
             room = e_max - s.energy[i]
@@ -197,6 +249,14 @@ def bush_eat(step, s, fp, ip):
                 s.bush_tot[BT_SHARED] += 1.0
         s.f_energy[j] -= took
         s.bush_tot[BT_EATEN] += took
+
+
+def bush_single_off(s) -> None:
+    """한 마리만 뜯기를 끌 때(World.set_config): 덤불 칸에 적어 둔 주인 · 막힌 개체 표지를 기본값으로 되돌린다."""
+    m = s.f_alive & (s.f_kind == KIND_BUSH)
+    s.f_otag[m] = -1
+    s.f_ax[m] = 0.0
+    s.f_ay[m] = 0.0
 
 
 def bush_off(s) -> None:

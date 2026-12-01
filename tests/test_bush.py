@@ -249,6 +249,103 @@ def test_short_stock_is_split_and_far_or_full_or_asleep_do_not_bite():
     assert s.energy[far] == 1.0 and s.energy[asleep] == 1.0 and s.energy[full] == e_full
 
 
+def _single_world(stock=2.0):
+    w = stage(bush_single=True)
+    s = w.s
+    j = by_k(w)
+    s.f_energy[j] = 0.0
+    jj = int(j[0])
+    s.f_energy[jj] = stock
+    s.f_otag[j] = -1
+    return w, jj, np.flatnonzero(s.alive)
+
+
+def test_single_one_eater_nearest_claims_and_owner_keeps():
+    w, jj, ids = _single_world()
+    s = w.s
+    a, b, c = (int(v) for v in ids[:3])
+    bite = w.cfg.bush_bite
+    s.energy[[a, b, c]] = 1.0
+    _near(w, jj, a, 1.5)
+    _near(w, jj, b, 0.5)                          # b가 가장 가깝다
+    _near(w, jj, c, -1.0)
+    e0 = float(s.f_energy[jj])
+    solo0 = float(s.bush_tot[k.BT_SOLO])
+    bl.bush_eat(5, s, w.fp, w.ip)
+    assert s.energy[b] == pytest.approx(1.0 + bite, rel=1e-12) and s.energy[a] == 1.0 and s.energy[c] == 1.0
+    assert e0 - float(s.f_energy[jj]) == pytest.approx(bite, rel=1e-12)          # 덤불이 주는 총량은 나눠 뜯기와 같다
+    assert int(s.f_otag[jj]) == int(s.ids[b]) and s.bush_tot[k.BT_SOLO] == solo0 + 1.0
+    # 주인은 더 가까운 개체가 와도 자리를 지킨다
+    _near(w, jj, a, 0.1)
+    bl.bush_eat(6, s, w.fp, w.ip)
+    assert s.energy[b] == pytest.approx(1.0 + 2 * bite, rel=1e-12) and s.energy[a] == 1.0
+    assert int(s.f_otag[jj]) == int(s.ids[b])
+    # 주인이 잠들면 가장 가까운 개체가 새 주인
+    s.asleep[b] = 1.0
+    bl.bush_eat(7, s, w.fp, w.ip)
+    assert s.energy[a] == pytest.approx(1.0 + bite, rel=1e-12) and int(s.f_otag[jj]) == int(s.ids[a])
+    # 깨어나도 자리는 새 주인의 것
+    s.asleep[b] = 0.0
+    bl.bush_eat(8, s, w.fp, w.ip)
+    assert s.energy[a] == pytest.approx(1.0 + 2 * bite, rel=1e-12) and int(s.f_otag[jj]) == int(s.ids[a])
+    # 아무도 못 뜯으면 주인이 없어진다
+    s.energy[[a, b, c]] = w.cfg.e_max
+    bl.bush_eat(9, s, w.fp, w.ip)
+    assert int(s.f_otag[jj]) == -1
+
+
+def test_single_owner_hit_last_step_loses_the_bush_for_one_step():
+    w, jj, ids = _single_world()
+    s = w.s
+    a, b = (int(v) for v in ids[:2])
+    bite = w.cfg.bush_bite
+    s.energy[[a, b]] = 1.0
+    _near(w, jj, a, 0.2)
+    _near(w, jj, b, 1.0)
+    bl.bush_eat(5, s, w.fp, w.ip)
+    assert int(s.f_otag[jj]) == int(s.ids[a])
+    s.touch[a] = k.TOUCH_HIT                      # 지난 스텝의 공격에 맞았다
+    stock = s.f_energy.copy()
+    bl.bush_pass(6, s, w.fp, w.ip)
+    assert int(s.f_otag[jj]) == -1 and s.f_ax[jj] == float(s.ids[a]) and s.f_ay[jj] == 7.0
+    s.f_energy[:] = stock
+    ea, eb = float(s.energy[a]), float(s.energy[b])
+    bl.bush_eat(6, s, w.fp, w.ip)                 # 맞은 개체는 더 가까워도 이 스텝에 못 뜯는다 — 곁의 개체가 차지한다
+    assert s.energy[a] == ea and s.energy[b] == pytest.approx(eb + bite, rel=1e-12)
+    assert int(s.f_otag[jj]) == int(s.ids[b])
+    s.touch[a] = 0.0
+    bl.bush_pass(7, s, w.fp, w.ip)
+    s.f_energy[:] = stock
+    bl.bush_eat(7, s, w.fp, w.ip)                 # 다음 스텝에는 막힘이 풀리지만 자리는 새 주인의 것
+    assert s.energy[a] == ea and int(s.f_otag[jj]) == int(s.ids[b])
+    # 그냥 닿기만 한 주인은 자리를 안 잃는다
+    s.touch[b] = 1.0
+    bl.bush_pass(8, s, w.fp, w.ip)
+    assert int(s.f_otag[jj]) == int(s.ids[b])
+
+
+def test_single_world_run_ledger_resume_and_switch_off():
+    cfg = small(bush_enabled=True, bush_single=True, bush_n=64, bush_regrow=0.05, conflict_enabled=True)
+    w = World(cfg)
+    w.run(200)
+    st = w.summary()
+    assert st["bush_eaten"] > 0.0 and st["bush_shared"] == 0.0 and st["bush_solo"] > 0.0
+    assert st["bush_in"] - st["bush_eaten"] - st["bush_lost"] == pytest.approx(st["bush_stock"], abs=1e-9)
+    assert rel_residual(w) < 1e-9
+    assert (w.s.f_otag[bushes(w)] >= 0).any()
+    arrays = {n: v.copy() for n, v in w.state_arrays().items()}
+    w2 = World(cfg, populate=False)
+    assert w2.load_arrays(arrays)
+    w.run(60)
+    w2.run(60)
+    assert w2.state_hash() == w.state_hash()
+    w.set_config(Config.from_dict({**cfg.to_dict(), "bush_single": False}))
+    j = bushes(w)
+    assert (w.s.f_otag[j] == -1).all() and not w.s.f_ax[j].any() and not w.s.f_ay[j].any()
+    w.run(30)
+    assert w.summary()["bush_shared"] > 0.0 and rel_residual(w) < 1e-9
+
+
 def test_body_room_limits_the_bite_and_empty_bush_gives_nothing():
     w, jj, ids = _bite_world()
     s = w.s
