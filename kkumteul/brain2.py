@@ -19,6 +19,8 @@ import ast
 import numpy as np
 from numba import njit
 
+from .rng import S_B2_GENE as _S_B2_GENE, normal as _rng_normal
+
 from .config import (ACT_ATTACK, ACT_CARRY, ACT_DEPOSIT, ACT_GIVE, ACT_REPRO, ACT_SIG0, ACT_THRUST, ACT_TURN, BIN_PAIN,
                      BIN_SPIN, BIN_FATIGUE, BIN_TEMP, BOUT_JAW, IN_HEAR, N_INTERNAL, N_TASTE_IN,
                      TASTE_VAL, TASTE_VIS, N_TASTE_VIS, N_BRAIN_IN, NM_5HT, NM_CORT, NM_DA, NM_NA, NM_OXT)
@@ -113,7 +115,12 @@ BQ_NM_RBAR_TAU = _bq("brain2_nm_rbar_tau")
 BQ_NM_RBAR_LIFE = _bq("brain2_nm_rbar_life")
 BQ_NM_STRESS_TAU = _bq("brain2_nm_stress_tau")
 BQ_NM_DRIVE_GAIN = _bq("brain2_nm_drive_gain")
-BQ_KAPPA_NEG = _bq("brain2_critic_kappa_neg")     # 음수 δ의 도파민 폭. 조각 5가 유전자(G_CRITIC)로 옮기면 nm_step이 거기서 읽는다
+BQ_GATE_SLOPE = _bq("brain2_gate_slope")          # 문의 기울기 k(조각 5의 앞이마 문 셈도 쓴다)
+BQ_WM_CLOSED = _bq("brain2_wm_closed")            # 앞이마 문 값이 이 아래면 작업 기억 칸에 새 값이 안 들어온다
+BQ_WM_DA_W = _bq("brain2_wm_da_weight")           # 도파민 터짐(|DA|)이 앞이마 문을 여는 세기(노르아드레날린 터짐에 대한 비)
+BQ_CLK_OPEN = _bq("brain2_clk_open")              # 칸 쓰기 몫이 이 위면 그 칸의 사건 시계가 다시 선다
+BQ_CLK_EVENT = _bq("brain2_clk_event")            # 보상 통로 값의 오름분이 이 위인 스텝이 사건
+# (음수 δ의 도파민 폭 κ_neg는 조각 5부터 유전자 G_CRITIC에 있다 — nm_step이 거기서 읽는다)
 
 # ---- 상태 · 유전자 블록 목록(조각마다 제 블록을 뒤에 덧붙인다) ----
 STATE_BLOCKS: list[tuple[str, str]] = []
@@ -219,6 +226,35 @@ def _thal_gain_default(fresh: bool):
 
 G_THAL = _gene_block("thal", "NS*5", _thal_default(True), _thal_default(False), 0.02, -10.0, 10.0)
 G_THAL_GAIN = _gene_block("thal_gain", "NS*(NK+7)", _thal_gain_default(True), _thal_gain_default(False), 0.02, -3.0, 3.0)
+
+# ---- 조각 5: 기저핵 입력 x̂ · 작업 기억 칸 · 사건 시계 · 비평가(설계 6.0 · 6.1 · 7.3) ----
+CR_ALPHA, CR_GAMMA, CR_LAMBDA, CR_KAPPA, CR_SCALE_TAU = range(5)    # G_CRITIC: α_v · γ₀ · λ · κ_neg · 보상 눈금의 시간 상수
+WMG_D0, WMG_K, WMG_DA_OPT = range(3)                                # G_WM: d₀ · k · DA_opt
+N_EVT = 4                                                           # 보상 통로 수: 먹이 · 아픔 · 뺏김 · 닿음
+EV_ATE, EV_PAIN, EV_LOST, EV_TOUCH = range(4)                       # K_EVT_SIG의 앞 넷(이번 스텝 값) · 뒤 넷(앞 스텝 값)
+N_BASE = 6                                                          # 사건 시계 한 줄의 가우스 바탕 수(칸 수 72의 근거 — brain2_clk_bases는 이 아래로만)
+
+K_X = _state_block("x", "NX")                     # 이번 스텝의 x̂(= x ÷ (σ_x + Σx))
+K_X_PREV = _state_block("x_prev", "NX")           # 앞 스텝의 x̂
+K_WM = _state_block("wm", "NWM")                  # 작업 기억 칸 m(앞이마)
+K_CLK = _state_block("clk", "NWM + 4")            # 사건 흔적 y: 작업 기억 칸 넷 · 보상 통로 넷
+K_V_W = _state_block("v_w", "NX + NK")            # 비평가 가중치 v([x̂, 충동 모자람])
+K_V_E = _state_block("v_e", "NX + NK")            # 적격 흔적 e
+K_V_PREV = _state_block("v_prev", "1")            # 이번 스텝의 V(배움 전 가중치로 잰 값 — 관찰용)
+K_REW_SCALE = _state_block("rew_scale", "1")      # 보상 크기의 아주 느린 평균(눈금)
+K_DRV_PREV = _state_block("drv_prev", "NK")       # 앞 스텝의 충동 모자람(비평가의 앞 입력 — K_DRIVE_DEV는 stem_step이 덮는다)
+K_EVT_SIG = _state_block("evt_sig", "8")          # 보상 통로 값 [이번 스텝 4 · 앞 스텝 4](agent_pre의 evt_step이 몸 신호에서 옮긴다 — bg_step은 body를 못 받는다)
+
+_crit_vals = lambda c: [c.brain2_critic_alpha, c.brain2_critic_gamma, c.brain2_critic_lambda, c.brain2_critic_kappa_neg,
+                        c.brain2_critic_scale_tau]
+_wm_vals = lambda c: [c.brain2_wm_d0, c.brain2_wm_k, c.brain2_wm_da_opt]
+_clk_vals = lambda c: [c.brain2_wm_rate0, c.brain2_wm_rate1, c.brain2_wm_rate2, c.brain2_wm_rate3] + [c.brain2_clk_rate_rew] * N_EVT
+
+G_CRITIC = _gene_block("critic", "5", _crit_vals, _crit_vals, 0.02, 0.0, 5000.0)
+G_WM = _gene_block("wm", "3", _wm_vals, _wm_vals, 0.02, 0.0, 5.0)
+G_CLK_D = _gene_block("clk_d", "NWM + 4", _clk_vals, _clk_vals, 0.02, 0.3, 0.99)
+# 읽기 가중치 W(칸 4 × 은닉)는 개체마다 N(0, brain2_wm_sigma)로 뽑는다 — 기본값은 0이고 출생 때 draw_wm_w가 채운다
+G_WM_W = _gene_block("wm_w", "NWM*H", 0.0, 0.0, 0.05, -5.0, 5.0)
 
 # ---- 뇌 블록 입력 40칸의 차례(obs[P[BQ_IN0] + 칸]). agent_pre 끝에서 채운다. 조각 2는 D · r · A · S, 뒤 조각이 제 칸을 채운다 ----
 BIN2_D = 0              # 충동 D
@@ -347,6 +383,15 @@ def gene_defaults(cfg, fresh: bool) -> np.ndarray:
     return np.concatenate([out, np.zeros(pad)]).astype(np.float32)
 
 
+@njit(cache=True)
+def draw_wm_w(g, L, seed, key_id, sigma):
+    """작업 기억 읽기 가중치 W(칸 4 × 은닉)를 개체마다 N(0, σ)로 뽑아 유전자 줄 g에 쓴다(출생 · 시험 틀이 부른다). 난수는 S_B2_GENE: (개체 id, 유전자 칸 번호)."""
+    g0 = L[G_WM_W]
+    n = L[L_NWM] * L[L_H]
+    for i in range(n):
+        g[g0 + i] = sigma * _rng_normal(seed, _S_B2_GENE, key_id, g0 + i)
+
+
 def gene_bounds(cfg) -> tuple:
     """유전자 한 줄의 (σ, 아래 끝, 위 끝) 배열 셋(모두 float32 (NG,)). 블록이 없으면 σ 0 · 끝 ±inf의 한 칸."""
     dims = brain_dims(cfg)
@@ -382,6 +427,7 @@ from . import brain2_core as _core  # noqa: E402
 def agent_pre(b, g, L, P, obs, body, groups, key_id, step):
     """감각 뒤 · 겉질 앞: ① 뇌간 · 시상하부 → ② 시상(obs를 제자리에서 덮음) → 뇌 블록 입력 칸 쓰기."""
     r_prev = b[L[K_REW] + R_TOT]                       # 입력의 r은 앞 스텝의 것(stem_step이 덮기 전에 읽는다)
+    _core.evt_step(b, L, body)                         # 보상 통로 값(사건 시계가 읽는다)
     _core.stem_step(b, g, L, P, body)
     _core.thal_step(b, g, L, P, obs, groups)
     if P[BQ_ON] > 0.5:
@@ -396,6 +442,9 @@ def agent_pre(b, g, L, P, obs, body, groups, key_id, step):
                 obs[i0 + BIN2_BURST0 + k] = b[kb + k]
             obs[i0 + BIN2_TONIC0] = b[kt + NM_ACH]
             obs[i0 + BIN2_TONIC0 + 1] = b[kt + NM_OPI]
+            kw = L[K_WM]                                   # 작업 기억 칸 넷(앞 스텝의 bg_step이 쓴 값)
+            for j in range(N_WM):
+                obs[i0 + BIN2_WM0 + j] = b[kw + j]
 
 
 @njit(cache=True)

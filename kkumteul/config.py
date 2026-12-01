@@ -527,6 +527,10 @@ class Config:
     brain2_wm_d0: float = 0.02
     brain2_wm_k: float = 1.0
     brain2_wm_da_opt: float = 0.5
+    brain2_wm_closed: float = 0.2         # 앞이마 문 값이 이 아래면 새 값이 안 들어온다(닫힌 문 g ≈ 0.05가 스텝마다 5%씩 새면 10스텝 뒤 절반만 남는다)
+    brain2_wm_da_weight: float = 0.2      # 도파민 터짐(|δ|)이 앞이마 문을 여는 세기: NA 터짐 1당 이만큼. 0.5부터는 다 배운 뒤의 잔 오차(±0.04)가 칸을 덮어써 시계가 흔들리고 틈 4를 못 잇는다(조각 5 실측)
+    brain2_clk_open: float = 0.3          # 칸 쓰기 몫이 이 위면 "칸이 새로 쓰였다" — 그 칸의 사건 시계가 다시 선다
+    brain2_clk_event: float = 0.05        # 보상 통로(먹이 · 아픔 · 뺏김 · 닿음) 값의 오름분이 이 위인 스텝이 사건(설계 6.0)
     # 값(10절): 모두 에너지 장부의 뇌 칸에 적는다. 0이면 뇌 2.0의 값은 없다(넘어오는 순간 값이 같게)
     brain2_cost_rest: float = 0.0
     brain2_cost_act: float = 0.0
@@ -900,7 +904,8 @@ class Config:
                      "brain2_thal_norm_mig", "brain2_thal_floor", "brain2_critic_lambda", "brain2_critic_gamma",
                      "brain2_gate_kappa", "brain2_clk_noise", "brain2_wm_d0", "brain2_wm_rate0", "brain2_wm_rate1",
                      "brain2_wm_rate2", "brain2_wm_rate3", "brain2_clk_rate_rew", "brain2_sleep_off", "brain2_sleep_on",
-                     "brain2_nm_burst_decay", "brain2_nm_ach_awake", "brain2_nm_ach_sws", "brain2_nm_ach_rem"):
+                     "brain2_nm_burst_decay", "brain2_nm_ach_awake", "brain2_nm_ach_sws", "brain2_nm_ach_rem", "brain2_wm_closed",
+                     "brain2_clk_open", "brain2_wm_da_weight"):
             if not (0.0 <= getattr(self, name) <= 1.0):
                 raise ValueError(f"{name}은 0과 1 사이여야 한다")
         for name in ("brain2_drive_n", "brain2_drive_m", "brain2_sleep_tau_w", "brain2_sleep_tau_s", "brain2_sleep_period",
@@ -914,7 +919,7 @@ class Config:
                      "brain2_cost_act", "brain2_cost_plast", "brain2_gate_alpha_g", "brain2_gate_alpha_n",
                      "brain2_critic_alpha", "brain2_wm_sigma", "brain2_wm_k", "brain2_nm_gain", "brain2_nm_na_pain",
                      "brain2_nm_opi_ate", "brain2_nm_opi_touch", "brain2_nm_drive_gain", "brain2_thal_ach",
-                     "brain2_thal_pain_close", "brain2_thal_na_dishab", "brain2_thal_gain_taste"):
+                     "brain2_thal_pain_close", "brain2_thal_na_dishab", "brain2_thal_gain_taste", "brain2_clk_event"):
             if getattr(self, name) < 0:
                 raise ValueError(f"{name}은 0 이상이어야 한다(음수 값은 에너지를 만든다)")
         if not (self.brain2_critic_gamma <= self.brain2_critic_gamma_max <= 0.98):

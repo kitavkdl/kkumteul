@@ -29,6 +29,9 @@ class Lab:
         self.out_map = b2.out_map_of(cfg)
         self.b = np.zeros((n, nb), dtype=np.float32)
         self.g = np.tile(b2.gene_defaults(cfg, fresh), (n, 1)).astype(np.float32)
+        if fresh:                                    # 작업 기억 읽기 가중치는 개체마다 뽑는다(넘어온 개체는 0 — 옛 뇌에 없던 것)
+            for i in range(n):
+                b2.draw_wm_w(self.g[i], self.L, int(cfg.seed), i, float(cfg.brain2_wm_sigma))
         n_in, n_out, hmax = cfg.n_in, cfg.n_out, cfg.h_max
         self.n_hidden = np.full(n, hmax if n_hidden is None else int(n_hidden), dtype=np.int32)
         self.obs = np.zeros((n, n_in), dtype=np.float32)
