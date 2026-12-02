@@ -249,6 +249,7 @@ BQ_LG_ZMIN = _bq("lang_z_min")                # 가장 큰 z가 이 아래면 �
 BQ_LG_EVOKE = _bq("lang_evoke")               # 떠올림의 세기(감각 칸에 얹는 복사 = lang_hear_tie × 믿음 × 이 값)
 BQ_LG_PUSH = _bq("lang_push")                 # no · yes가 운동 통로 문턱을 미는 크기
 BQ_LG_TURN = _bq("lang_turn")                 # come · away가 돌기 명령에 더하는 기울임의 크기
+BQ_LG_TURN_F = _bq("lang_turn_food")          # food · bush가 돌기 명령에 더하는 기울임의 크기(기본 0 = 안 함)
 BQ_LG_DA = _bq("lang_da")                     # good · bad가 도파민 터짐에 더하는 크기(기본 0 = 안 함)
 BQ_LG_ADAPT = _bq("lang_adapt")               # 낸 낱말의 적응이 오르는 크기
 BQ_LG_ADAPT_DECAY = _bq("lang_adapt_decay")   # 적응이 스텝마다 남는 몫

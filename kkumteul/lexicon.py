@@ -21,7 +21,8 @@ N_WORDS = 24
  LE_MUL,      # 칸 줄이기: obs[…] ×= (1 − 눈금 × e)
  LE_PUSH,     # 운동 통로 문턱 밀기: 문턱 += 눈금 × lang_push × 믿음(양수 = 멈춤/NoGo 쪽 · 음수 = Go 쪽 — 이 스텝만)
  LE_TURN,     # 돌기 명령 기울임: += 눈금 × lang_turn × 믿음 × sin(말한 쪽 방위)(양수 = 말한 쪽으로 · 음수 = 반대로 — 이 스텝만)
- LE_DA) = range(7)   # 도파민 터짐에 눈금 × lang_da × 믿음을 더한다(lang_da의 기본은 0 = 안 함 — 실험 팔)
+ LE_DA,       # 도파민 터짐에 눈금 × lang_da × 믿음을 더한다(lang_da의 기본은 0 = 안 함 — 실험 팔)
+ LE_TURN_F) = range(8)   # LE_TURN과 같은 꼴이되 크기는 lang_turn_food에서 읽는다(기본 0 = 안 함): += 눈금 × lang_turn_food × 믿음 × sin(말한 쪽 방위)
 # ---- 칸의 영역(obs 안의 시작 자리) ----
 (R_BASE,      # 내부 상태 여덟 칸(에너지 · 나이 · 앞 속도 · 옆 속도 · 닿음 · 먹음 · 냄새 · 상수)
  R_STAGE,     # 2 ~ 4단계 블록(호르몬 4 · 듣기 4 · 친족 · 이웃이 먹음 · 흔적 3)
@@ -50,9 +51,9 @@ HIT_TOUCH = 1.5      # 닿음 감각이 이 값 이상이면 맞은 것(그냥 �
 LEXICON = (
     # ---- 것 ----
     ("food", "먹이가 보임: 먹이 시야 칸(채널 0)의 가장 큰 |가까움|", 1.0,
-     ((LE_VIS, CH_FOOD, 0, 1.0, 1),)),
+     ((LE_VIS, CH_FOOD, 0, 1.0, 1), (LE_TURN_F, 0, 0, 1.0, 1))),
     ("bush", "덤불이 보임 · 곁: 시야 거리 안 가장 가까운 덤불의 가까움(세계가 말 부위에만 알려 준다 — 시야에서는 덤불이 보통 먹이와 같은 칸에 맺힌다)", 1.0,
-     ((LE_VIS, CH_FOOD, 0, 1.0, 1), (LE_ADD, R_BASE, IB_SMELL, 1.0, 1))),
+     ((LE_VIS, CH_FOOD, 0, 1.0, 1), (LE_ADD, R_BASE, IB_SMELL, 1.0, 1), (LE_TURN_F, 0, 0, 1.0, 1))),
     ("you", "가까운 남: 개체 시야 칸(채널 1)의 가장 큰 가까움", 0.7,
      ((LE_ADD, R_BASE, IB_TOUCH, 1.0, 1),)),
     ("me", "자기: 늘 1(달리 할 말이 없을 때 나오는 \"나 여기\" 소리 — 이득을 낮게 둔다)", 0.2,
@@ -109,7 +110,7 @@ assert len(set(WORDS)) == N_WORDS and all(w.isascii() and w.islower() and w.isal
 assert WORDS[W_FOOD] == "food" and WORDS[W_SLEEP] == "sleep" and WORDS[W_AWAY] == "away"
 
 LEX_GAIN = np.array([e[2] for e in LEXICON], dtype=np.float64)      # 타고난 이득(유전자 lang_tie의 처음 값)
-MAX_EV = 2                                                           # 낱말 하나의 떠올림 줄 수 위 끝
+MAX_EV = 3                                                           # 낱말 하나의 떠올림 줄 수 위 끝
 LEX_EV = np.zeros((N_WORDS, MAX_EV, 5), dtype=np.float64)            # [낱말, 줄] = (종류, 영역 또는 채널, 칸, 눈금, 칸 수)
 for _k, _e in enumerate(LEXICON):
     assert len(_e[3]) <= MAX_EV

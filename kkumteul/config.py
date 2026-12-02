@@ -366,6 +366,9 @@ class Config:
     bush_commons_knee: float = 0.0  # 0 = 끔. 켜면 덤불에 다시 자라는 양이 그 덤불에 남은 양에 따라 bush_commons_lo배(바닥남) → 1배(남은 양이 이 값 이상)로 오른다
                                   # — 바닥까지 뜯으면 덜 자라는 공유지. 덜 들어간 몫은 흩어진 먹이 유입으로(총에너지 같음 · 난수 안 씀). 임시 결정
     bush_commons_lo: float = 0.25  # 바닥난 덤불에 다시 자라는 몫(bush_regrow의 배수 · 0 ~ 1). 임시 결정
+    bush_rotate: int = 0          # 0 = 끔. 켜면 이 스텝 수를 한 마디로 쳐서, 마디마다 덤불 bush_n곳 가운데 bush_rotate_open곳만 열려(다시 자람이 들어감) 있고 나머지는 그 마디 동안 다시 자람이 0이다
+                                  # (든 양은 그대로 뜯을 수 있다). 안 들어간 몫은 흩어진 먹이 유입으로(총에너지 같음). 열릴 곳은 (seed, step // bush_rotate)만의 해시로 정해 난수 흐름을 안 쓴다. 임시 결정
+    bush_rotate_open: int = 4     # 덤불 돌림이 켜져 있을 때 한 마디에 열리는 덤불 수(1 ~ bush_n). 임시 결정
                                   # 주인이 없으면 뜯을 수 있는 개체 가운데 중심에 가장 가까운 개체가 차지한다. 덤불이 주는 총량은 같다. 임시 결정
 
     # --- 대조 실행 (T14) ---
@@ -789,6 +792,7 @@ class Config:
     lang_evoke: float = 0.15              # 떠올림의 세기: 들은 낱말의 뜻 칸에 lang_hear_tie × 믿음 × 이 값을 얹는다(진짜 감각은 0 ~ 1 — 훨씬 작게)
     lang_push: float = 0.3                # no · yes가 운동 통로 문턱을 미는 크기(× 믿음 — 두려움이 앞뒤 통로를 닫는 세기 brain2_gate_fear 1.0보다 작게)
     lang_turn: float = 0.2                # come · away가 돌기 명령에 더하는 기울임 = 이 값 × 믿음 × sin(말한 쪽 방위)(상구의 향하기 반사 brain2_sc_orient와 같은 크기)
+    lang_turn_food: float = 0.0           # 0 = 끔(옛 동작). 0보다 크면 food · bush를 들은 개체도 돌기 명령에 이 값 × 믿음 × sin(말한 쪽 방위)를 더한다(말한 쪽으로 — come과 같은 길). 임시 결정
     lang_da: float = 0.0                  # good · bad가 듣는 쪽 도파민 터짐에 더하는 크기(× 믿음). 기본 0 = 뇌 입력 칸에만 얹는다. 0보다 크면 말이 진짜 보상 · 벌 신호가 된다(실험 팔)
     lang_trust: float = 1.0               # 유전자 처음 값: 믿음(낱말마다 — 떠올림에 곱한다. 0으로 진화하면 그 낱말에 귀를 닫는다)
     lang_dir_gain: float = 0.0            # 유전자 처음 값: 말한 쪽 방향(cos · sin × 가까움)이 뇌 블록 입력 2칸에 실리는 이득
@@ -1108,6 +1112,10 @@ class Config:
             raise ValueError("bush_commons_lo는 0과 1 사이여야 한다")
         if self.bush_tenure_steps > 0 and not self.bush_single:
             raise ValueError("bush_tenure_steps는 bush_single이 켜져 있어야 쓸 수 있다")
+        if self.bush_rotate < 0:
+            raise ValueError("bush_rotate는 0 이상이어야 한다")
+        if self.bush_rotate > 0 and not (1 <= self.bush_rotate_open <= self.bush_n):
+            raise ValueError("bush_rotate를 켜면 bush_rotate_open은 1 이상 bush_n 이하여야 한다")
 
     def _validate_norm(self) -> None:
         """규범의 씨앗 설정 검사. 의존 키는 기본값이 아닐 때만 요구한다(기본값은 늘 있으므로 옛 설정이 통과하게)."""
@@ -1341,7 +1349,7 @@ class Config:
                 raise ValueError("brain2_ctx_wmg는 작업 기억 brain2_wm이 켜져 있어야 쓸 수 있다(이득을 고르는 것이 작업 기억 칸의 값이다)")
             if self.brain2_ctx_nm and not self.brain2_nm:
                 raise ValueError("brain2_ctx_nm은 조절물질 핵 brain2_nm이 켜져 있어야 쓸 수 있다")
-        for name in ("lang_say_tie", "lang_hear_tie", "lang_gate_thr", "lang_cost", "lang_adapt", "lang_evoke", "lang_push", "lang_turn", "lang_da",
+        for name in ("lang_say_tie", "lang_hear_tie", "lang_gate_thr", "lang_cost", "lang_adapt", "lang_evoke", "lang_push", "lang_turn", "lang_turn_food", "lang_da",
                      "lang_trust", "lang_w_sigma", "lang_eta"):
             if getattr(self, name) < 0.0:
                 raise ValueError(f"{name}은 0 이상이어야 한다")

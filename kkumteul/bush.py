@@ -21,7 +21,12 @@
 - 공유지(bush_commons_knee > 0): 덤불에 다시 자라는 양이 그 덤불에 남은 양에 따라 bush_regrow × bush_commons_lo(바닥남)에서
   bush_regrow(남은 양 ≥ bush_commons_knee)까지 곧게 오른다 — 바닥까지 뜯으면 덜 자란다. 덜 들어간 몫은 흩어진 보통 먹이 유입으로(총에너지 같음).
   bush_single 없이도 되고, 자리값과 함께 켜면 두 배수를 곱한다.
-- 난수는 rng.S_BUSH(자리만, 상태 없이)만 쓴다. 스텝 중에는 난수를 안 부른다.
+- 덤불 돌림(bush_rotate > 0): bush_rotate 스텝을 한 마디로 치고, 마디마다 덤불 bush_n곳 가운데 bush_rotate_open곳만 "열려" 다시 자람이 들어간다.
+  닫힌 덤불은 그 마디 동안 다시 자람이 0이다(이미 든 양은 그대로 두고 뜯을 수 있다). 안 들어간 몫은 상한 · 자리값 · 공유지로 덜 들어간 몫과 같은 길
+  (흩어진 보통 먹이 유입)로 가므로 세계에 들어오는 총에너지는 그대로다. 열릴 덤불은 (seed, 마디 번호 = step // bush_rotate)만으로 정해진다:
+  덤불마다 해시 rng.hash_u64(seed, S_BUSH_ROT, 마디, k)를 내어 작은 쪽부터 bush_rotate_open곳. 상태가 없고 엔진 난수 흐름을 안 쓰므로 체크포인트에서
+  이어 돌려도 같고 rng 호출 순서도 안 건드린다. 자리값 · 공유지와 같이 켜면 배수를 곱하는 꼴이다(열림은 0 또는 1배).
+- 난수는 rng.S_BUSH(자리만, 상태 없이)만 쓴다. 스텝 중에는 난수를 안 부른다(덤불 돌림의 해시는 상태가 없는 함수다).
 
 대조 팔(bush_arm): bush = 본 장치 / scatter = 덤불 칸을 안 놓고 bush_n × bush_regrow를 스텝마다 전부 흩어진 보통 먹이 유입으로 넣는다.
 """
@@ -33,13 +38,13 @@ from numba import njit
 from .kernels import (BP_JAW, BP_ON, BT_EATEN, BT_IN, BT_LOST, BT_OVER, BT_SHARED, BT_SLOTS, BT_SOLO, C_EATEN, C_FOOD_CURSOR,
                       KIND_BUSH, KIND_CORPSE, L_SPAWN, P_E_MAX, P_H, P_TASTE_RATE, P_W, Q_FIELD_CAP, Q_JUV_COUNT, Q_JUV_STEPS, Q_SEED,
                       Q_SOC, Q_TASTE_GENE, Q_TASTE_IN0, TOUCH_HIT, _note_know, _place_food, _poison_slot, _wdiff, C_NFOOD)
-from .rng import S_BUSH, u01
+from .rng import S_BUSH, S_BUSH_ROT, hash_u64, u01
 
 ARMS = {"bush": 0, "scatter": 1}
 ARM_BUSH, ARM_SCATTER = 0, 1
 
 # 덤불 설정 묶음 bush_p(저장 안 하는 세계 배열) 칸. kernels의 P_* · Q_*, stages의 F_* · I_* 칸 수는 시험이 고정하므로 따로 둔다
-(BP_ENABLED, BP_ARM, BP_N, BP_REGROW, BP_CAP, BP_REACH2, BP_BITE, BP_SINGLE, BP_TEN_T, BP_TEN_LO, BP_COM_KNEE, BP_COM_LO, N_BSP) = range(13)
+(BP_ENABLED, BP_ARM, BP_N, BP_REGROW, BP_CAP, BP_REACH2, BP_BITE, BP_SINGLE, BP_TEN_T, BP_TEN_LO, BP_COM_KNEE, BP_COM_LO, BP_ROT, BP_ROT_OPEN, N_BSP) = range(15)
 
 
 def pack_bush_params(cfg) -> np.ndarray:
@@ -56,6 +61,8 @@ def pack_bush_params(cfg) -> np.ndarray:
     p[BP_TEN_LO] = cfg.bush_tenure_lo
     p[BP_COM_KNEE] = cfg.bush_commons_knee
     p[BP_COM_LO] = cfg.bush_commons_lo
+    p[BP_ROT] = float(cfg.bush_rotate)
+    p[BP_ROT_OPEN] = float(cfg.bush_rotate_open) if cfg.bush_rotate > 0 else 0.0
     return p
 
 
@@ -70,6 +77,28 @@ def bush_xy(cfg) -> tuple[np.ndarray, np.ndarray]:
         xs[k] = u01(seed, S_BUSH, k, 0) * cfg.world_w
         ys[k] = u01(seed, S_BUSH, k, 1) * cfg.world_h
     return xs, ys
+
+
+@njit(cache=True)
+def rotate_open(seed, node, n, n_open, is_open):
+    """덤불 돌림: 마디 node에서 열린 덤불을 is_open[0:n](bool)에 적는다. 덤불마다 해시 hash_u64(seed, S_BUSH_ROT, node, k)를 내어
+    작은 쪽부터 n_open곳(같은 값이면 낮은 k). (seed, node)만의 함수라 상태 · 난수 흐름을 안 쓴다."""
+    h = np.empty(n, dtype=np.uint64)
+    for kk in range(n):
+        h[kk] = hash_u64(seed, S_BUSH_ROT, node, kk)
+    order = np.argsort(h, kind="mergesort")
+    for kk in range(n):
+        is_open[kk] = False
+    m = min(n_open, n)
+    for r in range(m):
+        is_open[order[r]] = True
+
+
+def open_bushes(seed: int, node: int, n: int, n_open: int) -> np.ndarray:
+    """rotate_open의 파이썬 쪽 얼굴(시험 · 읽기 도구용): 길이 n의 bool 배열."""
+    out = np.zeros(n, dtype=np.bool_)
+    rotate_open(np.int64(seed), np.int64(node), n, n_open, out)
+    return out
 
 
 @njit(cache=True)
@@ -130,6 +159,10 @@ def bush_pass(t, s, fp, ip):
     ten_lo = bp[BP_TEN_LO]
     com_knee = bp[BP_COM_KNEE]
     com_lo = bp[BP_COM_LO]
+    rot = int(bp[BP_ROT])
+    is_open = np.ones(n, dtype=np.bool_)
+    if rot > 0:
+        rotate_open(seed, t // rot, n, int(bp[BP_ROT_OPEN]), is_open)
     for kk in range(n):
         j = slot[kk]
         add = 0.0
@@ -150,6 +183,8 @@ def bush_pass(t, s, fp, ip):
                 left = s.f_energy[j]
                 if left < com_knee:
                     want = want * (com_lo + (1.0 - com_lo) * left / com_knee)
+            if not is_open[kk]:
+                want = 0.0     # 덤불 돌림: 닫힌 마디의 덤불은 다시 자람이 0(든 양은 그대로). 안 들어간 몫은 아래에서 흩어진 먹이 유입으로
             room = cap - s.f_energy[j]
             if room >= want:
                 add = want

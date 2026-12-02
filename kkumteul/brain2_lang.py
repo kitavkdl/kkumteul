@@ -26,7 +26,7 @@ from numba import njit, prange
 
 from .brain2 import (AO_ATTR, BI_ATE, BI_ENERGY, BI_FATIGUE, BI_PAIN, BI_TEMP, BIN2_A, BIN2_ATTR, BIN2_BURST0, BIN2_FEAR, BIN2_LANG_DIR,
                      BIN2_LANG_H0, BIN2_LANG_O0, BIN2_S, BQ_IN0, BQ_LG_ADAPT, BQ_LG_ADAPT_DECAY, BQ_LG_DA, BQ_LG_ELIG, BQ_LG_ETA, BQ_LG_EVOKE,
-                     BQ_LG_FOV, BQ_LG_HEAR, BQ_LG_HEAR_R, BQ_LG_PUSH, BQ_LG_SAY, BQ_LG_THR, BQ_LG_TURN, BQ_LG_VRANGE, BQ_LG_ZMIN, BQ_ON, CBO_LOST,
+                     BQ_LG_FOV, BQ_LG_HEAR, BQ_LG_HEAR_R, BQ_LG_PUSH, BQ_LG_SAY, BQ_LG_THR, BQ_LG_TURN, BQ_LG_TURN_F, BQ_LG_VRANGE, BQ_LG_ZMIN, BQ_ON, CBO_LOST,
                      CH_VOICE0, G_LANG_DIR, G_LANG_IN, G_LANG_OWN, G_LANG_SAY, G_LANG_TIE, G_LANG_TRUST, G_SETPOINT, K_AM_OUT, K_CB_OUT, K_DW,
                      K_LANG_A, K_LANG_HS, K_LANG_M, K_LANG_S, K_LANG_W, K_NM_BURST, K_PERSIST, K_SLEEP, L_H, L_SW_AMYG, L_SW_CB, L_SW_LANG,
                      L_SW_NM, L_SW_SLEEP, LS_BUSH, LS_DW, LS_ELIG_A, LS_ELIG_K, LS_EV, LS_H_COS, LS_H_NEAR, LS_H_SIN, LS_HEARD, LS_MINE,
@@ -36,7 +36,7 @@ from .brain2_core import _da_signal
 from .config import ACT_ATTACK, ACT_GIVE, ACT_TURN, IN_KIN, N_BODY_IN, N_BRAIN_IN, N_INTERNAL, N_STAGE_IN, NM_DA
 from .kernels import KIND_BUSH, L_MOVE, P_H, P_INV_CELL, P_W, Q_GH, Q_GW, _wdiff
 from .lexicon import (COLD_GAIN, EAT_REF, HIT_TOUCH, IB_ATE, IB_ENERGY, IB_SMELL, IB_TOUCH, IB_VFWD, IB_VSIDE, KIN_MIN, LB_A, LB_ATTR,
-                      LB_BURST_DA, LB_FEAR, LB_S, LE_ADD, LE_DA, LE_MUL, LE_NONE, LE_PUSH, LE_TURN, LE_VIS, LEX_EV, MAX_EV, N_WORDS, R_BASE,
+                      LB_BURST_DA, LB_FEAR, LB_S, LE_ADD, LE_DA, LE_MUL, LE_NONE, LE_PUSH, LE_TURN, LE_TURN_F, LE_VIS, LEX_EV, MAX_EV, N_WORDS, R_BASE,
                       R_BODY, R_BRAIN, R_EXT, R_STAGE, STOP_V, W_AWAY, W_BAD, W_BUSH, W_COLD, W_COME, W_EAT, W_FEAR, W_FOOD, W_FULL, W_GIVE,
                       W_GO, W_GOOD, W_HIT, W_HUNGRY, W_KIN, W_ME, W_MINE, W_NO, W_PAIN, W_SLEEP, W_STOP, W_TIRED, W_YES, W_YOU, WORDS)
 
@@ -194,6 +194,9 @@ def lang_evoke(b, g, L, P, obs, groups):
             b[ks + LS_PUSH] += sc * bel * P[BQ_LG_PUSH]
         elif kind == LE_TURN:
             b[ks + LS_TURN] += sc * bel * P[BQ_LG_TURN] * hs
+        elif kind == LE_TURN_F:
+            if P[BQ_LG_TURN_F] != 0.0:                      # 0이면 아무 일도 안 한다(옛 동작 그대로)
+                b[ks + LS_TURN] += sc * bel * P[BQ_LG_TURN_F] * hs
         elif kind == LE_DA:
             if P[BQ_LG_DA] > 0.0 and L[L_SW_NM] != 0:
                 b[L[K_NM_BURST] + NM_DA] += sc * bel * P[BQ_LG_DA]
