@@ -27,6 +27,7 @@ from .kernels import (AT_SOLO, AT_TEAM, BT_SLOTS, C_ATTACKS, C_FERTILE, C_GIFTS,
                       NT_MARKED_STEPS, NT_SAW_PUN, NT_TAKE_ON_MARKED, NT_TAKE_SIM0, NT_VIOL_DMG_RECV,
                       NT_HIT, NT_MUTUAL, NT_RET1, NT_RET5, NT_RET20, NT_HIT_HAWK, NT_HIT_HAWK5, NT_ROB, NT_ROB_AMT,
                       NT_ROB_PUN, NT_COAL, TOUCH_HIT, note_hit, _kin_class, _norm_close_episode, _norm_row, _place_food, _wdiff, _wrap, make_room, pick_kind)
+from .body import BP_HITTR, BP_HITTR_KEEP
 from .pile import PP_ON
 from .rng import (S_ATTACK_ORDER, S_FERTILE, S_NORM_BLIND, S_NORM_IMPULSE, S_NORM_MIX, S_NORM_NOISE, S_PERTURB,
                   normal, u01)
@@ -1188,6 +1189,13 @@ def attack(step, s, fs, isp):
     hawk_rule = isp[I_FIGHT_RULE] == FIGHT_HAWK
     track = fx > 0.0 or count
     hit_tgt = np.full(n if track else 1, -1, dtype=np.int64)
+    # 최근 침 흔적(body_see_hit · 짝 거절): 스텝마다 줄이고, 아래에서 맞힌 개체(친 쪽)는 1로 세운다. 꺼져 있으면 안 건드린다(늘 0)
+    hittr = s.body_p[BP_HITTR] != 0.0
+    if hittr:
+        keep = np.float32(s.body_p[BP_HITTR_KEEP])
+        for i in range(n):
+            if s.alive[i]:
+                s.hit_tr[i] *= keep
     for q in range(n):
         i = start + q
         if i >= n:
@@ -1328,6 +1336,8 @@ def attack(step, s, fs, isp):
             s.loot[i] += got + rob
         note_hit(s, best, step, _wdiff(s.x[i] - s.x[best], fs[F_W]), _wdiff(s.y[i] - s.y[best], fs[F_H]), e_pre - s.energy[best])
         s.touch[best] = TOUCH_HIT
+        if hittr:
+            s.hit_tr[i] = 1.0
         s.counters[C_ATTACKS] += 1
         if team_n > 0:
             if team_hit:

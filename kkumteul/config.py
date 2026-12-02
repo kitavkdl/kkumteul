@@ -376,6 +376,11 @@ class Config:
     bush_rotate_open: int = 4     # 덤불 돌림이 켜져 있을 때 한 마디에 열리는 덤불 수(1 ~ bush_n). 임시 결정
     bush_twokey_steps: int = 0    # 0 = 끔(옛 동작과 비트까지 같다). W > 0이면 두 열쇠 덤불: 덤불마다 W스텝 안에(이번 스텝 포함) 뜯을 자격이 있던 서로 다른 개체가 둘 이상 있었어야 열리고,
                                   # 열리면 이번 스텝의 자격자들이 나눠 뜯는다(bush_single이 켜져 있어도 나눔 꼴 — 주인 규칙은 안 쓴다). 안 열리면 아무도 못 뜯고 든 양은 그대로다. 난수를 안 쓴다. 임시 결정
+    bush_twokey_open: bool = False  # 짝 거절(두 열쇠와 함께만). 켜면 열쇠 "자격"이 곁에 있기가 아니라 '연다' 출력을 낸 개체다: 뜯을 수 있고(_can_bite) 쥐기 출력 act[ACT_CARRY] > 0
+                                  # (쥐기 통로 CH_GRIP — 기저핵 문을 거친다 · 근육이 켜져 있으면 쥐기 힘이 문턱 이상). 상대는 안 고른다. 정족수 = W스텝 안에 연 서로 다른 개체 둘.
+                                  # 열리면 이번 스텝에 연 개체끼리만 뜯는다. 끄면 옛 동작과 비트까지 같다. carry_enabled와는 같이 못 쓴다(쥐기가 물건도 든다). 임시 결정
+    bush_twokey_first: float = 0.5  # 짝 거절: 둘 이상이 뜯을 때 "먼저 뜯는 쪽"(이번 스텝 쥐기 힘이 가장 센 개체 · 같으면 낮은 칸)의 몫. 나머지는 남은 몫을 똑같이 나눈다.
+                                  # 0.5면 옛 나눔(모두 똑같이)과 같다. bush_twokey_open이 켜져 있을 때만 쓴다. 임시 결정(계획 0.7)
                                   # 주인이 없으면 뜯을 수 있는 개체 가운데 중심에 가장 가까운 개체가 차지한다. 덤불이 주는 총량은 같다. 임시 결정
 
     # --- 대조 실행 (T14) ---
@@ -462,6 +467,10 @@ class Config:
     body_face: bool = False           # 표정 색(통증 · 두려움 · 공격 각성 — 남이 본다)
     body_amount: bool = False         # 통증의 양(맞아 잃은 에너지에 비례해 아프다)
     body_own: bool = False            # 에너지 변화 · 든 것의 값 · 든 것의 값 변화
+    body_see_hit: bool = False        # 곁 개체의 최근 침이 보인다: 개체마다 "최근 침" 흔적(남을 친 스텝에 1, 스텝마다 body_see_hit_decay만큼 줄어듦)을 두고,
+                                      # 시야 칸(see_slot)에 보이는 개체의 흔적 × 가까움 가운데 가장 큰 값 하나를 뇌 입력 몸 블록 칸 BIN_SEE_HIT에 넣는다(conflict_enabled 필요).
+                                      # 몸 블록의 남김 칸을 쓰므로 입력 크기는 안 바뀐다. 끄면 옛 동작과 비트까지 같다. 임시 결정
+    body_see_hit_decay: float = 0.05  # 최근 침 흔적이 한 스텝에 줄어드는 몫(0.05면 반감 약 14스텝). 임시 결정
     body_sig_init: float = 0.5        # 처음 무리의 서명 유전자 = 이 값 × 표준 정규(±1에서 자름)
     body_sig_sigma: float = 0.05      # 출생 때 서명 유전자 칸마다 정규 변이
     body_sig_noise0: float = 0.15     # 처음 무리의 발생 잡음 크기
@@ -1141,6 +1150,17 @@ class Config:
             raise ValueError("bush_twokey_steps는 자리값(bush_tenure_steps)과 함께 쓸 수 없다(주인 규칙을 안 쓴다)")
         if self.bush_rotate > 0 and not (1 <= self.bush_rotate_open <= self.bush_n):
             raise ValueError("bush_rotate를 켜면 bush_rotate_open은 1 이상 bush_n 이하여야 한다")
+        if not (0.0 < self.bush_twokey_first < 1.0):
+            raise ValueError("bush_twokey_first는 0과 1 사이(양 끝 제외)여야 한다")
+        if self.bush_twokey_open:
+            if self.bush_twokey_steps <= 0:
+                raise ValueError("bush_twokey_open은 두 열쇠(bush_twokey_steps > 0)와 함께만 쓴다")
+            if self.n_out <= ACT_CARRY:
+                raise ValueError("bush_twokey_open은 쥐기 출력(ACT_CARRY)이 있는 크기가 필요하다")
+            if self.carry_enabled:
+                raise ValueError("bush_twokey_open은 carry_enabled와 같이 못 쓴다(쥐기 출력이 물건도 든다)")
+        elif self.bush_twokey_first != 0.5:
+            raise ValueError("bush_twokey_first는 bush_twokey_open이 켜져 있을 때만 바꿀 수 있다")
 
     def _validate_norm(self) -> None:
         """규범의 씨앗 설정 검사. 의존 키는 기본값이 아닐 때만 요구한다(기본값은 늘 있으므로 옛 설정이 통과하게)."""
@@ -1241,6 +1261,10 @@ class Config:
                 raise ValueError(f"{name}은 0 이상이어야 한다")
         if self.body_pain_ref <= 0:
             raise ValueError("body_pain_ref는 양수여야 한다")
+        if not (0.0 <= self.body_see_hit_decay <= 1.0):
+            raise ValueError("body_see_hit_decay는 0과 1 사이여야 한다")
+        if self.body_see_hit and not (self.body_enabled and self.conflict_enabled):
+            raise ValueError("body_see_hit는 body_enabled와 conflict_enabled가 필요하다")
         if self.body_sig_noise0 > self.body_sig_noise_max:
             raise ValueError("body_sig_noise0은 body_sig_noise_max 이하여야 한다")
         if self.body_enabled:
@@ -1571,7 +1595,8 @@ BIN_SINCE_PAIN = 35  # 아픔 뒤 시간
 BIN_GAZE = 36        # 시선 끝 넷(물결 3)
 BIN_CPG = 40         # 걷기 리듬 위상 둘(물결 3)
 BIN_GONAD = 42       # 생식 수치(물결 2)
-BIN_SPARE = 43       # 남김 다섯(43~47)
+BIN_SEE_HIT = 43     # 곁 개체의 최근 침(body_see_hit — 보이는 개체의 침 흔적 × 가까움의 최대. 꺼져 있으면 0)
+BIN_SPARE = 44       # 남김 넷(44~47)
 BOUT_JAW = 0         # 턱
 BOUT_NM = 1          # 분비 다섯(1~5)
 BOUT_GAZE = 6        # 시선(물결 3)

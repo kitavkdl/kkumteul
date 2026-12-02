@@ -61,7 +61,7 @@ def test_body_config_defaults_and_presets():
     assert (cfgmod.M_LEG_FWD, cfgmod.M_LEG_BACK, cfgmod.M_TURN_L, cfgmod.M_TURN_R, cfgmod.M_JAW, cfgmod.M_STRIKE,
             cfgmod.M_GRIP, cfgmod.M_VOICE0, cfgmod.M_VOICE1) == tuple(range(9))
     assert (cfgmod.NM_DA, cfgmod.NM_5HT, cfgmod.NM_NA, cfgmod.NM_OXT, cfgmod.NM_CORT) == tuple(range(5))
-    assert cfgmod.BIN_SINCE_MEAL == 34 and cfgmod.BIN_SINCE_PAIN == 35 and cfgmod.BIN_SPARE == 43
+    assert cfgmod.BIN_SINCE_MEAL == 34 and cfgmod.BIN_SINCE_PAIN == 35 and cfgmod.BIN_SEE_HIT == 43 and cfgmod.BIN_SPARE == 44
     assert cfgmod.BOUT_JAW == 0 and cfgmod.BOUT_NM == 1
     bs = cfgmod.preset("body_size")
     ns = cfgmod.preset("norm_size")

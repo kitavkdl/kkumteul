@@ -71,10 +71,10 @@ class World:
             # 늘리기는 된다: 자리는 (seed, k)만으로 정해져 옛 덤불은 그대로 있고, 빠진 k만 스텝 앞에서 든 양 0으로 놓인다(bush_pass)
             raise ValueError("bush_n은 켠 채로는 실행 중에 줄일 수 없다(껐다 다시 켠다)")
         cfg.validate()
-        if cfg.bush_twokey_steps > 0 and self.s.bush_tot.shape[0] < k.N_BUSH_T:
-            # 두 열쇠를 갈래에서 새로 켠다(옛 체크포인트를 켠 설정으로 읽는 길도 여기를 지난다): 계수 칸을 0 꼬리로 늘린다.
+        if self.s.bush_tot.shape[0] < k.bush_tot_len(cfg):
+            # 두 열쇠 · 짝 거절을 갈래에서 새로 켠다(옛 체크포인트를 켠 설정으로 읽는 길도 여기를 지난다): 계수 칸을 0 꼬리로 늘린다.
             # 0 꼬리는 상태 해시에 안 들어가므로 늘리기만으로는 해시가 안 바뀐다
-            bt = np.zeros(k.N_BUSH_T, dtype=np.float64)
+            bt = np.zeros(k.bush_tot_len(cfg), dtype=np.float64)
             bt[:self.s.bush_tot.shape[0]] = self.s.bush_tot
             self.s = self.s._replace(bush_tot=bt)
         # taste_g·soc_g는 지우지 않는다(속도 유전자는 장치를 끄고 켜도 몸에 남는다, 설계 5절)
@@ -117,6 +117,8 @@ class World:
             # 유전체가 아니므로 후손에게는 안 간다
             self.clear_norm_state()
         self.s.body_p[:] = bd.pack_body_params(cfg)      # 저장 안 하는 몸 설정 묶음(kernels가 읽는다)
+        if self.s.body_p[bd.BP_HITTR] == 0.0:
+            self.s.hit_tr[:] = 0.0      # 최근 침 흔적을 안 쓰는 설정으로 바꾼다: 낡은 흔적이 남아 다시 켤 때 섞이지 않게(해시도 꺼진 세계와 같게)
         self.s.pile_p[:] = pl.pack_pile_params(cfg)      # 저장 안 하는 더미 설정 묶음(pile.py · after_move · eat가 읽는다)
         if old.pile_enabled and not cfg.pile_enabled:
             pl.pile_off(self.s)     # 끈다: 남은 더미는 사체로, 흩어 돌려줄 쌓인 몫은 L_LOST로(장부가 닫히게)
@@ -670,7 +672,11 @@ class World:
             m.update(s.pile_tot.tobytes())
         if s.bush_tot.any():                # 덤불을 안 쓴 세계는 넣지 않는다
             bt = s.bush_tot
-            m.update((bt[:k.N_BUSH_T_BASE] if not bt[k.N_BUSH_T_BASE:].any() else bt).tobytes())
+            if not bt[k.N_BUSH_T_BASE:].any():
+                bt = bt[:k.N_BUSH_T_BASE]
+            elif not bt[k.N_BUSH_T:].any():
+                bt = bt[:k.N_BUSH_T]           # 짝 거절 꼬리가 모두 0이면 넣지 않는다(두 열쇠 세계의 해시와 같게)
+            m.update(bt.tobytes())
         return m.hexdigest()
 
     # ---- 졸업표(저장하지 않는다: 이 프로세스가 미숙기 전체를 본 새끼만 쌓인다) ----
