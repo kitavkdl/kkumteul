@@ -430,7 +430,7 @@ DEATH_KILLED = 4         # 공격을 맞은 스텝에 에너지가 바닥남
  Q_KIND_SEED, Q_KIND_STEP0, Q_SOC, Q_SOC_MODE,
  Q_JUV, Q_JUV_COUNT, Q_JUV_STEPS, Q_TEACH, Q_TEACH_MODE, Q_TEACH_WHEN, Q_FEED,
  # 규범의 씨앗(뒤에만 덧붙인다): process_deaths가 표시 에피소드를 닫고 죽은 개체의 먹은 양을 모을 때만 읽는다
- Q_NORM, Q_NORM_TAU, N_IP) = range(38)
+ Q_NORM, Q_NORM_TAU, Q_STARVE_OFF, N_IP) = range(39)
 
 
 def pack_params(cfg):
@@ -516,6 +516,7 @@ def pack_params(cfg):
     ip[Q_MUT] = int(cfg.mutation_enabled)
     ip[Q_CORPSE] = int(cfg.corpse_to_food)
     ip[Q_PASSIVE] = int(cfg.passive)
+    ip[Q_STARVE_OFF] = int(cfg.starve_off)
     ip[Q_KINDS] = int(cfg.food_kinds_enabled)
     ip[Q_KIND_PERIOD] = cfg.kind_flip_period
     ip[Q_KIND_SEED] = kind_seed_of(cfg)
@@ -2406,7 +2407,13 @@ def process_deaths(step, s, fp, ip):
                 s.energy[i] += add
                 s.ledger[L_INJECT] += add
             continue
-        if s.energy[i] <= 0.0:
+        if s.energy[i] <= 0.0 and ip[Q_STARVE_OFF] != 0:
+            # 굶어도 죽지 않는 몸(대조): 모자란 만큼 명시적 주입으로 0까지 채우고(장부에 기록) 죽이지 않는다.
+            # 미숙기 사망 기록·규범 갈고리·_remove는 안 탄다. 늙어 죽음 검사는 아래로 그대로 간다
+            add = -s.energy[i]
+            s.energy[i] = 0.0
+            s.ledger[L_INJECT] += add
+        if s.energy[i] <= 0.0 and ip[Q_STARVE_OFF] == 0:
             # 미숙기 사망 기록(졸업률의 분모). 나이 == juv_steps인 새끼는 이 스텝 juv_pass가 이미 졸업으로 세었으니 뺀다.
             # 노쇠 사망은 미숙기일 수 없어 안 넣는다. strike(운석) 사망은 안 센다
             if (ip[Q_JUV_COUNT] != 0 and s.parent[i] >= 0 and s.age[i] < ip[Q_JUV_STEPS]

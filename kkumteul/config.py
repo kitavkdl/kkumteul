@@ -69,6 +69,7 @@ class Config:
     back_cost_mult: float = 1.5   # 뒤로 갈 때 이동 비용 배율
     turn_cost: float = 0.0005     # 스텝당 회전 비용 = turn_cost * |회전|
     max_age: int = 3000           # 최대 수명(스텝). 가득 찬 에너지로 굶기까지가 수명의 약 0.3배
+    starve_off: bool = False      # 켜면 에너지가 0 이하여도 죽지 않는다(굶어 죽음·맞아서 바닥난 죽음 없음). 모자란 만큼은 명시적 주입으로 장부에 적고 0으로 둔다. 늙어 죽음은 그대로
     corpse_to_food: bool = True   # 늙어 죽으면 남은 에너지가 먹이로 남는다
 
     # --- 번식 (T09) ---
