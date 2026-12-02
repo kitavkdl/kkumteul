@@ -1,5 +1,5 @@
 # 꿈틀 인수인계
-마지막 갱신: 2026-12-01 23:45 ET · Opus·high로 다시 띄움(Fable 한도 — 12/3 08:00 ET까지 임시) · engine 청 6 끝(공유지 덤불 — 약하게 없음 · engine에 보냄) · **지금 일: "욕구 → 자기 모델" 실험(`docs/need.md`) — 코드 `8b18cb5`(push) · 판 `runs/need/B-a` · `A-a` 도는 중(00:25쯤 끝)**
+마지막 갱신: 2026-12-02 00:25 ET · Opus·high(Fable 한도 — 12/3 08:00 ET까지 임시) · "욕구 → 자기 모델"(`docs/need.md`): 씨앗 a 끝 — B 0.031 · A 0.055(B − A −0.024 · 미달) · **씨앗 b 유닛 `need-b` 도는 중(B-b → A-b → 읽기 둘 · 01:30쯤 `runs/need/read/b.done`) · 칸은 하나만(engine `lang44-v`가 하나)**
 요약: 세계 시뮬레이션 꿈틀(공개 레포 — 글에는 "사용자"). 최종 목표 셋은 순서대로(① 규범 · 법 → ② 철학 → ③ 시뮬레이션 인지 · `CLAUDE.md`). **이 세션(`kkumteul`)은 본판 일을 `kkumteul-engine`과 겹치지 않게 돕는다 — engine이 맡긴 조각을 짓고 읽는다(판정 기록 · status는 engine 몫). LLM 마을(`kkumteul/llm_village/`)은 세워 뒀다.** 작업 가지 `night/2026-11-26-kkumteul` · 작업 폴더 `.claude/worktrees/night-2026-11-26`. 커밋하면 `git -C <작업 폴더> fetch origin` → `merge origin/main` → `push` → `push origin HEAD:main`(`cd <폴더> && git`은 훅이 막는다 — `git -C`). **원래 폴더(main)는 origin/main과 갈라져 있다 — 거기서 push하지 않는다.** 인수인계는 두 폴더에 같은 내용(wrap-close는 원래 폴더 판을 받는다 · 6,000자 안 · 원래 폴더 · `runs/`로는 Write가 막히므로 작업 폴더나 scratchpad에 쓰고 `cp`로 옮긴다). `<보관>` = `sessions/handoff/archive/kkumteul-history.md`(통째로 읽지 않고 `grep -n` · `sed -n` · **두 폴더 판이 다르다 — `cp`로 덮지 말고 두 곳에 각각 덧붙인다**). 파이썬은 원래 폴더의 `.venv/bin/python`.
 운영 규칙(전문은 #BD2): ① 사용자는 announcement하고만 소통한다 — 보고 · 결재 요청은 `kkumteul-announcement`에 SendMessage로만(쉽게 풀어서) · 막히면 바로 알린다 ② 검토를 받지 않는다(2축 포함) · 판정은 느슨하게 · 지어 둔 도구를 먼저 돌린다 ③ **LLM 마을은 닫혀 있다**(유료 판 · 무료 손질 모두) — 사용자가 먼저 "다시 열자"고 할 때만 연다(누계 $88.05 / 상한 $100) ④ 엔진 코드 · 읽기 스크립트는 명세를 정해 서브에이전트 하나에 맡기고 확인한다(작은 고침 · git 밖 스크립트는 직접) ⑤ **자원(12코어 · 15GB)**: 시험 · 판 앞에 `uptime; free -g` — 부하 10 이상이거나 여유 3GB 미만이면 기다린다. **읽기 유닛은 한 번에 하나씩만 새로 띄운다**(announcement 자원 지킴이가 13:00에 부하 17.7로 경고 — engine 유닛 여럿이 같이 돈다). 전체 `pytest`는 돌리지 않는다 — 새 시험 + 닿는 시험만 `memcap --max 3G`로. 오래 도는 것은 `memcap --bg <이름> --log <파일>` 유닛으로(2스레드 · 판마다 유닛 하나).
 
@@ -7,7 +7,7 @@
 0. 사용자 최근 말(이 세션에 직접 친 말은 없다 · 앞선 원문 전부는 #BD2의 0번):
 - (12/01 01:12 · 중계 · 원문) "그럼 일단 메인은 본판으로 가고, llm은 냅두는 걸로 하자. cpu코어랑 메모리 oom 부족이나 그런거 안나게 잘 관리하면서 오늘밤도 쭉 진행해줘." → 처리됨(LLM 마을 세움 · 본판 돕기 · 자원 규칙 ⑤)
 1. **첫 일 — "욕구 → 자기 모델"(사용자 12/01 18:54 결정 · 사다리 1칸 · 설계 · 판정 기준 `docs/need.md`).** 바탕 `runs/g-p500-a` · `g-p500-b`(옛 뇌 · 독 500스텝마다 바뀜 · 260만 스텝) · 코드 사본 `runs/code-8b18cb5`. 팔 B = 그대로 / A = `--set starve_off=1 --set max_age=1000`(시험 판에서 머릿수 B와 비슷 · 약 560). 100만 스텝씩 · `ckpt_every=250000` · 유닛 `need-<팔>-<씨앗>` · 판 하나에 약 40분.
-   - 씨앗: a(도는 중 23:40 시작) → b(`--from $R/g-p500-b`) → c(`--from $R/g-p500-a --new-stream`). 동시에 둘까지(engine 판과 합쳐) · 띄우기 전 `uptime; free -m`.
+   - 씨앗: a 끝 → b(`need-b` 유닛 하나가 판 둘 + 읽기 둘을 차례로) → b도 B − A < 0.1이면 c는 안 돌리고 "약하게 없음"으로 닫는다(docs/need.md 결과 칸 · status는 engine에 알림). c는 `--from $R/g-p500-a --new-stream`. 칸은 하나(engine과 합쳐 둘).
    - 끝나면 `scripts/selfprobe.py <판>/checkpoints/<끝> --code $R/code-8b18cb5 --set starve_off=0 --out $R/need/read/<팔>-<씨앗>-same.json`(같은 세계 = B 규칙 · 주 값) + `--set` 없이 제 세계 하나(참고). 주 값 = hid → e_20_nb R². **B − A ≥ 0.1인 씨앗이 셋 가운데 둘 이상이면 약하게 있음.** 중간 값이 나오면 announcement에.
    - 끝난 일: engine 청 6 끝 읽기(c-com 든 양 0.147 대 대조 0.191 · 곁 머릿수 1.53 대 2.75 · 주인 뜯음 0.988 · 참음 없음 · 덤불을 떠남) → engine에 보냄(23:4x).
 2. **읽는 동안 끄는 읽기의 함정**: 유전자의 처음 값인 설정(`brain2.py`의 `_gene_block` — 편도체 `us_w` · `scale` · `alpha` 등)은 `--set`으로 이미 사는 개체에 안 먹는다(스위치 `brain2_hipp` 등은 먹는다). 유전자는 witnesswatch · meetwatch의 `--zero-gene 블록:칸`(예 `am_us:4` = 남의 아픔 통로)으로 끈다.
@@ -30,6 +30,7 @@
 - `uptime; free -g | sed -n 2p` — 규칙 ⑤ · `ListAgents`로 engine 확인
 
 ## 교훈 (상황 → 찾을 곳) — 교훈 파일 `sessions/handoff/archive/kkumteul-history.md`
+- 정수 · 실수 설정 칸(`Q_*` · `F_*`)을 더하면 `grep -n 'N_IP\|N_FP' tests/`로 칸 수를 고정한 시험을 찾아 같이 고친다(8b18cb5가 넷을 깨뜨렸다 · 7c8c60a · 6ac6d2a)
 - 설정을 끄는 읽기를 걸기 전에 그 값이 스위치인지 유전자 처음 값인지 본다(유전자면 `--set`은 헛돈다 · 검증에도 걸릴 수 있다) · 유닛을 띄운 뒤 1분 안에 살아 있는지 본다 → 2번
 - 한 짝만 읽고 판정을 보내지 않는다(되돌아옴을 첫 짝에서 "약하게 있음"으로 보냈다가 다른 시작점 짝에서 뒤집혀 고쳐 보냄 — 안 배우는 두 판끼리의 차부터 본다) · 인수인계는 커밋 전에 글자 수를 `assert`로 본다 · 값이 전부 0이면 버그인지 따로 세어 본다 → 5번의 #BJ1
 - 만남 번호별 치기율을 읽기 전에 나이 칸부터 가른다 · 표준화 비는 줄이 넉넉한 칸만으로("같은 받침") · 이어 읽은 두 읽기는 독립된 되풀이가 아니다 · 도는 유닛은 고치기 전 스크립트로 끝난다 → grep -n '13:2x #BH1' <보관>
