@@ -1531,3 +1531,11 @@ LLM 마을은 정지 그대로(유료 호출 0 · 결재 0). engine이 맡긴 �
 - **청 4 되돌아옴(네 판 · 17:10 · `runs/own/*-back-10000.txt`)**: 주인에게 맞은 비주인이 뒤 50 ~ 200스텝에 그 덤불 곁에 다시 있는 몫 — s-single 0.828 · w-single-w3 0.719 · a-single 0.704 · a-single-w3 0.667 / 안 맞은 바탕 대비 1.00 · 0.89 · 0.94 · 0.95 / 머문 스텝 몫 바탕 대비 0.87 · 0.82 · 0.98 · 0.80 → "맞으면 그 덤불을 피하게 배운다" 약하게 없음(차이가 시작점 사이 흔들림만 함 · 두 번째에 닫음) · 뒤 1 ~ 49스텝은 네 판 다 0.98(바로 안 떠난다).
 - **청 5 긴 창(`L-single-long` · `s-single` 끝 1만 스텝 · 17:37 · `runs/own/*-far-10000.txt`)**: 뒤 201 ~ 1000스텝에 맞은 쪽 돌아옴 0.90 · 0.93(안 맞은 쪽 0.95 · 0.94) · 다른 덤불 곁에 든 것 2/62 · 2/93 대 0 → 떠남 약하게 없음. 그 창 끝까지 산 줄 11% · 25%.
 - **친족도 스냅샷(18:05 · `runs/own/kin-bush-snap.txt` · `runs/valley/kin_bush.py <판>=<조상 판,…>` — git 밖)**: 같은 덤불 곁 짝 532의 12세대 안 공통 조상 0.900 · 다른 덤불 곁 짝 0.010 · 세계 아무 짝 0.043 · 가까운 짝이면 덤불 밖도 0.921 → 한 덤불 = 한 핏줄(새끼가 안 흩어짐). engine · insight에 보냄. 안 잰 것: 주인 자리가 친족에게 넘어가는지(engine이 청하면).
+
+## 12/02 18:5x #BK1 — 무기한 중지 직전(인수인계에서 옮김)
+- 사용자 18:48 꿈틀 무기한 중지 → wrapbo. 이 세션 마지막 일: engine 청 ① c4 읽기 판정표(engine 유닛 `c4-readL` · `c4-readE`가 `runs/c4/hw-*.json` · `egg-E.json`을 냄 — 안 만들고 멈춤) ② 순간이동 웅덩이 짓기(로컬 `portal` `8b4e7e6` WIP).
+- 사고: 18:32 스위치 후보 smoke 둘(계절 · 사냥, a-w10 끝 branch 200스텝)을 여유 3GB · 부하 9.9에서 띄움 → engine 판 둘(각 2GB) 위에 겹쳐 여유 1.7GB · 부하 13(announcement 경고). memcap이 상한을 여유만큼(약 2GB)으로 줄여 둘 다 43스텝쯤 죽음. 교훈: 기준선 딱이면 띄우지 않는다.
+- 읽는 동안 끄는 읽기의 함정: 유전자의 처음 값인 설정(`brain2.py`의 `_gene_block` — 편도체 `us_w` · `scale` · `alpha` 등)은 `--set`으로 이미 사는 개체에 안 먹는다(스위치 `brain2_hipp` 등은 먹는다). 유전자는 witnesswatch · meetwatch의 `--zero-gene 블록:칸`(예 `am_us:4`)으로 끈다.
+- 띄우는 틀(R = 원래 폴더 `runs` · W = 작업 폴더): `NUMBA_NUM_THREADS=2 ~/.local/bin/memcap --bg <이름> --log $R/<폴더>/<출력>.txt --max 3G -E NUMBA_NUM_THREADS -- bash -c "nice -n 10 <원래 폴더>/.venv/bin/python $W/scripts/<도구>.py <체크포인트> --code $R/code-<해시> … --out $R/<폴더>/<출력>.json && touch $R/<폴더>/<출력>.done"` · 1분 뒤 `is-active` · 실패하면 `systemctl --user reset-failed <이름>`.
+- 읽기 도구(전부 `--code <코드 사본>` · 2스레드 · memcap 3G): meetwatch(`--age-bins`) · witnesswatch · stealwatch · commonswatch · ownwatch · quellwatch(`--arm base|top|ctrl --k K [--sched]`) · ctxwatch · hitwatch · bushwatch · clonevillage · hearwatch(`--third` · `--intent`) · eggwatch · rejectwatch · `runs/valley/read_bush.py` · `kin_bush.py`(git 밖).
+- engine에 보낸 결과(engine이 기록): 청 1 ~ 6 전부 약하게 없음 · 친족도(한 덤불 = 한 핏줄) · 청 7 차례 46 장치 → #BJ1 · #BI1 · #BH1.
