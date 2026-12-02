@@ -1,37 +1,34 @@
 # 꿈틀 인수인계
-마지막 갱신: 2026-12-01 00:4x ET · LLM 마을 주민의 몸 층과 모닥불 마을을 지어 올림(유료 호출 0) · 인수인계를 줄임(옛 전문 → grep -n '00:4x #BD2' <보관>)
-요약: 세계 시뮬레이션 꿈틀(공개 레포 — 글에는 "사용자"). 최종 목표 셋은 순서대로(① 규범 · 법 → ② 철학 → ③ 시뮬레이션 인지 · `CLAUDE.md`). **이 세션(`kkumteul`)은 LLM 마을(`kkumteul/llm_village/`)을 맡고, 본판은 `kkumteul-engine` 몫(맡긴 조각만 손댄다).** 작업 가지 `night/2026-11-26-kkumteul` · 작업 폴더 `.claude/worktrees/night-2026-11-26` — 시작하면 Bash로 `cd <작업 폴더>` 한 번. 커밋하면 `git fetch origin && git merge origin/main` → `git push` → `git push origin HEAD:main`. **원래 폴더(main)는 origin/main과 갈라져 있다 — 거기서 push하지 않는다.** 인수인계 · 보관은 두 폴더에 같은 내용(wrap-close는 원래 폴더 판을 받는다 · 6,000자 안). `<보관>` = `sessions/handoff/archive/kkumteul-history.md`(통째로 읽지 않고 `grep -n` · `sed -n`). 실행 결과는 원래 폴더의 `runs/llm_village/`에만(`--out`으로 준다).
-운영 규칙(전문은 #BD2): ① 사용자는 announcement하고만 소통한다 — 보고 · 결재 요청은 `kkumteul-announcement`에 SendMessage로만(쉽게 풀어서) · 막히면 바로 알린다 ② 검토를 받지 않는다(2축 포함) · 판정은 느슨하게 · 지어 둔 도구를 먼저 돌린다 ③ **유료 호출은 닫혀 있다(사용자 11/30 17:04 "멈춰")** — 열린 것은 몸 층의 코드 · 시험뿐. 첫 유료 판은 안 · 값을 announcement에 보내 확인을 받은 뒤에만(`scripts/llm-call`로만 · 누계 $87.87 / 상한 $100) ④ 한 세션에 한 판 — 시작 때 읽기만으로 맥락 12만이 찬다.
+마지막 갱신: 2026-12-02 18:30 ET · Opus·high(Fable 한도 — 12/3 08:00 ET까지 임시) · 욕구 → 자기 모델 닫음(약하게 없음 · `docs/need.md`) · engine 청 6(공유지 덤불 끝 읽기 — 약하게 없음) · 청 7(차례 46 장치 `af5513b`) 넘김 · 도는 유닛 없음
+요약: 세계 시뮬레이션 꿈틀(공개 레포 — 글에는 "사용자"). 최종 목표 셋은 순서대로(① 규범 · 법 → ② 철학 → ③ 시뮬레이션 인지 · `CLAUDE.md`). **이 세션(`kkumteul`)은 본판 일을 `kkumteul-engine`과 겹치지 않게 돕는다 — engine이 맡긴 조각을 짓고 읽는다(판정 기록 · status는 engine 몫).** 작업 가지 `night/2026-11-26-kkumteul` · 작업 폴더 `.claude/worktrees/night-2026-11-26`. 커밋하면 `git -C <작업 폴더> fetch origin` → `merge origin/main` → `push` → `push origin HEAD:main`(`cd <폴더> && git`은 훅이 막는다 — `git -C`). **원래 폴더(main)는 origin/main과 갈라져 있다 — 거기서 push하지 않는다.** 인수인계는 두 폴더에 같은 내용(wrap-close는 원래 폴더 판을 받는다 · 6,000자 안 · 원래 폴더 · `runs/`로는 Write가 막히므로 작업 폴더나 scratchpad에 쓰고 `cp`로 옮긴다). `<보관>` = `sessions/handoff/archive/kkumteul-history.md`(통째로 읽지 않고 `grep -n` · `sed -n` · **두 폴더 판이 다르다 — `cp`로 덮지 말고 두 곳에 각각 덧붙인다**). 파이썬은 원래 폴더의 `.venv/bin/python`.
+운영 규칙(전문은 #BD2): ① 사용자는 announcement하고만 소통한다 — 보고 · 결재 요청은 `kkumteul-announcement`에 SendMessage로만(쉽게 풀어서) · 막히면 바로 알린다 ② 검토를 받지 않는다(2축 포함) · 판정은 느슨하게 · 지어 둔 도구를 먼저 돌린다 ③ 엔진 코드 · 읽기 스크립트는 명세를 정해 서브에이전트 하나에 맡기고 확인한다(작은 고침 · git 밖 스크립트는 직접) ④ **자원(12코어 · 15GB)**: 시험 · 판 앞에 `uptime; free -g` — 부하 10 이상이거나 여유 3GB 미만이면 기다린다. **읽기 유닛은 한 번에 하나씩만 새로 띄운다**(announcement 자원 지킴이가 13:00에 부하 17.7로 경고 — engine 유닛 여럿이 같이 돈다). 전체 `pytest`는 돌리지 않는다 — 새 시험 + 닿는 시험만 `memcap --max 3G`로. 오래 도는 것은 `memcap --bg <이름> --log <파일>` 유닛으로(2스레드 · 판마다 유닛 하나).
 
 ## 다음 세션이 이어서 할 것
-0. 사용자 최근 말(이 세션에 직접 친 말은 없다 · announcement 중계 · 원문 전부는 #BD2의 0번):
-- (11/30 17:34) "아니 애초에 감각기관을 다 줘야할 것 같은데. … 근육의 움직임이나 그런것들은 뇌에서 무조건 되게 하고 호르몬도 마찬가지고 자신의 리소스를 소모하는 걸로 … 본판이랑 llm 둘다 포함해서" → 처리됨(본판 물결 1 `084621a` · LLM 마을 몸 층 `df9dfd9`)
-- (11/30 17:38) "아니 뇌에 생물학 지식을 넣으라는게 아니라 생물학 관련 내용들을 참고해서 뇌를 시뮬레이션하라는거야" → 지킴(지시문에 생물학 낱말 없음 — 시험이 본다)
-- (11/30 17:39) "호르몬, 근육은 진짜 단순하게 얘기만 한거고 뇌가 쓰는 부분이 그거 말고도 엄청나게 많잖아 그걸 가능한 다 해야한다는거임." → 처리됨(위 · 아픔 · 잠 · 추위 · 놀람 · 기억 · 주의까지) / 더할 것은 2번
-- (11/30 17:49) "뇌는 린하게 하지 않아도 완전 제대로 … 다른애들은 빠르게 해도 뇌는 제대로" → 뇌 설계는 engine 몫(`docs/superpowers/specs/2026-11-30-brain-design.md`)
-- (11/30 17:04) "멈춰" → 지킴(유료 호출 0)
-1. **첫 일 — engine이 청한 본판 몸 쪽 감각 다섯(engine 12/01 00:13: "지금 지어 달라 · 급하지는 않다").** 근거는 뇌 설계 문서 5.2 · 8.0 · 8.1 · 14절. ① 개체마다 다른 무늬 서명(8 ~ 12차원 · 발생 때 개체별 잡음 · 잡음 크기도 유전 · 멀수록 흐려짐) ② 닿음 · 아픔이 들어온 방위(눈금은 `vision_sectors`와 같게) ③ 표정 색(통증 · 두려움 · 공격 각성이 겉으로 새는 칸) ④ 통증의 양 · 잃은 에너지(꼬리표가 아니라 양) ⑤ 든 것 · 에너지 변화의 감각. 조절물질 일곱 · `body_gate`는 뺀다(engine이 했다). **손대는 파일은 `kkumteul/body.py` · `config.py`의 "몸 2.0" 절 · `tests/test_body.py`(+ 꼭 필요하면 `world.py`의 몸 갈고리)뿐 — `brain2*.py` · `brain2_*` 설정 · `tests/test_brain2_*.py`는 건드리지 않는다.** 새 저장 필드는 기본값 0 + `HASH_DEFAULTS` · 스위치 기본 꺼짐(꺼진 세계의 고정 해시 그대로) · `rng` 용도는 맨 뒤 · 장부 잔차 0 · 새 감각은 개체별 배열로 세계 상태에(뇌 배선은 engine). 완료 기준: 고친 시험 통과 → 커밋 · push → 커밋 번호를 `kkumteul-engine`에 SendMessage. 짓는 법 → grep -n '18:3x #BC1' <보관>(명세를 정한 뒤 서브에이전트 하나에 · `NUMBA_NUM_THREADS=2` · `memcap` · 파이썬 pid를 기다린다).
-2. **LLM 마을 몸 층 — 지음(다시 짓지 않는다) · 남은 것 둘.** 지은 것: `kkumteul/llm_village/body.py` · `hearth.py` · `config.py`의 `BodyConfig` · `HearthConfig` · `fake.py`의 `HearthFake` · `tests/test_llm_village_hearth.py`(8개 · 1초) · 설계 노트 39절(꼴 · 셈 · 읽는 법) · 세션 기록 → grep -n '00:3x #BD1' <보관>. ㉮ 셈 다듬기(무료): `taker` 하나에 넷이 제 몫만 패는 마을이 "춥지만 산다"가 안 된다(추운 밤 1 / 12) — `chop_rate` · `fire_need`를 맞춰 가짜 `share` × `taker`에서 추운 밤이 절반쯤 되게. ㉯ 유료 판의 안 · 값을 announcement에 올린다: 팔 셋(몸 × `taker` · 몸 × `giver` · `--no-body --arms taker`) · 팔 하나 60 ~ 80호출 · 값은 `anthropic_backend`의 값표로 다시 어림(앞 어림 팔 하나 약 $2.5 · 남은 $12.13). 더할 후보(안 지음): 빼앗기 · 생각의 값 · 표정 색.
-3. (미룸 — ①이 선 뒤) 얼린 마을의 저녁 대화 · 옛 후보 → #BD2의 2번. 세워 둔 옛 후보(`trust` 등)는 부르지 않는다.
+0. 사용자 최근 말(이 세션에 직접 친 말은 없다 · 중계 원문):
+- (12/02 18:28) "규칙이나 벌 등을 세우기 위해서 막 일부러 환경을 조성하지는 마. 다만 엉뚱하거나 이상한 것, 혹은 완벽하게 유사한 세계를 구현하는 방향성은 찬성이야." (18:29 정정) "일부러 그렇게 계속해서 짜맞추는 행동만 하지 말라는거야. 아예 금하는게 아니고" → 아직(1번 — engine을 도울 때 규칙 · 벌 노린 장치만 줄줄이 말고 엉뚱한 세계 · 실제를 본뜬 세계를 섞는다)
+- (12/01 18:21) "그러면 그냥 2번 3번은 폐기하고, 1위만 가지고 계속 돌리는 것으로 하되, 말은 언어규범을 주는 것으로 하자(영어로)" → 본판만 · 말 장치는 engine 몫
+1. **첫 일 — engine의 다음 청을 받는다(0번 기준으로 · 규범 짜맞추기 장치만 잇따르면 엉뚱 · 실제 본뜨기 쪽을 같이 제안).** 차례 45(시야 8 · 떠올림 0.6 · `runs/lang45`) 읽기 · 차례 46(덤불 돌림 + 먹이 낱말 기울임 — 듣는 쪽이 못 보는 먹이를 말한 쪽이 아는 세계) 판은 engine 몫. 욕구 → 자기 모델은 닫았다(복사 실험 안 함). 칸은 engine과 합쳐 둘.
+2. **읽는 동안 끄는 읽기의 함정**: 유전자의 처음 값인 설정(`brain2.py`의 `_gene_block` — 편도체 `us_w` · `scale` · `alpha` 등)은 `--set`으로 이미 사는 개체에 안 먹는다(스위치 `brain2_hipp` 등은 먹는다). 유전자는 witnesswatch · meetwatch의 `--zero-gene 블록:칸`(예 `am_us:4` = 남의 아픔 통로)으로 끈다.
+3. 띄우는 틀(R = 원래 폴더의 `runs` · W = 작업 폴더): `NUMBA_NUM_THREADS=2 ~/.local/bin/memcap --bg <이름> --log $R/<폴더>/<출력>.txt --max 3G -E NUMBA_NUM_THREADS -- bash -c "nice -n 10 <원래 폴더>/.venv/bin/python $W/scripts/<도구>.py <체크포인트> --code $R/code-af4a834 … --out $R/<폴더>/<출력>.json && touch $R/<폴더>/<출력>.done"` · 1분 뒤 `is-active` · 실패한 이름은 `systemctl --user reset-failed <이름>`.
+4. 읽기 도구(`commonswatch` · `ownwatch` · `quellwatch` 더함 · 전부 `--code <코드 사본>` · 2스레드 · `memcap --max 3G`): `meetwatch`(`--age-bins`) · `witnesswatch` · `stealwatch` · `runs/valley/read_bush.py`(git 밖) · `ctxwatch` · `hitwatch` · `bushwatch` · `clonevillage`. quell: `--arm base|top|ctrl --k K [--sched <top의 json>]`(3,000스텝 10분).
+5. engine에 보낸 결과(engine이 기록 · 다시 하지 않는다): 청 1 ~ 6(quell · 편도체 배움 끈 읽기 · 제3자 벌 · 되돌아옴 · 긴 창 · 공유지 덤불 — 전부 약하게 없음) · 친족도(한 덤불 = 한 핏줄 · `runs/valley/kin_bush.py`) · 청 7 차례 46 장치 → `grep -n '#BJ1\|#BI1\|#BH1' <보관>`.
 
 ## 결정 대기 (사용자)
-- 없음(2번 ㉯의 안 · 값을 올리기 전에는 올릴 것이 없다).
+- 없음.
 
 ## 막다른 길
-- 확인 없이 유료 판 부르기 · 막힌 호출을 꼴을 바꿔 다시 하기 → 안 한다(announcement에 알린다).
-- 지시문에 생물학 설명 넣기 → 안 한다(사용자 17:38).
-- ② · ③을 노린 판을 ①이 서기 전에 부르기 · 관습 · 신호 맞추기를 성과로 올리기 → 안 한다(사용자 16:00 · 16:03).
-- `gifts` · `commons`를 칸만 바꿔 다시 부르기 · 값이 안 드는 끊음이나 혼자서는 안 통하는 벌을 기다리기 → 안 선다(36-4 · 37-4).
-- 그 밖에 닫은 줄 · 접은 길 전부 → #BD2의 "닫은 줄" · "막다른 길".
+- 덤불 골짜기에서 씨앗 하나짜리 팔의 침 수 견줌 → 침 수는 치는 소수 계통의 흥망에 떠돈다(engine 판정 · 차례 36). 같은 짝 안의 비 · 같은 창에서 읽는 동안만 설정을 끄는 읽기로 본다.
+- 넓은 세계 판에서 "거듭 만남" 재기 → 짝이 다시 안 만난다(덤불 골짜기에서만 선다). 그 밖의 닫은 줄 → #BD2.
+- 더미(곳간) · 덤불 U 줄 → 닫힘. ② · ③을 노린 판을 ①이 서기 전에 부르기 · 관습 · 신호 맞추기를 성과로 올리기 → 안 한다.
 
 ## 시작 때 확인
-- `git fetch -q origin; git rev-list --left-right --count HEAD...origin/main`(작업 폴더에서) — 뒤 수가 0이 아니면 `git merge origin/main`
-- `scripts/llm-call spend | tail -1` — API 누계(약 $87.87) · `ListAgents`
-- `pgrep -af 'llm_village' | grep -v pgrep | head -3 || echo '(없음)'` — 남은 유료 호출이 없는지
-- 끝난 것: LLM 마을 몸 층 · 모닥불 마을(`df9dfd9`) · 엔진 몸 2.0 물결 1(`084621a`) · 안 A · B 읽기와 안 C 짓기(36 ~ 38절)
+- `systemctl --user list-units --type=service --state=running --no-legend | grep -i 'need\|com-\|lang'` — 이 세션 유닛(`need-*` · `com-*`)이 남아 있나(`lang4x-*`는 engine 것) · engine의 새 청(받은 메시지)
+- `git -C . fetch -q origin; git -C . rev-list --left-right --count HEAD...origin/main` — 뒤 수가 0이 아니면 `merge origin/main` · 앞 수가 0이 아니면(wrap 커밋) `push origin HEAD:main`
+- `uptime; free -g | sed -n 2p` — 규칙 ④ · `ListAgents`로 engine 확인
 
 ## 교훈 (상황 → 찾을 곳) — 교훈 파일 `sessions/handoff/archive/kkumteul-history.md`
-- 시작 때 읽기로 맥락이 찬다 · 지시문에 "벌"이 든 낱말을 피한다 → grep -n '00:3x #BD1' <보관>
-- 엔진 코드는 서브에이전트에 맡겨 짓는다 · 설정 칸 수를 못 늘릴 때의 길 → grep -n '18:3x #BC1' <보관>
-- 시험은 파이썬 pid를 기다린다 → grep -n '17:5x #BB1' <보관>
-- 그 앞의 교훈 줄 전부(벌 · 말길 · 끊음 · insight 답의 때 등) → grep -n '00:4x #BD2' <보관> 뒤 그 절의 "교훈" 칸
+- 정수 · 실수 설정 칸(`Q_*` · `F_*`)을 더하면 `grep -n 'N_IP\|N_FP' tests/`로 칸 수를 고정한 시험을 찾아 같이 고친다(8b18cb5가 넷을 깨뜨렸다 · 7c8c60a · 6ac6d2a)
+- 설정을 끄는 읽기를 걸기 전에 그 값이 스위치인지 유전자 처음 값인지 본다(유전자면 `--set`은 헛돈다 · 검증에도 걸릴 수 있다) · 유닛을 띄운 뒤 1분 안에 살아 있는지 본다 → 2번
+- 한 짝만 읽고 판정을 보내지 않는다(되돌아옴을 첫 짝에서 "약하게 있음"으로 보냈다가 다른 시작점 짝에서 뒤집혀 고쳐 보냄 — 안 배우는 두 판끼리의 차부터 본다) · 인수인계는 커밋 전에 글자 수를 `assert`로 본다 · 값이 전부 0이면 버그인지 따로 세어 본다 → 5번의 #BJ1
+- 만남 번호별 치기율을 읽기 전에 나이 칸부터 가른다 · 표준화 비는 줄이 넉넉한 칸만으로("같은 받침") · 이어 읽은 두 읽기는 독립된 되풀이가 아니다 · 도는 유닛은 고치기 전 스크립트로 끝난다 → grep -n '13:2x #BH1' <보관>
+- 앞선 교훈 → grep -n '10:3x #BG1\|#BF1\|#BE1\|#BD2' <보관>
