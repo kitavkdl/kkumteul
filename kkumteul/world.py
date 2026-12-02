@@ -11,6 +11,7 @@ from . import body as bd
 from . import brain2 as b2m
 from . import brain2_lang as lg
 from . import bush as bl
+from . import egg as eg
 from . import pile as pl
 from . import kernels as k
 from . import stages as st
@@ -26,6 +27,10 @@ BIRTH_DTYPE = np.dtype([("id", "<i8"), ("parent", "<i8"), ("step", "<i8"),
                         ("gen", "<i4"), ("n_hidden", "<i4"), ("kind", "<i4")])
 DEATH_DTYPE = np.dtype([("id", "<i8"), ("step", "<i8"), ("cause", "<i4"), ("age", "<i4"),
                         ("n_off", "<i4"), ("gen", "<i4"), ("n_hidden", "<i4"), ("eaten", "<f4")])
+# 알 단속(egg_steps): 알이 먹힌 사건 하나. 칸 뜻은 egg.py 머리말 "사건 기록"
+EGG_DTYPE = np.dtype([("step", "<i8"), ("eater", "<i8"), ("egg", "<i8"), ("mom", "<i8"),
+                      ("gd_mom", "<f4"), ("gd_egg", "<f4"), ("bush", "<i4"), ("d_bush", "<f4"),
+                      ("n_mom_bush", "<i4"), ("n_bush", "<i4"), ("n_eater_bush", "<i4"), ("mom_off", "<i4"), ("e", "<f4")])
 
 
 def attack_newly_on(old: Config, new: Config) -> bool:
@@ -51,6 +56,8 @@ class World:
         self.lifetime_reset: list[str] = []  # 크기를 올려 읽을 때 0에서 다시 시작한 평생 학습 배열(내용이 있던 것만)
         self.lang_tot = np.zeros(lg.N_WORDS + 1, dtype=np.int64)   # 말 부위: 낱말별 발화 수 · 말한 개체-스텝 수(이 프로세스가 돈 것만 — 저장 안 함)
         self.talk: list[np.ndarray] = []     # 말 부위: 아직 파일에 안 쓴 talk 기록(lang_log_every 창 안의 말만)
+        self.eggs: list[np.ndarray] = []     # 알 단속: 아직 파일에 안 쓴 알 먹힘 사건(EGG_DTYPE)
+        self.egg_buf = np.zeros((2 * cfg.max_agents + 8, eg.N_EV), dtype=np.float64)    # 알 먹힘 사건 긁개(egg.egg_eat이 쓴다)
         if cfg.field_cap:
             self.recount_field()
         if populate:
@@ -97,6 +104,8 @@ class World:
         self.fp, self.ip = k.pack_params(cfg)
         self.fs, self.isp = st.pack_stage_params(cfg)
         self.fa, self.ia = an.pack_animal_params(cfg)
+        if cfg.egg_steps <= 0 and self.s.egg_t.any():
+            eg.egg_hatch_all(self.s)    # 알 단속을 끈다: 남은 알을 곧바로 깨운다(에너지 그대로)
         if old.carry_enabled and not cfg.carry_enabled:
             self.release_all()
         if old.prey_enabled and not cfg.prey_enabled:
@@ -336,6 +345,23 @@ class World:
         self.talk = []
         return rec
 
+    def _take_eggs(self, ne: int) -> None:
+        if ne:
+            b = self.egg_buf[:ne]
+            rec = np.empty(ne, dtype=EGG_DTYPE)
+            for c, name in ((eg.EV_STEP, "step"), (eg.EV_EATER, "eater"), (eg.EV_EGG, "egg"), (eg.EV_MOM, "mom"),
+                            (eg.EV_GD_MOM, "gd_mom"), (eg.EV_GD_EGG, "gd_egg"), (eg.EV_BUSH, "bush"), (eg.EV_D_BUSH, "d_bush"),
+                            (eg.EV_N_MOM_BUSH, "n_mom_bush"), (eg.EV_N_BUSH, "n_bush"), (eg.EV_N_EATER_BUSH, "n_eater_bush"),
+                            (eg.EV_MOM_OFF, "mom_off"), (eg.EV_E, "e")):
+                rec[name] = b[:, c]
+            self.eggs.append(rec)
+
+    def drain_eggs(self) -> np.ndarray:
+        """아직 파일에 안 쓴 알 먹힘 사건(EGG_DTYPE)을 꺼내고 비운다."""
+        rec = np.concatenate(self.eggs) if self.eggs else np.empty(0, dtype=EGG_DTYPE)
+        self.eggs = []
+        return rec
+
     def drain_events(self):
         b = np.concatenate(self.births) if self.births else np.empty(0, dtype=BIRTH_DTYPE)
         d = np.concatenate(self.deaths) if self.deaths else np.empty(0, dtype=DEATH_DTYPE)
@@ -425,7 +451,13 @@ class World:
         body = cfg.body_enabled
         brain2 = cfg.brain2_enabled
         if body:
+            egg_vis = cfg.egg_steps > 0 and bool(s.egg_t.any())
+            if egg_vis:
+                # 알 단속: 몸 시야(서명 · 표정)가 알을 개체로 보게 알을 넣은 격자를 짓고, 감각 뒤 산 개체만의 격자로 되돌린다(같은 자리라 맨 앞에 지은 것과 같다)
+                k.build_grid(s.x, s.y, s.alive | (s.egg_t > 0), inv_cell, gw, gh, s.a_start, s.a_items, s.cursor)
             bd.body_sense(t, s, fp, ip)             # 몸 2.0: 통증·온도·평형·고유감각·호르몬·시간 감각(감각들이 다 쓴 뒤)
+            if egg_vis:
+                k.build_grid(s.x, s.y, s.alive, inv_cell, gw, gh, s.a_start, s.a_items, s.cursor)
         if mind:
             st.mind_update(s, fs, isp)
             if brain2:
@@ -496,6 +528,10 @@ class World:
             k.build_grid(s.x, s.y, s.alive, inv_cell, gw, gh, s.a_start, s.a_items, s.cursor)
             st.watch_pun(t, s, fs, isp)
             st.norm_account(t, s, fs, isp)
+        if cfg.egg_steps > 0:
+            ne = eg.egg_eat(t, s, fp, ip, self.egg_buf)     # 알 단속: 치기 출력을 낸 개체가 곁의 알을 먹는다(사망 긁개를 process_deaths 앞에 옮긴다)
+            self._take_deaths(ne)
+            self._take_eggs(ne)
         if cfg.prey_enabled:
             an.attack_animals(t, s, self.fa, self.ia)
             if cfg.sync_prey_enabled:
@@ -513,6 +549,8 @@ class World:
             bd.body_inherit(t, s, fp, ip, basal)    # 몸 2.0: 새로 태어난 개체의 반사 변이·평형 맞춤, 추위 적어 두기
         if brain2:
             b2m.brain2_inherit(t, s, fp, ip)        # 뇌 2.0: 새로 태어난 개체의 유전자 변이·처음 상태, 독 아픔 옮겨 적기
+        if cfg.egg_steps > 0:
+            eg.egg_tick(t, s, nb, cfg.egg_steps)    # 알 단속: 알을 깨우고 이번 스텝의 자연 출생을 알로 바꾼다(몸 · 뇌의 처음 상태가 정해진 뒤)
         self.step_no = t + 1
         s.counters[k.C_STEP] = self.step_no
 
@@ -633,6 +671,8 @@ class World:
         m = hashlib.sha256()
         s = self.s
         alive = s.alive
+        if s.egg_t.any():
+            alive = alive | (s.egg_t > 0)     # 알 단속: 알인 칸도 저장되는 상태다(알이 없으면 산 칸만 — 옛 해시 그대로)
         m.update(str(self.step_no).encode())
         for name, _, _, saved in k.AGENT_FIELDS:
             if saved:
@@ -677,6 +717,8 @@ class World:
             elif not bt[k.N_BUSH_T:].any():
                 bt = bt[:k.N_BUSH_T]           # 짝 거절 꼬리가 모두 0이면 넣지 않는다(두 열쇠 세계의 해시와 같게)
             m.update(bt.tobytes())
+        if s.egg_tot.any():                 # 알을 안 쓴 세계는 넣지 않는다
+            m.update(s.egg_tot.tobytes())
         return m.hexdigest()
 
     # ---- 졸업표(저장하지 않는다: 이 프로세스가 미숙기 전체를 본 새끼만 쌓인다) ----
@@ -885,6 +927,9 @@ class World:
         if self.cfg.bush_enabled:
             for key, v in bl.bush_stats(s).items():     # 덤불 통계. 읽는 법 docs/bush.md
                 out[f"bush_{key}"] = v
+        if self.cfg.egg_steps > 0 or s.egg_tot.any():
+            for key, v in eg.egg_stats(s).items():      # 알 단속 통계. 읽는 법 egg.egg_stats
+                out[f"egg_{key}"] = v
         if self.cfg.huddle_enabled:
             out["huddle_cut_mean"] = float(s.huddle_cut[a].mean()) if n else 0.0
         if self.cfg.prey_enabled:
@@ -907,11 +952,13 @@ class World:
         soil = float(self.s.soil.sum())    # 땅에 쌓인 거름도 세계 안의 에너지다
         animals = float(an.animal_energy(self.s))   # 동물 몸에 든 에너지도 세계 안의 에너지다
         pile_buf = float(self.s.pile_tot[k.PT_BUF])   # 흩어 돌려주는 팔에서 아직 먹이 한 알이 못 된 쌓인 몫도 세계 안의 에너지다(더미 자체는 food에 든다)
+        eggs = float(self.s.energy[eg.egg_mask(self.s)].sum())   # 알에 든 에너지도 세계 안의 에너지다(알은 alive가 아니라 totals가 안 센다)
         expected = (L[k.L_SPAWN] + L[k.L_INJECT] - L[k.L_BASAL] - L[k.L_BRAIN]
                     - L[k.L_MOVE] - L[k.L_BIRTH] - L[k.L_LOST])
         return {
             "agents": float(ea), "food": float(ef), "soil": soil, "animals": animals,
-            "expected": float(expected), "residual": float(ea + ef + soil + animals + pile_buf - expected),
+            "eggs": eggs,
+            "expected": float(expected), "residual": float(ea + ef + soil + animals + pile_buf + eggs - expected),
             "spawn": float(L[k.L_SPAWN]), "inject": float(L[k.L_INJECT]),
             "basal": float(L[k.L_BASAL]), "brain": float(L[k.L_BRAIN]),
             "move": float(L[k.L_MOVE]), "birth": float(L[k.L_BIRTH]),
@@ -933,3 +980,5 @@ class World:
                 raise FloatingPointError("뇌 상태에 NaN/Inf")
         if int(a.sum()) != int(s.counters[k.C_NALIVE]):
             raise ValueError("살아 있는 수가 안 맞는다")
+        if (a & (s.egg_t > 0)).any():
+            raise ValueError("알이면서 살아 있는 칸이 있다")

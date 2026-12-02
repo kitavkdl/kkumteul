@@ -383,6 +383,12 @@ class Config:
                                   # 0.5면 옛 나눔(모두 똑같이)과 같다. bush_twokey_open이 켜져 있을 때만 쓴다. 임시 결정(계획 0.7)
                                   # 주인이 없으면 뜯을 수 있는 개체 가운데 중심에 가장 가까운 개체가 차지한다. 덤불이 주는 총량은 같다. 임시 결정
 
+    # --- 알 단속 (기본은 꺼짐. 읽는 법 kkumteul/egg.py) ---
+    egg_steps: int = 0            # 0 = 끔(옛 동작과 비트까지 같다). N > 0이면 자연 출생한 새끼가 곧바로 움직이지 않고 알로 N스텝 지낸다(낳은 자리 = 어미 곁 · 감각 · 행동 없음 ·
+                                  # 안 늙고 에너지를 안 씀). 치기 출력을 낸 개체가 곁의 알을 먹으면 알이 죽고 그 에너지가 통째로 옮겨진다. 알은 몸 시야에 표정 −1 · 어미의 서명으로 보인다.
+                                  # conflict_enabled · body_enabled · body_sig · body_face가 켜져 있어야 한다. 임시 결정(50 = 번식 가능 나이 repro_min_age 200의 1/4쯤 — 알 시기가
+                                  # 눈에 띌 만큼 길되 세대 간격을 크게 안 늘리는 값)
+
     # --- 대조 실행 (T14) ---
     passive: bool = False         # True면 자연 출생·사망을 끄고 기록된 사건을 무작위 개체에 적용
 
@@ -1161,6 +1167,10 @@ class Config:
                 raise ValueError("bush_twokey_open은 carry_enabled와 같이 못 쓴다(쥐기 출력이 물건도 든다)")
         elif self.bush_twokey_first != 0.5:
             raise ValueError("bush_twokey_first는 bush_twokey_open이 켜져 있을 때만 바꿀 수 있다")
+        if self.egg_steps < 0:
+            raise ValueError("egg_steps는 0 이상이어야 한다")
+        if self.egg_steps > 0 and not (self.conflict_enabled and self.body_enabled and self.body_sig and self.body_face):
+            raise ValueError("egg_steps를 켜려면 conflict_enabled(알은 치기 출력으로 먹는다) · body_enabled · body_sig · body_face(알이 보이는 꼴)가 켜져 있어야 한다")
 
     def _validate_norm(self) -> None:
         """규범의 씨앗 설정 검사. 의존 키는 기본값이 아닐 때만 요구한다(기본값은 늘 있으므로 옛 설정이 통과하게)."""

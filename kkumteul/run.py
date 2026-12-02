@@ -206,6 +206,7 @@ class Runner:
         seg = cmeta.get("event_seg", 0)
         events.truncate_after(run_dir, "births", seg, cmeta.get("births_bytes", 0))
         events.truncate_after(run_dir, "deaths", seg, cmeta.get("deaths_bytes", 0))
+        events.truncate_after(run_dir, "eggs", seg, cmeta.get("eggs_bytes", 0))
         for name, key in (("stats.jsonl", "stats_bytes"), ("keyframes.bin", "key_bytes"), ("talk.tsv", "talk_bytes")):
             p = run_dir / name
             if p.exists() and key in cmeta and p.stat().st_size > cmeta[key]:
@@ -310,6 +311,7 @@ class Runner:
         b, d = self.world.drain_events()
         events.append(self.dir, "births", b, cfg.event_segment_steps)
         events.append(self.dir, "deaths", d, cfg.event_segment_steps)
+        events.append(self.dir, "eggs", self.world.drain_eggs(), cfg.event_segment_steps)    # 알 단속(egg_steps)의 알 먹힘 사건
         if len(d):
             self.win_life_sum += float(d["age"].sum())
             self.win_life_n += len(d)
@@ -397,6 +399,7 @@ class Runner:
             "event_seg": seg,
             "births_bytes": events.sync(self.dir, "births", seg),
             "deaths_bytes": events.sync(self.dir, "deaths", seg),
+            "eggs_bytes": events.sync(self.dir, "eggs", seg),
             "stats_bytes": self.f_stats.tell(), "key_bytes": self.f_key.tell(),
             "talk_bytes": self.f_talk.tell() if self.f_talk else ((self.dir / "talk.tsv").stat().st_size if (self.dir / "talk.tsv").exists() else 0),
             "wall": time.time(),
@@ -405,6 +408,7 @@ class Runner:
         ckpt.thin(self.ckpt_dir, cfg.ckpt_keep_last, cfg.ckpt_keep_every)
         events.prune(self.dir, "births", seg, cfg.event_keep_segments)
         events.prune(self.dir, "deaths", seg, cfg.event_keep_segments)
+        events.prune(self.dir, "eggs", seg, cfg.event_keep_segments)
         return p
 
     def disk_ok(self) -> bool:
