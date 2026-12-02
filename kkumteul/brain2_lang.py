@@ -16,6 +16,12 @@ lang_evoke가 그 스텝 맨 앞에서 옛 흔적으로 배운 뒤에 새 흔적
 "처음인가" 표시 칸이 하나 더 필요해 0에서 시작을 골랐다. 그래서 처음 100스텝쯤은 배경이 덜 쌓여 옛 동작에 가깝다)을 두고, 배움 목표를 m_j − lang_hear_contrast × mbar_j로 바꾼다:
 V[k, j] += η × 흔적 × ((m_j − c × mbar_j) − V[k, j]) 이고 V는 [−1, 1]이다(음수 = 그 낱말 뒤에 그 뜻이 평소보다 덜 온다). 배운 떠올림은 V의 부호대로다 — LE_ADD · LE_VIS는
 e_j = (식) × V[k, j] 그대로(음수면 그 뜻 칸을 낮춘다), LE_MUL은 V > 0일 때만(곱 효과를 음수로 뒤집으면 키우게 된다). mbar는 꺼져 있으면(contrast 0) 갱신하지 않는다 — 옛 동작과 비트까지 같다.
+보상 배움(lang_hear_reward > 0 · 기본 꺼짐): 예측이 아니라 결과로 배운다 — Roth–Erev 강화 학습(Roth & Erev 1995)을 낱말에 단 꼴이다. 개체마다 평생 표 Q[낱말 k, 행동 a](24 × 8 · [−1, 1] ·
+유전 아님 · 태어날 때 0)가 있고, 행동 a는 기저핵 문의 통로 여덟(앞 · 뒤 · 왼 · 오른 · 치기 · 들기 · 주기 · 턱 = 먹기)이다. 낱말 k를 들은 스텝에 문 지난 명령이 lang_hear_reward_act 이상인 통로 a마다
+흔적 e[k, a] = 1을 세우고(lang_post), 흔적은 스텝마다 (1 − 1/lang_hear_reward_win)씩 남는다. 그 스텝(과 뒤 스텝들)에 먹어서 들어온 양 ÷ 번식 문턱에서 개체 자신의 평소 이득 이동 평균(배경)을 뺀 것을 r로,
+Q[k, a] += lang_hear_reward × r × e[k, a](세계의 hear_reward_tail이 스텝 끝에 먹기 · 덤불 뜯기가 끝난 뒤 한다). 득이 날 때만 남고 손해(배경보다 못함)면 내려간다. 쓰임은 **뇌 안**이다:
+낱말 k를 들으면 통로 a의 문 문턱 θ_a를 lang_hear_reward_gain × 믿음 × Q[k, a]만큼 낮춘다(_gate_loop — lang_push와 같은 자리 · 같은 길. 근육에 바로 꽂지 않는다). gain = 0이면 배우기만 한다.
+난수 · 에너지를 안 쓴다(에너지 장부와 무관 — 읽기만 한다). 평소 이득 mbar와 같은 단순화로 배경은 0에서 시작한다(처음 100스텝쯤은 배경이 덜 쌓여 r이 후하다).
 배운 떠올림: 낱말 k를 들으면 타고난 떠올림 뒤에 낱말 j마다 e_j = lang_hear_learn × 믿음 × lang_evoke × V[k, j]로 j의 뜻 칸(감각 칸 쪽 효과 LE_VIS · LE_ADD · LE_MUL만 —
 돌기 · 문턱 밀기 · 도파민은 타고난 반사라 배운 몫이 아니다)을 얹는다. 믿음은 들은 낱말 k의 믿음 유전자이고 lang_hear_tie는 곱하지 않는다(타고난 짝을 끈 대조 팔에서도
 배운 떠올림은 일한다). 난수 · 에너지 · 먹은 양 · 배움 값(뇌 칸 비용) 모두 안 건드린다.
@@ -32,6 +38,7 @@ e_j = (식) × V[k, j] 그대로(음수면 그 뜻 칸을 낮춘다), LE_MUL은 
               가장 큰 z가 lang_z_min 아래면 문이 열려도 말이 없다. 낸 낱말은 K_LANG_S의 LS_SAID에 남아 ① 다음 스텝 제 뇌 입력 ② 이웃의 듣기 ③ 비용 · 기록이 읽는다.
   hear_pass   (세계 — 감각 뒤 · brain2_pre 앞) 듣는 반경(hear_range) 안에서 가장 가까운 "지난 스텝에 말한 개체"의 낱말 하나와 그 방향을 듣는 쪽 줄에 적는다. 덤불의 가까움 · 제 것도 여기서 적는다.
   speak_tail  (세계 — brain2_post 뒤) 말 한 번의 에너지 값 lang_cost를 몸에서 빼는 동시에 장부의 이동 칸(L_MOVE — 옛 신호 비용과 같은 칸)에 적고 낱말별 누계를 센다.
+  hear_reward_tail  (세계 — 스텝 끝, 먹기 · 덤불 뜯기 뒤 · 죽음 · 출생 앞) 보상 배움(lang_hear_reward > 0): 이번 스텝에 먹어 들어온 양으로 Q를 고치고 흔적을 줄인다. 읽기만 한다 — 에너지를 안 건드린다.
 """
 import math
 
@@ -40,11 +47,11 @@ from numba import njit, prange
 
 from .brain2 import (AO_ATTR, BI_ATE, BI_ENERGY, BI_FATIGUE, BI_PAIN, BI_TEMP, BIN2_A, BIN2_ATTR, BIN2_BURST0, BIN2_FEAR, BIN2_LANG_DIR,
                      BIN2_LANG_H0, BIN2_LANG_O0, BIN2_S, BQ_IN0, BQ_LG_ADAPT, BQ_LG_ADAPT_DECAY, BQ_LG_BAR_RATE, BQ_LG_CONTRAST, BQ_LG_DA, BQ_LG_ELIG, BQ_LG_ETA, BQ_LG_EVOKE,
-                     BQ_LG_FOV, BQ_LG_HEAR, BQ_LG_HEAR_ETA, BQ_LG_HEAR_R, BQ_LG_LEARN, BQ_LG_PUSH, BQ_LG_SAY, BQ_LG_THR, BQ_LG_TURN, BQ_LG_TURN_F, BQ_LG_VRANGE, BQ_LG_ZMIN, BQ_ON, CBO_LOST,
+                     BQ_LG_FOV, BQ_LG_HEAR, BQ_LG_HEAR_ETA, BQ_LG_HR, BQ_LG_HR_ACT, BQ_LG_HR_BAR, BQ_LG_HR_GAIN, BQ_LG_HR_WIN, BQ_LG_HEAR_R, BQ_LG_LEARN, BQ_LG_PUSH, BQ_LG_SAY, BQ_LG_THR, BQ_LG_TURN, BQ_LG_TURN_F, BQ_LG_VRANGE, BQ_LG_ZMIN, BQ_ON, CBO_LOST,
                      CH_VOICE0, G_LANG_DIR, G_LANG_IN, G_LANG_OWN, G_LANG_SAY, G_LANG_TIE, G_LANG_TRUST, G_SETPOINT, K_AM_OUT, K_CB_OUT, K_DW,
-                     K_LANG_A, K_LANG_B, K_LANG_HS, K_LANG_M, K_LANG_S, K_LANG_V, K_LANG_W, K_NM_BURST, K_PERSIST, K_SLEEP, L_H, L_SW_AMYG, L_SW_CB, L_SW_LANG,
-                     L_SW_NM, L_SW_SLEEP, LS_BUSH, LS_DW, LS_ELIG_A, LS_ELIG_K, LS_EV, LS_H_COS, LS_H_NEAR, LS_H_SIN, LS_HEARD, LS_HT_A, LS_HT_K, LS_MINE,
-                     LS_N_HEARD, LS_N_SAID, LS_PUSH, LS_SAID, LS_TURN, LS_VOICE, LS_ZMAX, LS_ZTRUE, N_LEMB_H, N_LEMB_O, PS_A, PS_FEAR, SL_ASLEEP,
+                     K_LANG_A, K_LANG_B, K_LANG_H, K_LANG_HS, K_LANG_M, K_LANG_S, K_LANG_V, K_LANG_W, K_NM_BURST, K_PERSIST, K_SLEEP, L_H, L_SW_AMYG, L_SW_CB, L_SW_LANG,
+                     L_SW_NM, L_SW_SLEEP, LS_BUSH, LS_DW, LS_ELIG_A, LS_ELIG_K, LS_EV, LS_H_COS, LS_H_NEAR, LS_H_SIN, LS_HEARD, LS_HR_B, LS_HR_K, LS_HT_A, LS_HT_K, LS_MINE,
+                     LS_N_HEARD, LS_N_SAID, LS_PUSH, LS_SAID, LS_TURN, LS_VOICE, LS_ZMAX, LS_ZTRUE, HG_BAR, HG_INIT, HG_PREV, HR_CH, HR_E0, HR_G0, HR_NAMES, HR_Q0, N_HR_A, N_LEMB_H, N_LEMB_O, PS_A, PS_FEAR, SL_ASLEEP,
                      SL_S)
 from .brain2_core import _da_signal
 from .config import ACT_ATTACK, ACT_GIVE, ACT_TURN, IN_KIN, N_BODY_IN, N_BRAIN_IN, N_INTERNAL, N_STAGE_IN, NM_DA
@@ -222,6 +229,8 @@ def lang_evoke(b, g, L, P, obs, groups):
     b[ks + LS_PUSH] = 0.0
     b[ks + LS_TURN] = 0.0
     b[ks + LS_EV] = 0.0
+    b[ks + LS_HR_K] = 0.0                                  # 보상 배움: 이번 스텝에 들은 낱말(없으면 0 — 잠 · 못 들음 · 끔도 0)
+    b[ks + LS_HR_B] = 0.0
     if L[L_SW_SLEEP] != 0 and b[L[K_SLEEP] + SL_ASLEEP] > 0.5:
         return
     n_in = obs.shape[0]
@@ -247,6 +256,9 @@ def lang_evoke(b, g, L, P, obs, groups):
     nsec = groups[0, 1]
     base = 2 * nsec
     trust = max(g[L[G_LANG_TRUST] + heard], 0.0)
+    if P[BQ_LG_HR] > 0.0:                                  # 보상 배움: 들은 낱말을 _gate_loop(문 문턱 밀기)와 lang_post(흔적 세우기)에 알린다. lang_hear_tie는 곱하지 않는다
+        b[ks + LS_HR_K] = heard + 1.0
+        b[ks + LS_HR_B] = trust * P[BQ_LG_HR_GAIN]
     bel = P[BQ_LG_HEAR] * trust                            # 믿음: 0이면 귀를 닫는다(낱말이 무엇인지는 위의 입력으로 여전히 들어온다)
     if bel > 0.0:
         e = bel * P[BQ_LG_EVOKE]
@@ -320,6 +332,19 @@ def lang_post(b, g, L, P, h, n_hidden, act, out_map):
     # ---- ③ 제 행동의 뜻(이번 스텝의 문 지난 명령) ----
     b[km + W_HIT] = _c01(act[ACT_ATTACK]) if ACT_ATTACK < ncol else 0.0
     b[km + W_GIVE] = _c01(act[ACT_GIVE]) if ACT_GIVE < ncol else 0.0
+    # ---- ③b 보상 배움의 흔적: 이번 스텝에 낱말 k를 들었고(LS_HR_K) 통로 a의 문 지난 명령이 문턱 이상이면 짝 (k, a)에 흔적 1 ----
+    hk = int(b[ks + LS_HR_K]) - 1
+    if hk >= 0 and not asleep:
+        thr = P[BQ_LG_HR_ACT]
+        ke = L[K_LANG_H] + HR_E0 + hk * N_HR_A
+        for ai in range(N_HR_A):
+            ch = HR_CH[ai]
+            sg = out_map[ch, 1]
+            col2 = out_map[ch, 0]
+            if sg != 0 and col2 < ncol:
+                v = sg * act[col2]                         # 앞뒤 · 왼오른은 한 칸을 나눠 쓴다 — 제 부호 쪽만 센다
+                if v == v and v > 0.0 and v >= thr:
+                    b[ke + ai] = 1.0
     # ---- ④ 적응(방금 낸 낱말은 잠깐 덜 나온다 — 타고난 짝 쪽에만 걸린다) ----
     dec = _c01(P[BQ_LG_ADAPT_DECAY])
     for k in range(N_WORDS):
@@ -495,6 +520,48 @@ def hear_pass(step: int, s, fp, ip, bush_on: bool, log: bool):
 
 
 @njit(cache=True)
+def hear_reward_row(b, L, P, eaten, e_repro):
+    """보상 배움 한 개체의 한 스텝(lang_hear_reward > 0): 이번 스텝에 먹어 들어온 양 gain = (누계 먹은 양의 증가) ÷ 번식 문턱,
+    r = gain − 평소 이득 이동 평균(배경, 고치기 전의 값)으로 Q[k, a] += lang_hear_reward × r × e[k, a](Q는 [−1, 1])를 하고, 흔적을 (1 − 1/창)씩 줄인다(아주 작아지면 0).
+    배경은 gain으로 한 걸음 간다(lang_hear_reward_bar). 처음 한 번은 앞 스텝의 누계만 적고 배우지 않는다(켠 순간 쌓여 있던 누계가 이득으로 들어가지 않게).
+    낱말을 못 들은 스텝에도 흔적이 남아 있으면 배운다 — 먹은 일은 들은 낱말 뒤 창 안에 오니까. 에너지 · 난수를 안 쓴다."""
+    eta = P[BQ_LG_HR]
+    if eta <= 0.0:
+        return
+    kg = L[K_LANG_H] + HR_G0
+    if b[kg + HG_INIT] == 0.0:
+        b[kg + HG_PREV] = eaten
+        b[kg + HG_INIT] = 1.0
+        return
+    gain = max(eaten - b[kg + HG_PREV], 0.0) / max(e_repro, 1e-9)
+    b[kg + HG_PREV] = eaten
+    delta = gain - b[kg + HG_BAR]
+    b[kg + HG_BAR] += _c01(P[BQ_LG_HR_BAR]) * (gain - b[kg + HG_BAR])
+    keep = 1.0 - 1.0 / max(P[BQ_LG_HR_WIN], 1.0)
+    kq = L[K_LANG_H] + HR_Q0
+    ke = L[K_LANG_H] + HR_E0
+    for q in range(N_WORDS * N_HR_A):
+        e = b[ke + q]
+        if e > 0.0:
+            if delta != 0.0:
+                b[kq + q] = _c11(b[kq + q] + eta * delta * e)
+            e *= keep
+            b[ke + q] = e if e > LANG_ELIG_MIN else 0.0
+
+
+@njit(cache=True)
+def _hear_reward_all(alive, eaten, b2, L, P, e_repro):
+    for i in range(alive.shape[0]):
+        if alive[i]:
+            hear_reward_row(b2[i], L, P, eaten[i], e_repro)
+
+
+def hear_reward_tail(s, e_repro: float) -> None:
+    """세계 한 스텝의 끝에서(먹기 · 덤불 뜯기 뒤 · 죽음 · 출생 앞): 산 개체마다 hear_reward_row. 에너지 · 장부를 안 건드린다."""
+    _hear_reward_all(s.alive, s.eaten, s.b2, s.b2_l, s.b2_p, float(e_repro))
+
+
+@njit(cache=True)
 def _speak_tail(alive, energy, ledger, b2, ks, cost, tot):
     """순차 꼬리: 이번 스텝에 말한 개체마다 말 값을 에너지에서 빼는 동시에 장부의 이동 칸에 더하고(옛 신호 비용과 같은 길 — 빼기만 한다), 낱말별 누계를 센다."""
     for i in range(alive.shape[0]):
@@ -532,6 +599,18 @@ def lang_stats(s, tot: np.ndarray) -> dict:
             out["lang_hear_v_off"] = float((V.sum(axis=(1, 2)) - dg).mean() / (N_WORDS * (N_WORDS - 1)))    # 비대각(다른 뜻을 예고)
             Vs = s.b2[:, kv:kv + N_WORDS * N_WORDS][a].astype(np.float64).reshape(-1, N_WORDS, N_WORDS)
             out["lang_hear_v_sd"] = float(Vs.std(axis=2).mean())                                              # 낱말 k 줄 V[k, ·]의 표준편차(낱말별 퍼짐) — k 평균 · 개체 평균
+    if a.any() and float(s.b2_p[BQ_LG_HR]) > 0.0:                                 # 보상 배움: Q의 퍼짐 · 낱말별 맨 위 행동
+        kq = int(s.b2_l[K_LANG_H]) + HR_Q0
+        Q = s.b2[:, kq:kq + N_WORDS * N_HR_A][a].astype(np.float64).reshape(-1, N_WORDS, N_HR_A)
+        out["lang_hr_q_sd"] = float(Q.std())                                       # Q 전체(개체 · 낱말 · 행동)의 표준편차
+        out["lang_hr_q_abs"] = float(np.abs(Q).mean())
+        qm = Q.mean(axis=0)                                                        # 개체 평균 — 무리가 낱말 k를 들으면 가장 밀리는 행동
+        top = {}
+        for w in ("come", "away", "bush", "food", "kin", "go", "stop", "no", "yes"):
+            k = WORDS.index(w)
+            ai = int(np.argmax(qm[k]))
+            top[w] = [ai, HR_NAMES[ai], round(float(qm[k, ai]), 5)]                # [행동 번호 · 이름 · 평균 Q]
+        out["lang_hr_top"] = top
     return out
 
 

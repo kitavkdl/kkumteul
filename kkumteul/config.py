@@ -810,6 +810,11 @@ class Config:
     lang_hear_learn: float = 1.0          # 배운 떠올림의 세기: 낱말 k를 들으면 낱말 j의 뜻 칸(감각 칸 쪽 효과)에 이 값 × 믿음 × lang_evoke × V[k, j]를 얹는다(lang_hear_tie는 곱하지 않는다). lang_hear_eta > 0일 때만 쓰인다
     lang_hear_contrast: float = 0.0       # 듣는 쪽 평생 배움의 배경 대비(Rescorla 1968 우연성): 0이면 끔(기본 — 옛 동작과 비트까지 같다). 켜면(0 초과) 배움 목표가 m_j − 이 값 × mbar_j(mbar = 개체 자신의 평소 m 이동 평균)가 되어 V가 [−1, 1]이 되고, 소리가 배경보다 더 예고하는 것만 배운다. 0 ~ 1
     lang_hear_bar_rate: float = 0.01      # 평소 m의 이동 평균 mbar_j의 스텝당 걸음(mbar_j += 이 값 × (m_j − mbar_j)). lang_hear_contrast > 0일 때만 쓰인다. 0 ~ 1
+    lang_hear_reward: float = 0.0         # 듣는 쪽 보상 배움(Roth–Erev): 0이면 끔(기본 — 옛 동작과 비트까지 같다). 켜면(0 초과) 개체마다 평생 표 Q[낱말 k, 행동 a](유전 아님 · 태어날 때 0 · [−1, 1])가 생기고, 낱말 k를 들은 스텝에 한 행동 a의 흔적 e[k, a]가 서서 Q[k, a] += 이 값 × r × e[k, a]가 된다(r = 먹어서 들어온 양 ÷ 번식 문턱 − 개체 자신의 평소 이득 이동 평균 — 득이 날 때만 오르고 손해면 내린다). 0 ~ 100
+    lang_hear_reward_win: float = 20.0    # 보상 배움의 흔적 창(스텝): 흔적이 스텝마다 (1 − 1/이 값)씩 남는다. 1 ~ 1000
+    lang_hear_reward_gain: float = 1.0    # 배운 Q의 쓰임: 낱말 k를 들으면 기저핵 문의 통로 a 문턱 θ_a를 이 값 × 믿음 × Q[k, a]만큼 낮춘다(Q > 0이면 열리기 쉬움 · 믿음은 들은 낱말의 믿음 유전자 — lang_hear_tie는 곱하지 않는다). 0이면 배우기만 하고 안 쓴다(배운 쓰임만 끄는 대조). lang_hear_reward > 0일 때만 쓰인다. 0 ~ 10
+    lang_hear_reward_act: float = 0.3     # 낱말을 들은 스텝에 통로 a의 문 지난 명령(0 ~ 1)이 이 값 이상이면 "a를 했다"(흔적을 세운다). lang_hear_reward > 0일 때만 쓰인다. 0 ~ 1
+    lang_hear_reward_bar: float = 0.01    # 평소 이득 이동 평균의 스텝당 걸음(개체마다 0에서 시작 — 처음 100스텝쯤은 배경이 덜 쌓였다). lang_hear_reward > 0일 때만 쓰인다. 0 ~ 1
     lang_log_every: int = 20000           # talk 기록의 창: 이 스텝마다 lang_log_len 스텝 동안 낸 말을 실행 폴더의 talk.tsv에 적는다(0이면 안 적는다)
     lang_log_len: int = 20
     brain2_ctx_prune_rounds: int = 4      # 자르는 횟수(1 ~ 16)
@@ -1376,6 +1381,12 @@ class Config:
                 raise ValueError(f"{name}은 0 이상이어야 한다")
         if not (0.0 <= self.lang_adapt_decay <= 1.0) or not (0.0 <= self.lang_elig <= 1.0) or self.lang_evoke > 1.0 or self.lang_trust > 3.0 or self.lang_hear_eta > 1.0 or self.lang_hear_contrast > 1.0 or self.lang_hear_bar_rate > 1.0:
             raise ValueError("lang_adapt_decay · lang_elig는 0 ~ 1, lang_evoke · lang_hear_eta · lang_hear_contrast · lang_hear_bar_rate는 1 이하, lang_trust는 3 이하여야 한다")
+        if self.lang_hear_reward < 0.0 or self.lang_hear_reward > 100.0 or self.lang_hear_reward_gain < 0.0 or self.lang_hear_reward_gain > 10.0:
+            raise ValueError("lang_hear_reward는 0 ~ 100, lang_hear_reward_gain은 0 ~ 10이어야 한다")
+        if not (1.0 <= self.lang_hear_reward_win <= 1000.0) or not (0.0 <= self.lang_hear_reward_act <= 1.0) or not (0.0 <= self.lang_hear_reward_bar <= 1.0):
+            raise ValueError("lang_hear_reward_win은 1 ~ 1000, lang_hear_reward_act · lang_hear_reward_bar는 0 ~ 1이어야 한다")
+        if self.lang_hear_reward > 0.0 and not self.brain2_lang:
+            raise ValueError("lang_hear_reward는 말 부위 brain2_lang이 켜져 있어야 쓸 수 있다")
         if self.lang_log_every < 0 or self.lang_log_len < 0 or abs(self.lang_dir_gain) > 3.0:
             raise ValueError("lang_log_every · lang_log_len은 0 이상, lang_dir_gain은 ±3 안이어야 한다")
         if self.brain2_enabled and self.brain2_sc and not self.brain2_amyg:

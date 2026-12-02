@@ -468,6 +468,8 @@ class World:
         k.eat(t, s, fp, ip)
         if cfg.bush_enabled and cfg.bush_arm != "scatter":
             bl.bush_eat(t, s, fp, ip)               # 덤불: 곁의 n마리가 각자 bush_bite / n씩 뜯는다(juv_pass · watch_meals 앞)
+        if brain2 and cfg.brain2_lang and cfg.lang_hear_reward > 0.0:
+            lg.hear_reward_tail(s, float(fp[k.P_E_REPRO]))      # 말 부위: 듣는 쪽 보상 배움(먹기 · 덤불 뜯기가 끝난 뒤 — 읽기만 한다)
         if ip[k.Q_JUV_COUNT]:
             # 곁 머무름 계수기·졸업표(juv_enabled 또는 juv_measure). 격자를 안 쓰는 읽기 전용 측정이라 watch_meals 앞에 둔다
             k.juv_pass(t, s, fp, ip)
@@ -631,6 +633,8 @@ class World:
             if saved:
                 # 죽은 칸에 남은 값은 뜻이 없으므로 살아 있는 칸만 본다
                 v = getattr(s, name)[alive]
+                if name == "b2" and v.ndim == 2 and v.shape[1] > b2m.B2_HR_TAIL and not v[:, -b2m.B2_HR_TAIL:].any():
+                    v = v[:, :-b2m.B2_HR_TAIL]      # 보상 배움 꼬리가 모두 0이면 넣지 않는다(이 장치를 안 쓰는 세계의 해시가 장치가 생기기 전과 같게)
                 if name in k.HASH_DEFAULTS and (v == k.HASH_DEFAULTS[name]).all():
                     continue    # 기본값뿐이면 넣지 않는다: 그 장치를 안 쓰는 세계의 해시가 이 필드가 생기기 전과 같게
                 m.update(np.ascontiguousarray(v).tobytes())
