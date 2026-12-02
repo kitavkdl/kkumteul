@@ -259,7 +259,7 @@ UNSAVED_DEFAULTS = {"mark_vslot": -2, "mark_vid": -2, "pun_role": -1, "hitby_id"
                     "own_sig_id": -1, "sync_near": -1, "sync_take_id": -1, "hand_sig": np.nan, "jaw_ok": 1, "hit_t": -1}
 OTHER_SCRATCH = ["a_start", "a_items", "f_start", "f_items", "cursor", "bbuf", "dbuf", "dbuf_f", "grad_tab",
                  "norm_tab", "norm_tab_role", "norm_hist", "norm_blind", "sync_tot", "body_p", "body_tot",
-                 "b2_p", "b2_l", "b2_tot", "b2_gt", "b2_grp", "b2_om", "b2_ex", "pile_p", "pile_head", "pile_next", "bush_p"]
+                 "b2_p", "b2_l", "b2_tot", "b2_gt", "b2_grp", "b2_om", "b2_ex", "pile_p", "pile_head", "pile_next", "bush_p", "atk_tot"]
 
 # ---- 졸업표(grad_tab[TAG_ROWS][N_GT], 저장하지 않는 세계 배열): 행은 태그(범위 밖은 접는다), 칸은 아래 GT_* ----
 TAG_ROWS = 8
@@ -382,6 +382,10 @@ BT_SHARED = 4      # 둘 이상이 나눠 뜯은 개체-스텝 수
 BT_LOST = 5        # 운석으로 잃은 양(장부 L_LOST) + 장치를 끌 때 사체로 옮긴 양
 BT_SLOTS = 6       # (누계 아님) 지금 놓인 덤불 칸 수. bush_pass가 스텝마다 다시 센다. 먹이 상한 셈에서 이만큼을 뺀다
 N_BUSH_T = 8
+# ---- atk_tot 칸(함께 쳐야 먹히는 치기의 누계. 저장 안 함 — 이 프로세스가 돈 것만. attack_team_steps가 켜졌을 때만 오른다) ----
+AT_TEAM = 0        # 함께 친 맞힘 수(피해가 다 들어간 것)
+AT_SOLO = 1        # 혼자 친 맞힘 수(피해가 attack_solo_frac배로 준 것)
+N_ATK_T = 4
 
 # ---- ledger 칸 (에너지 장부) ----
 L_SPAWN = 0      # 먹이로 세계에 들어온 에너지
@@ -633,6 +637,7 @@ def alloc_state(cfg) -> State:
     from .bush import pack_bush_params                  # 지연 import: bush.py가 이 파일을 불러온다
     d["bush_tot"] = np.zeros(N_BUSH_T, dtype=np.float64)    # 덤불 누계(저장한다)
     d["bush_p"] = pack_bush_params(cfg)                 # 덤불 설정 묶음(저장 안 함)
+    d["atk_tot"] = np.zeros(N_ATK_T, dtype=np.float64)     # 함께 쳐야 먹히는 치기 누계(저장 안 함 — 저장 필드를 늘리면 옛 해시가 깨진다)
     d["b2_p"] = pack_brain_params(cfg)                   # 뇌 2.0 설정 묶음(저장 안 함)
     d["b2_l"] = b2_l                                     # 뇌 2.0 배치표(저장 안 함)
     d["b2_tot"] = np.zeros(N_BT2, dtype=np.float64)      # 뇌 값 누계(저장 안 함)

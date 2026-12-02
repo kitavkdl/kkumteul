@@ -155,6 +155,11 @@ class Config:
     attack_damage: float = 0.2    # 공격 출력 1일 때 스텝당 상대가 잃는 에너지
     attack_gain: float = 0.5      # 깎은 에너지 중 공격한 쪽이 얻는 비율(나머지는 사라진다)
     attack_cost: float = 0.02     # 공격 출력 1일 때 스텝당 드는 비용(빗나가도 든다)
+    attack_team_steps: int = 0    # 함께 쳐야 먹히는 치기(0 = 끔, 옛 동작과 비트까지 같다). 켜면(창 W 스텝) 맞은 대상을 이 공격자가 아닌 다른 개체가
+                                  # W스텝 안(같은 스텝 포함)에 마지막으로 쳤을 때만 피해가 다 들어가고, 아니면 피해가 attack_solo_frac배로 준다.
+                                  # 얻는 몫(attack_gain)은 실제로 깎인 피해에 비례하고 비용은 그대로. norm_enabled 없이 conflict_enabled만 있으면 된다.
+                                  # 생물학 근거: 침팬지·늑대·사자는 혼자서는 제압이 안 되는 상대를 여럿이 제압한다(Boesch 1994 · Wrangham의 연합 공격). 임시 결정
+    attack_solo_frac: float = 0.25  # 혼자 쳤을 때 피해에 곱하는 몫. [0, 1]. attack_team_steps가 0이면 안 쓴다. 임시 결정
     fight_extra: float = 0.0      # 맞공격 추가 손실(매-비둘기 판). 같은 스텝에 서로를 친 두 개체가 각자 이만큼 더 잃는다
                                   # (가진 것까지, L_LOST로 — 에너지는 안 생긴다). 0이면 꺼짐(옛 세계와 같은 해시).
                                   # 임시 결정. 지금 값(출력 1)에서 친 쪽 순이득 = 0.2 × 0.5 − 0.02 = 0.08, 맞은 쪽 −0.2,
@@ -1180,6 +1185,12 @@ class Config:
             raise ValueError("norm_loot_steps는 0 이상이어야 한다")
         if self.norm_coal_steps < 0:
             raise ValueError("norm_coal_steps는 0 이상이어야 한다")
+        if self.attack_team_steps < 0:
+            raise ValueError("attack_team_steps는 0 이상이어야 한다")
+        if not (0.0 <= self.attack_solo_frac <= 1.0):
+            raise ValueError("attack_solo_frac은 0과 1 사이여야 한다(1을 넘으면 혼자 칠 때 피해가 늘어난다)")
+        if self.attack_team_steps > 0 and not self.conflict_enabled:
+            raise ValueError("attack_team_steps는 공격(conflict_enabled)이 켜져 있어야 쓸 수 있다")
         if not (0.0 <= self.norm_coal_keep <= 1.0):
             raise ValueError("norm_coal_keep은 0과 1 사이여야 한다(1을 넘으면 환급이 음수가 된다)")
         if self.norm_mix_period > 0:

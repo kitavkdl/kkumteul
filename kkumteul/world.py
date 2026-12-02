@@ -742,6 +742,9 @@ class World:
             if cfg.conflict_enabled:
                 out["attacks"] = int(c[k.C_ATTACKS])
                 out["deaths_killed"] = int(c[k.C_DEATH_KILLED])
+                if cfg.attack_team_steps > 0:
+                    out["atk_team"] = int(s.atk_tot[k.AT_TEAM])     # 함께 친 맞힘 수 누계(피해가 다 들어간 것 · 이 프로세스가 돈 것만, 저장 안 함)
+                    out["atk_solo"] = int(s.atk_tot[k.AT_SOLO])     # 혼자 친 맞힘 수 누계(피해가 줄어든 것 · 이 프로세스가 돈 것만)
             if cfg.food_cap_replace:
                 out["food_replaced"] = int(c[k.C_FOOD_REPLACED])
             if cfg.food_kinds_enabled:
