@@ -83,20 +83,20 @@ def test_lexicon_is_24_english_words_with_one_meaning_each():
 
 
 def test_layout_appends_only_and_version():
-    assert b2.B2_VERSION == 12 and b2.B2_READABLE == (3, 4, 5, 6, 7, 8, 9, 10, 11, 12) and b2.MAX_BLOCKS == 96
+    assert b2.B2_VERSION == 13 and b2.B2_READABLE == (3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13) and b2.MAX_BLOCKS == 96
     assert b2.SWITCHES[-1] == "lang" and b2.SWITCHES[-2] == "ctx_prune" and len(b2.SWITCHES) == 24
     assert b2.L_SW_LANG == b2.L_SW0 + 23 and b2.L_K0 == b2.L_SW0 + 24
     names = [n for n, _ in b2.STATE_BLOCKS]
-    assert names[-5:] == ["lang_s", "lang_m", "lang_adapt", "lang_w", "lang_hs"] and names[-6] == "ctx_use" and len(names) == 93      # 새 상태 블록은 끝에만
+    assert names[-6:] == ["lang_s", "lang_m", "lang_adapt", "lang_w", "lang_hs", "lang_v"] and names[-7] == "ctx_use" and len(names) == 94      # 새 상태 블록은 끝에만
     gnames = [e[0] for e in b2.GENE_BLOCKS]
     assert gnames[-6:] == ["lang_tie", "lang_trust", "lang_say", "lang_in", "lang_own", "lang_dir"] and gnames[-7] == "ctx_prune" and len(gnames) == 43
     cfg = Config().with_overrides(["preset=stage4", "preset=brain2_lang"])
     tab, gtab = b2.block_table(cfg), b2.block_table(cfg, genes=True)
     H = cfg.h_max
-    assert [tab[n][1] for n in names[-5:]] == [b2.N_LS, 24, 24, 24 * H, H]
+    assert [tab[n][1] for n in names[-6:]] == [b2.N_LS, 24, 24, 24 * H, H, 24 * 24]
     assert [gtab[n][1] for n in gnames[-6:]] == [24, 24, 24 * H, 24 * b2.N_LEMB_H, 24 * b2.N_LEMB_O, 1]
     L, nb, ng = b2.brain_layout(cfg)
-    assert L[b2.L_SW_LANG] == 1 and tab["lang_hs"][0] + H == nb and gtab["lang_dir"][0] + 1 == ng
+    assert L[b2.L_SW_LANG] == 1 and tab["lang_v"][0] + 24 * 24 == nb and gtab["lang_dir"][0] + 1 == ng
     assert b2.brain_layout(Config().with_overrides(["preset=stage4", "preset=brain2_ctx"]))[0][b2.L_SW_LANG] == 0       # 기본 꺼짐
     assert (b2.BIN2_LANG_H0, b2.BIN2_LANG_O0, b2.BIN2_LANG_DIR, b2.BIN2_USED) == (26, 32, 36, 38) and b2.BIN2_USED <= 40
 
@@ -819,7 +819,7 @@ def test_checkpoint_still_refuses_other_versions(tmp_path):
     w = World(small("stage4", "conflict", "brain2_lang"))
     w.run(5)
     path = ckpt.save(w, tmp_path / "ck")
-    for bad in (2, 13):
+    for bad in (2, 14):
         meta = json.loads(path.with_suffix(".json").read_text())
         meta["b2_version"] = bad
         path.with_suffix(".json").write_text(json.dumps(meta))

@@ -26,8 +26,8 @@ from .config import (ACT_ATTACK, ACT_CARRY, ACT_DEPOSIT, ACT_GIVE, ACT_REPRO, AC
                      TASTE_VAL, TASTE_VIS, N_TASTE_VIS, N_BRAIN_IN, NM_5HT, NM_CORT, NM_DA, NM_NA, NM_OXT)
 from .lexicon import LEX_GAIN as _LEX_GAIN, N_WORDS
 
-B2_VERSION = 12     # 배치가 바뀌면 올린다. L[0]에 실리고, 체크포인트의 것과 다르면 읽기를 거부한다(세계에 끼울 때 정한다)
-B2_READABLE = (3, 4, 5, 6, 7, 8, 9, 10, 11, 12)    # 읽을 수 있는 체크포인트 버전: 3 → 4 → … → 12는 블록을 끝에만 덧붙였으므로 뒤를 채워 읽는다(World.load_arrays · checkpoint.load)
+B2_VERSION = 13     # 배치가 바뀌면 올린다. L[0]에 실리고, 체크포인트의 것과 다르면 읽기를 거부한다(세계에 끼울 때 정한다)
+B2_READABLE = (3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13)    # 읽을 수 있는 체크포인트 버전: 3 → 4 → … → 13은 블록을 끝에만 덧붙였으므로 뒤를 채워 읽는다(World.load_arrays · checkpoint.load)
 
 # ---- 크기 상수 ----
 N_CH = 16           # 통로 수
@@ -255,6 +255,8 @@ BQ_LG_ADAPT = _bq("lang_adapt")               # 낸 낱말의 적응이 오르�
 BQ_LG_ADAPT_DECAY = _bq("lang_adapt_decay")   # 적응이 스텝마다 남는 몫
 BQ_LG_ETA = _bq("lang_eta")                   # 평생 배움의 빠르기(0 = 끔)
 BQ_LG_ELIG = _bq("lang_elig")                 # 평생 배움의 적격 흔적이 스텝마다 남는 몫
+BQ_LG_HEAR_ETA = _bq("lang_hear_eta")         # 듣는 쪽 평생 배움의 빠르기(0 = 끔 — 배움도 배운 떠올림도 없다)
+BQ_LG_LEARN = _bq("lang_hear_learn")          # 배운 떠올림의 세기(× 믿음 × lang_evoke × V)
 BQ_LG_FOV = _bq("vision_fov")                 # 시야각(떠올림이 말한 쪽 방위의 시야 칸을 고를 때)
 BQ_LG_HEAR_R = _bq("hear_range")              # 듣는 반경(옛 신호와 같은 값)
 BQ_LG_VRANGE = _bq("vision_range")            # 덤불이 보이는 거리
@@ -675,17 +677,18 @@ G_CTX_PRUNE = _gene_block("ctx_prune", "2", _ctx_prune_default(True), _ctx_prune
 N_LEMB_H, N_LEMB_O = 6, 4     # 들은 낱말 · 제 직전 낱말이 뇌 블록 입력에 실리는 칸 수(낱말 24 → 이 칸들로 가는 유전 가중치)
 N_LS = 24
 (LS_SAID, LS_HEARD, LS_H_COS, LS_H_SIN, LS_H_NEAR, LS_BUSH, LS_MINE, LS_VOICE, LS_ZMAX, LS_ZTRUE, LS_PUSH, LS_TURN, LS_ELIG_K, LS_ELIG_A,
- LS_N_SAID, LS_N_HEARD, LS_EV, LS_DW) = range(18)
+ LS_N_SAID, LS_N_HEARD, LS_EV, LS_DW, LS_HT_K, LS_HT_A) = range(20)
 # K_LANG_S: 이번(지난) 스텝에 낸 낱말 + 1(0 = 말 없음 — lang_post가 쓰고 다음 스텝의 제 뇌 입력 · 이웃의 듣기 · 말 값이 읽는다) · 들은 낱말 + 1(0 = 못 들음 — 세계의 hear_pass가 쓴다) ·
 # 말한 쪽 방향(제 머리 방향 기준) cos · sin · 가까움(1 − 거리 ÷ 듣는 반경) · 가장 가까운 덤불의 가까움 · 제 것인가(덤불 주인 · 든 것 — 둘 다 hear_pass) ·
 # (읽는 자리) 문 지난 목소리 명령의 크기 · 이긴 z · 그 가운데 타고난 짝의 몫 · 이번 스텝의 운동 통로 문턱 밀기(no +, yes − — _gate_loop이 읽는다) · 돌기 기울임(come · away — lang_post가 읽는다) ·
-# 평생 배움의 적격 흔적: 낱말 + 1 · 크기 · (누계) 말한 횟수 · 들은 횟수 · (읽는 자리) 이번 스텝 떠올림의 세기 e · 평생 배움 값 (18 ~ 23은 자리만)
+# 평생 배움의 적격 흔적: 낱말 + 1 · 크기 · (누계) 말한 횟수 · 들은 횟수 · (읽는 자리) 이번 스텝 떠올림의 세기 e · 평생 배움 값 · 들은 낱말 흔적(듣는 쪽 평생 배움 lang_hear_eta): 낱말 + 1 · 크기 (20 ~ 23은 자리만)
 
 K_LANG_S = _state_block("lang_s", f"{N_LS}")                # 말 부위의 작은 상태 · 읽는 자리(LS_*)
 K_LANG_M = _state_block("lang_m", f"{N_WORDS}")             # 낱말마다 "참인 정도" m_k ∈ [0, 1](lang_sense · lang_post가 쓴다)
 K_LANG_A = _state_block("lang_adapt", f"{N_WORDS}")         # 낱말마다 적응(방금 낸 낱말은 잠깐 덜 나온다)
 K_LANG_W = _state_block("lang_w", f"{N_WORDS}*H")           # 평생 가중치 W(낱말 k × 은닉 j = [k * H + j] — lang_eta > 0일 때만 움직인다)
 K_LANG_HS = _state_block("lang_hs", "H")                    # 직전에 말할 때의 겉질 h(적격 흔적의 앞쪽 인자)
+K_LANG_V = _state_block("lang_v", f"{N_WORDS * N_WORDS}")    # 듣는 쪽 평생 행렬 V(들은 낱말 k × 뜻 낱말 j = [k * 24 + j] ∈ [0, 1] — lang_hear_eta > 0일 때만 움직인다. 유전 아님 · 태어날 때 0)
 
 _lang_sigma = lambda c: float(c.lang_w_sigma) if c.brain2_lang else 0.0       # noqa: E731 — 말 부위가 꺼진 세계에서는 변이도 없다(켜는 순간 처음 값 그대로)
 _lang_sigma_s = lambda c: 0.05 if c.brain2_lang else 0.0                      # noqa: E731

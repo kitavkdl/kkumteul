@@ -131,10 +131,10 @@ def fear_of(lab: Lab, s) -> float:
 # 틀: 배치 · 버전 · 설정 · 끄기
 # =====================================================================================================================
 def test_layout_appends_only_and_version():
-    assert b2.B2_VERSION == 12 and b2.B2_READABLE == (3, 4, 5, 6, 7, 8, 9, 10, 11, 12) and b2.MAX_BLOCKS == 96
+    assert b2.B2_VERSION == 13 and b2.B2_READABLE == (3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13) and b2.MAX_BLOCKS == 96
     assert b2.SWITCHES[-10] == "cb" and len(b2.SWITCHES) == 24 and b2.L_SW_CB == b2.L_SW0 + 14 and b2.L_K0 == b2.L_SW0 + 24
     names = [n for n, _ in b2.STATE_BLOCKS]
-    assert names[-29:-22] == ["cb_w", "cb_z", "cb_yhat", "cb_rs", "cb_sin", "cb_prev", "cb_out"] and names[-30] == "rp_out"       # 새 상태 블록은 끝에만(조각 13의 사회 예측 · 조각 12나의 위치 어림 · 이어짐 지도 블록이 그 뒤에 덧붙었다)
+    assert names[-30:-23] == ["cb_w", "cb_z", "cb_yhat", "cb_rs", "cb_sin", "cb_prev", "cb_out"] and names[-31] == "rp_out"       # 새 상태 블록은 끝에만(조각 13의 사회 예측 · 조각 12나의 위치 어림 · 이어짐 지도 블록이 그 뒤에 덧붙었다)
     gnames = [e[0] for e in b2.GENE_BLOCKS]
     assert gnames[-14] == "cb_use" and gnames[-15] == "rp_par"
     assert rngmod.S_B2_EXPAND == 48 and rngmod.S_BUSH == 49                                                  # 이 조각은 난수를 안 쓴다 — 용도 번호 그대로
@@ -518,7 +518,7 @@ def test_checkpoint_still_refuses_other_versions(tmp_path):
     w = World(small("stage4", "conflict", "brain2_cb"))
     w.run(5)
     path = ckpt.save(w, tmp_path / "ck")
-    for bad in (2, 13):
+    for bad in (2, 14):
         meta = json.loads(path.with_suffix(".json").read_text())
         meta["b2_version"] = bad
         path.with_suffix(".json").write_text(json.dumps(meta))
