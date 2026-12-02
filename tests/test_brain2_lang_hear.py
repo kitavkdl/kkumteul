@@ -276,3 +276,177 @@ def test_version12_checkpoint_loads_with_empty_V_and_learning_switches_on(tmp_pa
     off, _ = ckpt.load(path)                                          # 꺼진 채로 읽으면 V는 0 그대로
     off.run(60)
     assert not off.s.b2[:, c0:c0 + cn].any()
+
+
+# =====================================================================================================================
+# 배경 대비(lang_hear_contrast · lang_hear_bar_rate): 소리가 배경보다 더 예고하는 것만 배운다
+# =====================================================================================================================
+CON = dict(lang_hear_eta=ETA, lang_hear_contrast=1.0)
+PINNED_HEAR_ETA_300 = "0763d2d4f83aa7d020200c24646ddc1116e6e671d5b90bf8a98b7faed6279709"         # 배경 대비 넣기 전의 코드로 같은 세계(lang_hear_eta = 0.05 · 말하는 쪽 평생 배움 꺼짐 · 잠 문턱 낮춤)를 300스텝 돌려 얻은 해시(b2 줄은 lang_v 블록 끝까지)
+
+
+def _bar(lab) -> np.ndarray:
+    return lab.block("lang_vbar")[0].astype(np.float64).copy()
+
+
+def test_contrast_config_slots_and_validation():
+    cfg = Config()
+    assert cfg.lang_hear_contrast == 0.0 and cfg.lang_hear_bar_rate == 0.01
+    p = b2.pack_brain_params(cfg)
+    assert p[b2.BQ_LG_CONTRAST] == 0.0 and p[b2.BQ_LG_BAR_RATE] == pytest.approx(0.01)
+    on = Config.from_dict({**cfg.to_dict(), "lang_hear_contrast": 1.0, "lang_hear_bar_rate": 0.05})
+    q = b2.pack_brain_params(on)
+    assert q[b2.BQ_LG_CONTRAST] == 1.0 and q[b2.BQ_LG_BAR_RATE] == pytest.approx(0.05)
+    for bad in (dict(lang_hear_contrast=-0.1), dict(lang_hear_contrast=1.5), dict(lang_hear_bar_rate=-0.1), dict(lang_hear_bar_rate=1.5)):
+        with pytest.raises(ValueError):
+            small("stage4", "conflict", "brain2_lang", **bad).validate()
+
+
+def test_contrast_zero_is_bit_identical_and_never_touches_mbar():
+    """1) lang_hear_contrast = 0이면(lang_hear_bar_rate가 얼마든) lang_hear_eta를 켠 판도 배경 대비를 넣기 전과 한 비트도 안 다르고, mbar 칸은 0 그대로다."""
+    for kw in (dict(), dict(lang_hear_bar_rate=0.5)):
+        w = World(small("stage4", "conflict", "brain2_lang", lang_hear_eta=0.05, **kw, **TALKY, **WORLD_SLEEPY))
+        w.run(300)
+        tab = b2.block_table(w.cfg)
+        nb = tab["lang_v"][0] + tab["lang_v"][1]
+        h = hashlib.sha256()
+        for name, arr in sorted(w.state_arrays().items()):
+            a = np.ascontiguousarray(arr[:, :nb] if name == "b2" else arr)
+            h.update(name.encode())
+            h.update(a.tobytes())
+        assert h.hexdigest() == PINNED_HEAR_ETA_300
+        assert w.s.b2[:, tab["lang_v"][0]:tab["lang_v"][0] + NW * NW].any() and not w.s.b2[:, tab["lang_vbar"][0]:].any()
+        assert "lang_hear_v_sd" in w.summary()
+
+
+def test_contrast_constant_sense_gives_no_prediction():
+    """2) m이 늘 같은 값이고 mbar가 그 값이면(배경과 같다) 낱말을 계속 들어도 V는 0 쪽에 머문다. 대비를 끄면 같은 입력에서 V가 m 쪽으로 간다."""
+    k = W["you"]
+    out = {}
+    for name, extra in (("con", CON), ("off", dict(lang_hear_eta=ETA))):
+        lab = mk(0, voice=0.0, **extra)
+        o = blank(lab)
+        o[0, 3] = 0.9
+        hear(lab, "you", ANG)
+        lab.step(o)
+        if name == "con":
+            lab.block("lang_vbar")[0, :] = lab.block("lang_m")[0, :]       # 배경 = 지금의 m
+        for _ in range(30):
+            hear(lab, "you", ANG)
+            lab.step(o)
+        out[name] = (_V(lab), lab)
+    keep = [W["me"], W["food"], W["pain"]]
+    v, lab = out["con"]
+    assert np.abs(v[k, keep]).max() < 1e-3, v[k, keep]
+    assert np.allclose(_bar(lab)[[W["me"], W["food"]]], [1.0, 0.9], atol=1e-5)               # 배경은 일정한 m 그대로
+    assert out["off"][0][k, W["me"]] > 0.9 and out["off"][0][k, W["food"]] > 0.8
+
+
+def test_contrast_only_the_cue_followed_meaning_is_learned():
+    """3) 낱말 k를 들은 뒤에만 m_food가 오르면 V[k, food] > 0이고, 늘 같은 j(me · pain)는 0 근처다. 안 들은 줄은 0이다."""
+    k, j = W["you"], W["food"]
+    lab = mk(0, voice=0.0, **CON)
+    on = blank(lab)
+    on[0, 3] = 0.9
+    off = blank(lab)
+    hear(lab, "you", ANG)
+    lab.step(off)
+    lab.block("lang_vbar")[0, W["me"]] = 1.0
+    lab.block("lang_vbar")[0, W["food"]] = 0.9 / 8
+    for _ in range(12):
+        hear(lab, "you", ANG)
+        lab.step(off)                                                 # 낱말을 들은 스텝(m_food = 0)
+        hear(lab, "", 0.0)
+        lab.step(on)                                                  # 바로 다음 스텝에 먹이가 보인다(흔적 1로 배운다)
+        for _ in range(6):
+            lab.step(off)
+    v = _V(lab)
+    assert v[k, j] > 0.15, v[k, j]
+    assert abs(v[k, W["me"]]) < 0.05 and abs(v[k, W["pain"]]) < 0.02
+    assert v[k, j] > 5 * max(abs(v[k, W["me"]]), abs(v[k, W["pain"]]))
+    assert not np.delete(v, k, axis=0).any() and (-1.0 <= v).all() and (v <= 1.0).all()
+
+
+def test_contrast_negative_V_lowers_the_meaning_cell_and_mul_needs_positive():
+    """3b) V < 0이면 그 뜻의 시야 칸을 낮춘다(LE_ADD · LE_VIS는 V 그대로). LE_MUL 줄은 V > 0일 때만 일한다."""
+    k, j = W["you"], W["food"]
+    base = mk(0, voice=0.0, **CON)
+    neg = mk(0, voice=0.0, **CON)
+    pos = mk(0, voice=0.0, **CON)
+    _hear_set(neg, k, j, -1.0)
+    _hear_set(pos, k, j, 1.0)
+    o = blank(base)
+    o[0, :base.nsec] = 0.5                                            # 먹이 시야 칸에 값이 있어야 낮춤이 보인다
+    for lab in (base, neg, pos):
+        hear(lab, "you", ANG)
+        lab.step(o)
+    cfg = base.cfg
+    e = cfg.lang_trust * cfg.lang_evoke
+    dn = neg.obs[0].astype(np.float64) - base.obs[0]
+    dp = pos.obs[0].astype(np.float64) - base.obs[0]
+    assert np.allclose(dn, -dp, atol=1e-6) and dn.min() == pytest.approx(-e, abs=1e-6) and dp.max() == pytest.approx(e, abs=1e-6)
+    muls = [(w, q) for w in range(NW) for q in range(lx.MAX_EV) if int(lx.LEX_EV[w, q, 0]) == lx.LE_MUL]
+    if muls:                                                          # 곱 효과만 있는 낱말이면 V < 0은 아무것도 안 한다
+        w_, _q = muls[0]
+        if all(int(lx.LEX_EV[w_, q, 0]) in (lx.LE_MUL, lx.LE_NONE) for q in range(lx.MAX_EV)):
+            a = mk(0, voice=0.0, **CON)
+            c = mk(0, voice=0.0, **CON)
+            _hear_set(a, k, w_, -1.0)
+            for lab in (a, c):
+                hear(lab, "you", ANG)
+                lab.step(o)
+            assert np.array_equal(a.obs[0], c.obs[0])
+
+
+def test_contrast_stats_use_abs_and_report_row_spread():
+    kw = dict(brain2_cost_plast=0.001, lang_hear_eta=0.05, lang_hear_contrast=1.0, **TALKY)
+    w = World(small("stage4", "conflict", "brain2_lang", **kw))
+    w.run(300)
+    w.check_sane()
+    assert rel_residual(w) < 1e-9 and np.isfinite(w.s.b2[w.s.alive]).all()           # 5) 배경 대비를 켠 채 에너지 장부가 닫힌다
+    tab = b2.block_table(w.cfg)
+    c0 = tab["lang_v"][0]
+    a = w.s.alive
+    V = w.s.b2[:, c0:c0 + NW * NW][a].astype(np.float64).reshape(-1, NW, NW)
+    assert V.any() and (V >= -1.0).all() and (V <= 1.0).all() and (V < 0.0).any()      # 음수 V가 실제로 생긴다
+    summ = w.summary()
+    assert summ["lang_hear_v_mean"] == pytest.approx(float(np.abs(V).mean()), rel=1e-4)
+    diag = float(np.abs(np.einsum("nkk->nk", V)).mean())
+    assert summ["lang_hear_v_diag"] == pytest.approx(diag, rel=1e-4)
+    assert summ["lang_hear_v_sd"] == pytest.approx(float(V.std(axis=2).mean()), rel=1e-4) and summ["lang_hear_v_sd"] > 0.0
+    mb = w.s.b2[:, tab["lang_vbar"][0]:tab["lang_vbar"][0] + NW][a]
+    assert (mb >= 0.0).all() and (mb <= 1.0).all() and mb.any()                          # 배경 평균은 0 ~ 1 안에서 움직인다
+    seen = 0                                                                             # 태어난 개체의 mbar도 0(유전 아님)
+    for _ in range(300):
+        w.run(1)
+        new = w.s.alive & (w.s.birth_step == w.step_no - 1) & (w.s.parent >= 0)
+        if new.any():
+            seen += int(new.sum())
+            assert not w.s.b2[new][:, tab["lang_vbar"][0]:tab["lang_vbar"][0] + NW].any()
+    assert seen > 0
+    w.check_sane()
+    assert rel_residual(w) < 1e-9
+
+
+def test_contrast_checkpoint_keeps_mbar_and_version13_reads_it_as_zero(tmp_path):
+    """4) 저장 → 읽기에서 mbar가 남고 이어 돈 판이 끊지 않고 돈 판과 같다. 버전 13(lang_vbar 블록이 없던) 체크포인트를 읽으면 mbar는 0에서 시작해 이어 배운다."""
+    kw = dict(lang_hear_eta=0.05, lang_hear_contrast=1.0, **TALKY, **WORLD_SLEEPY)
+    w = World(small("stage4", "conflict", "brain2_lang", **kw))
+    w.run(150)
+    c0, cn = b2.block_table(w.cfg)["lang_vbar"]
+    assert w.s.b2[w.s.alive][:, c0:c0 + cn].any()
+    path = ckpt.save(w, tmp_path / "ck")
+    w2, meta = ckpt.load(path)
+    assert meta["b2_filled_from"] is None and np.array_equal(w2.s.b2[:, c0:c0 + cn], w.s.b2[:, c0:c0 + cn]) and w2.state_hash() == w.state_hash()
+    w.run(100)
+    w2.run(100)
+    assert w2.state_hash() == w.state_hash() and rel_residual(w2) < 1e-9
+    path13 = ckpt.save(w, tmp_path / "ck13")
+    nb13, _ = _make_old(path13, w, 13, "lang_vbar", "lang_tie")
+    on, meta13 = ckpt.load(path13, cfg=small("stage4", "conflict", "brain2_lang", **kw))
+    assert meta13["b2_filled_from"][0] == nb13 and nb13 == c0
+    assert not on.s.b2[:, c0:c0 + cn].any()                           # 옛 체크포인트의 mbar는 0
+    assert on.s.b2[on.s.alive][:, b2.block_table(on.cfg)["lang_v"][0]:c0].any()      # V는 그대로 읽혔다
+    on.run(120)
+    on.check_sane()
+    assert rel_residual(on) < 1e-9 and np.isfinite(on.s.b2[on.s.alive]).all() and on.s.b2[on.s.alive][:, c0:c0 + cn].any()

@@ -26,8 +26,8 @@ from .config import (ACT_ATTACK, ACT_CARRY, ACT_DEPOSIT, ACT_GIVE, ACT_REPRO, AC
                      TASTE_VAL, TASTE_VIS, N_TASTE_VIS, N_BRAIN_IN, NM_5HT, NM_CORT, NM_DA, NM_NA, NM_OXT)
 from .lexicon import LEX_GAIN as _LEX_GAIN, N_WORDS
 
-B2_VERSION = 13     # 배치가 바뀌면 올린다. L[0]에 실리고, 체크포인트의 것과 다르면 읽기를 거부한다(세계에 끼울 때 정한다)
-B2_READABLE = (3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13)    # 읽을 수 있는 체크포인트 버전: 3 → 4 → … → 13은 블록을 끝에만 덧붙였으므로 뒤를 채워 읽는다(World.load_arrays · checkpoint.load)
+B2_VERSION = 14     # 배치가 바뀌면 올린다. L[0]에 실리고, 체크포인트의 것과 다르면 읽기를 거부한다(세계에 끼울 때 정한다)
+B2_READABLE = (3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14)    # 읽을 수 있는 체크포인트 버전: 3 → 4 → … → 14는 블록을 끝에만 덧붙였으므로 뒤를 채워 읽는다(World.load_arrays · checkpoint.load)
 
 # ---- 크기 상수 ----
 N_CH = 16           # 통로 수
@@ -257,6 +257,8 @@ BQ_LG_ETA = _bq("lang_eta")                   # 평생 배움의 빠르기(0 = �
 BQ_LG_ELIG = _bq("lang_elig")                 # 평생 배움의 적격 흔적이 스텝마다 남는 몫
 BQ_LG_HEAR_ETA = _bq("lang_hear_eta")         # 듣는 쪽 평생 배움의 빠르기(0 = 끔 — 배움도 배운 떠올림도 없다)
 BQ_LG_LEARN = _bq("lang_hear_learn")          # 배운 떠올림의 세기(× 믿음 × lang_evoke × V)
+BQ_LG_CONTRAST = _bq("lang_hear_contrast")    # 듣는 쪽 평생 배움의 배경 대비(0 = 끔 — 옛 동작 · 1 = 배움 목표가 m_j − 평소 m의 평균)
+BQ_LG_BAR_RATE = _bq("lang_hear_bar_rate")    # 평소 m 이동 평균 mbar의 스텝당 걸음
 BQ_LG_FOV = _bq("vision_fov")                 # 시야각(떠올림이 말한 쪽 방위의 시야 칸을 고를 때)
 BQ_LG_HEAR_R = _bq("hear_range")              # 듣는 반경(옛 신호와 같은 값)
 BQ_LG_VRANGE = _bq("vision_range")            # 덤불이 보이는 거리
@@ -689,6 +691,7 @@ K_LANG_A = _state_block("lang_adapt", f"{N_WORDS}")         # 낱말마다 적�
 K_LANG_W = _state_block("lang_w", f"{N_WORDS}*H")           # 평생 가중치 W(낱말 k × 은닉 j = [k * H + j] — lang_eta > 0일 때만 움직인다)
 K_LANG_HS = _state_block("lang_hs", "H")                    # 직전에 말할 때의 겉질 h(적격 흔적의 앞쪽 인자)
 K_LANG_V = _state_block("lang_v", f"{N_WORDS * N_WORDS}")    # 듣는 쪽 평생 행렬 V(들은 낱말 k × 뜻 낱말 j = [k * 24 + j] ∈ [0, 1] — lang_hear_eta > 0일 때만 움직인다. 유전 아님 · 태어날 때 0)
+K_LANG_B = _state_block("lang_vbar", f"{N_WORDS}")         # 듣는 쪽 평소 m의 이동 평균 mbar_j(뜻 낱말 j · 평생 상태 · 유전 아님 · 태어날 때 0 — lang_hear_contrast > 0일 때만 움직인다)
 
 _lang_sigma = lambda c: float(c.lang_w_sigma) if c.brain2_lang else 0.0       # noqa: E731 — 말 부위가 꺼진 세계에서는 변이도 없다(켜는 순간 처음 값 그대로)
 _lang_sigma_s = lambda c: 0.05 if c.brain2_lang else 0.0                      # noqa: E731

@@ -7,10 +7,15 @@
 속는 쪽이 진화로 귀를 닫을 수 있다.
 
 듣는 쪽 평생 배움(lang_hear_eta > 0 · 기본 꺼짐): 파블로프식 감각-감각 연합이자 표상 매개 학습이다(Holland 1990 — 소리가 그 소리가 예고하는 먹이의 표상을 불러낸다).
-청각 겉질에서 연합 겉질로 가는 평생 연합이 한 개체의 행렬 V[k, j](들은 낱말 k × 뜻 낱말 j · 24 × 24 · [0, 1] · 유전 아님 · 태어날 때 0)이다.
+청각 겉질에서 연합 겉질로 가는 평생 연합이 한 개체의 행렬 V[k, j](들은 낱말 k × 뜻 낱말 j · 24 × 24 · [0, 1](배경 대비를 켜면 [−1, 1]) · 유전 아님 · 태어날 때 0)이다.
 들은 낱말이 흔적(낱말 · 세기 1 — 가장 최근 것 하나, 새로 들으면 덮는다)을 남기고, 흔적이 남은 동안 스텝마다 V[k, j] += η × 흔적 × (m_j − V[k, j])로 낱말 k가
 뒤따라 오는 뜻 m_j를 예측하게 된다(델타 규칙). m_j는 들은 개체 자신의 lang_sense가 낸 "참인 정도"이고, **들은 바로 다음 스텝의 m부터** 쓴다(예고하는 것을 배우니까 —
 lang_evoke가 그 스텝 맨 앞에서 옛 흔적으로 배운 뒤에 새 흔적을 덮고 · 크기를 lang_elig 몫으로 줄이므로 낱말을 들은 스텝의 m은 안 쓴다).
+배경 대비(lang_hear_contrast > 0 · 기본 꺼짐): 동물의 조건 학습은 배경 대비다 — 소리가 배경보다 더 예고하는 것만 배운다(Rescorla 1968 우연성 · Rescorla–Wagner 1972의 배경 단서).
+개체마다 평소 m의 이동 평균 mbar_j(24칸 · 평생 상태 lang_vbar · 유전 아님 · **태어날 때 0**에서 시작해 스텝마다 mbar_j += lang_hear_bar_rate × (m_j − mbar_j) — 첫 m으로 두려면
+"처음인가" 표시 칸이 하나 더 필요해 0에서 시작을 골랐다. 그래서 처음 100스텝쯤은 배경이 덜 쌓여 옛 동작에 가깝다)을 두고, 배움 목표를 m_j − lang_hear_contrast × mbar_j로 바꾼다:
+V[k, j] += η × 흔적 × ((m_j − c × mbar_j) − V[k, j]) 이고 V는 [−1, 1]이다(음수 = 그 낱말 뒤에 그 뜻이 평소보다 덜 온다). 배운 떠올림은 V의 부호대로다 — LE_ADD · LE_VIS는
+e_j = (식) × V[k, j] 그대로(음수면 그 뜻 칸을 낮춘다), LE_MUL은 V > 0일 때만(곱 효과를 음수로 뒤집으면 키우게 된다). mbar는 꺼져 있으면(contrast 0) 갱신하지 않는다 — 옛 동작과 비트까지 같다.
 배운 떠올림: 낱말 k를 들으면 타고난 떠올림 뒤에 낱말 j마다 e_j = lang_hear_learn × 믿음 × lang_evoke × V[k, j]로 j의 뜻 칸(감각 칸 쪽 효과 LE_VIS · LE_ADD · LE_MUL만 —
 돌기 · 문턱 밀기 · 도파민은 타고난 반사라 배운 몫이 아니다)을 얹는다. 믿음은 들은 낱말 k의 믿음 유전자이고 lang_hear_tie는 곱하지 않는다(타고난 짝을 끈 대조 팔에서도
 배운 떠올림은 일한다). 난수 · 에너지 · 먹은 양 · 배움 값(뇌 칸 비용) 모두 안 건드린다.
@@ -34,10 +39,10 @@ import numpy as np
 from numba import njit, prange
 
 from .brain2 import (AO_ATTR, BI_ATE, BI_ENERGY, BI_FATIGUE, BI_PAIN, BI_TEMP, BIN2_A, BIN2_ATTR, BIN2_BURST0, BIN2_FEAR, BIN2_LANG_DIR,
-                     BIN2_LANG_H0, BIN2_LANG_O0, BIN2_S, BQ_IN0, BQ_LG_ADAPT, BQ_LG_ADAPT_DECAY, BQ_LG_DA, BQ_LG_ELIG, BQ_LG_ETA, BQ_LG_EVOKE,
+                     BIN2_LANG_H0, BIN2_LANG_O0, BIN2_S, BQ_IN0, BQ_LG_ADAPT, BQ_LG_ADAPT_DECAY, BQ_LG_BAR_RATE, BQ_LG_CONTRAST, BQ_LG_DA, BQ_LG_ELIG, BQ_LG_ETA, BQ_LG_EVOKE,
                      BQ_LG_FOV, BQ_LG_HEAR, BQ_LG_HEAR_ETA, BQ_LG_HEAR_R, BQ_LG_LEARN, BQ_LG_PUSH, BQ_LG_SAY, BQ_LG_THR, BQ_LG_TURN, BQ_LG_TURN_F, BQ_LG_VRANGE, BQ_LG_ZMIN, BQ_ON, CBO_LOST,
                      CH_VOICE0, G_LANG_DIR, G_LANG_IN, G_LANG_OWN, G_LANG_SAY, G_LANG_TIE, G_LANG_TRUST, G_SETPOINT, K_AM_OUT, K_CB_OUT, K_DW,
-                     K_LANG_A, K_LANG_HS, K_LANG_M, K_LANG_S, K_LANG_V, K_LANG_W, K_NM_BURST, K_PERSIST, K_SLEEP, L_H, L_SW_AMYG, L_SW_CB, L_SW_LANG,
+                     K_LANG_A, K_LANG_B, K_LANG_HS, K_LANG_M, K_LANG_S, K_LANG_V, K_LANG_W, K_NM_BURST, K_PERSIST, K_SLEEP, L_H, L_SW_AMYG, L_SW_CB, L_SW_LANG,
                      L_SW_NM, L_SW_SLEEP, LS_BUSH, LS_DW, LS_ELIG_A, LS_ELIG_K, LS_EV, LS_H_COS, LS_H_NEAR, LS_H_SIN, LS_HEARD, LS_HT_A, LS_HT_K, LS_MINE,
                      LS_N_HEARD, LS_N_SAID, LS_PUSH, LS_SAID, LS_TURN, LS_VOICE, LS_ZMAX, LS_ZTRUE, N_LEMB_H, N_LEMB_O, PS_A, PS_FEAR, SL_ASLEEP,
                      SL_S)
@@ -67,6 +72,14 @@ def _c01(v):
     if v != v:
         return 0.0
     return min(max(v, 0.0), 1.0)
+
+
+@njit(cache=True)
+def _c11(v):
+    """[−1, 1]로 묶는다(NaN은 0)."""
+    if v != v:
+        return 0.0
+    return min(max(v, -1.0), 1.0)
 
 
 @njit(cache=True)
@@ -127,21 +140,34 @@ def lang_sense(b, g, L, P, obs, body, groups):
 @njit(cache=True)
 def _hear_learn(b, L, P):
     """듣는 쪽 평생 배움(lang_hear_eta > 0): 들은 낱말 흔적 k가 남아 있으면 V[k, j] += η × 흔적 × (m_j − V[k, j]) (j = 0..23, m = 이번 스텝 lang_sense의 K_LANG_M).
-    쓰고 나서 흔적을 lang_elig 몫으로 줄인다. 같은 스텝에 새로 들은 낱말은 아직 흔적이 아니다(호출한 쪽이 이 함수 뒤에 덮는다) — 낱말을 들은 스텝의 m은 안 쓴다."""
+    쓰고 나서 흔적을 lang_elig 몫으로 줄인다. 같은 스텝에 새로 들은 낱말은 아직 흔적이 아니다(호출한 쪽이 이 함수 뒤에 덮는다) — 낱말을 들은 스텝의 m은 안 쓴다.
+    배경 대비(lang_hear_contrast = c > 0): 목표가 m_j − c × mbar_j(mbar = 이번 스텝 m을 섞기 전의 평소 m 평균)이고 V는 [−1, 1]이다. mbar는 낱말을 안 들은 스텝에도 갱신한다.
+    c = 0이면 mbar를 건드리지 않고 옛 식 그대로다."""
     eta = P[BQ_LG_HEAR_ETA]
     if eta <= 0.0:
         return
     ks = L[K_LANG_S]
+    km = L[K_LANG_M]
+    con = P[BQ_LG_CONTRAST]
+    kb = L[K_LANG_B]
     tk = int(b[ks + LS_HT_K]) - 1
     amp = b[ks + LS_HT_A]
     if 0 <= tk < N_WORDS and amp > LANG_ELIG_MIN:
         kv = L[K_LANG_V] + tk * N_WORDS
-        km = L[K_LANG_M]
         step = eta * amp
-        for j in range(N_WORDS):
-            v0 = b[kv + j]
-            b[kv + j] = _c01(v0 + step * (_c01(b[km + j]) - v0))
+        if con > 0.0:
+            for j in range(N_WORDS):
+                v0 = b[kv + j]
+                b[kv + j] = _c11(v0 + step * ((_c01(b[km + j]) - con * b[kb + j]) - v0))
+        else:
+            for j in range(N_WORDS):
+                v0 = b[kv + j]
+                b[kv + j] = _c01(v0 + step * (_c01(b[km + j]) - v0))
     b[ks + LS_HT_A] = amp * _c01(P[BQ_LG_ELIG])
+    if con > 0.0:
+        rate = P[BQ_LG_BAR_RATE]
+        for j in range(N_WORDS):
+            b[kb + j] += rate * (_c01(b[km + j]) - b[kb + j])
 
 
 @njit(cache=True)
@@ -248,10 +274,13 @@ def lang_evoke(b, g, L, P, obs, groups):
         el = P[BQ_LG_LEARN] * trust * P[BQ_LG_EVOKE]       # 배운 떠올림: lang_hear_tie는 곱하지 않는다
         if el > 0.0:
             kv = L[K_LANG_V] + heard * N_WORDS
+            signed = P[BQ_LG_CONTRAST] > 0.0               # 배경 대비를 켜면 V < 0도 일한다(감각을 낮춘다). 끄면 V ≥ 0이라 옛 조건(vj > 0)과 같다
             for j in range(N_WORDS):
                 vj = b[kv + j]
-                if vj > 0.0:
+                if vj > 0.0 or (signed and vj != 0.0):
                     for q in range(MAX_EV):
+                        if vj < 0.0 and int(LEX_EV[j, q, 0]) == LE_MUL:     # 곱 효과는 음수로 뒤집으면 키우게 된다 — V > 0일 때만
+                            continue
                         _evoke_row(obs, j, q, el * vj, hc, hs, P, nsec, base, i0, have)
 
 
@@ -498,9 +527,11 @@ def lang_stats(s, tot: np.ndarray) -> dict:
             kv = int(s.b2_l[K_LANG_V])
             V = np.abs(s.b2[:, kv:kv + N_WORDS * N_WORDS][a]).astype(np.float64).reshape(-1, N_WORDS, N_WORDS)
             dg = np.einsum("nkk->nk", V).sum(axis=1)
-            out["lang_hear_v_mean"] = float(V.sum(axis=(1, 2)).mean() / (N_WORDS * N_WORDS))                # V 전체 |값| 평균
+            out["lang_hear_v_mean"] = float(V.sum(axis=(1, 2)).mean() / (N_WORDS * N_WORDS))                # V 전체 |값| 평균(배경 대비를 끄면 V ≥ 0이라 그냥 평균)
             out["lang_hear_v_diag"] = float(dg.mean() / N_WORDS)                                              # 대각 V[k, k](들은 낱말이 제 뜻을 예고)
             out["lang_hear_v_off"] = float((V.sum(axis=(1, 2)) - dg).mean() / (N_WORDS * (N_WORDS - 1)))    # 비대각(다른 뜻을 예고)
+            Vs = s.b2[:, kv:kv + N_WORDS * N_WORDS][a].astype(np.float64).reshape(-1, N_WORDS, N_WORDS)
+            out["lang_hear_v_sd"] = float(Vs.std(axis=2).mean())                                              # 낱말 k 줄 V[k, ·]의 표준편차(낱말별 퍼짐) — k 평균 · 개체 평균
     return out
 
 

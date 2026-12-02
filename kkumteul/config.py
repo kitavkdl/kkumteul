@@ -801,6 +801,8 @@ class Config:
     lang_elig: float = 0.5                # 평생 배움의 적격 흔적이 스텝마다 남는 몫(듣는 쪽 평생 배움의 들은 낱말 흔적도 같은 몫으로 줄어든다)
     lang_hear_eta: float = 0.0            # 듣는 쪽 평생 배움: 들은 낱말 k의 줄 V[k, j] += 이 값 × 흔적 × (m_j − V[k, j])(m = 듣는 쪽 제 감각의 "참인 정도"). 0이면 배움도 배운 떠올림도 없다(기본 — 옛 동작과 비트까지 같다). 0 ~ 1
     lang_hear_learn: float = 1.0          # 배운 떠올림의 세기: 낱말 k를 들으면 낱말 j의 뜻 칸(감각 칸 쪽 효과)에 이 값 × 믿음 × lang_evoke × V[k, j]를 얹는다(lang_hear_tie는 곱하지 않는다). lang_hear_eta > 0일 때만 쓰인다
+    lang_hear_contrast: float = 0.0       # 듣는 쪽 평생 배움의 배경 대비(Rescorla 1968 우연성): 0이면 끔(기본 — 옛 동작과 비트까지 같다). 켜면(0 초과) 배움 목표가 m_j − 이 값 × mbar_j(mbar = 개체 자신의 평소 m 이동 평균)가 되어 V가 [−1, 1]이 되고, 소리가 배경보다 더 예고하는 것만 배운다. 0 ~ 1
+    lang_hear_bar_rate: float = 0.01      # 평소 m의 이동 평균 mbar_j의 스텝당 걸음(mbar_j += 이 값 × (m_j − mbar_j)). lang_hear_contrast > 0일 때만 쓰인다. 0 ~ 1
     lang_log_every: int = 20000           # talk 기록의 창: 이 스텝마다 lang_log_len 스텝 동안 낸 말을 실행 폴더의 talk.tsv에 적는다(0이면 안 적는다)
     lang_log_len: int = 20
     brain2_ctx_prune_rounds: int = 4      # 자르는 횟수(1 ~ 16)
@@ -1352,11 +1354,11 @@ class Config:
             if self.brain2_ctx_nm and not self.brain2_nm:
                 raise ValueError("brain2_ctx_nm은 조절물질 핵 brain2_nm이 켜져 있어야 쓸 수 있다")
         for name in ("lang_say_tie", "lang_hear_tie", "lang_gate_thr", "lang_cost", "lang_adapt", "lang_evoke", "lang_push", "lang_turn", "lang_turn_food", "lang_da",
-                     "lang_trust", "lang_w_sigma", "lang_eta", "lang_hear_eta", "lang_hear_learn"):
+                     "lang_trust", "lang_w_sigma", "lang_eta", "lang_hear_eta", "lang_hear_learn", "lang_hear_contrast", "lang_hear_bar_rate"):
             if getattr(self, name) < 0.0:
                 raise ValueError(f"{name}은 0 이상이어야 한다")
-        if not (0.0 <= self.lang_adapt_decay <= 1.0) or not (0.0 <= self.lang_elig <= 1.0) or self.lang_evoke > 1.0 or self.lang_trust > 3.0 or self.lang_hear_eta > 1.0:
-            raise ValueError("lang_adapt_decay · lang_elig는 0 ~ 1, lang_evoke · lang_hear_eta는 1 이하, lang_trust는 3 이하여야 한다")
+        if not (0.0 <= self.lang_adapt_decay <= 1.0) or not (0.0 <= self.lang_elig <= 1.0) or self.lang_evoke > 1.0 or self.lang_trust > 3.0 or self.lang_hear_eta > 1.0 or self.lang_hear_contrast > 1.0 or self.lang_hear_bar_rate > 1.0:
+            raise ValueError("lang_adapt_decay · lang_elig는 0 ~ 1, lang_evoke · lang_hear_eta · lang_hear_contrast · lang_hear_bar_rate는 1 이하, lang_trust는 3 이하여야 한다")
         if self.lang_log_every < 0 or self.lang_log_len < 0 or abs(self.lang_dir_gain) > 3.0:
             raise ValueError("lang_log_every · lang_log_len은 0 이상, lang_dir_gain은 ±3 안이어야 한다")
         if self.brain2_enabled and self.brain2_sc and not self.brain2_amyg:
