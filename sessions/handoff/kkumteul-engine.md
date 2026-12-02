@@ -1,33 +1,29 @@
 # 꿈틀 엔진 판 인수인계 (세션 `kkumteul-engine`)
-마지막 갱신: 2026-12-02 16:08 ET · 쉰째 엔진 세션(15:56~16:08 · Opus · high — Fable 한도로 12/3 08:00 ET까지 임시): **`/develop creative thinking` 실행 1을 C3까지 — 방안 59 → 풀 39 → 남김 7(`55abdc5`). C4 계획(묶음 ㄱ · ㄴ · ㄷ)은 기록 파일에 적어 둠 · 아직 아무것도 안 지음.**
-요약: 세계 시뮬레이션 꿈틀(공개 레포)의 **진화 시뮬레이션(엔진 판) 전담.** 사용자 12/01: 메인은 본판 · 본판 생물에게 영어 낱말을 뜻과 1:1로(어순은 그들 몫) · `kkumteul` 세션은 본판을 돕는다. **최종 목표 셋(① 규범 · 법 → ② 철학 → ③ 시뮬레이션 인지 — 순서대로).** `<보관>` = `sessions/handoff/archive/kkumteul-history.md`(원래 폴더 판) · `<기록>` = `sessions/develop/kkumteul-communication.md`(작업 폴더 판 · 끝 = 차례 52 결과) · `<ct>` = `sessions/develop/kkumteul-engine-ct.md`(작업 폴더 판 · 원문 `run8/`) · 앞선 인수인계 본문 전부(일하는 꼴 · 띄우는 틀 · 교훈) → `grep -n '엔진 인수인계 본문(2026-12-02 01:3x' <보관>` 뒤 200줄 — **처음에 그 절의 "일하는 꼴"(앞 50줄)을 읽는다.**
+마지막 갱신: 2026-12-02 18:38 ET · 쉰한째 엔진 세션(16:08~18:38 · Opus — Fable 한도로 12/3 08:00 ET까지 임시): **ct C4 — 말 재료 2.0 · 짝 거절 · 알 단속을 지어 올림(`53dfb04` · 시험 791) · 판 `c4-L` · `c4-E` 띄움(22:30쯤 끝) · 판정 도구 `e05db9b` · 사용자 18:28~18:29 방향 지시 · 다음 칸 = 순간이동 웅덩이(kkumteul이 짓는 중).**
+요약: 세계 시뮬레이션 꿈틀(공개 레포)의 **진화 시뮬레이션(엔진 판) 전담.** **최종 목표 셋(① 규범 · 법 → ② 철학 → ③ 시뮬레이션 인지 — 순서대로).** `<보관>` = `sessions/handoff/archive/kkumteul-history.md`(원래 폴더 판) · `<기록>` = `sessions/develop/kkumteul-communication.md`(끝 = 차례 52) · `<ct>` = `sessions/develop/kkumteul-engine-ct.md`(작업 폴더 판 · 끝 = "C4 실측") · 일하는 꼴 · 띄우는 틀 · 교훈 → `grep -n '엔진 인수인계 본문(2026-12-02 01:3x' <보관>` 뒤 200줄 — **처음에 그 절의 "일하는 꼴"(앞 50줄)을 읽는다.**
 
 ## 다음 세션이 이어서 할 것
 0. 사용자 최근 말(이 세션에 직접 친 말은 없음 — announcement가 옮긴 것)
-- (12/01 23:27 전언) "fable중에 한도에 걸린애들 opus로 해서 ㄱㄱ" → 처리됨(Opus로 이어 감 · 서브에이전트도 Fable 대신 opus/sonnet)
-- (12/01 01:12 전언) "메인은 본판 … cpu코어랑 메모리 oom 부족이나 그런거 안나게 잘 관리하면서 오늘밤도 쭉 진행해줘." → 지킴(판 동시 둘 · 부하 10 · 여유 3GB)
-- (12/02 10:05 전언) "필요 없는 것들은 다 삭제 해도 돼" → 처리됨(announcement가 runs 정리). 새 판은 그대로 `ckpt_every=12500`
-1. **`<ct>` C4 계획대로 짓고 판(목표 ①)** — `<ct>` 끝 "C4 계획"을 그대로 따른다. 서브에이전트 셋을 한 번에(`isolation: worktree` · `model: opus` · 브리프 공통 조건은 그 절):
-   - ㄱ **"말 재료 2.0"** — `brain2_lang.py`에 기본 꺼짐 스위치 넷(`lang_third` 남의 일 · `lang_m_tau` 지난 일 · `lang_intent` 할 일 · `lang_self_bind` 약속). 핵심 근거: 24낱말이 전부 "지금 이 스텝의 나"(`lang_sense`)라 규칙문의 재료가 없다(발산 셋이 따로 짚음).
-   - ㄴ **짝 거절** — insight 덧(16:07 · 리서처 RR21 · RR22): **짓기 전에 있는 판부터 읽는다** — `runs/lang50/a-w10`에서 ⓐ 최근에 친 개체가 덤불에 오면 남들이 뜯기를 멈추거나 뜨는가(같은 곁의 안 친 개체와 견줌) ⓑ 빠진 개체가 끼니를 잃는가. 지을 때 꼴은 상대 지정 없이 '연다' 출력 하나 + **곁 개체의 최근 침이 보이는 감각 칸**(사람 실험에서 이름 알아봄은 필요 없었고 "바로 앞 행동이 보이고 짝을 30%쯤 바꿀 수 있을 때"만 협동 유지 — Rand 2011 · Sasaki & Uchida 2013).
-   - ㄷ **알 단속** — insight 덧: 혈연 비대칭은 필요 없음(클론 개미도 단속 · Teseo 2013). 물을 것은 "몫을 어긴 개체가 무리 몫을 깎고 그것이 보이는가". **침입(소수 심기)과 유지(다수 심기)를 따로** 본다 · 이기적 단속은 경쟁 공격과 겉이 같으니 **어긴 개체만 골라 치는지** 따로 센다 · 안 서는 조건: 큰 무리 · 친척끼리 경쟁이 셀 때 · 단속해도 잃은 몫을 못 되찾을 때.
-   - P26(의도 단서 가리기)은 시야가 남의 방향 · 속력을 싣는지 grep부터. 경계 넷(숨은 속성 · 가꾸는 세계 · 장소에 남는 말 · 헐기)은 보고만.
-   - 다 쟀으면 `<ct>`에 C5 줄(심사 U · 판정)과 C7 한 장 요약 → status 관찰 · 기각 칸 · announcement 보고. 사용자 채택 · 반려 수 줄은 "대기".
-2. 뇌 2.0 남은 것 · 덤불 줄 남은 후보 → 앞선 본문.
+- (12/02 18:28 전언) "규칙이나 벌 등을 세우기 위해서 막 일부러 환경을 조성하지는 마. 다만 엉뚱하거나 이상한 것, 혹은 완벽하게 유사한 세계를 구현하는 방향성은 찬성이야." · (18:29 정정) "일부러 그렇게 계속해서 짜맞추는 행동만 하지 말라는거야. 아예 금하는게 아니고" → 처리됨(메모리 `kkumteul-no-norm-engineering-1202` · 다음 칸을 엉뚱 판으로 · 짝 거절은 그 뒤)
+- (12/01 01:12 전언) "메인은 본판 … cpu코어랑 메모리 oom 부족이나 그런거 안나게 잘 관리하면서 오늘밤도 쭉 진행해줘." → 지킴(골짜기 판 동시 둘 · 띄우기 전 여유 4GB · 부하 8 — 18:33 여유 1.7GB 경고 받음)
+1. **C4 판 읽고 판정(목표 ①)** — 판 `runs/c4/`(코드 `runs/code-53dfb04` · 바탕 a-w10 끝 · 2만 스텝): `c4-L` = keep · third · intent / `c4-E` = egg50 · tau8 · bind10. 끝나면 읽기 유닛 `c4-readL` · `c4-readE`가 저절로 돈다(`runs/c4/c4-read.sh` — hearwatch `--third --intent` 중간 `90450000` · 끝 두 체크포인트 · third-mute 대조 · eggwatch) → `runs/c4/hw-*.json` · `egg-E.json` · 끝 표시 `read-L.done` · `read-E.done`. **kkumteul이 done을 보고 판정표를 보내 주기로 함.** 기준은 `<ct>` C4 계획 ㉡ ㉢ ㉣(알: 제 알 `eater==mom` 뺌 · 남의 가문 ÷ 제 가문 추세 · 많이 낳은 어미 비). 판정 → `<ct>` C5 · C7 한 장 · status 관찰/기각 칸 · announcement 보고.
+2. **다음 빈 칸 = 순간이동 웅덩이 `portal_n`**(㉠ 엉뚱 · "맞은 쪽이 떠날 곳이 없어 안 떠난다"를 가름) — kkumteul이 서브에이전트로 짓는 중(바탕 `3d4e57a` · 커밋 해시가 이 세션으로 옴). 오면 cherry-pick → 캐시 지움 → 시험 → 올림 → `mkcode` → c4 한 유닛이 끝나 여유 4GB면 팔 하나(대조는 `runs/c4/L-keep` 재사용).
+3. 그 뒤 **짝 거절 셋**: `bash runs/c4/c4-launch.sh <커밋> R` · 읽기 `runs/c4/c4-read.sh R`(memcap --bg). 함정: 쥐기 바탕 0.9%라 덤불이 거의 닫힘(on30 팔이 W30). 짜맞추기 판이 줄줄이 안 되게 엉뚱/실제 본뜨기 판과 섞는다. 스위치만으로 되는 실제 본뜨기 후보(kkumteul): 계절(`season_enabled` + `autumn_len` 400 · `autumn_mult` 2 + `spoil_enabled` + `huddle_enabled`) · 사냥(`prey_enabled` + `carry_enabled`).
+4. 뇌 2.0 남은 것 · 덤불 줄 남은 후보 → 앞선 본문.
 
 ## 결정 대기 (사용자) — 막지 않음
-- 시제품 작업 폴더(`.claude/worktrees/agent-*` — 내용이 main에 다 들어간 것들 · `agent-ac3a88f678431df17` · `agent-ab0a37767c7641340` · `agent-af17845f76b1fae5f` 포함) · `runs/respond/r1-try/`는 사용자 확인 전에는 안 지운다.
+- 시제품 작업 폴더(`.claude/worktrees/agent-*` — 내용이 main에 다 들어간 것들, 이 세션 것 넷 `agent-a2da6c6ed37ff6aa3` · `agent-a311a5e3247d7b8c0` · `agent-a3a88fc3af6dc7b3d` · `agent-a1625e4886140dac8` 포함) · `runs/respond/r1-try/`는 사용자 확인 전에는 안 지운다.
 
 ## 막다른 길
-- **말 줄(차례 44 ~ 52) — 낱말은 "곁에 누가 있다"만 실음**: 50 두 열쇠 덤불 — 들은 뒤 다가감 · 먹음이 떠올림 꺼도 같음(come 0.306 / 0.311) · 51 함께 친 맞힘 0.6% · 52 Q 맨 위가 모든 낱말에서 give. 곁 효과: 두 열쇠 세계는 침 1/2 ~ 1/8 · 말한 몫 0.53 → 0.73. **시야 8은 먹이를 못 봐 무너진다(321 → 101).**
-- 앞선 것 전부 → status 기각 칸 · 앞 본문.
+- **짝 거절의 바탕 — 지금 판엔 따돌림이 없다**(rejectwatch · a-w10 끝 5,000스텝): 친 개체가 덤불에 와도 곁이 안 뜸 1.03 [0.85, 1.24] · 친 개체가 1.81배 더 먹음.
+- **말 줄(차례 44 ~ 52) — 낱말은 "곁에 누가 있다"만 실음** · 시야 8은 먹이를 못 봐 무너짐(321 → 101). P26(의도 단서 가리기)은 버림(시야에 방향 · 속력이 없음). 앞선 것 → status 기각 칸.
 
 ## 시작 때 확인
-- `git fetch -q origin; git status -sb` · `ListAgents` · `free -m | sed -n 2p; uptime; df -h / | tail -1`
-- 끝난 것: insight가 남긴 후보(뒤로 둔 것): 말 자국 → ct 풀 P06 "장소에 남는 말"로 합쳐 심사(경계 — `<ct>` C3)
-- 끝난 것: ct 실행 1 C3 `55abdc5` · 차례 50 · 51 · 52 `8bafb28` · `7470426` · `a5e5b00` · 판 `runs/lang50` · `runs/team51` · `runs/hr52`
+- `systemctl --user list-units 'c4-*' --no-legend; ls runs/c4/*.done 2>/dev/null` — 판 · 읽기 유닛과 끝난 것(원래 폴더에서)
+- `free -m | sed -n 2p; uptime` · `ListAgents`(kkumteul의 웅덩이 커밋 · 판정표 전언)
+- 끝난 것: C4 지음 `6295e8f`→`2ee444d` · `6261aaf` · `e5cb8ff` · 시험 고침 `53dfb04` · 읽기 도구 `e05db9b`
 
 ## 교훈 (상황 → 찾을 곳)
-- ct 한 바퀴로 맥락 20만(보고가 길다 — 1,200자로 청하고 원문은 서브에이전트가 직접 `run<N>/`에) → grep -n '정함' sessions/develop/kkumteul-engine-ct.md
-- Fable 한도일 때 심사 B 대체 → grep -n 'sonnet' sessions/develop/kkumteul-engine-ct.md
-- `runs/mkcode.sh`는 origin/main에 올린 커밋만 받는다 · 옛 체크포인트를 새 계수 칸 설정으로 `branch`하면 `ckpt.load` → `set_config`를 지난다(브리프에 "켠 설정으로 branch 시험") · 앞선 교훈 → 앞 본문 "교훈" 칸.
+- 새 저장 칸(AGENT_FIELDS)을 넣으면 brain2 비트 같음 시험 9파일이 깨진다(시험이 저장 배열을 이름으로 다 해시) → grep -n '시험: 셋 합친' sessions/develop/kkumteul-engine-ct.md · 백그라운드 pytest는 `| tail -8` 말고 `grep -E '^FAILED|passed|failed'`로 남길 것(실패 목록이 잘렸다)
+- 서브에이전트 셋이 같은 자리(config 끝 · AGENT_FIELDS 끝 · HASH_DEFAULTS · bush_tot 해시)에 덧붙이면 cherry-pick이 충돌 → 둘 다 살리고 HASH_DEFAULTS · state_hash는 손으로 합침
+- ct 한 바퀴로 맥락 20만 → grep -n '정함' sessions/develop/kkumteul-engine-ct.md · `runs/mkcode.sh`는 origin/main에 올린 커밋만 · 앞선 교훈 → 앞 본문 "교훈" 칸.
