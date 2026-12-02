@@ -70,6 +70,8 @@ class World:
         if old.bush_enabled and cfg.bush_enabled and old.bush_n > cfg.bush_n:
             # 늘리기는 된다: 자리는 (seed, k)만으로 정해져 옛 덤불은 그대로 있고, 빠진 k만 스텝 앞에서 든 양 0으로 놓인다(bush_pass)
             raise ValueError("bush_n은 켠 채로는 실행 중에 줄일 수 없다(껐다 다시 켠다)")
+        if cfg.bush_twokey_steps > 0 and self.s.bush_tot.shape[0] < k.N_BUSH_T:
+            raise ValueError("bush_twokey_steps는 실행 중에 새로 켤 수 없다(계수 칸이 없다): 켠 설정으로 새 World를 만들어 체크포인트를 읽는다")
         cfg.validate()
         # taste_g·soc_g는 지우지 않는다(속도 유전자는 장치를 끄고 켜도 몸에 남는다, 설계 5절)
         # juv_*를 런타임에 바꿔도 유전체는 그대로(미숙기 손잡이는 상태가 아니라 매 스텝 읽는 설정이다)
@@ -117,6 +119,8 @@ class World:
         self.s.bush_p[:] = bl.pack_bush_params(cfg)      # 저장 안 하는 덤불 설정 묶음(bush.py가 읽는다)
         if old.bush_enabled and old.bush_single and not (cfg.bush_enabled and cfg.bush_single and cfg.bush_arm == old.bush_arm):
             bl.bush_single_off(self.s)     # 한 마리만 뜯기를 끈다: 주인 표지를 지운다(덤불을 끄는 길보다 먼저)
+        if old.bush_enabled and (old.bush_twokey_steps > 0) != (cfg.bush_twokey_steps > 0):
+            bl.bush_single_off(self.s)     # 두 열쇠를 켜거나 끈다: 덤불 칸의 f_ax · f_ay를 주인 표지와 열쇠 기록이 서로 안 읽게 비운다
         if old.bush_enabled and (not cfg.bush_enabled or cfg.bush_arm != old.bush_arm):
             bl.bush_off(self.s)     # 끈다(또는 대조 팔로 바꾼다): 든 덤불은 사체로, 빈 덤불 칸은 비운다
         if cfg.body_enabled and not old.body_enabled:
@@ -578,12 +582,14 @@ class World:
                 prev = self.b2_filled_from or (0, 0)
                 self.b2_filled_from = (src.shape[1] if name == "b2" else prev[0], src.shape[1] if name == "b2g" else prev[1])
             elif (src.ndim == dst.ndim and all(a <= b for a, b in zip(src.shape, dst.shape))
-                  and (name in ("budget", "counters") or (name in ("Win", "Wout", "bout")
+                  and (name in ("budget", "counters", "bush_tot") or (name in ("Win", "Wout", "bout")
                                             and src.shape[0] == dst.shape[0]))):
                 dst[...] = 0
                 dst[tuple(slice(0, n) for n in src.shape)] = src
-                if name in ("budget", "counters"):
-                    exact = was_exact   # 늘어난 꼬리는 0이고 해시가 0 꼬리를 넣지 않으므로 저장 때와 같다
+                if name in ("budget", "counters", "bush_tot"):
+                    exact = was_exact
+            elif name == "bush_tot" and src.ndim == 1 and src.shape[0] > dst.shape[0]:
+                dst[...] = src[:dst.shape[0]]       # 두 열쇠를 끄고 이어 읽는다: 꼬리 계수는 버린다(해시에서도 빠진 칸)   # 늘어난 꼬리는 0이고 해시가 0 꼬리를 넣지 않으므로 저장 때와 같다
             else:
                 raise ValueError(f"{name}: 크기가 다르다 {src.shape} != {dst.shape}")
         if self.b2_filled_from is not None:
@@ -650,7 +656,8 @@ class World:
         if s.pile_tot.any():                # 더미를 안 쓴 세계는 넣지 않는다(더미 장치가 생기기 전 해시와 같게)
             m.update(s.pile_tot.tobytes())
         if s.bush_tot.any():                # 덤불을 안 쓴 세계는 넣지 않는다
-            m.update(s.bush_tot.tobytes())
+            bt = s.bush_tot
+            m.update((bt[:k.N_BUSH_T_BASE] if not bt[k.N_BUSH_T_BASE:].any() else bt).tobytes())
         return m.hexdigest()
 
     # ---- 졸업표(저장하지 않는다: 이 프로세스가 미숙기 전체를 본 새끼만 쌓인다) ----

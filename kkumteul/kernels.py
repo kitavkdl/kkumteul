@@ -381,7 +381,11 @@ BT_SOLO = 3        # 혼자 뜯은 개체-스텝 수(덤불마다 센다)
 BT_SHARED = 4      # 둘 이상이 나눠 뜯은 개체-스텝 수
 BT_LOST = 5        # 운석으로 잃은 양(장부 L_LOST) + 장치를 끌 때 사체로 옮긴 양
 BT_SLOTS = 6       # (누계 아님) 지금 놓인 덤불 칸 수. bush_pass가 스텝마다 다시 센다. 먹이 상한 셈에서 이만큼을 뺀다
-N_BUSH_T = 8
+BT_OPEN2 = 8       # 두 열쇠 덤불(bush_twokey_steps)이 열린 덤불-스텝 수(누계)
+BT_TKSOLO = 9      # 두 열쇠 덤불에서 자격자가 한 마리뿐이고 W스텝 안에 다른 개체도 없어 못 연 덤불-스텝 수(누계)
+BT_OPENN = 10      # 열린 덤불-스텝마다 그 스텝에 뜯은 자격자(연 개체) 수의 합(정족수 누계. 평균 정족수 = BT_OPENN / BT_OPEN2)
+N_BUSH_T_BASE = 8  # 두 열쇠가 생기기 전 길이. 늘어난 꼬리가 모두 0이면 해시에 안 넣고(옛 해시와 같게) 옛 체크포인트는 0 꼬리로 읽는다
+N_BUSH_T = 11
 # ---- atk_tot 칸(함께 쳐야 먹히는 치기의 누계. 저장 안 함 — 이 프로세스가 돈 것만. attack_team_steps가 켜졌을 때만 오른다) ----
 AT_TEAM = 0        # 함께 친 맞힘 수(피해가 다 들어간 것)
 AT_SOLO = 1        # 혼자 친 맞힘 수(피해가 attack_solo_frac배로 준 것)
@@ -635,7 +639,8 @@ def alloc_state(cfg) -> State:
     d["pile_head"] = np.full(ncell, -1, dtype=np.int32)       # 칸마다 더미 목록의 머리(저장 안 함, 매 스텝 pile_pass가 다시 짓는다)
     d["pile_next"] = np.full(nf, -1, dtype=np.int32)          # 더미 목록의 다음 칸(저장 안 함)
     from .bush import pack_bush_params                  # 지연 import: bush.py가 이 파일을 불러온다
-    d["bush_tot"] = np.zeros(N_BUSH_T, dtype=np.float64)    # 덤불 누계(저장한다)
+    # 덤불 누계(저장한다). 두 열쇠(bush_twokey_steps)가 켜진 세계만 꼬리 칸(BT_OPEN2 ~ BT_OPENN)을 둔다 — 꺼진 세계의 배열 길이 · 해시는 옛날 그대로
+    d["bush_tot"] = np.zeros(N_BUSH_T if cfg.bush_twokey_steps > 0 else N_BUSH_T_BASE, dtype=np.float64)
     d["bush_p"] = pack_bush_params(cfg)                 # 덤불 설정 묶음(저장 안 함)
     d["atk_tot"] = np.zeros(N_ATK_T, dtype=np.float64)     # 함께 쳐야 먹히는 치기 누계(저장 안 함 — 저장 필드를 늘리면 옛 해시가 깨진다)
     d["b2_p"] = pack_brain_params(cfg)                   # 뇌 2.0 설정 묶음(저장 안 함)

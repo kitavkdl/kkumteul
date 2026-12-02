@@ -26,16 +26,25 @@
   (흩어진 보통 먹이 유입)로 가므로 세계에 들어오는 총에너지는 그대로다. 열릴 덤불은 (seed, 마디 번호 = step // bush_rotate)만으로 정해진다:
   덤불마다 해시 rng.hash_u64(seed, S_BUSH_ROT, 마디, k)를 내어 작은 쪽부터 bush_rotate_open곳. 상태가 없고 엔진 난수 흐름을 안 쓰므로 체크포인트에서
   이어 돌려도 같고 rng 호출 순서도 안 건드린다. 자리값 · 공유지와 같이 켜면 배수를 곱하는 꼴이다(열림은 0 또는 1배).
+- 두 열쇠 덤불(bush_twokey_steps = W > 0): 덤불마다 이번 스텝을 포함한 W스텝 안에 뜯을 자격이 있던(_can_bite) 서로 다른 개체가 둘 이상 있었어야 열린다.
+  열리면 이번 스텝의 자격자(=열쇠를 채운 개체)끼리만 나눠 뜯는다 — 곁에 있어도 자격이 없으면(배부름 · 잠 · 턱 닫힘 · 거리 밖) 못 받는다.
+  bush_single이 같이 켜져 있어도 주인 규칙은 안 쓰고 나눔 꼴이다. 안 열리면 아무도 못 뜯고 든 양은 그대로다(장부 그대로).
+  기록은 덤불 칸의 f_born · f_ax · f_ay 3칸(가장 최근 자격자 id · 그 스텝 + 0.25 표지 · 그 개체 아닌 개체의 마지막 자격 스텝)에 적고 먹이 칸 배열째 저장된다(이어 돌려도 이어진다).
+  f_otag(주인 꼬리표)는 뇌 입력("내 것")이 읽으므로 안 쓴다. 통계 open2(열린 덤불-스텝) · tk_solo(한 마리뿐이라 못 연 덤불-스텝) · open_n(열린 덤불-스텝마다 연 개체 수의 합) ·
+  quorum(평균 정족수). 난수를 안 쓴다. 자리값(bush_tenure_steps)과는 같이 못 쓴다.
+  생물학 근거: 큰까마귀가 텃세 쌍이 지키는 사체에 무리를 불러 함께 밀어냄(Heinrich 1988) · 사슴 사냥처럼 둘이 협동해야 얻는 먹이.
 - 난수는 rng.S_BUSH(자리만, 상태 없이)만 쓴다. 스텝 중에는 난수를 안 부른다(덤불 돌림의 해시는 상태가 없는 함수다).
 
 대조 팔(bush_arm): bush = 본 장치 / scatter = 덤불 칸을 안 놓고 bush_n × bush_regrow를 스텝마다 전부 흩어진 보통 먹이 유입으로 넣는다.
 """
 from __future__ import annotations
 
+import math
+
 import numpy as np
 from numba import njit
 
-from .kernels import (BP_JAW, BP_ON, BT_EATEN, BT_IN, BT_LOST, BT_OVER, BT_SHARED, BT_SLOTS, BT_SOLO, C_EATEN, C_FOOD_CURSOR,
+from .kernels import (BP_JAW, BP_ON, BT_EATEN, BT_IN, BT_LOST, BT_OPEN2, BT_OPENN, BT_OVER, BT_SHARED, BT_SLOTS, BT_SOLO, BT_TKSOLO, C_EATEN, C_FOOD_CURSOR,
                       KIND_BUSH, KIND_CORPSE, L_SPAWN, P_E_MAX, P_H, P_TASTE_RATE, P_W, Q_FIELD_CAP, Q_JUV_COUNT, Q_JUV_STEPS, Q_SEED,
                       Q_SOC, Q_TASTE_GENE, Q_TASTE_IN0, TOUCH_HIT, _note_know, _place_food, _poison_slot, _wdiff, C_NFOOD)
 from .rng import S_BUSH, S_BUSH_ROT, hash_u64, u01
@@ -44,7 +53,7 @@ ARMS = {"bush": 0, "scatter": 1}
 ARM_BUSH, ARM_SCATTER = 0, 1
 
 # 덤불 설정 묶음 bush_p(저장 안 하는 세계 배열) 칸. kernels의 P_* · Q_*, stages의 F_* · I_* 칸 수는 시험이 고정하므로 따로 둔다
-(BP_ENABLED, BP_ARM, BP_N, BP_REGROW, BP_CAP, BP_REACH2, BP_BITE, BP_SINGLE, BP_TEN_T, BP_TEN_LO, BP_COM_KNEE, BP_COM_LO, BP_ROT, BP_ROT_OPEN, N_BSP) = range(15)
+(BP_ENABLED, BP_ARM, BP_N, BP_REGROW, BP_CAP, BP_REACH2, BP_BITE, BP_SINGLE, BP_TEN_T, BP_TEN_LO, BP_COM_KNEE, BP_COM_LO, BP_ROT, BP_ROT_OPEN, BP_TWOKEY, N_BSP) = range(16)
 
 
 def pack_bush_params(cfg) -> np.ndarray:
@@ -56,8 +65,9 @@ def pack_bush_params(cfg) -> np.ndarray:
     p[BP_CAP] = cfg.bush_cap
     p[BP_REACH2] = cfg.bush_reach * cfg.bush_reach
     p[BP_BITE] = cfg.bush_bite
-    p[BP_SINGLE] = 1.0 if cfg.bush_single else 0.0
-    p[BP_TEN_T] = float(cfg.bush_tenure_steps) if cfg.bush_single else 0.0
+    p[BP_TWOKEY] = float(cfg.bush_twokey_steps)
+    p[BP_SINGLE] = 1.0 if (cfg.bush_single and cfg.bush_twokey_steps <= 0) else 0.0     # 두 열쇠가 켜지면 주인 규칙은 안 쓴다(나눔 꼴)
+    p[BP_TEN_T] = float(cfg.bush_tenure_steps) if (cfg.bush_single and cfg.bush_twokey_steps <= 0) else 0.0
     p[BP_TEN_LO] = cfg.bush_tenure_lo
     p[BP_COM_KNEE] = cfg.bush_commons_knee
     p[BP_COM_LO] = cfg.bush_commons_lo
@@ -233,6 +243,7 @@ def bush_eat(step, s, fp, ip):
     body_p = s.body_p
     jaw_gate = body_p[BP_ON] != 0.0 and body_p[BP_JAW] != 0.0
     single = bp[BP_SINGLE] != 0.0
+    twokey = int(bp[BP_TWOKEY])
     for j in range(s.fx.shape[0]):
         if not s.f_alive[j] or s.f_kind[j] != KIND_BUSH or s.f_energy[j] <= 0.0 or bite <= 0.0:
             continue
@@ -267,9 +278,48 @@ def bush_eat(step, s, fp, ip):
             s.f_otag[j] = s.ids[eater]
             nc = 1
         else:
+            first = -1
             for i in range(n):
                 if _can_bite(s, i, xc, yc, reach2, w, hgt, e_max, jaw_gate):
                     nc += 1
+                    if first < 0:
+                        first = i
+            if twokey > 0 and nc > 0:
+                # 두 열쇠: 이번 스텝 자격자가 둘 이상이거나, 자격자 한 마리 말고 다른 개체가 W스텝 안에 자격이 있었어야 열린다.
+                # 기록(덤불 칸에 적는다): f_born = 가장 최근 자격자 A의 id · f_ax = A의 마지막 자격 스텝 + 0.25(소수 .25가 "기록 있음" 표지 — 낡은 값을 안 읽게) ·
+                # f_ay = A가 아닌 개체가 마지막으로 자격이 있던 스텝. 둘째 개체의 id는 안 들어도 된다(A 아니면 곧 다른 개체다).
+                # f_otag(주인 꼬리표)는 뇌 입력(brain2_lang의 "내 것")이 읽으므로 안 쓴다. 체크포인트에는 먹이 칸 배열째 저장된다
+                has = (s.f_ax[j] - math.floor(s.f_ax[j])) == 0.25
+                ida = s.f_born[j]
+                ta = math.floor(s.f_ax[j])
+                tb = s.f_ay[j]
+                fw = float(twokey)
+                fs = float(step)
+                if nc >= 2:
+                    opened = True
+                else:
+                    x = s.ids[first]
+                    if not has:
+                        opened = False
+                    elif ida != x:
+                        opened = fs - ta < fw
+                    else:
+                        opened = fs - tb < fw
+                if nc >= 2 or not has:
+                    nb = fs if nc >= 2 else -1.0e18
+                elif ida != s.ids[first]:
+                    nb = ta
+                else:
+                    nb = tb
+                s.f_born[j] = s.ids[first]
+                s.f_ax[j] = fs + 0.25
+                s.f_ay[j] = nb
+                if opened:
+                    s.bush_tot[BT_OPEN2] += 1.0
+                    s.bush_tot[BT_OPENN] += float(nc)     # 정족수: 이번 스텝의 자격자 수(= 나눠 받는 개체 수)
+                else:
+                    s.bush_tot[BT_TKSOLO] += 1.0
+                    continue
         if nc == 0:
             continue
         avail = s.f_energy[j]
@@ -344,11 +394,18 @@ def bush_off(s) -> None:
 def bush_stats(s) -> dict:
     """덤불 통계. bush_in(덤불에 들어간 양) · bush_over(상한을 넘어 흩어진 먹이 유입으로 넘긴 양) · bush_eaten(뜯어 먹힌 양) ·
     bush_solo · bush_shared(혼자 / 나눠 뜯은 개체-덤불-스텝 수) · bush_stock(지금 덤불들에 든 양, 누계가 아니라 현재값).
-    잔여 칸: lost(운석 · 끄기로 잃은 양), n_bushes(지금 놓인 덤불 수). 항등식: in − eaten − lost = stock."""
+    잔여 칸: lost(운석 · 끄기로 잃은 양), n_bushes(지금 놓인 덤불 수). 항등식: in − eaten − lost = stock.
+    두 열쇠 덤불(bush_twokey_steps > 0)로 만든 세계(누계 칸이 있다)에서는 open2(열린 덤불-스텝 수) · tk_solo(한 마리뿐이고 W스텝 안에 다른 개체가 없어 못 연 덤불-스텝 수) · open_n · quorum이 더해진다."""
     t = s.bush_tot
     m = s.f_alive & (s.f_kind == KIND_BUSH)
-    return {
+    out = {
         "in": float(t[BT_IN]), "over": float(t[BT_OVER]), "eaten": float(t[BT_EATEN]),
         "solo": float(t[BT_SOLO]), "shared": float(t[BT_SHARED]), "stock": float(s.f_energy[m].sum()),
         "lost": float(t[BT_LOST]), "n_bushes": int(m.sum()),
     }
+    if t.shape[0] > BT_OPENN and (t[BT_OPEN2] != 0.0 or t[BT_TKSOLO] != 0.0 or float(s.bush_p[BP_TWOKEY]) > 0.0):
+        out["open2"] = float(t[BT_OPEN2])
+        out["tk_solo"] = float(t[BT_TKSOLO])
+        out["open_n"] = float(t[BT_OPENN])                                   # 열린 덤불-스텝마다 연 개체 수의 합
+        out["quorum"] = float(t[BT_OPENN] / t[BT_OPEN2]) if t[BT_OPEN2] > 0.0 else 0.0     # 열린 덤불-스텝의 평균 정족수
+    return out

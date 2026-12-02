@@ -374,6 +374,8 @@ class Config:
     bush_rotate: int = 0          # 0 = 끔. 켜면 이 스텝 수를 한 마디로 쳐서, 마디마다 덤불 bush_n곳 가운데 bush_rotate_open곳만 열려(다시 자람이 들어감) 있고 나머지는 그 마디 동안 다시 자람이 0이다
                                   # (든 양은 그대로 뜯을 수 있다). 안 들어간 몫은 흩어진 먹이 유입으로(총에너지 같음). 열릴 곳은 (seed, step // bush_rotate)만의 해시로 정해 난수 흐름을 안 쓴다. 임시 결정
     bush_rotate_open: int = 4     # 덤불 돌림이 켜져 있을 때 한 마디에 열리는 덤불 수(1 ~ bush_n). 임시 결정
+    bush_twokey_steps: int = 0    # 0 = 끔(옛 동작과 비트까지 같다). W > 0이면 두 열쇠 덤불: 덤불마다 W스텝 안에(이번 스텝 포함) 뜯을 자격이 있던 서로 다른 개체가 둘 이상 있었어야 열리고,
+                                  # 열리면 이번 스텝의 자격자들이 나눠 뜯는다(bush_single이 켜져 있어도 나눔 꼴 — 주인 규칙은 안 쓴다). 안 열리면 아무도 못 뜯고 든 양은 그대로다. 난수를 안 쓴다. 임시 결정
                                   # 주인이 없으면 뜯을 수 있는 개체 가운데 중심에 가장 가까운 개체가 차지한다. 덤불이 주는 총량은 같다. 임시 결정
 
     # --- 대조 실행 (T14) ---
@@ -1123,6 +1125,10 @@ class Config:
             raise ValueError("bush_tenure_steps는 bush_single이 켜져 있어야 쓸 수 있다")
         if self.bush_rotate < 0:
             raise ValueError("bush_rotate는 0 이상이어야 한다")
+        if self.bush_twokey_steps < 0:
+            raise ValueError("bush_twokey_steps는 0 이상이어야 한다")
+        if self.bush_twokey_steps > 0 and self.bush_tenure_steps > 0:
+            raise ValueError("bush_twokey_steps는 자리값(bush_tenure_steps)과 함께 쓸 수 없다(주인 규칙을 안 쓴다)")
         if self.bush_rotate > 0 and not (1 <= self.bush_rotate_open <= self.bush_n):
             raise ValueError("bush_rotate를 켜면 bush_rotate_open은 1 이상 bush_n 이하여야 한다")
 
