@@ -1,0 +1,446 @@
+"""뇌 2.0 조각 15: 말 부위(brain2_lang) — 영어 낱말 24개를 뜻과 1:1로 짝지어 주고, 쓰임은 뇌에 맡긴다. 낱말 표는 lexicon.py.
+
+생물학 참고(가볍게 본뜬 것): 버빗원숭이의 경보음은 포식자마다 소리가 다르고(대상이 있으면 그 소리가 나오려는 타고난 기울임), 듣는 쪽은 소리만으로 그 포식자에 맞는 반응을
+한다(Seyfarth · Cheney · Marler 1980) — "타고난 짝"과 "떠올림"이 그 둘이다. 소리를 낼지 말지는 기저핵 – 운동 겉질 고리가 문으로 정하고(목소리 통로 — 입 고리에서 턱과 다툰다),
+어느 소리인지는 겉질(브로카 쪽)이 고른다 — 타고난 기울임 위에 겉질이 덧씌울 수 있어야 거짓 경보(먹이를 차지하려는 가짜 경보음 — Munn 1986 · Wheeler 2009)와 소리의 차례가 나온다.
+제가 낸 소리는 운동 명령의 사본으로 제 겉질에 돌아오고(차례 잇기의 바탕), 들은 소리는 청각 겉질을 거쳐 겉질에 들어간다. 듣는 쪽이 소리를 얼마나 믿는가가 유전이라
+속는 쪽이 진화로 귀를 닫을 수 있다.
+
+한 개체의 줄(b · g)만 만지는 numba 함수 셋 + 세계 쪽 커널 둘이다. **난수를 쓰지 않는다**(같으면 낮은 칸).
+
+  lang_sense  시상 앞(날감각): 낱말마다 "참인 정도" m_k ∈ [0, 1]를 제 감각 · 몸 신호 · 뇌 안 상태에서 낸다(K_LANG_M). 떠올림이 얹히기 전의 감각을 읽는다(들은 말을 되뇌지 않게).
+  lang_evoke  뇌 블록 입력을 쓴 뒤(시상 뒤 — 떠올림은 시상을 안 거치는 겉질 쪽 표상이다): ㉠ 직전에 제가 낸 낱말 → 유전 가중치(lang_own · 24 × 4) → 뇌 블록 입력 4칸
+              ㉡ 들은 낱말 → 유전 가중치(lang_in · 24 × 6) → 뇌 블록 입력 6칸 + 말한 쪽 방향 2칸(× 유전 이득 lang_dir) ㉢ 떠올림: e = lang_hear_tie × 믿음(유전 lang_trust) × lang_evoke 만큼
+              그 낱말의 뜻 칸에 약한 복사(lexicon.py의 표). 가중치의 처음 값은 모두 0이라 켠 순간의 겉질 입력은 떠올림뿐이다. 에너지 · 먹은 양 · 몸 신호는 안 건드린다.
+  lang_post   운동핵 뒤: 문을 지난 목소리 명령 |act[목소리]|가 lang_gate_thr 위일 때만 낱말 하나를 낸다 — argmax_k z_k,
+              z_k = lang_say_tie × 이득_k(유전 lang_tie) × m_k ÷ (1 + 적응_k) + Σ_j (W_유전[k, j] + W_평생[k, j]) × h_j.
+              첫 항이 타고난 짝, 둘째 항이 겉질이 마음대로 고르는 길(유전 lang_say · 처음 값 0 — 평생 몫은 lang_eta > 0일 때만 3인자 꼴로 배운다).
+              가장 큰 z가 lang_z_min 아래면 문이 열려도 말이 없다. 낸 낱말은 K_LANG_S의 LS_SAID에 남아 ① 다음 스텝 제 뇌 입력 ② 이웃의 듣기 ③ 비용 · 기록이 읽는다.
+  hear_pass   (세계 — 감각 뒤 · brain2_pre 앞) 듣는 반경(hear_range) 안에서 가장 가까운 "지난 스텝에 말한 개체"의 낱말 하나와 그 방향을 듣는 쪽 줄에 적는다. 덤불의 가까움 · 제 것도 여기서 적는다.
+  speak_tail  (세계 — brain2_post 뒤) 말 한 번의 에너지 값 lang_cost를 몸에서 빼는 동시에 장부의 이동 칸(L_MOVE — 옛 신호 비용과 같은 칸)에 적고 낱말별 누계를 센다.
+"""
+import math
+
+import numpy as np
+from numba import njit, prange
+
+from .brain2 import (AO_ATTR, BI_ATE, BI_ENERGY, BI_FATIGUE, BI_PAIN, BI_TEMP, BIN2_A, BIN2_ATTR, BIN2_BURST0, BIN2_FEAR, BIN2_LANG_DIR,
+                     BIN2_LANG_H0, BIN2_LANG_O0, BIN2_S, BQ_IN0, BQ_LG_ADAPT, BQ_LG_ADAPT_DECAY, BQ_LG_DA, BQ_LG_ELIG, BQ_LG_ETA, BQ_LG_EVOKE,
+                     BQ_LG_FOV, BQ_LG_HEAR, BQ_LG_HEAR_R, BQ_LG_PUSH, BQ_LG_SAY, BQ_LG_THR, BQ_LG_TURN, BQ_LG_VRANGE, BQ_LG_ZMIN, BQ_ON, CBO_LOST,
+                     CH_VOICE0, G_LANG_DIR, G_LANG_IN, G_LANG_OWN, G_LANG_SAY, G_LANG_TIE, G_LANG_TRUST, G_SETPOINT, K_AM_OUT, K_CB_OUT, K_DW,
+                     K_LANG_A, K_LANG_HS, K_LANG_M, K_LANG_S, K_LANG_W, K_NM_BURST, K_PERSIST, K_SLEEP, L_H, L_SW_AMYG, L_SW_CB, L_SW_LANG,
+                     L_SW_NM, L_SW_SLEEP, LS_BUSH, LS_DW, LS_ELIG_A, LS_ELIG_K, LS_EV, LS_H_COS, LS_H_NEAR, LS_H_SIN, LS_HEARD, LS_MINE,
+                     LS_N_HEARD, LS_N_SAID, LS_PUSH, LS_SAID, LS_TURN, LS_VOICE, LS_ZMAX, LS_ZTRUE, N_LEMB_H, N_LEMB_O, PS_A, PS_FEAR, SL_ASLEEP,
+                     SL_S)
+from .brain2_core import _da_signal
+from .config import ACT_ATTACK, ACT_GIVE, ACT_TURN, IN_KIN, N_BODY_IN, N_BRAIN_IN, N_INTERNAL, N_STAGE_IN, NM_DA
+from .kernels import KIND_BUSH, L_MOVE, P_H, P_INV_CELL, P_W, Q_GH, Q_GW, _wdiff
+from .lexicon import (COLD_GAIN, EAT_REF, HIT_TOUCH, IB_ATE, IB_ENERGY, IB_SMELL, IB_TOUCH, IB_VFWD, IB_VSIDE, KIN_MIN, LB_A, LB_ATTR,
+                      LB_BURST_DA, LB_FEAR, LB_S, LE_ADD, LE_DA, LE_MUL, LE_NONE, LE_PUSH, LE_TURN, LE_VIS, LEX_EV, MAX_EV, N_WORDS, R_BASE,
+                      R_BODY, R_BRAIN, R_EXT, R_STAGE, STOP_V, W_AWAY, W_BAD, W_BUSH, W_COLD, W_COME, W_EAT, W_FEAR, W_FOOD, W_FULL, W_GIVE,
+                      W_GO, W_GOOD, W_HIT, W_HUNGRY, W_KIN, W_ME, W_MINE, W_NO, W_PAIN, W_SLEEP, W_STOP, W_TIRED, W_YES, W_YOU, WORDS)
+
+# 낱말 표가 숫자로 적은 뇌 블록 칸이 brain2.py의 것과 같은가(lexicon.py는 brain2.py를 못 읽는다)
+assert (LB_BURST_DA, LB_A, LB_S, LB_FEAR, LB_ATTR) == (BIN2_BURST0 + NM_DA, BIN2_A, BIN2_S, BIN2_FEAR, BIN2_ATTR)
+assert (IB_ENERGY, IB_VFWD, IB_VSIDE, IB_TOUCH, IB_ATE, IB_SMELL) == (0, 2, 3, 4, 5, 6) and N_INTERNAL == 8
+
+LANG_W_CLIP = 3.0            # 평생 가중치의 안전 끈(유전 가중치의 범위와 같다)
+LANG_ELIG_MIN = 1e-3         # 적격 흔적이 이 아래면 배우지 않는다
+
+# 실행 폴더의 talk 기록 한 줄: 말한 스텝 · 말한 개체 id · 낱말 번호 · 자리(들릴 때의 자리) · 그 말을 들은 개체 가운데 가장 가까운 개체의 id(−1 = 아무도 못 들음)
+TALK_DTYPE = np.dtype([("step", "<i8"), ("id", "<i8"), ("word", "<i2"), ("x", "<f4"), ("y", "<f4"), ("heard", "<i8")])
+TALK_HEADER = "step\tid\tword\tx\ty\theard_by\n"
+
+
+@njit(cache=True)
+def _c01(v):
+    """[0, 1]로 묶는다(NaN은 0)."""
+    if v != v:
+        return 0.0
+    return min(max(v, 0.0), 1.0)
+
+
+@njit(cache=True)
+def lang_sense(b, g, L, P, obs, body, groups):
+    """말하는 쪽 뜻: 낱말마다 "참인 정도" m_k ∈ [0, 1](K_LANG_M). 시상이 obs를 덮기 전의 날감각 · 몸 신호 · 앞 스텝의 뇌 안 상태를 읽는다.
+    제 행동 둘(hit · give)은 이번 스텝의 문 지난 명령이라 lang_post가 채운다. 식은 lexicon.py의 표에 글로 적혀 있다."""
+    if L[L_SW_LANG] == 0:
+        return
+    ks, km = L[K_LANG_S], L[K_LANG_M]
+    nsec = groups[0, 1]
+    base = 2 * nsec
+    n_in = obs.shape[0]
+    food = 0.0
+    you = 0.0
+    for s in range(nsec):
+        v = abs(obs[s])
+        if v > food:
+            food = v
+        v = obs[nsec + s]
+        if v > you:
+            you = v
+    b[km + W_FOOD] = _c01(food)
+    b[km + W_BUSH] = _c01(b[ks + LS_BUSH])
+    b[km + W_YOU] = _c01(you)
+    b[km + W_ME] = 1.0
+    kin = 0.0
+    if base + N_INTERNAL + IN_KIN < n_in:
+        kin = (obs[base + N_INTERNAL + IN_KIN] - KIN_MIN) / (1.0 - KIN_MIN)
+    b[km + W_KIN] = _c01(kin)
+    b[km + W_PAIN] = _c01(body[BI_PAIN])
+    b[km + W_FEAR] = _c01(b[L[K_PERSIST] + PS_FEAR]) if L[L_SW_AMYG] != 0 else 0.0
+    sp = max(g[L[G_SETPOINT]], 1e-3)
+    e = body[BI_ENERGY]
+    b[km + W_HUNGRY] = _c01(1.0 - e / sp)
+    b[km + W_FULL] = _c01(e / sp - 1.0)
+    b[km + W_TIRED] = _c01(body[BI_FATIGUE])
+    b[km + W_COLD] = _c01(COLD_GAIN * body[BI_TEMP])
+    b[km + W_EAT] = _c01(body[BI_ATE] / EAT_REF)
+    vf = obs[base + IB_VFWD]
+    vs = obs[base + IB_VSIDE]
+    b[km + W_GO] = _c01(vf)
+    b[km + W_STOP] = _c01(1.0 - math.sqrt(vf * vf + vs * vs) / STOP_V)
+    b[km + W_SLEEP] = _c01(b[L[K_SLEEP] + SL_S]) if L[L_SW_SLEEP] != 0 else 0.0
+    b[km + W_MINE] = _c01(b[ks + LS_MINE])
+    da = b[L[K_NM_BURST] + NM_DA]
+    b[km + W_GOOD] = _c01(da)
+    b[km + W_BAD] = _c01(-da)
+    touch = obs[base + IB_TOUCH]
+    no = 1.0 if touch >= HIT_TOUCH else 0.0
+    if L[L_SW_CB] != 0:
+        no = max(no, _c01(b[L[K_CB_OUT] + CBO_LOST]))
+    b[km + W_NO] = no
+    b[km + W_YES] = _c01(touch) if touch < HIT_TOUCH else 0.0
+    b[km + W_COME] = _c01(b[L[K_AM_OUT] + AO_ATTR]) if L[L_SW_AMYG] != 0 else 0.0
+    b[km + W_AWAY] = _c01(b[L[K_PERSIST] + PS_A])
+
+
+@njit(cache=True)
+def lang_evoke(b, g, L, P, obs, groups):
+    """듣는 쪽: 제 직전 낱말과 들은 낱말을 뇌 블록 입력에 싣고(유전 가중치 — 처음 값 0), 들은 낱말의 뜻 칸에 약한 복사를 얹는다(떠올림).
+    뇌 블록 입력을 쓴 뒤에 부른다. 운동 통로 문턱 밀기(LS_PUSH — _gate_loop이 읽는다)와 돌기 기울임(LS_TURN — lang_post가 읽는다)은 이 스텝에만 선다.
+    잠든 개체는 못 듣는다. obs와 뇌 안 칸만 건드린다 — 에너지 · 먹은 양 · 몸 신호 묶음은 안 건드린다."""
+    if L[L_SW_LANG] == 0:
+        return
+    ks = L[K_LANG_S]
+    b[ks + LS_PUSH] = 0.0
+    b[ks + LS_TURN] = 0.0
+    b[ks + LS_EV] = 0.0
+    if L[L_SW_SLEEP] != 0 and b[L[K_SLEEP] + SL_ASLEEP] > 0.5:
+        return
+    n_in = obs.shape[0]
+    i0 = int(P[BQ_IN0])
+    have = P[BQ_ON] > 0.5 and i0 + N_BRAIN_IN <= n_in
+    own = int(b[ks + LS_SAID]) - 1
+    if have and 0 <= own < N_WORDS:                        # 직전에 제가 낸 낱말(운동 명령의 사본)
+        go = L[G_LANG_OWN] + own * N_LEMB_O
+        for q in range(N_LEMB_O):
+            obs[i0 + BIN2_LANG_O0 + q] = g[go + q]
+    heard = int(b[ks + LS_HEARD]) - 1
+    if heard < 0 or heard >= N_WORDS:
+        return
+    b[ks + LS_N_HEARD] += 1.0
+    hc, hs, near = b[ks + LS_H_COS], b[ks + LS_H_SIN], b[ks + LS_H_NEAR]
+    if have:                                               # 들은 낱말 → 겉질 쪽 입력 · 말한 쪽 방향
+        gi = L[G_LANG_IN] + heard * N_LEMB_H
+        for q in range(N_LEMB_H):
+            obs[i0 + BIN2_LANG_H0 + q] = g[gi + q]
+        gd = g[L[G_LANG_DIR]]
+        obs[i0 + BIN2_LANG_DIR] = gd * near * hc
+        obs[i0 + BIN2_LANG_DIR + 1] = gd * near * hs
+    bel = P[BQ_LG_HEAR] * max(g[L[G_LANG_TRUST] + heard], 0.0)     # 믿음: 0이면 귀를 닫는다(낱말이 무엇인지는 위의 입력으로 여전히 들어온다)
+    if bel <= 0.0:
+        return
+    e = bel * P[BQ_LG_EVOKE]
+    b[ks + LS_EV] = e
+    nsec = groups[0, 1]
+    base = 2 * nsec
+    for q in range(MAX_EV):
+        kind = int(LEX_EV[heard, q, 0])
+        if kind == LE_NONE:
+            continue
+        a1 = int(LEX_EV[heard, q, 1])
+        cell = int(LEX_EV[heard, q, 2])
+        sc = LEX_EV[heard, q, 3]
+        cnt = int(LEX_EV[heard, q, 4])
+        if kind == LE_VIS:
+            fov = P[BQ_LG_FOV]
+            sec = int(math.floor((math.atan2(hs, hc) + 0.5 * fov) / fov * nsec))
+            sec = min(max(sec, 0), nsec - 1)               # 시야 밖이면 그쪽 끝 칸
+            idx = a1 * nsec + sec
+            obs[idx] = min(max(obs[idx] + sc * e, -1.0), 1.0)
+        elif kind == LE_ADD or kind == LE_MUL:
+            r0 = -1
+            if a1 == R_BASE:
+                r0 = base
+            elif a1 == R_STAGE:
+                r0 = base + N_INTERNAL
+            elif a1 == R_EXT:
+                r0 = base + N_INTERNAL + N_STAGE_IN
+            elif a1 == R_BODY and have:
+                r0 = i0 - N_BODY_IN
+            elif a1 == R_BRAIN and have:
+                r0 = i0
+            if r0 < 0:
+                continue
+            for j in range(cnt):
+                idx = r0 + cell + j
+                if idx < n_in:
+                    if kind == LE_ADD:
+                        obs[idx] += sc * e
+                    else:
+                        obs[idx] *= max(1.0 - sc * e, 0.0)
+        elif kind == LE_PUSH:
+            b[ks + LS_PUSH] += sc * bel * P[BQ_LG_PUSH]
+        elif kind == LE_TURN:
+            b[ks + LS_TURN] += sc * bel * P[BQ_LG_TURN] * hs
+        elif kind == LE_DA:
+            if P[BQ_LG_DA] > 0.0 and L[L_SW_NM] != 0:
+                b[L[K_NM_BURST] + NM_DA] += sc * bel * P[BQ_LG_DA]
+
+
+@njit(cache=True)
+def lang_post(b, g, L, P, h, n_hidden, act, out_map):
+    """말하기(운동핵 뒤 · 소뇌의 명령 사본 앞): 평생 배움(직전 낱말 · lang_eta > 0) → 떠올림의 돌기 기울임 → 문을 지난 목소리 명령이 문턱 위면 argmax로 낱말 하나.
+    난수를 쓰지 않는다 — 같은 z면 낮은 칸이 이긴다."""
+    if L[L_SW_LANG] == 0:
+        return
+    ks, km, ka, kw, khs = L[K_LANG_S], L[K_LANG_M], L[K_LANG_A], L[K_LANG_W], L[K_LANG_HS]
+    H = L[L_H]
+    nh = min(n_hidden, H)
+    ncol = act.shape[0]
+    # ---- ① 평생 배움(기저핵의 3인자 꼴): 직전에 낸 낱말 k의 줄 W[k, ·] += η · 도파민 신호 · 흔적 · (그때의 겉질 h) ----
+    b[ks + LS_DW] = 0.0
+    eta = P[BQ_LG_ETA]
+    ek = int(b[ks + LS_ELIG_K]) - 1
+    amp = b[ks + LS_ELIG_A]
+    if eta > 0.0 and 0 <= ek < N_WORDS and amp > LANG_ELIG_MIN:
+        da = _da_signal(b, g, L, P)
+        if da != 0.0:
+            step = eta * da * amp
+            dw = 0.0
+            for j in range(nh):
+                w0 = b[kw + ek * H + j]
+                w1 = min(max(w0 + step * b[khs + j], -LANG_W_CLIP), LANG_W_CLIP)
+                dw += abs(w1 - w0)
+                b[kw + ek * H + j] = w1
+            b[ks + LS_DW] = dw
+            b[L[K_DW]] += dw                               # 배움 값은 뇌 칸 비용으로 나간다(brain_cost가 이 뒤에 돈다)
+    b[ks + LS_ELIG_A] = amp * _c01(P[BQ_LG_ELIG])
+    asleep = L[L_SW_SLEEP] != 0 and b[L[K_SLEEP] + SL_ASLEEP] > 0.5
+    # ---- ② 떠올림의 돌기 기울임(come · away): 상구의 향하기 반사와 같은 길(돌기 명령에 더한다) ----
+    tb = b[ks + LS_TURN]
+    if tb != 0.0 and not asleep and ACT_TURN < ncol:
+        act[ACT_TURN] = min(max(act[ACT_TURN] + tb, -1.0), 1.0)
+    # ---- ③ 제 행동의 뜻(이번 스텝의 문 지난 명령) ----
+    b[km + W_HIT] = _c01(act[ACT_ATTACK]) if ACT_ATTACK < ncol else 0.0
+    b[km + W_GIVE] = _c01(act[ACT_GIVE]) if ACT_GIVE < ncol else 0.0
+    # ---- ④ 적응(방금 낸 낱말은 잠깐 덜 나온다 — 타고난 짝 쪽에만 걸린다) ----
+    dec = _c01(P[BQ_LG_ADAPT_DECAY])
+    for k in range(N_WORDS):
+        b[ka + k] *= dec
+    # ---- ⑤ 문: 목소리 통로의 문 지난 명령 ----
+    b[ks + LS_SAID] = 0.0
+    b[ks + LS_ZMAX] = 0.0
+    b[ks + LS_ZTRUE] = 0.0
+    v = 0.0
+    col = out_map[CH_VOICE0, 0]
+    if out_map[CH_VOICE0, 1] != 0 and col < ncol:
+        v = abs(act[col])
+        if v != v:
+            v = 0.0
+    b[ks + LS_VOICE] = v
+    if asleep or v <= P[BQ_LG_THR]:
+        return
+    # ---- ⑥ 어느 낱말인가 ----
+    say = P[BQ_LG_SAY]
+    gt, gs = L[G_LANG_TIE], L[G_LANG_SAY]
+    best = -1
+    bz = P[BQ_LG_ZMIN]
+    btrue = 0.0
+    for k in range(N_WORDS):
+        inn = 0.0
+        if say > 0.0:
+            inn = say * max(g[gt + k], 0.0) * b[km + k] / (1.0 + max(b[ka + k], 0.0))
+        free = 0.0
+        r0 = gs + k * H
+        w0 = kw + k * H
+        for j in range(nh):
+            free += (g[r0 + j] + b[w0 + j]) * h[j]
+        z = inn + free
+        if z > bz:                                         # 같으면 앞(낮은 칸)이 남는다
+            bz = z
+            best = k
+            btrue = inn
+    if best < 0:
+        return
+    b[ks + LS_SAID] = best + 1.0
+    b[ks + LS_ZMAX] = bz
+    b[ks + LS_ZTRUE] = btrue
+    b[ks + LS_N_SAID] += 1.0
+    b[ka + best] += max(P[BQ_LG_ADAPT], 0.0)
+    if eta > 0.0:                                          # 적격 흔적: 낸 낱말 · 그때의 겉질
+        b[ks + LS_ELIG_K] = best + 1.0
+        b[ks + LS_ELIG_A] = 1.0
+        for j in range(H):
+            b[khs + j] = h[j] if j < nh else 0.0
+
+
+# =====================================================================================================================
+# 세계 쪽: 듣기(이웃 찾기) · 말 값과 누계 · 기록
+# =====================================================================================================================
+@njit(cache=True, parallel=True)
+def _hear_par(alive, x, y, heading, ids, a_held, said, any_said, b2, ks, a_start, a_items, gw, gh, w, hgt, inv_cell, hear, vrange,
+              bx, by, bown, heard_from, heard_d2):
+    """개체마다: 듣는 반경 안에서 가장 가까운 "지난 스텝에 말한 개체"(said > 0)의 낱말 · 방향(제 머리 방향 기준 cos · sin) · 가까움, 가장 가까운 덤불의 가까움, 제 것인가.
+    병렬 커널이라 배열을 직접 받는다(제 줄만 쓴다 — 이웃의 낱말은 미리 떠 둔 said에서 읽는다). 거리가 같으면 낮은 칸 번호."""
+    n = x.shape[0]
+    r2 = hear * hear
+    v2 = vrange * vrange
+    reach = int(math.ceil(hear * inv_cell))
+    nb = bx.shape[0]
+    for i in prange(n):
+        heard_from[i] = -1
+        heard_d2[i] = 0.0
+        if not alive[i]:
+            continue
+        xi = x[i]
+        yi = y[i]
+        near = -1
+        nd2 = r2
+        ndx = 0.0
+        ndy = 0.0
+        if any_said:
+            cx = int(xi * inv_cell)
+            cy = int(yi * inv_cell)
+            if cx >= gw:
+                cx = gw - 1
+            if cy >= gh:
+                cy = gh - 1
+            for oy in range(-reach, reach + 1):
+                yy = (cy + oy) % gh
+                for ox in range(-reach, reach + 1):
+                    xx = (cx + ox) % gw
+                    c = yy * gw + xx
+                    for p in range(a_start[c], a_start[c + 1]):
+                        j = a_items[p]
+                        if j == i or said[j] <= 0.0:
+                            continue
+                        ddx = _wdiff(x[j] - xi, w)
+                        ddy = _wdiff(y[j] - yi, hgt)
+                        d2 = ddx * ddx + ddy * ddy
+                        if d2 > r2:
+                            continue
+                        if near < 0 or d2 < nd2 or (d2 == nd2 and j < near):
+                            near = j
+                            nd2 = d2
+                            ndx = ddx
+                            ndy = ddy
+        if near >= 0:
+            ang = math.atan2(ndy, ndx) - heading[i]
+            b2[i, ks + LS_HEARD] = said[near]
+            b2[i, ks + LS_H_COS] = math.cos(ang)
+            b2[i, ks + LS_H_SIN] = math.sin(ang)
+            b2[i, ks + LS_H_NEAR] = 1.0 - math.sqrt(nd2) / hear
+            heard_from[i] = near
+            heard_d2[i] = nd2
+        else:
+            b2[i, ks + LS_HEARD] = 0.0
+            b2[i, ks + LS_H_COS] = 0.0
+            b2[i, ks + LS_H_SIN] = 0.0
+            b2[i, ks + LS_H_NEAR] = 0.0
+        bush = 0.0
+        mine = 1.0 if a_held[i] >= 0 else 0.0
+        for q in range(nb):
+            ddx = _wdiff(bx[q] - xi, w)
+            ddy = _wdiff(by[q] - yi, hgt)
+            d2 = ddx * ddx + ddy * ddy
+            if d2 < v2:
+                cl = 1.0 - math.sqrt(d2) / vrange
+                if cl > bush:
+                    bush = cl
+            if bown[q] == ids[i]:
+                mine = 1.0
+        b2[i, ks + LS_BUSH] = bush
+        b2[i, ks + LS_MINE] = mine
+
+
+def log_window(every: int, length: int, step: int) -> bool:
+    """스텝 step에 낸 말을 talk 기록에 적는가: lang_log_every 스텝마다 lang_log_len 스텝 동안만(0이면 안 적는다)."""
+    return every > 0 and length > 0 and step >= 0 and step % every < length
+
+
+def hear_pass(step: int, s, fp, ip, bush_on: bool, log: bool):
+    """세계의 듣기(감각 뒤 · brain2_pre 앞 — 격자는 이 스텝 맨 앞에 지은 것을 다시 쓴다): 지난 스텝(step − 1)에 낸 낱말을 듣는 쪽 줄에 적는다.
+    log면 그 낱말들의 기록(TALK_DTYPE — 말한 스텝 · 말한 개체 · 낱말 · 자리 · 들은 개체 가운데 가장 가까운 개체)을 돌려준다. 아니면 None."""
+    L, P = s.b2_l, s.b2_p
+    ks = int(L[K_LANG_S])
+    said = np.ascontiguousarray(s.b2[:, ks + LS_SAID])
+    n = said.shape[0]
+    spoke = s.alive & (said > 0.0)
+    if bush_on:
+        idx = np.flatnonzero(s.f_alive & (s.f_kind == KIND_BUSH))
+        bx, by, bown = s.fx[idx].astype(np.float64), s.fy[idx].astype(np.float64), s.f_otag[idx].astype(np.int64)
+    else:
+        bx = by = np.zeros(0)
+        bown = np.zeros(0, dtype=np.int64)
+    hf = np.empty(n, dtype=np.int64)
+    hd = np.empty(n, dtype=np.float64)
+    _hear_par(s.alive, s.x, s.y, s.heading, s.ids, s.a_held, said, bool(spoke.any()), s.b2, ks, s.a_start, s.a_items, int(ip[Q_GW]), int(ip[Q_GH]),
+              float(fp[P_W]), float(fp[P_H]), float(fp[P_INV_CELL]), float(P[BQ_LG_HEAR_R]), float(P[BQ_LG_VRANGE]), bx, by, bown, hf, hd)
+    if not log:
+        return None
+    sp = np.flatnonzero(spoke)
+    rec = np.empty(len(sp), dtype=TALK_DTYPE)
+    rec["step"] = step - 1
+    rec["id"] = s.ids[sp]
+    rec["word"] = said[sp].astype(np.int64) - 1
+    rec["x"], rec["y"] = s.x[sp], s.y[sp]
+    rec["heard"] = -1
+    li = np.flatnonzero(hf >= 0)                           # 들은 개체들: 말한 개체마다 가장 가까운 하나
+    if len(li) and len(sp):
+        order = np.lexsort((li, hd[li], hf[li]))           # 말한 칸 → 거리 → 듣는 칸 번호
+        li = li[order]
+        first = np.ones(len(li), dtype=np.bool_)
+        first[1:] = hf[li][1:] != hf[li][:-1]
+        near = np.full(n, -1, dtype=np.int64)
+        near[hf[li][first]] = s.ids[li[first]]
+        rec["heard"] = near[sp]
+    return rec
+
+
+@njit(cache=True)
+def _speak_tail(alive, energy, ledger, b2, ks, cost, tot):
+    """순차 꼬리: 이번 스텝에 말한 개체마다 말 값을 에너지에서 빼는 동시에 장부의 이동 칸에 더하고(옛 신호 비용과 같은 길 — 빼기만 한다), 낱말별 누계를 센다."""
+    for i in range(alive.shape[0]):
+        if not alive[i]:
+            continue
+        w = int(b2[i, ks + LS_SAID])
+        if w > 0:
+            if cost > 0.0:
+                energy[i] -= cost
+                ledger[L_MOVE] += cost
+            tot[w - 1] += 1
+            tot[N_WORDS] += 1
+
+
+def speak_tail(s, cost: float, tot: np.ndarray) -> None:
+    """brain2_post 뒤: 말 값 · 누계. tot = int64 (N_WORDS + 1,) — 낱말별 발화 수와 말한 개체-스텝 수(저장 안 하는 누계)."""
+    _speak_tail(s.alive, s.energy, s.ledger, s.b2, int(s.b2_l[K_LANG_S]), float(cost), tot)
+
+
+def lang_stats(s, tot: np.ndarray) -> dict:
+    """stats.jsonl에 싣는 값: 낱말별 발화 수 누계(영어 낱말 그대로) · 말한 개체-스텝 수 · 지금 말하는 · 듣는 개체 몫."""
+    out = {"lang_said": int(tot[N_WORDS]), "lang_words": {WORDS[k]: int(tot[k]) for k in range(N_WORDS)}}
+    a = s.alive
+    if a.any():
+        ks = int(s.b2_l[K_LANG_S])
+        out["lang_say_frac"] = float((s.b2[:, ks + LS_SAID][a] > 0).mean())      # 지난 스텝에 말한 개체 몫
+        out["lang_hear_frac"] = float((s.b2[:, ks + LS_HEARD][a] > 0).mean())    # 지난 스텝에 낱말을 들은 개체 몫
+        out["lang_voice_mean"] = float(s.b2[:, ks + LS_VOICE][a].mean())         # 문 지난 목소리 명령 크기의 평균(문턱 lang_gate_thr와 견준다)
+    return out
+
+
+def talk_lines(rec: np.ndarray) -> str:
+    """기록(TALK_DTYPE) → 탭으로 나눈 글 줄들(낱말은 영어 그대로)."""
+    return "".join(f"{int(r['step'])}\t{int(r['id'])}\t{WORDS[int(r['word'])]}\t{float(r['x']):.1f}\t{float(r['y']):.1f}\t{int(r['heard'])}\n" for r in rec)

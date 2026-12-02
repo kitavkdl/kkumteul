@@ -777,6 +777,26 @@ class Config:
     brain2_ctx_sleep_forget: float = 0.02 # 느린파 잠 한 스텝마다 꼬리표 없는 w_fast가 지워지는 몫(시냅스 내림 — 약한 것은 지우고 센 것만 남긴다)
     brain2_ctx_prune_frac: float = 0.3    # 유전자 처음 값(새 개체): 어린 시기에 자르는 시냅스의 몫(0 ~ 0.9 · 넘어온 개체는 × brain2_ctx_mig)
     brain2_ctx_prune_end: float = 400.0   # 유전자 처음 값: 가지치기가 끝나는 나이(스텝) — 이 나이까지 brain2_ctx_prune_rounds번에 나눠 자른다
+    # ---- 뇌 2.0 조각 15: 말 부위(낱말 표 lexicon.py · 설계 "말 부위" 절). 영어 낱말 24개를 뜻과 1:1로 짝지어 준다 — 쓰임은 뇌가 정한다. 숫자는 모두 임시 결정 ----
+    brain2_lang: bool = False             # 말 부위 스위치(기본 꺼짐 — 꺼지면 앞 조각(겉질 보강) 코드와 비트까지 같다)
+    lang_say_tie: float = 1.0             # 타고난 짝(말하는 쪽): z_k에 lang_say_tie × 유전 이득 × m_k가 든다. 0이면 이 짝만 끈다(대조 팔 — 겉질 가중치만으로 낱말을 고른다)
+    lang_hear_tie: float = 1.0            # 타고난 짝(듣는 쪽): 떠올림의 세기에 곱한다. 0이면 이 짝만 끈다(대조 팔 — 낱말이 무엇인지는 뇌 입력으로 여전히 들어온다)
+    lang_gate_thr: float = 0.1            # 문을 지난 목소리 명령(목소리 통로 1 — 입 고리에서 턱과 다툰다)의 |값|이 이 위일 때만 낱말을 낸다(갓 만든 작은 세계의 명령 크기는 중앙값 0.07 · 90% 0.16 — 0.1이면 개체-스텝의 약 1/3이 말한다)
+    lang_z_min: float = 0.05              # 가장 큰 z가 이 아래면 문이 열려도 말이 없다(참인 낱말도 겉질의 밀기도 없을 때)
+    lang_cost: float = 0.0005             # 말 한 번의 에너지 값(옛 신호 비용 signal_cost × |신호| 1과 같은 크기 — 장부의 같은 칸으로 나간다)
+    lang_adapt: float = 1.0               # 낸 낱말의 적응이 오르는 크기: 타고난 짝의 몫 ÷ (1 + 적응)(0이면 같은 낱말만 되풀이할 수 있다)
+    lang_adapt_decay: float = 0.7         # 적응이 스텝마다 남는 몫
+    lang_evoke: float = 0.15              # 떠올림의 세기: 들은 낱말의 뜻 칸에 lang_hear_tie × 믿음 × 이 값을 얹는다(진짜 감각은 0 ~ 1 — 훨씬 작게)
+    lang_push: float = 0.3                # no · yes가 운동 통로 문턱을 미는 크기(× 믿음 — 두려움이 앞뒤 통로를 닫는 세기 brain2_gate_fear 1.0보다 작게)
+    lang_turn: float = 0.2                # come · away가 돌기 명령에 더하는 기울임 = 이 값 × 믿음 × sin(말한 쪽 방위)(상구의 향하기 반사 brain2_sc_orient와 같은 크기)
+    lang_da: float = 0.0                  # good · bad가 듣는 쪽 도파민 터짐에 더하는 크기(× 믿음). 기본 0 = 뇌 입력 칸에만 얹는다. 0보다 크면 말이 진짜 보상 · 벌 신호가 된다(실험 팔)
+    lang_trust: float = 1.0               # 유전자 처음 값: 믿음(낱말마다 — 떠올림에 곱한다. 0으로 진화하면 그 낱말에 귀를 닫는다)
+    lang_dir_gain: float = 0.0            # 유전자 처음 값: 말한 쪽 방향(cos · sin × 가까움)이 뇌 블록 입력 2칸에 실리는 이득
+    lang_w_sigma: float = 0.2             # 말 부위 유전 가중치(겉질 → 낱말 · 낱말 → 뇌 입력)의 변이 폭 σ(변이 = σ × max(|값|, 0.1) × N(0, 1) — 0에서 한 세대에 0.02씩)
+    lang_eta: float = 0.0                 # 평생 배움(3인자 꼴): 직전에 낸 낱말의 줄 W[k, ·] += 이 값 × 도파민 신호 × 흔적 × 그때의 겉질. 0이면 끔(기본)
+    lang_elig: float = 0.5                # 평생 배움의 적격 흔적이 스텝마다 남는 몫
+    lang_log_every: int = 20000           # talk 기록의 창: 이 스텝마다 lang_log_len 스텝 동안 낸 말을 실행 폴더의 talk.tsv에 적는다(0이면 안 적는다)
+    lang_log_len: int = 20
     brain2_ctx_prune_rounds: int = 4      # 자르는 횟수(1 ~ 16)
     brain2_ctx_prune_ratio: float = 0.3   # 다음 번에 자르는 몫 ÷ 앞 번에 자른 몫(1보다 작으면 줄어드는 빠르기 — 생쥐 겉질 40% → 11%는 약 0.28, Navlakha 2015)
     brain2_ctx_use_tau: float = 100.0     # 시냅스 쓰임(|앞 × 뒤|)의 느린 평균의 시간 상수(스텝 · 가지치기가 끝나면 더 안 잰다)
@@ -1321,6 +1341,14 @@ class Config:
                 raise ValueError("brain2_ctx_wmg는 작업 기억 brain2_wm이 켜져 있어야 쓸 수 있다(이득을 고르는 것이 작업 기억 칸의 값이다)")
             if self.brain2_ctx_nm and not self.brain2_nm:
                 raise ValueError("brain2_ctx_nm은 조절물질 핵 brain2_nm이 켜져 있어야 쓸 수 있다")
+        for name in ("lang_say_tie", "lang_hear_tie", "lang_gate_thr", "lang_cost", "lang_adapt", "lang_evoke", "lang_push", "lang_turn", "lang_da",
+                     "lang_trust", "lang_w_sigma", "lang_eta"):
+            if getattr(self, name) < 0.0:
+                raise ValueError(f"{name}은 0 이상이어야 한다")
+        if not (0.0 <= self.lang_adapt_decay <= 1.0) or not (0.0 <= self.lang_elig <= 1.0) or self.lang_evoke > 1.0 or self.lang_trust > 3.0:
+            raise ValueError("lang_adapt_decay · lang_elig는 0 ~ 1, lang_evoke는 1 이하, lang_trust는 3 이하여야 한다")
+        if self.lang_log_every < 0 or self.lang_log_len < 0 or abs(self.lang_dir_gain) > 3.0:
+            raise ValueError("lang_log_every · lang_log_len은 0 이상, lang_dir_gain은 ±3 안이어야 한다")
         if self.brain2_enabled and self.brain2_sc and not self.brain2_amyg:
             raise ValueError("brain2_sc는 펼침 층 · 편도체 brain2_amyg가 켜져 있어야 쓸 수 있다(상구가 고른 주목 칸의 개체가 편도체의 단서이고, 편도체 값이 두드러짐에 든다)")
         if self.brain2_enabled and self.brain2_hipp and not self.brain2_amyg:
@@ -1557,7 +1585,10 @@ def preset(name: str) -> dict:
     table["brain2_place"] = {**table["brain2_soc"], "brain2_place": True, "brain2_sr": True}
     # 뇌 2.0 + ... + 위치 어림 · 이어짐 지도 + 겉질 보강(조각 14 — 세 겹 · 억제 풀 · 조절물질 이득 · 작업 기억 이득. 가지치기는 따로 켠다). 입출력 크기는 brain2와 같다
     table["brain2_ctx"] = {**table["brain2_place"], "brain2_ctx_w3": True, "brain2_ctx_inh": True, "brain2_ctx_nm": True, "brain2_ctx_wmg": True}
+    # 뇌 2.0 + ... + 겉질 보강 + 말 부위(조각 15). 입출력 크기는 brain2와 같다
+    table["brain2_lang"] = {**table["brain2_ctx"], "brain2_lang": True}
     if name not in table:
         raise ValueError(f"모르는 preset: {name} (stage1~stage4, conflict, kinds, ext, harsh, harsh2, taste, taste_size, "
-                         "norm_size, norm, body_size, body, body_sense, brain2_size, brain2, brain2_amyg, brain2_hipp, brain2_sc, brain2_replay, brain2_cb, brain2_soc, brain2_place, brain2_ctx)")
+                         "norm_size, norm, body_size, body, body_sense, brain2_size, brain2, brain2_amyg, brain2_hipp, brain2_sc, brain2_replay, brain2_cb, brain2_soc, brain2_place, brain2_ctx, "
+                         "brain2_lang)")
     return table[name]

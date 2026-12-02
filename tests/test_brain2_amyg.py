@@ -99,7 +99,7 @@ def wz(lab: Lab, u: int = b2.US_PAIN) -> float:
 # 틀: 배치 · 연결 표 · 끄기
 # =====================================================================================================================
 def test_layout_appends_only_and_version():
-    assert b2.B2_VERSION == 11 and b2.B2_READABLE == (3, 4, 5, 6, 7, 8, 9, 10, 11) and b2.SWITCHES[-14:-5] == ("amyg", "hipp", "sc", "replay", "replay_rem", "cb", "soc", "place", "sr")
+    assert b2.B2_VERSION == 12 and b2.B2_READABLE == (3, 4, 5, 6, 7, 8, 9, 10, 11, 12) and b2.SWITCHES[-15:-6] == ("amyg", "hipp", "sc", "replay", "replay_rem", "cb", "soc", "place", "sr")
     names = [n for n, _ in b2.STATE_BLOCKS]
     i = names.index("am_w")
     assert names[i:i + 13] == ["am_w", "am_e", "am_assoc", "am_zbar", "am_zs", "am_zlast", "am_zctx", "am_refr", "am_fpain", "am_cslow",
@@ -569,7 +569,7 @@ def test_checkpoint_still_refuses_other_versions(tmp_path):
     w = World(amyg_cfg())
     w.run(5)
     path = ckpt.save(w, tmp_path / "ck")
-    for bad in (2, 12):
+    for bad in (2, 13):
         meta = json.loads(path.with_suffix(".json").read_text())
         meta["b2_version"] = bad
         path.with_suffix(".json").write_text(json.dumps(meta))

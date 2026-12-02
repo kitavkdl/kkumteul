@@ -24,9 +24,10 @@ from .rng import S_B2_GENE as _S_B2_GENE, normal as _rng_normal
 from .config import (ACT_ATTACK, ACT_CARRY, ACT_DEPOSIT, ACT_GIVE, ACT_REPRO, ACT_SIG0, ACT_THRUST, ACT_TURN, BIN_PAIN,
                      BIN_SPIN, BIN_FATIGUE, BIN_TEMP, BOUT_JAW, IN_HEAR, N_INTERNAL, N_TASTE_IN,
                      TASTE_VAL, TASTE_VIS, N_TASTE_VIS, N_BRAIN_IN, NM_5HT, NM_CORT, NM_DA, NM_NA, NM_OXT)
+from .lexicon import LEX_GAIN as _LEX_GAIN, N_WORDS
 
-B2_VERSION = 11     # 배치가 바뀌면 올린다. L[0]에 실리고, 체크포인트의 것과 다르면 읽기를 거부한다(세계에 끼울 때 정한다)
-B2_READABLE = (3, 4, 5, 6, 7, 8, 9, 10, 11)    # 읽을 수 있는 체크포인트 버전: 3 → 4 → … → 11은 블록을 끝에만 덧붙였으므로 뒤를 채워 읽는다(World.load_arrays · checkpoint.load)
+B2_VERSION = 12     # 배치가 바뀌면 올린다. L[0]에 실리고, 체크포인트의 것과 다르면 읽기를 거부한다(세계에 끼울 때 정한다)
+B2_READABLE = (3, 4, 5, 6, 7, 8, 9, 10, 11, 12)    # 읽을 수 있는 체크포인트 버전: 3 → 4 → … → 12는 블록을 끝에만 덧붙였으므로 뒤를 채워 읽는다(World.load_arrays · checkpoint.load)
 
 # ---- 크기 상수 ----
 N_CH = 16           # 통로 수
@@ -60,16 +61,16 @@ BT2_REST, BT2_ACT, BT2_PLAST, N_BT2 = range(4)
 
 # ---- 스위치(병변 실험): L에 실린다. 이름 차례가 곧 L_SW0 이후의 칸 차례다 ----
 SWITCHES = ("stem", "nm", "thal", "critic", "gate", "stn", "clock", "wm", "sleep", "amyg", "hipp", "sc", "replay", "replay_rem", "cb", "soc", "place", "sr",
-            "ctx_w3", "ctx_inh", "ctx_nm", "ctx_wmg", "ctx_prune")
+            "ctx_w3", "ctx_inh", "ctx_nm", "ctx_wmg", "ctx_prune", "lang")
 
 # ---- 배치표 L의 머리(버전 · dims · 스위치 열). 칸 번호는 이름 붙은 상수로만 읽는다 ----
 (L_VERSION, L_H, L_NC, L_NWM, L_NM, L_NK, L_NS, L_NCLK, L_NX, L_NB, L_NG,
  L_SW_STEM, L_SW_NM, L_SW_THAL, L_SW_CRITIC, L_SW_GATE, L_SW_STN, L_SW_CLOCK, L_SW_WM, L_SW_SLEEP, L_SW_AMYG, L_SW_HIPP, L_SW_SC, L_SW_REPLAY, L_SW_REPLAY_REM,
- L_SW_CB, L_SW_SOC, L_SW_PLACE, L_SW_SR, L_SW_CTX_W3, L_SW_CTX_INH, L_SW_CTX_NM, L_SW_CTX_WMG, L_SW_CTX_PRUNE) = range(34)
+ L_SW_CB, L_SW_SOC, L_SW_PLACE, L_SW_SR, L_SW_CTX_W3, L_SW_CTX_INH, L_SW_CTX_NM, L_SW_CTX_WMG, L_SW_CTX_PRUNE, L_SW_LANG) = range(35)
 L_SW0 = L_SW_STEM
 L_DIMS = ("H", "NC", "NWM", "NM", "NK", "NS", "NCLK", "NX")      # L_H부터 이 차례로 실린다
 MAX_BLOCKS = 96                    # 상태 블록 · 유전자 블록이 각각 가질 수 있는 수(L 안에 자리를 미리 잡아 둔다). 조각 12가에서 상태 블록이 64를 채워 64 → 80, 조각 12나에서 84개가 되어 80 → 96(L은 저장 안 한다)
-L_K0 = 34                          # 상태 블록 시작 칸들이 L_K0 + 블록 순서에 실린다
+L_K0 = 35                          # 상태 블록 시작 칸들이 L_K0 + 블록 순서에 실린다
 L_G0 = L_K0 + MAX_BLOCKS           # 유전자 블록 시작 칸들
 N_L = L_G0 + MAX_BLOCKS
 
@@ -240,6 +241,22 @@ BQ_CTX_USE_TAU = _bq("brain2_ctx_use_tau")
 BQ_CTX_FAST_BUDGET = _bq("brain2_ctx_fast_budget")
 BQ_CTX_SLOW_BUDGET = _bq("brain2_ctx_slow_budget")
 BQ_CTX_ETA_FLOOR = _bq("brain2_ctx_eta_floor")
+# 조각 15: 말 부위(설정 이름은 lang_* — 스위치만 brain2_lang)
+BQ_LG_SAY = _bq("lang_say_tie")               # 타고난 짝(말하는 쪽): 뜻 m_k가 그 낱말을 미는 세기(0 = 이 짝만 끔)
+BQ_LG_HEAR = _bq("lang_hear_tie")             # 타고난 짝(듣는 쪽): 떠올림의 세기에 곱하는 값(0 = 이 짝만 끔)
+BQ_LG_THR = _bq("lang_gate_thr")              # 문을 지난 목소리 명령 |값|이 이 위일 때만 말한다
+BQ_LG_ZMIN = _bq("lang_z_min")                # 가장 큰 z가 이 아래면 문이 열려도 말이 없다
+BQ_LG_EVOKE = _bq("lang_evoke")               # 떠올림의 세기(감각 칸에 얹는 복사 = lang_hear_tie × 믿음 × 이 값)
+BQ_LG_PUSH = _bq("lang_push")                 # no · yes가 운동 통로 문턱을 미는 크기
+BQ_LG_TURN = _bq("lang_turn")                 # come · away가 돌기 명령에 더하는 기울임의 크기
+BQ_LG_DA = _bq("lang_da")                     # good · bad가 도파민 터짐에 더하는 크기(기본 0 = 안 함)
+BQ_LG_ADAPT = _bq("lang_adapt")               # 낸 낱말의 적응이 오르는 크기
+BQ_LG_ADAPT_DECAY = _bq("lang_adapt_decay")   # 적응이 스텝마다 남는 몫
+BQ_LG_ETA = _bq("lang_eta")                   # 평생 배움의 빠르기(0 = 끔)
+BQ_LG_ELIG = _bq("lang_elig")                 # 평생 배움의 적격 흔적이 스텝마다 남는 몫
+BQ_LG_FOV = _bq("vision_fov")                 # 시야각(떠올림이 말한 쪽 방위의 시야 칸을 고를 때)
+BQ_LG_HEAR_R = _bq("hear_range")              # 듣는 반경(옛 신호와 같은 값)
+BQ_LG_VRANGE = _bq("vision_range")            # 덤불이 보이는 거리
 
 # ---- 상태 · 유전자 블록 목록(조각마다 제 블록을 뒤에 덧붙인다) ----
 STATE_BLOCKS: list[tuple[str, str]] = []
@@ -653,6 +670,31 @@ G_CTX_WM_M = _gene_block("ctx_wm_m", "NWM*H", 0.0, 0.0, 0.05, -5.0, 5.0)        
 G_CTX_PLAST = _gene_block("ctx_plast", "4", _ctx_plast, _ctx_plast, 0.05, 0.0, 5000.0)                            # 빠른 겹의 헤브 걸음 · 도파민 걸음 · 나이 문 κ · τ_c
 G_CTX_PRUNE = _gene_block("ctx_prune", "2", _ctx_prune_default(True), _ctx_prune_default(False), 0.05, 0.0, 5000.0)   # 자르는 몫(쓸 때 0 ~ 0.9로 묶는다) · 끝나는 나이
 
+# ---- 조각 15: 말 부위(낱말 표 lexicon.py). 새 블록은 끝에만 덧붙인다(버전 3 ~ 11 줄이 버전 12 줄의 앞머리) ----
+N_LEMB_H, N_LEMB_O = 6, 4     # 들은 낱말 · 제 직전 낱말이 뇌 블록 입력에 실리는 칸 수(낱말 24 → 이 칸들로 가는 유전 가중치)
+N_LS = 24
+(LS_SAID, LS_HEARD, LS_H_COS, LS_H_SIN, LS_H_NEAR, LS_BUSH, LS_MINE, LS_VOICE, LS_ZMAX, LS_ZTRUE, LS_PUSH, LS_TURN, LS_ELIG_K, LS_ELIG_A,
+ LS_N_SAID, LS_N_HEARD, LS_EV, LS_DW) = range(18)
+# K_LANG_S: 이번(지난) 스텝에 낸 낱말 + 1(0 = 말 없음 — lang_post가 쓰고 다음 스텝의 제 뇌 입력 · 이웃의 듣기 · 말 값이 읽는다) · 들은 낱말 + 1(0 = 못 들음 — 세계의 hear_pass가 쓴다) ·
+# 말한 쪽 방향(제 머리 방향 기준) cos · sin · 가까움(1 − 거리 ÷ 듣는 반경) · 가장 가까운 덤불의 가까움 · 제 것인가(덤불 주인 · 든 것 — 둘 다 hear_pass) ·
+# (읽는 자리) 문 지난 목소리 명령의 크기 · 이긴 z · 그 가운데 타고난 짝의 몫 · 이번 스텝의 운동 통로 문턱 밀기(no +, yes − — _gate_loop이 읽는다) · 돌기 기울임(come · away — lang_post가 읽는다) ·
+# 평생 배움의 적격 흔적: 낱말 + 1 · 크기 · (누계) 말한 횟수 · 들은 횟수 · (읽는 자리) 이번 스텝 떠올림의 세기 e · 평생 배움 값 (18 ~ 23은 자리만)
+
+K_LANG_S = _state_block("lang_s", f"{N_LS}")                # 말 부위의 작은 상태 · 읽는 자리(LS_*)
+K_LANG_M = _state_block("lang_m", f"{N_WORDS}")             # 낱말마다 "참인 정도" m_k ∈ [0, 1](lang_sense · lang_post가 쓴다)
+K_LANG_A = _state_block("lang_adapt", f"{N_WORDS}")         # 낱말마다 적응(방금 낸 낱말은 잠깐 덜 나온다)
+K_LANG_W = _state_block("lang_w", f"{N_WORDS}*H")           # 평생 가중치 W(낱말 k × 은닉 j = [k * H + j] — lang_eta > 0일 때만 움직인다)
+K_LANG_HS = _state_block("lang_hs", "H")                    # 직전에 말할 때의 겉질 h(적격 흔적의 앞쪽 인자)
+
+_lang_sigma = lambda c: float(c.lang_w_sigma) if c.brain2_lang else 0.0       # noqa: E731 — 말 부위가 꺼진 세계에서는 변이도 없다(켜는 순간 처음 값 그대로)
+_lang_sigma_s = lambda c: 0.05 if c.brain2_lang else 0.0                      # noqa: E731
+G_LANG_TIE = _gene_block("lang_tie", f"{N_WORDS}", _LEX_GAIN, _LEX_GAIN, _lang_sigma_s, 0.0, 3.0)                # 타고난 짝의 이득(낱말마다 — 처음 값은 낱말 표)
+G_LANG_TRUST = _gene_block("lang_trust", f"{N_WORDS}", "lang_trust", "lang_trust", _lang_sigma_s, 0.0, 3.0)      # 믿음(낱말마다 — 떠올림에 곱한다 · 0이면 귀를 닫는다)
+G_LANG_SAY = _gene_block("lang_say", f"{N_WORDS}*H", 0.0, 0.0, _lang_sigma, -3.0, 3.0)                           # 겉질 h → 낱말(마음대로 고르는 길 — 처음 값 0)
+G_LANG_IN = _gene_block("lang_in", f"{N_WORDS * N_LEMB_H}", 0.0, 0.0, _lang_sigma, -3.0, 3.0)                    # 들은 낱말 → 뇌 블록 입력 6칸(처음 값 0)
+G_LANG_OWN = _gene_block("lang_own", f"{N_WORDS * N_LEMB_O}", 0.0, 0.0, _lang_sigma, -3.0, 3.0)                  # 제 직전 낱말 → 뇌 블록 입력 4칸(처음 값 0)
+G_LANG_DIR = _gene_block("lang_dir", "1", "lang_dir_gain", "lang_dir_gain", _lang_sigma, -3.0, 3.0)              # 말한 쪽 방향(cos · sin × 가까움) → 뇌 블록 입력 2칸의 이득(처음 값 0)
+
 GATE_MIN, GATE_MAX = 0.05, 10.0               # G · N의 아래 · 위 끝(설계 6.2: 위 끝에서 멈추고 보상이 돌아오면 다시 열린다)
 
 
@@ -689,7 +731,10 @@ BIN2_HP_FAM = 22        # 주목 개체의 낯익음 × 세기
 BIN2_HP_NOV = 23        # 낯섦(사건 칸 닮음이 낮을수록 1)
 BIN2_HP_REC_R = 24      # 사건 칸에서 떠올린 보상
 BIN2_HP_REC_P = 25      # 사건 칸에서 떠올린 아픔
-BIN2_USED = 26          # 쓰는 칸 수. 나머지는 0
+BIN2_LANG_H0 = 26       # 들은 낱말의 유전 가중치 줄 여섯(26 ~ 31) — 조각 15(말 부위가 꺼져 있으면 0)
+BIN2_LANG_O0 = 32       # 제 직전 낱말의 유전 가중치 줄 넷(32 ~ 35)
+BIN2_LANG_DIR = 36      # 말한 쪽 방향 cos · sin × 가까움 × 유전 이득(36 ~ 37)
+BIN2_USED = 38          # 쓰는 칸 수. 나머지는 0
 
 
 # ---- 배치 ----
@@ -836,7 +881,7 @@ def gene_bounds(cfg) -> tuple:
     sig, lo, hi = [], [], []
     for e in GENE_BLOCKS:
         n = _eval_len(e[1], dims)
-        sig.append(np.full(n, e[4]))
+        sig.append(np.full(n, e[4](cfg) if callable(e[4]) else e[4]))      # σ가 함수면 설정을 읽는다(말 부위: 꺼진 세계에서는 0)
         lo.append(np.full(n, e[5]))
         hi.append(np.full(n, e[6]))
     if not sig:
@@ -867,6 +912,7 @@ from . import brain2_cb as _cb  # noqa: E402
 from . import brain2_soc as _soc  # noqa: E402
 from . import brain2_place as _place  # noqa: E402
 from . import brain2_ctx as _ctx  # noqa: E402
+from . import brain2_lang as _lang  # noqa: E402
 
 _NO_SENS = np.zeros(1)      # 몸 쪽 감각 묶음이 없는 호출(조각 8 앞의 시험 · 편도체를 안 쓰는 호출)이 넘기는 빈 묶음
 _NO_EX = np.zeros(1)
@@ -887,6 +933,7 @@ def agent_pre_s(b, g, L, P, obs, body, groups, key_id, step, sens, ex):
     _core.stem_step(b, g, L, P, body)
     _amyg.ctx_step(b, g, L, P, obs, groups, ex)        # 맥락 층: 깔린 감각(시상의 습관화 앞)의 느린 평균 − 평생 평균
     _cb.cb_pre(b, g, L, P, obs, body, groups, sens)    # 소뇌(조각 12가): 날감각 y를 앞 스텝의 예측 ŷ와 견줘 배운다 · 놀람 · 남이 만든 닿음 · 아픔 · 뺏김(시상 앞 — 편도체가 읽는다)
+    _lang.lang_sense(b, g, L, P, obs, body, groups)    # 말 부위(조각 15): 낱말마다 "참인 정도" m_k를 날감각 · 몸 신호에서(시상 앞 · 떠올림이 얹히기 전)
     _core.thal_step(b, g, L, P, obs, groups)
     _sc.sc_step(b, g, L, P, body, groups, sens, ex)        # 상구(조각 9): 두드러짐 · 겨루기 · 되돌아오기 억제 → 주목 칸(꺼져 있으면 편도체가 조각 8의 임시 대역을 쓴다)
     _soc.soc_step(b, g, L, P, groups, sens, ex)            # 사회 예측(조각 13): 주목 대상의 다음 움직임 · 표정을 예측하고 빗나간 크기(기대 위반)를 낸다 — 노르아드레날린 터짐 · 문턱 · 편도체의 연합 가능성이 읽는다
@@ -920,6 +967,7 @@ def agent_pre_s(b, g, L, P, obs, body, groups, key_id, step, sens, ex):
                 obs[i0 + BIN2_HP_NOV] = b[kh + HO_NOV]
                 obs[i0 + BIN2_HP_REC_R] = b[kh + HO_REC_R]
                 obs[i0 + BIN2_HP_REC_P] = b[kh + HO_REC_P]
+    _lang.lang_evoke(b, g, L, P, obs, groups)              # 말 부위(조각 15): 제 직전 낱말 · 들은 낱말 → 뇌 블록 입력(유전 가중치) · 들은 낱말의 뜻 칸에 약한 복사(떠올림)
 
 
 @njit(cache=True)
@@ -930,6 +978,7 @@ def agent_post(b, g, L, P, h, n_hidden, act, out_map, body, key_id, step):
     _hipp.cortex_key(b, L, h, n_hidden)                # 해마의 사건 칸 열쇠: 이번 스텝 겉질의 가장 센 8칸(다음 스텝의 해마가 읽는다)
     _core.nm_step(b, g, L, P, body)
     _core.motor_step(b, g, L, P, act, out_map)
+    _lang.lang_post(b, g, L, P, h, n_hidden, act, out_map)   # 말 부위(조각 15): 문 지난 목소리 명령이 문턱 위면 낱말 하나(argmax — 난수 없음) · 평생 배움 값을 K_DW에 더한다(brain_cost 앞)
     _cb.cb_post(b, g, L, P, h, n_hidden, act, out_map)  # 소뇌(조각 12가): 명령 사본 · 감각 · 겉질 맥락 → 다음 스텝의 감각 예측. 배움 값을 K_DW에 더한다(brain_cost 앞)
     _place.place_post(b, g, L, P, act, out_map, key_id, step)   # 위치 어림(조각 12나): 문을 지난 명령의 사본으로 경로 적분 → "좋았던 곳의 방향"(brain_cost 앞 — 난수는 새 용도 S_B2_PLACE)
     return _core.brain_cost(b, g, L, P)

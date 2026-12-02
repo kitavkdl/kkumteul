@@ -43,6 +43,7 @@ from .brain2 import BQ_CB_NA, BQ_CB_SURP_ON, CBO_SURP, K_CB_OUT, L_SW_CB
 from .brain2 import BQ_SOC_NA, G_SOC_OUT, K_SOC_OUT, L_SW_SOC, SOO_DW, SOO_EXCESS, SOO_GATE
 from .brain2 import G_SR_GAIN, K_SR_S, L_SW_SR, SRS_V, SRS_VPREV
 from .brain2 import CS_DW, K_CTX_S, L_SW_CTX_W3
+from .brain2 import K_LANG_S, L_SW_LANG, LS_PUSH
 from .config import ACT_SLEEP, ACT_TURN, BOUT_NM
 from .rng import S_B2_CLOCK, S_B2_EXPLORE, normal
 
@@ -680,6 +681,8 @@ def _gate_loop(b, g, L, P, lp, key_id, step):
     soc = L[L_SW_SOC] != 0                                      # 사회 예측(조각 13): 기대 위반 → 통로 문턱(유전자 G_SOC_OUT · 처음 값 0 — 0이면 남이 평소와 달라도 무심)
     soc_v = b[L[K_SOC_OUT] + SOO_GATE]
     gso = L[G_SOC_OUT]
+    lang = L[L_SW_LANG] != 0                                    # 말 부위(조각 15): 들은 no · yes가 이 스텝의 운동 통로 문턱을 민다(no = 멈춤 쪽 + · yes = Go 쪽 − · 믿음 유전자가 0이면 0)
+    lang_push = b[L[K_LANG_S] + LS_PUSH]
     pfc = P[BQ_PFC_BURST] * (max(b[kb + NM_NA], 0.0) + P[BQ_WM_DA_W] * abs(b[kb + NM_DA]))
     seed = int(P[BQ_SEED])
     width = max(P[BQ_GATE_WIDTH], 1e-3)
@@ -761,6 +764,8 @@ def _gate_loop(b, g, L, P, lp, key_id, step):
                 th += g[ghp + 3 * c] * h_aver + g[ghp + 3 * c + 1] * h_like + g[ghp + 3 * c + 2] * h_fam
             if soc:
                 th += g[gso + c] * soc_v
+            if lang:
+                th += lang_push
             if c == CH_STRIKE:
                 th -= P[BQ_GATE_ATTACK] * aggr
         th -= k_w * ser * vplus * (2.0 * gp - 1.0)             # 버팀: 기대 값이 높을 때 세로토닌이 하던 것을 이어 가게 한다

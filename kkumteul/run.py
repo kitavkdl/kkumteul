@@ -26,6 +26,7 @@ from pathlib import Path
 import numpy as np
 
 from . import checkpoint as ckpt
+from . import brain2_lang as lg
 from . import events
 from . import kernels as k
 from .config import Config
@@ -136,6 +137,7 @@ class Runner:
         self.ckpt_dir.mkdir(parents=True, exist_ok=True)
         self.f_stats = open(run_dir / "stats.jsonl", "ab")
         self.f_key = open(run_dir / "keyframes.bin", "ab")
+        self.f_talk = None                   # 말 부위의 talk 기록(talk.tsv) — 첫 줄을 쓸 때 연다
         self.f_seg = None
         self.seg_frames = 0
         self.stop = False
@@ -204,7 +206,7 @@ class Runner:
         seg = cmeta.get("event_seg", 0)
         events.truncate_after(run_dir, "births", seg, cmeta.get("births_bytes", 0))
         events.truncate_after(run_dir, "deaths", seg, cmeta.get("deaths_bytes", 0))
-        for name, key in (("stats.jsonl", "stats_bytes"), ("keyframes.bin", "key_bytes")):
+        for name, key in (("stats.jsonl", "stats_bytes"), ("keyframes.bin", "key_bytes"), ("talk.tsv", "talk_bytes")):
             p = run_dir / name
             if p.exists() and key in cmeta and p.stat().st_size > cmeta[key]:
                 with open(p, "r+b") as f:
@@ -313,6 +315,18 @@ class Runner:
             self.win_life_n += len(d)
             self.win_eaten_sum += float(d["eaten"].sum())
 
+    def write_talk(self) -> None:
+        """말 부위의 talk 기록을 실행 폴더의 talk.tsv에 덧붙인다(탭으로 나눈 글 — 스텝 · 말한 개체 id · 영어 낱말 · 자리 x · y · 들은 가장 가까운 개체 id)."""
+        rec = self.world.drain_talk()
+        if not len(rec):
+            return
+        if self.f_talk is None:
+            self.f_talk = open(self.dir / "talk.tsv", "ab")
+            if self.f_talk.tell() == 0:
+                self.f_talk.write(lg.TALK_HEADER.encode())
+        self.f_talk.write(lg.talk_lines(rec).encode())
+        self.f_talk.flush()
+
     def write_stats(self) -> dict:
         w = self.world
         now = time.time()
@@ -373,15 +387,18 @@ class Runner:
     def checkpoint(self) -> Path:
         cfg = self.world.cfg
         self.flush_events()
-        for f in (self.f_stats, self.f_key):
-            f.flush()
-            os.fsync(f.fileno())
+        self.write_talk()
+        for f in (self.f_stats, self.f_key, self.f_talk):
+            if f:
+                f.flush()
+                os.fsync(f.fileno())
         seg = self._cur_seg()
         extra = {
             "event_seg": seg,
             "births_bytes": events.sync(self.dir, "births", seg),
             "deaths_bytes": events.sync(self.dir, "deaths", seg),
             "stats_bytes": self.f_stats.tell(), "key_bytes": self.f_key.tell(),
+            "talk_bytes": self.f_talk.tell() if self.f_talk else ((self.dir / "talk.tsv").stat().st_size if (self.dir / "talk.tsv").exists() else 0),
             "wall": time.time(),
         }
         p = ckpt.save(self.world, self.ckpt_dir, extra)
@@ -412,6 +429,8 @@ class Runner:
                 force = False
             w.step()
             t = w.step_no
+            if w.talk:
+                self.write_talk()
             if (t % cfg.frame_every == 0 or t <= self.dense_until
                     or (cfg.clip_every > 0 and t % cfg.clip_every < cfg.clip_len)):
                 self.write_frame()
@@ -452,7 +471,7 @@ class Runner:
         _sd_notify("STOPPING=1")
 
     def close(self) -> None:
-        for f in (self.f_stats, self.f_key, self.f_seg, self.lock):
+        for f in (self.f_stats, self.f_key, self.f_talk, self.f_seg, self.lock):
             if f:
                 f.close()
 

@@ -9,6 +9,7 @@ import numpy as np
 from . import animals as an
 from . import body as bd
 from . import brain2 as b2m
+from . import brain2_lang as lg
 from . import bush as bl
 from . import pile as pl
 from . import kernels as k
@@ -48,6 +49,8 @@ class World:
         self.passive_deaths = None
         self.b2_filled_from = None           # 옛 뇌 2.0 배치(버전 3)에서 뒤를 채워 읽었다면 (옛 상태 칸 수, 옛 유전자 칸 수)
         self.lifetime_reset: list[str] = []  # 크기를 올려 읽을 때 0에서 다시 시작한 평생 학습 배열(내용이 있던 것만)
+        self.lang_tot = np.zeros(lg.N_WORDS + 1, dtype=np.int64)   # 말 부위: 낱말별 발화 수 · 말한 개체-스텝 수(이 프로세스가 돈 것만 — 저장 안 함)
+        self.talk: list[np.ndarray] = []     # 말 부위: 아직 파일에 안 쓴 talk 기록(lang_log_every 창 안의 말만)
         if cfg.field_cap:
             self.recount_field()
         if populate:
@@ -137,6 +140,11 @@ class World:
             self.init_brain2()      # 새로 켠다: 산 개체를 옛 뇌와 같게 넘어온 꼴로(문이 거의 열림 · G = N = 1 · 비평가 0)
         elif old.brain2_enabled and not cfg.brain2_enabled:
             self.clear_brain2()     # 끈다: 뇌 상태와 유전자를 지운다(다시 켜면 넘어온 꼴에서)
+        if old.brain2_enabled and old.brain2_lang and cfg.brain2_enabled and not cfg.brain2_lang:
+            # 말 부위를 끈다: 낸 · 들은 낱말과 뜻 · 적응 칸을 비운다(다시 켰을 때 낡은 낱말이 들리지 않게). 평생 가중치와 유전자는 남는다
+            for name in ("lang_s", "lang_m", "lang_adapt"):
+                c0, cn = b2m.block_table(cfg)[name]
+                self.s.b2[:, c0:c0 + cn] = 0.0
         # 겉질 보강(조각 14): 세 겹을 켜는 순간 옛 평생 몫을 w_fast = alpha ⊙ Hin으로 옮기고(넘어온 순간의 가중치가 같다), 끄는 순간 옛 꼴로 되돌리고 굳은 겹을 버린다.
         # 가지치기를 끄면 가리개를 풀고 유지비에서 빼던 수를 0으로 돌린다
         w3_old = old.brain2_enabled and old.brain2_ctx_w3 and old.mind_enabled
@@ -309,6 +317,12 @@ class World:
             rec["eaten"] = self.s.dbuf_f[:nd]
             self.deaths.append(rec)
 
+    def drain_talk(self) -> np.ndarray:
+        """아직 파일에 안 쓴 talk 기록(brain2_lang.TALK_DTYPE)을 꺼내고 비운다."""
+        rec = np.concatenate(self.talk) if self.talk else np.empty(0, dtype=lg.TALK_DTYPE)
+        self.talk = []
+        return rec
+
     def drain_events(self):
         b = np.concatenate(self.births) if self.births else np.empty(0, dtype=BIRTH_DTYPE)
         d = np.concatenate(self.deaths) if self.deaths else np.empty(0, dtype=DEATH_DTYPE)
@@ -402,6 +416,12 @@ class World:
         if mind:
             st.mind_update(s, fs, isp)
             if brain2:
+                if cfg.brain2_lang:
+                    # 말 부위(조각 15): 지난 스텝에 낸 낱말을 듣는 반경 안 가장 가까운 말한 개체에게서 듣는다(격자는 이 스텝 맨 앞에 지은 것). 창 안이면 talk 기록
+                    rec = lg.hear_pass(t, s, fp, ip, cfg.bush_enabled and cfg.bush_arm != "scatter",
+                                       lg.log_window(cfg.lang_log_every, cfg.lang_log_len, t - 1))
+                    if rec is not None and len(rec):
+                        self.talk.append(rec)
                 b2m.brain2_pre(t, s, fp, ip)        # 뇌 2.0: 뇌간 → 시상 → 뇌 블록 입력, mod = 앞 스텝의 도파민 터짐(body_gate 자리)
                 if not cfg.brain2_nm and cfg.body_da_learn:
                     bd.body_gate(s)                 # 조절물질 핵을 끈 병변이면 임시 도파민 문이 맡는다(몸 세계와 같게)
@@ -416,6 +436,8 @@ class World:
             k.think(s)
         if brain2:
             b2m.brain2_post(t, s, fp, ip, basal)    # 뇌 2.0: 기저핵 → 조절물질 → 운동핵(s.act를 문 지난 명령으로 덮음) · 뇌 값 빼기
+            if cfg.brain2_lang:
+                lg.speak_tail(s, cfg.lang_cost, self.lang_tot)   # 말 부위: 말 한 번의 값(장부의 이동 칸 — 옛 신호 비용과 같은 길) · 낱말별 누계
         if body:
             bd.body_act(t, s, fp, ip, basal)        # 몸 2.0: 뇌 출력을 근육·분비 명령으로 읽고 옛 행동 칸을 힘으로 덮는다
         if mind or social:
@@ -825,6 +847,8 @@ class World:
             out["b2_cost_rest"] = float(bt2[b2m.BT2_REST])
             out["b2_cost_act"] = float(bt2[b2m.BT2_ACT])
             out["b2_cost_plast"] = float(bt2[b2m.BT2_PLAST])
+            if self.cfg.brain2_lang:
+                out.update(lg.lang_stats(s, self.lang_tot))        # 말 부위: 낱말별 발화 수 누계(이 프로세스가 돈 것만) · 말한 개체-스텝 수 · 지금 말하는 · 듣는 몫
         if self.cfg.pile_enabled:
             ps = pl.pile_stats(s)       # 통계 넷(deposited · owner_ate · other_ate · rot)과 잔여 칸. 읽는 법 docs/pile.md
             for key, v in ps.items():
