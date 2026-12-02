@@ -39,6 +39,17 @@ Q[k, a] += lang_hear_reward × r × e[k, a](세계의 hear_reward_tail이 스텝
   hear_pass   (세계 — 감각 뒤 · brain2_pre 앞) 듣는 반경(hear_range) 안에서 가장 가까운 "지난 스텝에 말한 개체"의 낱말 하나와 그 방향을 듣는 쪽 줄에 적는다. 덤불의 가까움 · 제 것도 여기서 적는다.
   speak_tail  (세계 — brain2_post 뒤) 말 한 번의 에너지 값 lang_cost를 몸에서 빼는 동시에 장부의 이동 칸(L_MOVE — 옛 신호 비용과 같은 칸)에 적고 낱말별 누계를 센다.
   hear_reward_tail  (세계 — 스텝 끝, 먹기 · 덤불 뜯기 뒤 · 죽음 · 출생 앞) 보상 배움(lang_hear_reward > 0): 이번 스텝에 먹어 들어온 양으로 Q를 고치고 흔적을 줄인다. 읽기만 한다 — 에너지를 안 건드린다.
+
+말 부위 둘째 묶음(기본 꺼짐 · 넷 다 끄면 옛 동작과 비트까지 같다): 24낱말이 모두 "지금 이 스텝의 나"라 남 · 지난 일 · 앞일 · 약속을 말할 길이 없었다 — 말로 된 규칙 · 벌의 재료.
+  lang_third     3인칭: hit · give · eat · pain의 m을 시야 안 가장 가까운 남(몸의 see_slot 가운데 가까움이 가장 큰 칸의 개체)의 것으로. 세계의 hear_pass가 적는다 —
+                 hit · give는 그 개체가 지난 스텝 문을 지난 명령(그 개체의 lang_post가 적어 둔 제 행동 칸), eat · pain은 이번 스텝 그 개체의 몸 신호(먹어 들어온 양 · 통증). 아무도 안 보이면 0.
+  lang_m_tau     지난 일: 사건 낱말 hit · give · eat · pain의 m을 지수 이동평균 ema += (m − ema) / tau로(eat · pain은 lang_sense, hit · give는 lang_post에서).
+  lang_intent    앞일: eat · hit · go · stop · give의 m을 이번 스텝 일어난 일 대신 기저핵 문을 지나기 전 겉질의 제안 크기 K_CH_U(motor_step이 문을 곱하기 전에 적은 값 —
+                 문 병변이면 act 그대로)로: eat = 턱 · hit = 치기 · give = 주기 · go = 앞 · stop = 1 − max(앞, 뒤). 문이 닫혀 행동이 안 나가도 "치려 한다"가 참이 된다(위협 · 예고 · 약속).
+  lang_self_bind 제 말 묶기: 낱말을 내면 N스텝 동안 그 낱말을 제 떠올림에도 얹는다(들은 낱말과 같은 세기 lang_hear_tie × 믿음 × lang_evoke — 방향이 없으므로 칸 효과 LE_ADD · LE_MUL과
+                 문턱 밀기 LE_PUSH · 도파민 LE_DA만, 시야 칸 LE_VIS · 돌기 LE_TURN은 안 한다). 새 낱말을 내면 그 낱말로 덮고 N을 다시 센다. 잠든 동안에는 얹지 않고 수만 준다.
+  겹칠 때: 한 낱말에 3인칭 → 이동평균 → 의도 차례로 덮는다(이동평균은 3인칭 값을 평균하고, 의도를 켜면 eat · hit · give는 의도가 이긴다 — pain은 3인칭 · 이동평균만, go · stop은 의도만).
+  묶기는 m과 무관하게 따로 돈다. 난수를 안 쓰고 에너지를 안 건드린다.
 """
 import math
 
@@ -52,10 +63,11 @@ from .brain2 import (AO_ATTR, BI_ATE, BI_ENERGY, BI_FATIGUE, BI_PAIN, BI_TEMP, B
                      K_LANG_A, K_LANG_B, K_LANG_H, K_LANG_HS, K_LANG_M, K_LANG_S, K_LANG_V, K_LANG_W, K_NM_BURST, K_PERSIST, K_SLEEP, L_H, L_SW_AMYG, L_SW_CB, L_SW_LANG,
                      L_SW_NM, L_SW_SLEEP, LS_BUSH, LS_DW, LS_ELIG_A, LS_ELIG_K, LS_EV, LS_H_COS, LS_H_NEAR, LS_H_SIN, LS_HEARD, LS_HR_B, LS_HR_K, LS_HT_A, LS_HT_K, LS_MINE,
                      LS_N_HEARD, LS_N_SAID, LS_PUSH, LS_SAID, LS_TURN, LS_VOICE, LS_ZMAX, LS_ZTRUE, HG_BAR, HG_INIT, HG_PREV, HR_CH, HR_E0, HR_G0, HR_NAMES, HR_Q0, N_HR_A, N_LEMB_H, N_LEMB_O, PS_A, PS_FEAR, SL_ASLEEP,
-                     SL_S)
+                     SL_S, BQ_LG_BIND, BQ_LG_INTENT, BQ_LG_MTAU, BQ_LG_THIRD, CH_BACK, CH_FWD, CH_GIVE, CH_JAW, CH_STRIKE, HR_L2, K_CH_U, L_SW_GATE, L2_EMA0, L2_OWN_GIVE,
+                     L2_OWN_HIT, L2_SEEN, L2_TH0, LS_SB_K, LS_SB_N, N_L2)
 from .brain2_core import _da_signal
 from .config import ACT_ATTACK, ACT_GIVE, ACT_TURN, IN_KIN, N_BODY_IN, N_BRAIN_IN, N_INTERNAL, N_STAGE_IN, NM_DA
-from .kernels import KIND_BUSH, L_MOVE, P_H, P_INV_CELL, P_W, Q_GH, Q_GW, _wdiff
+from .kernels import KIND_BUSH, L_MOVE, P_E_REPRO, P_H, P_INV_CELL, P_W, Q_GH, Q_GW, _wdiff
 from .lexicon import (COLD_GAIN, EAT_REF, HIT_TOUCH, IB_ATE, IB_ENERGY, IB_SMELL, IB_TOUCH, IB_VFWD, IB_VSIDE, KIN_MIN, LB_A, LB_ATTR,
                       LB_BURST_DA, LB_FEAR, LB_S, LE_ADD, LE_DA, LE_MUL, LE_NONE, LE_PUSH, LE_TURN, LE_TURN_F, LE_VIS, LEX_EV, MAX_EV, N_WORDS, R_BASE,
                       R_BODY, R_BRAIN, R_EXT, R_STAGE, STOP_V, W_AWAY, W_BAD, W_BUSH, W_COLD, W_COME, W_EAT, W_FEAR, W_FOOD, W_FULL, W_GIVE,
@@ -87,6 +99,26 @@ def _c11(v):
     if v != v:
         return 0.0
     return min(max(v, -1.0), 1.0)
+
+
+@njit(cache=True)
+def _ema(b, k, v, tau):
+    """지수 이동평균 한 걸음: b[k] += (v − b[k]) / tau, 새 평균을 돌려준다(말 부위 둘째 묶음 lang_m_tau)."""
+    e = b[k] + (v - b[k]) / max(tau, 1.0)
+    b[k] = e
+    return _c01(b[k])
+
+
+@njit(cache=True)
+def _cand(b, L, act, out_map, c):
+    """통로 c의 문을 지나기 전 겉질의 제안 크기 ∈ [0, 1](lang_intent): 문이 있으면 motor_step이 적은 K_CH_U, 문 병변이면 act가 곧 제안이다(제 부호 쪽만)."""
+    if L[L_SW_GATE] != 0:
+        return _c01(b[L[K_CH_U] + c])
+    sg = out_map[c, 1]
+    col = out_map[c, 0]
+    if sg == 0 or col >= act.shape[0]:
+        return 0.0
+    return _c01(sg * act[col])
 
 
 @njit(cache=True)
@@ -142,6 +174,20 @@ def lang_sense(b, g, L, P, obs, body, groups):
     b[km + W_YES] = _c01(touch) if touch < HIT_TOUCH else 0.0
     b[km + W_COME] = _c01(b[L[K_AM_OUT] + AO_ATTR]) if L[L_SW_AMYG] != 0 else 0.0
     b[km + W_AWAY] = _c01(b[L[K_PERSIST] + PS_A])
+    third = P[BQ_LG_THIRD] > 0.0
+    tau = P[BQ_LG_MTAU]
+    if third or tau > 0.0:                                 # 둘째 묶음: eat · pain을 3인칭(hear_pass가 적은 남의 것) → 이동평균 차례로 덮는다
+        k2 = L[K_LANG_H] + HR_L2
+        ve = b[km + W_EAT]
+        vp = b[km + W_PAIN]
+        if third:
+            ve = _c01(b[k2 + L2_TH0 + 2])
+            vp = _c01(b[k2 + L2_TH0 + 3])
+        if tau > 0.0:
+            ve = _ema(b, k2 + L2_EMA0 + 2, ve, tau)
+            vp = _ema(b, k2 + L2_EMA0 + 3, vp, tau)
+        b[km + W_EAT] = ve
+        b[km + W_PAIN] = vp
 
 
 @njit(cache=True)
@@ -231,6 +277,13 @@ def lang_evoke(b, g, L, P, obs, groups):
     b[ks + LS_EV] = 0.0
     b[ks + LS_HR_K] = 0.0                                  # 보상 배움: 이번 스텝에 들은 낱말(없으면 0 — 잠 · 못 들음 · 끔도 0)
     b[ks + LS_HR_B] = 0.0
+    bind_w = -1                                            # 제 말 묶기(lang_self_bind): 묶인 낱말(−1 = 없음). 잠든 동안에도 남은 수는 준다
+    if b[ks + LS_SB_N] > 0.0:
+        bind_w = int(b[ks + LS_SB_K]) - 1
+        b[ks + LS_SB_N] -= 1.0
+        if b[ks + LS_SB_N] <= 0.0:
+            b[ks + LS_SB_N] = 0.0
+            b[ks + LS_SB_K] = 0.0
     if L[L_SW_SLEEP] != 0 and b[L[K_SLEEP] + SL_ASLEEP] > 0.5:
         return
     n_in = obs.shape[0]
@@ -241,6 +294,8 @@ def lang_evoke(b, g, L, P, obs, groups):
         go = L[G_LANG_OWN] + own * N_LEMB_O
         for q in range(N_LEMB_O):
             obs[i0 + BIN2_LANG_O0 + q] = g[go + q]
+    if 0 <= bind_w < N_WORDS and P[BQ_LG_BIND] > 0.0:
+        _bind_evoke(b, g, L, P, obs, groups, bind_w, i0, have)
     heard = int(b[ks + LS_HEARD]) - 1
     if heard < 0 or heard >= N_WORDS:
         return
@@ -297,6 +352,29 @@ def lang_evoke(b, g, L, P, obs, groups):
 
 
 @njit(cache=True)
+def _bind_evoke(b, g, L, P, obs, groups, w, i0, have):
+    """제 말 묶기(lang_self_bind): 제가 낸 낱말 w의 타고난 떠올림을 들은 낱말과 같은 세기(lang_hear_tie × 믿음 × lang_evoke)로 제게 얹는다.
+    말한 쪽 방향이 없으므로 칸 효과(LE_ADD · LE_MUL) · 문턱 밀기(LE_PUSH) · 도파민(LE_DA)만 — 시야 칸(LE_VIS) · 돌기(LE_TURN · LE_TURN_F)는 안 한다. LS_EV(들은 떠올림의 세기)는 안 건드린다."""
+    ks = L[K_LANG_S]
+    bel = P[BQ_LG_HEAR] * max(g[L[G_LANG_TRUST] + w], 0.0)
+    if bel <= 0.0:
+        return
+    e = bel * P[BQ_LG_EVOKE]
+    nsec = groups[0, 1]
+    base = 2 * nsec
+    for q in range(MAX_EV):
+        kind = int(LEX_EV[w, q, 0])
+        sc = LEX_EV[w, q, 3]
+        if kind == LE_ADD or kind == LE_MUL:
+            _evoke_row(obs, w, q, e, 1.0, 0.0, P, nsec, base, i0, have)
+        elif kind == LE_PUSH:
+            b[ks + LS_PUSH] += sc * bel * P[BQ_LG_PUSH]
+        elif kind == LE_DA:
+            if P[BQ_LG_DA] > 0.0 and L[L_SW_NM] != 0:
+                b[L[K_NM_BURST] + NM_DA] += sc * bel * P[BQ_LG_DA]
+
+
+@njit(cache=True)
 def lang_post(b, g, L, P, h, n_hidden, act, out_map):
     """말하기(운동핵 뒤 · 소뇌의 명령 사본 앞): 평생 배움(직전 낱말 · lang_eta > 0) → 떠올림의 돌기 기울임 → 문을 지난 목소리 명령이 문턱 위면 argmax로 낱말 하나.
     난수를 쓰지 않는다 — 같은 z면 낮은 칸이 이긴다."""
@@ -330,8 +408,29 @@ def lang_post(b, g, L, P, h, n_hidden, act, out_map):
     if tb != 0.0 and not asleep and ACT_TURN < ncol:
         act[ACT_TURN] = min(max(act[ACT_TURN] + tb, -1.0), 1.0)
     # ---- ③ 제 행동의 뜻(이번 스텝의 문 지난 명령) ----
-    b[km + W_HIT] = _c01(act[ACT_ATTACK]) if ACT_ATTACK < ncol else 0.0
-    b[km + W_GIVE] = _c01(act[ACT_GIVE]) if ACT_GIVE < ncol else 0.0
+    v_hit = _c01(act[ACT_ATTACK]) if ACT_ATTACK < ncol else 0.0
+    v_give = _c01(act[ACT_GIVE]) if ACT_GIVE < ncol else 0.0
+    third = P[BQ_LG_THIRD] > 0.0
+    tau = P[BQ_LG_MTAU]
+    if third or tau > 0.0 or P[BQ_LG_INTENT] > 0.0:        # 둘째 묶음: 3인칭 → 이동평균 → 의도 차례로 덮는다
+        k2 = L[K_LANG_H] + HR_L2
+        if third:
+            b[k2 + L2_OWN_HIT] = v_hit                     # 제 행동(문 지난 명령) — 다음 스텝 남의 hear_pass가 3인칭으로 읽는다
+            b[k2 + L2_OWN_GIVE] = v_give
+            v_hit = _c01(b[k2 + L2_TH0])
+            v_give = _c01(b[k2 + L2_TH0 + 1])
+        if tau > 0.0:
+            v_hit = _ema(b, k2 + L2_EMA0, v_hit, tau)
+            v_give = _ema(b, k2 + L2_EMA0 + 1, v_give, tau)
+        if P[BQ_LG_INTENT] > 0.0:
+            v_hit = _cand(b, L, act, out_map, CH_STRIKE)
+            v_give = _cand(b, L, act, out_map, CH_GIVE)
+            b[km + W_EAT] = _cand(b, L, act, out_map, CH_JAW)
+            u_fwd = _cand(b, L, act, out_map, CH_FWD)
+            b[km + W_GO] = u_fwd
+            b[km + W_STOP] = _c01(1.0 - max(u_fwd, _cand(b, L, act, out_map, CH_BACK)))
+    b[km + W_HIT] = v_hit
+    b[km + W_GIVE] = v_give
     # ---- ③b 보상 배움의 흔적: 이번 스텝에 낱말 k를 들었고(LS_HR_K) 통로 a의 문 지난 명령이 문턱 이상이면 짝 (k, a)에 흔적 1 ----
     hk = int(b[ks + LS_HR_K]) - 1
     if hk >= 0 and not asleep:
@@ -389,6 +488,9 @@ def lang_post(b, g, L, P, h, n_hidden, act, out_map):
     b[ks + LS_ZTRUE] = btrue
     b[ks + LS_N_SAID] += 1.0
     b[ka + best] += max(P[BQ_LG_ADAPT], 0.0)
+    if P[BQ_LG_BIND] > 0.0:                                # 제 말 묶기: 이 낱말을 N스텝 동안 제 떠올림에도(다음 스텝의 lang_evoke부터)
+        b[ks + LS_SB_K] = best + 1.0
+        b[ks + LS_SB_N] = P[BQ_LG_BIND]
     if eta > 0.0:                                          # 적격 흔적: 낸 낱말 · 그때의 겉질
         b[ks + LS_ELIG_K] = best + 1.0
         b[ks + LS_ELIG_A] = 1.0
@@ -475,6 +577,59 @@ def _hear_par(alive, x, y, heading, ids, a_held, said, any_said, b2, ks, a_start
         b2[i, ks + LS_MINE] = mine
 
 
+@njit(cache=True, parallel=True)
+def _third_par(alive, see_slot, see_c, b2, k2, ate, pain, e_repro, own_hit, own_give):
+    """3인칭(lang_third): 개체마다 시야 칸(몸의 see_slot) 가운데 가까움이 가장 큰 칸의 개체 j를 "가장 가까운 남"으로 골라
+    그 개체의 hit · give(지난 스텝 문 지난 명령 — own_* 은 미리 떠 둔 사본) · eat(이번 스텝 먹어 들어온 양 ÷ 번식 문턱 ÷ EAT_REF) · pain(통증)을 제 줄의 3인칭 칸에 적는다.
+    아무도 안 보이면 0. 같은 가까움이면 낮은 칸. 병렬 커널이라 배열을 직접 받는다(제 줄만 쓴다)."""
+    n = alive.shape[0]
+    nsec = see_slot.shape[1]
+    for i in prange(n):
+        if not alive[i]:
+            continue
+        best = -1
+        bc = 0.0
+        for sec in range(nsec):
+            j = see_slot[i, sec]
+            if j >= 0 and see_c[i, sec] > bc:
+                bc = see_c[i, sec]
+                best = j
+        vh = 0.0
+        vg = 0.0
+        ve = 0.0
+        vp = 0.0
+        if best >= 0 and alive[best]:
+            vh = own_hit[best]
+            vg = own_give[best]
+            ve = _c01((ate[best] / e_repro) / EAT_REF)
+            vp = _c01(pain[best])
+        b2[i, k2 + L2_TH0] = vh
+        b2[i, k2 + L2_TH0 + 1] = vg
+        b2[i, k2 + L2_TH0 + 2] = ve
+        b2[i, k2 + L2_TH0 + 3] = vp
+        b2[i, k2 + L2_SEEN] = 1.0 if best >= 0 else 0.0
+
+
+def clear_lang2(s, cfg) -> None:
+    """말 부위 둘째 묶음에서 꺼진 스위치의 칸을 비운다(World.set_config — 처음부터 꺼진 세계에서는 이미 0이라 아무 일도 없다)."""
+    L = s.b2_l
+    k2 = int(L[K_LANG_H]) + HR_L2
+    ks = int(L[K_LANG_S])
+    if s.b2.ndim != 2 or s.b2.shape[1] < k2 + N_L2:
+        return
+    on = bool(cfg.brain2_lang)
+    if not (on and cfg.lang_third):
+        s.b2[:, k2 + L2_OWN_HIT] = 0.0
+        s.b2[:, k2 + L2_OWN_GIVE] = 0.0
+        s.b2[:, k2 + L2_TH0:k2 + L2_TH0 + 4] = 0.0
+        s.b2[:, k2 + L2_SEEN] = 0.0
+    if not (on and cfg.lang_m_tau > 0.0):
+        s.b2[:, k2 + L2_EMA0:k2 + L2_EMA0 + 4] = 0.0
+    if not (on and cfg.lang_self_bind > 0):
+        s.b2[:, ks + LS_SB_K] = 0.0
+        s.b2[:, ks + LS_SB_N] = 0.0
+
+
 def log_window(every: int, length: int, step: int) -> bool:
     """스텝 step에 낸 말을 talk 기록에 적는가: lang_log_every 스텝마다 lang_log_len 스텝 동안만(0이면 안 적는다)."""
     return every > 0 and length > 0 and step >= 0 and step % every < length
@@ -498,6 +653,10 @@ def hear_pass(step: int, s, fp, ip, bush_on: bool, log: bool):
     hd = np.empty(n, dtype=np.float64)
     _hear_par(s.alive, s.x, s.y, s.heading, s.ids, s.a_held, said, bool(spoke.any()), s.b2, ks, s.a_start, s.a_items, int(ip[Q_GW]), int(ip[Q_GH]),
               float(fp[P_W]), float(fp[P_H]), float(fp[P_INV_CELL]), float(P[BQ_LG_HEAR_R]), float(P[BQ_LG_VRANGE]), bx, by, bown, hf, hd)
+    if P[BQ_LG_THIRD] > 0.0:                               # 3인칭: 시야 안 가장 가까운 남의 hit · give · eat · pain(몸의 see_slot은 이 스텝 body_sense가 지었다)
+        k2 = int(L[K_LANG_H]) + HR_L2
+        _third_par(s.alive, s.see_slot, s.see_c, s.b2, k2, s.ate, s.pain, float(fp[P_E_REPRO]),
+                   np.ascontiguousarray(s.b2[:, k2 + L2_OWN_HIT]), np.ascontiguousarray(s.b2[:, k2 + L2_OWN_GIVE]))
     if not log:
         return None
     sp = np.flatnonzero(spoke)
@@ -611,6 +770,31 @@ def lang_stats(s, tot: np.ndarray) -> dict:
             ai = int(np.argmax(qm[k]))
             top[w] = [ai, HR_NAMES[ai], round(float(qm[k, ai]), 5)]                # [행동 번호 · 이름 · 평균 Q]
         out["lang_hr_top"] = top
+    if a.any():                                                                    # 말 부위 둘째 묶음: 켠 스위치가 실제로 일하는가
+        out.update(_lang2_stats(s, a))
+    return out
+
+
+def _lang2_stats(s, a) -> dict:
+    """말 부위 둘째 묶음의 통계(켠 스위치만): 3인칭 m이 0이 아닌 개체 몫 · 낱말별 평균, 이동평균의 평균, 의도 m의 평균, 묶여 있는 개체 몫."""
+    out = dict()
+    P, L = s.b2_p, s.b2_l
+    k2 = int(L[K_LANG_H]) + HR_L2
+    km = int(L[K_LANG_M])
+    names = ("hit", "give", "eat", "pain")
+    if float(P[BQ_LG_THIRD]) > 0.0:
+        th = s.b2[a, k2 + L2_TH0:k2 + L2_TH0 + 4].astype(np.float64)
+        out["lang_third_nz"] = float((th.max(axis=1) > 0.0).mean())                # 3인칭 m 넷 가운데 하나라도 0이 아닌 개체 몫
+        out["lang_third_seen"] = float((s.b2[a, k2 + L2_SEEN] > 0.0).mean())          # 시야에 남이 있던 개체 몫(3인칭의 대상이 있었다)
+        out["lang_third_m"] = dict(zip(names, [round(float(v), 5) for v in th.mean(axis=0)]))
+    if float(P[BQ_LG_MTAU]) > 0.0:
+        em = s.b2[a, k2 + L2_EMA0:k2 + L2_EMA0 + 4].astype(np.float64)
+        out["lang_ema_m"] = dict(zip(names, [round(float(v), 5) for v in em.mean(axis=0)]))      # 사건 낱말 이동평균의 개체 평균
+    if float(P[BQ_LG_INTENT]) > 0.0:
+        iw = ("eat", "hit", "give", "go", "stop")
+        out["lang_intent_m"] = dict(zip(iw, [round(float(s.b2[a, km + WORDS.index(w)].astype(np.float64).mean()), 5) for w in iw]))   # 의도 m(문 앞 제안)의 개체 평균
+    if float(P[BQ_LG_BIND]) > 0.0:
+        out["lang_bind_frac"] = float((s.b2[a, int(L[K_LANG_S]) + LS_SB_N] > 0.0).mean())   # 제 말에 묶여 있는 개체 몫
     return out
 
 

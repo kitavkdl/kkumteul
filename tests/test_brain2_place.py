@@ -162,7 +162,7 @@ TOUR = [(40.0, 25.0), (-30.0, 35.0), (-40.0, -20.0)]
 # 틀: 배치 · 버전 · 설정 · 끄기
 # =====================================================================================================================
 def test_layout_appends_only_and_version():
-    assert b2.B2_VERSION == 15 and b2.B2_READABLE == (3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15) and b2.MAX_BLOCKS == 96
+    assert b2.B2_VERSION == 16 and b2.B2_READABLE == (3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16) and b2.MAX_BLOCKS == 96
     assert b2.SWITCHES[-8:-6] == ("place", "sr") and b2.SWITCHES[-9] == "soc" and len(b2.SWITCHES) == 24
     assert b2.L_SW_PLACE == b2.L_SW0 + 16 and b2.L_SW_SR == b2.L_SW0 + 17 and b2.L_K0 == b2.L_SW0 + 24
     names = [n for n, _ in b2.STATE_BLOCKS]
@@ -933,7 +933,7 @@ def test_checkpoint_still_refuses_other_versions(tmp_path):
     w = World(small("stage4", "conflict", "brain2_place"))
     w.run(5)
     path = ckpt.save(w, tmp_path / "ck")
-    for bad in (2, 16):
+    for bad in (2, 17):
         meta = json.loads(path.with_suffix(".json").read_text())
         meta["b2_version"] = bad
         path.with_suffix(".json").write_text(json.dumps(meta))

@@ -68,7 +68,7 @@ def show2(lab: Lab, a, b, ca: float = 0.6, cb: float = 0.6, **kw) -> None:
 # 틀: 배치 · 버전 · 설정 · 끄기
 # =====================================================================================================================
 def test_layout_appends_only_and_version():
-    assert b2.B2_VERSION == 15 and b2.B2_READABLE == (3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15) and b2.SWITCHES[-15:-12] == ("amyg", "hipp", "sc")
+    assert b2.B2_VERSION == 16 and b2.B2_READABLE == (3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16) and b2.SWITCHES[-15:-12] == ("amyg", "hipp", "sc")
     names = [n for n, _ in b2.STATE_BLOCKS]
     assert names[-39:-34] == ["sc_cprev", "sc_inh", "sc_sal", "sc_top", "sc_out"] and names[-40] == "hp_out"      # 새 상태 블록은 끝에만(조각 11의 되돌려 틀기 · 조각 12가의 소뇌 · 조각 13의 사회 예측 · 조각 12나의 위치 어림 · 이어짐 지도 블록이 그 뒤에 덧붙었다)
     gnames = [e[0] for e in b2.GENE_BLOCKS]
@@ -692,7 +692,7 @@ def test_checkpoint_still_refuses_other_versions(tmp_path):
     w = World(small("stage4", "conflict", "brain2_sc"))
     w.run(5)
     path = ckpt.save(w, tmp_path / "ck")
-    for bad in (2, 16):
+    for bad in (2, 17):
         meta = json.loads(path.with_suffix(".json").read_text())
         meta["b2_version"] = bad
         path.with_suffix(".json").write_text(json.dumps(meta))

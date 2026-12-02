@@ -153,6 +153,9 @@ class World:
             for name in ("lang_s", "lang_m", "lang_adapt"):
                 c0, cn = b2m.block_table(cfg)[name]
                 self.s.b2[:, c0:c0 + cn] = 0.0
+        if cfg.brain2_enabled:
+            # 말 부위 둘째 묶음: 꺼진 스위치의 칸을 비운다(끈 팔에 낡은 3인칭 · 이동평균 · 묶인 낱말이 남지 않게 — 처음부터 꺼진 세계에서는 이미 0이라 아무 일도 없다)
+            lg.clear_lang2(self.s, cfg)
         # 겉질 보강(조각 14): 세 겹을 켜는 순간 옛 평생 몫을 w_fast = alpha ⊙ Hin으로 옮기고(넘어온 순간의 가중치가 같다), 끄는 순간 옛 꼴로 되돌리고 굳은 겹을 버린다.
         # 가지치기를 끄면 가리개를 풀고 유지비에서 빼던 수를 0으로 돌린다
         w3_old = old.brain2_enabled and old.brain2_ctx_w3 and old.mind_enabled
@@ -633,6 +636,8 @@ class World:
             if saved:
                 # 죽은 칸에 남은 값은 뜻이 없으므로 살아 있는 칸만 본다
                 v = getattr(s, name)[alive]
+                if name == "b2" and v.ndim == 2 and v.shape[1] > b2m.B2_L2_TAIL and not v[:, -b2m.B2_L2_TAIL:].any():
+                    v = v[:, :-b2m.B2_L2_TAIL]      # 말 부위 둘째 묶음(3인칭 · 지난 일 · 의도) 꼬리가 모두 0이면 넣지 않는다(버전 15의 해시와 같게)
                 if name == "b2" and v.ndim == 2 and v.shape[1] > b2m.B2_HR_TAIL and not v[:, -b2m.B2_HR_TAIL:].any():
                     v = v[:, :-b2m.B2_HR_TAIL]      # 보상 배움 꼬리가 모두 0이면 넣지 않는다(이 장치를 안 쓰는 세계의 해시가 장치가 생기기 전과 같게)
                 if name in k.HASH_DEFAULTS and (v == k.HASH_DEFAULTS[name]).all():

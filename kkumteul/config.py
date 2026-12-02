@@ -815,6 +815,11 @@ class Config:
     lang_hear_reward_gain: float = 1.0    # 배운 Q의 쓰임: 낱말 k를 들으면 기저핵 문의 통로 a 문턱 θ_a를 이 값 × 믿음 × Q[k, a]만큼 낮춘다(Q > 0이면 열리기 쉬움 · 믿음은 들은 낱말의 믿음 유전자 — lang_hear_tie는 곱하지 않는다). 0이면 배우기만 하고 안 쓴다(배운 쓰임만 끄는 대조). lang_hear_reward > 0일 때만 쓰인다. 0 ~ 10
     lang_hear_reward_act: float = 0.3     # 낱말을 들은 스텝에 통로 a의 문 지난 명령(0 ~ 1)이 이 값 이상이면 "a를 했다"(흔적을 세운다). lang_hear_reward > 0일 때만 쓰인다. 0 ~ 1
     lang_hear_reward_bar: float = 0.01    # 평소 이득 이동 평균의 스텝당 걸음(개체마다 0에서 시작 — 처음 100스텝쯤은 배경이 덜 쌓였다). lang_hear_reward > 0일 때만 쓰인다. 0 ~ 1
+    # 말 부위 둘째 묶음(남 · 지난 일 · 앞일 · 약속을 말할 재료 — 말로 된 규칙 · 벌의 바탕). 넷 다 기본 꺼짐(옛 동작과 비트까지 같다). 켤 때의 숫자는 모두 임시 결정이다
+    lang_third: bool = False              # 3인칭: hit · give · eat · pain의 "참인 정도" m을 제 것 대신 시야 안 가장 가까운 남의 것으로(그 개체가 지난 스텝에 쳤다 · 줬다 · 이번 스텝 먹은 것이 들어왔다 · 아프다). 시야는 몸의 see_slot이라 body_sig 또는 body_face가 필요하다
+    lang_m_tau: float = 0.0               # 지난 일: 0이면 끔. 1 이상이면 사건 낱말 hit · give · eat · pain의 m을 지난 이 스텝 수의 지수 이동평균(걸음 1/tau)으로("아까 쳤다"). 평균이라 한 번 친 일은 m ≈ 1/tau로 작다 — 임시 결정으로 5 ~ 20을 권한다. 1 ~ 1000
+    lang_intent: bool = False             # 앞일: eat · hit · go · stop · give의 m을 이번 스텝 일어난 일 대신 기저핵 문을 지나기 전 겉질의 제안 크기(통로 턱 · 치기 · 앞 · 1 − 앞뒤 가운데 큰 것 · 주기)로(예고 · 위협 · 약속)
+    lang_self_bind: int = 0               # 제 말 묶기: 0이면 끔. N > 0이면 제가 낸 낱말을 N스텝 동안 제 떠올림(듣는 쪽 떠올림 길 — 방향이 없는 칸 효과 · 문턱 밀기 · 도파민만)에도 얹는다(약한 약속). 임시 결정으로 5 ~ 20. 0 ~ 1000
     lang_log_every: int = 20000           # talk 기록의 창: 이 스텝마다 lang_log_len 스텝 동안 낸 말을 실행 폴더의 talk.tsv에 적는다(0이면 안 적는다)
     lang_log_len: int = 20
     brain2_ctx_prune_rounds: int = 4      # 자르는 횟수(1 ~ 16)
@@ -1387,6 +1392,12 @@ class Config:
             raise ValueError("lang_hear_reward_win은 1 ~ 1000, lang_hear_reward_act · lang_hear_reward_bar는 0 ~ 1이어야 한다")
         if self.lang_hear_reward > 0.0 and not self.brain2_lang:
             raise ValueError("lang_hear_reward는 말 부위 brain2_lang이 켜져 있어야 쓸 수 있다")
+        if not (self.lang_m_tau == 0.0 or 1.0 <= self.lang_m_tau <= 1000.0) or not (0 <= self.lang_self_bind <= 1000):
+            raise ValueError("lang_m_tau는 0(끔) 또는 1 ~ 1000, lang_self_bind는 0 ~ 1000이어야 한다")
+        if (self.lang_third or self.lang_m_tau > 0.0 or self.lang_intent or self.lang_self_bind > 0) and not self.brain2_lang:
+            raise ValueError("lang_third · lang_m_tau · lang_intent · lang_self_bind는 말 부위 brain2_lang이 켜져 있어야 쓸 수 있다")
+        if self.lang_third and not (self.body_enabled and (self.body_sig or self.body_face)):
+            raise ValueError("lang_third는 시야 안 개체(몸의 see_slot)를 읽으므로 body_sig 또는 body_face가 켜져 있어야 한다")
         if self.lang_log_every < 0 or self.lang_log_len < 0 or abs(self.lang_dir_gain) > 3.0:
             raise ValueError("lang_log_every · lang_log_len은 0 이상, lang_dir_gain은 ±3 안이어야 한다")
         if self.brain2_enabled and self.brain2_sc and not self.brain2_amyg:
