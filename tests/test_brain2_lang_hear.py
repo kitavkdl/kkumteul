@@ -43,6 +43,8 @@ def _hash300(**kw) -> tuple:
     nb = tab["lang_hs"][0] + tab["lang_hs"][1]
     h = hashlib.sha256()
     for name, arr in sorted(w.state_arrays().items()):
+        if name in ("hit_tr", "egg_t", "egg_sig", "egg_tot") and not np.any(arr):
+            continue    # 고정값 뒤에 생긴 칸(짝 거절 · 알 단속) — 꺼진 세계에서는 늘 0이라 건너뛴다
         a = np.ascontiguousarray(arr[:, :nb] if name == "b2" else arr)
         h.update(name.encode())
         h.update(a.tobytes())
@@ -311,6 +313,8 @@ def test_contrast_zero_is_bit_identical_and_never_touches_mbar():
         nb = tab["lang_v"][0] + tab["lang_v"][1]
         h = hashlib.sha256()
         for name, arr in sorted(w.state_arrays().items()):
+            if name in ("hit_tr", "egg_t", "egg_sig", "egg_tot") and not np.any(arr):
+                continue    # 고정값 뒤에 생긴 칸(짝 거절 · 알 단속) — 꺼진 세계에서는 늘 0이라 건너뛴다
             a = np.ascontiguousarray(arr[:, :nb] if name == "b2" else arr)
             h.update(name.encode())
             h.update(a.tobytes())
