@@ -61,7 +61,7 @@ def test_body_config_defaults_and_presets():
     assert (cfgmod.M_LEG_FWD, cfgmod.M_LEG_BACK, cfgmod.M_TURN_L, cfgmod.M_TURN_R, cfgmod.M_JAW, cfgmod.M_STRIKE,
             cfgmod.M_GRIP, cfgmod.M_VOICE0, cfgmod.M_VOICE1) == tuple(range(9))
     assert (cfgmod.NM_DA, cfgmod.NM_5HT, cfgmod.NM_NA, cfgmod.NM_OXT, cfgmod.NM_CORT) == tuple(range(5))
-    assert cfgmod.BIN_SINCE_MEAL == 34 and cfgmod.BIN_SINCE_PAIN == 35 and cfgmod.BIN_SPARE == 43
+    assert cfgmod.BIN_SINCE_MEAL == 34 and cfgmod.BIN_SINCE_PAIN == 35 and cfgmod.BIN_SEE_HIT == 43 and cfgmod.BIN_SPARE == 44
     assert cfgmod.BOUT_JAW == 0 and cfgmod.BOUT_NM == 1
     bs = cfgmod.preset("body_size")
     ns = cfgmod.preset("norm_size")
@@ -95,7 +95,7 @@ def test_param_slots_are_untouched_and_body_has_its_own_bundle():
     c = body_cfg()
     fp0, ip0 = k.pack_params(c)
     fs0, isp0 = st.pack_stage_params(c)
-    assert k.N_FP == len(fp0) == 80 and k.N_IP == len(ip0) == 38 and st.N_FS == 62 == len(fs0) and st.N_IS == 32 == len(isp0)
+    assert k.N_FP == len(fp0) == 80 and k.N_IP == len(ip0) == 38 and st.N_FS == 63 == len(fs0) and st.N_IS == 33 == len(isp0)
     off = small("body_size")
     assert (k.pack_params(off)[0] == fp0).all() and (k.pack_params(off)[1] == ip0).all()
     bp = bd.pack_body_params(c)

@@ -111,6 +111,10 @@ AGENT_FIELDS = [
     ("e_last", np.float64, (), True),         # 지난 body_sense 때의 내 에너지. body_own
     ("held_last", np.float32, (), True),      # 지난 body_sense 때 든 것의 값. body_own
     ("own", np.float32, ("3",), True),        # [에너지 변화, 든 것의 값, 든 것의 값 변화]. body_own
+    ("hit_tr", np.float32, (), True),         # 최근 침 흔적(남을 친 스텝에 1, 스텝마다 줄어듦). body_see_hit 또는 짝 거절(bush_twokey_open)일 때만 오르고, 아니면 늘 0
+    # 알 단속(egg_steps > 0 — egg.py). 꺼져 있으면 늘 기본값이라 해시에 안 들어간다. 알인 칸은 alive = False이고 egg_t > 0이다
+    ("egg_t", np.int32, (), True),            # 알로 남은 스텝(0 = 알 아님)
+    ("egg_sig", np.float32, ("8",), True),    # 알인 동안 맡겨 둔 제 드러난 서명(그동안 bsig 칸에는 어미의 서명이 보인다 — 깰 때 되돌린다)
     ("hnew", np.float32, ("H",), False),
     ("obs", np.float32, ("I",), False),
     ("act", np.float32, ("O",), False),
@@ -239,7 +243,7 @@ def note_hit(s, j, step, ddx, ddy, amt):
         s.hit_dx[j] += amt * ddx / d
         s.hit_dy[j] += amt * ddy / d
 
-OTHER_SAVED = ["counters", "ledger", "budget", "trail", "soil", "pile_tot", "bush_tot"]
+OTHER_SAVED = ["counters", "ledger", "budget", "trail", "soil", "pile_tot", "bush_tot", "egg_tot"]
 # 크기가 설정에 따라 달라도 되는 평생 상태(체크포인트와 크기가 다르면 0에서 시작한다)
 LIFETIME_FLEX = ("epost", "epre_h", "epre_in", "Hin", "Hrec", "proto", "link", "elig_in", "elig_rec")
 # 노드 섭동을 켰을 때만 크게 잡는 배열
@@ -252,14 +256,15 @@ HASH_DEFAULTS = {"elig_in": 0, "elig_rec": 0, "a_held": -1, "f_holder": -1, "f_d
                  "musc_a": 0, "musc_f": 0, "nm": 0, "reflex": 0, "pain": 0, "hurt": 0, "temp_ref": 0, "bal": 0, "since": 0,
                  "da_avg": 0, "b2": 0, "b2g": 0,
                  "sig_g": 0, "sig_ng": 0, "bsig": 0, "see_slot": -1, "see_c": 0, "see_sig": 0, "see_face": 0, "face": 0,
-                 "lost": 0, "hit_in": 0, "touch_in": 0, "ctc_bear": 0, "pain_new": 0, "e_last": 0, "held_last": 0, "own": 0,
-                 "f_owner": -1, "f_otag": -1, "f_ax": 0, "f_ay": 0, "pile_tot": 0, "bush_tot": 0}
+                 "lost": 0, "hit_in": 0, "touch_in": 0, "ctc_bear": 0, "pain_new": 0, "e_last": 0, "held_last": 0, "own": 0, "hit_tr": 0,
+                 "f_owner": -1, "f_otag": -1, "f_ax": 0, "f_ay": 0, "pile_tot": 0, "bush_tot": 0,
+                 "egg_t": 0, "egg_sig": 0, "egg_tot": 0}
 # 저장하지 않는 필드 가운데 기본값이 0이 아닌 것(alloc_state가 채운다)
 UNSAVED_DEFAULTS = {"mark_vslot": -2, "mark_vid": -2, "pun_role": -1, "hitby_id": -1, "hitby_t": -1, "hitby_own": -1,
                     "own_sig_id": -1, "sync_near": -1, "sync_take_id": -1, "hand_sig": np.nan, "jaw_ok": 1, "hit_t": -1}
 OTHER_SCRATCH = ["a_start", "a_items", "f_start", "f_items", "cursor", "bbuf", "dbuf", "dbuf_f", "grad_tab",
                  "norm_tab", "norm_tab_role", "norm_hist", "norm_blind", "sync_tot", "body_p", "body_tot",
-                 "b2_p", "b2_l", "b2_tot", "b2_gt", "b2_grp", "b2_om", "b2_ex", "pile_p", "pile_head", "pile_next", "bush_p"]
+                 "b2_p", "b2_l", "b2_tot", "b2_gt", "b2_grp", "b2_om", "b2_ex", "pile_p", "pile_head", "pile_next", "bush_p", "atk_tot"]
 
 # ---- 졸업표(grad_tab[TAG_ROWS][N_GT], 저장하지 않는 세계 배열): 행은 태그(범위 밖은 접는다), 칸은 아래 GT_* ----
 TAG_ROWS = 8
@@ -381,7 +386,32 @@ BT_SOLO = 3        # 혼자 뜯은 개체-스텝 수(덤불마다 센다)
 BT_SHARED = 4      # 둘 이상이 나눠 뜯은 개체-스텝 수
 BT_LOST = 5        # 운석으로 잃은 양(장부 L_LOST) + 장치를 끌 때 사체로 옮긴 양
 BT_SLOTS = 6       # (누계 아님) 지금 놓인 덤불 칸 수. bush_pass가 스텝마다 다시 센다. 먹이 상한 셈에서 이만큼을 뺀다
-N_BUSH_T = 8
+BT_OPEN2 = 8       # 두 열쇠 덤불(bush_twokey_steps)이 열린 덤불-스텝 수(누계)
+BT_TKSOLO = 9      # 두 열쇠 덤불에서 자격자가 한 마리뿐이고 W스텝 안에 다른 개체도 없어 못 연 덤불-스텝 수(누계)
+BT_OPENN = 10      # 열린 덤불-스텝마다 그 스텝에 뜯은 자격자(연 개체) 수의 합(정족수 누계. 평균 정족수 = BT_OPENN / BT_OPEN2)
+BT_TK_NEAR = 11    # 짝 거절(bush_twokey_open): 두 열쇠 덤불 곁에서 뜯을 수 있던(_can_bite) 개체-스텝 수(누계)
+BT_TK_OPENED = 12  # 그 가운데 '연다'(쥐기 출력 > 0)를 낸 개체-스텝 수(누계)
+BT_TK_NONE = 13    # 곁에 뜯을 수 있는 개체가 있었는데 아무도 안 열어 안 열린 덤불-스텝 수(누계)
+BT_FIRST_N = 14    # 둘 이상이 뜯은(먼저 뜯는 쪽이 있는) 덤불-스텝 수(누계)
+BT_FIRST_AMT = 15  # 그때 먼저 뜯는 쪽이 받은 양의 합(누계)
+BT_FIRST_HIT = 16  # 그때 먼저 뜯는 쪽이 최근에 남을 친 개체(침 흔적 ≥ 0.5)였던 수(누계)
+N_BUSH_T_BASE = 8  # 두 열쇠가 생기기 전 길이. 늘어난 꼬리가 모두 0이면 해시에 안 넣고(옛 해시와 같게) 옛 체크포인트는 0 꼬리로 읽는다
+N_BUSH_T = 11      # 두 열쇠 세계의 길이(짝 거절 앞)
+N_BUSH_T_OPEN = 17  # 짝 거절(bush_twokey_open) 세계의 길이. 늘어난 꼬리가 모두 0이면 해시에 안 넣는다(두 열쇠 해시와 같게)
+
+
+def bush_tot_len(cfg) -> int:
+    """그 설정이 쓰는 bush_tot 길이: 짝 거절이면 N_BUSH_T_OPEN, 두 열쇠면 N_BUSH_T, 아니면 N_BUSH_T_BASE."""
+    if cfg.bush_twokey_steps > 0:
+        return N_BUSH_T_OPEN if cfg.bush_twokey_open else N_BUSH_T
+    return N_BUSH_T_BASE
+# 알 단속 누계 egg_tot(저장한다 — 알을 안 쓴 세계는 모두 0이라 해시에 안 든다). 읽는 법 egg.egg_stats
+(EG_LAID, EG_EATEN, EG_HATCHED, EG_FREED, EG_E_LAID, EG_E_EATEN) = range(6)
+N_EGG_T = 8
+# ---- atk_tot 칸(함께 쳐야 먹히는 치기의 누계. 저장 안 함 — 이 프로세스가 돈 것만. attack_team_steps가 켜졌을 때만 오른다) ----
+AT_TEAM = 0        # 함께 친 맞힘 수(피해가 다 들어간 것)
+AT_SOLO = 1        # 혼자 친 맞힘 수(피해가 attack_solo_frac배로 준 것)
+N_ATK_T = 4
 
 # ---- ledger 칸 (에너지 장부) ----
 L_SPAWN = 0      # 먹이로 세계에 들어온 에너지
@@ -406,6 +436,7 @@ DEATH_AGE = 1
 DEATH_PASSIVE = 2
 DEATH_DISASTER = 3       # 각본의 재난(운석)
 DEATH_KILLED = 4         # 공격을 맞은 스텝에 에너지가 바닥남
+DEATH_EGG = 5            # 알로 있다가 먹힘(egg_steps — egg.egg_eat)
 
 # ---- 실수 설정 칸 ----
 (P_W, P_H, P_INV_CELL, P_INFLOW, P_E_FOOD, P_PATCH_SIGMA, P_UNIFORM, P_A_RAD, P_F_RAD,
@@ -631,8 +662,11 @@ def alloc_state(cfg) -> State:
     d["pile_head"] = np.full(ncell, -1, dtype=np.int32)       # 칸마다 더미 목록의 머리(저장 안 함, 매 스텝 pile_pass가 다시 짓는다)
     d["pile_next"] = np.full(nf, -1, dtype=np.int32)          # 더미 목록의 다음 칸(저장 안 함)
     from .bush import pack_bush_params                  # 지연 import: bush.py가 이 파일을 불러온다
-    d["bush_tot"] = np.zeros(N_BUSH_T, dtype=np.float64)    # 덤불 누계(저장한다)
+    # 덤불 누계(저장한다). 두 열쇠(bush_twokey_steps)가 켜진 세계만 꼬리 칸(BT_OPEN2 ~ BT_OPENN)을 둔다 — 꺼진 세계의 배열 길이 · 해시는 옛날 그대로
+    d["bush_tot"] = np.zeros(bush_tot_len(cfg), dtype=np.float64)     # 짝 거절이면 꼬리가 더 길다(BT_TK_NEAR ~ BT_FIRST_HIT)
     d["bush_p"] = pack_bush_params(cfg)                 # 덤불 설정 묶음(저장 안 함)
+    d["egg_tot"] = np.zeros(N_EGG_T, dtype=np.float64)  # 알 단속 누계(저장한다)
+    d["atk_tot"] = np.zeros(N_ATK_T, dtype=np.float64)     # 함께 쳐야 먹히는 치기 누계(저장 안 함 — 저장 필드를 늘리면 옛 해시가 깨진다)
     d["b2_p"] = pack_brain_params(cfg)                   # 뇌 2.0 설정 묶음(저장 안 함)
     d["b2_l"] = b2_l                                     # 뇌 2.0 배치표(저장 안 함)
     d["b2_tot"] = np.zeros(N_BT2, dtype=np.float64)      # 뇌 값 누계(저장 안 함)
@@ -2127,10 +2161,14 @@ def _reset_body(s, j, aid, parent, gen, tag, step, px, py, hd, e):
     s.held_last[j] = 0.0
     for m in range(3):
         s.own[j, m] = 0.0
+    s.hit_tr[j] = 0.0
     s.hit_t[j] = -1
     s.hit_amt[j] = 0.0
     s.hit_dx[j] = 0.0
     s.hit_dy[j] = 0.0
+    s.egg_t[j] = 0          # 알 단속: 새 칸은 알이 아니다(알로 바꾸는 것은 스텝 끝 egg.egg_tick)
+    for m in range(s.egg_sig.shape[1]):
+        s.egg_sig[j, m] = 0.0
     # 뇌 2.0: 평생 상태와 유전자 줄을 비운다(앞 개체의 것이 안 남게. 부모가 있으면 copy_genome이 유전자를 채우고, 없으면 brain2_inherit가 새 개체 기본값을 넣는다).
     # 꺼진 세계에서는 한 칸짜리 0이라 아무 일도 안 일어난다
     for m in range(s.b2.shape[1]):
@@ -2533,7 +2571,7 @@ def process_births(step, s, fp, ip):
             continue
         if brain and s.act[i, ACT_REPRO] <= 0.0:
             continue
-        while free < n and s.alive[free]:
+        while free < n and (s.alive[free] or s.egg_t[free] > 0):     # 알인 칸은 빈 칸이 아니다
             free += 1
         if free >= n:
             s.counters[C_BLOCKED] += 1
@@ -2569,7 +2607,7 @@ def add_random_agent(s, step, fp, ip, kind, tag, stream, nb):
     seed = ip[Q_SEED]
     j = -1
     for t in range(n):
-        if not s.alive[t]:
+        if not s.alive[t] and s.egg_t[t] == 0:
             j = t
             break
     if j < 0:
@@ -2616,7 +2654,7 @@ def reseed(step, s, fp, ip, nb):
             i = _nth_alive(s, int(u01(seed, S_RESEED, step, added) * na))
             j = -1
             for t in range(n):
-                if not s.alive[t]:
+                if not s.alive[t] and s.egg_t[t] == 0:
                     j = t
                     break
             if i < 0 or j < 0:
@@ -2657,7 +2695,7 @@ def passive_events(step, s, fp, ip, n_births, n_deaths):
         i = _nth_alive(s, int(u01(seed, S_PASSIVE, step, 2 * k + 1) * na))
         j = -1
         for t in range(n):
-            if not s.alive[t]:
+            if not s.alive[t] and s.egg_t[t] == 0:
                 j = t
                 break
         if i < 0 or j < 0:

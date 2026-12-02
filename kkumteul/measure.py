@@ -116,7 +116,7 @@ def inject_agent(world: World, genomes: dict, row: int, tag: int, x: float, y: f
     에너지는 e_start를 주고 장부(L_INJECT)에 적는다. 겨루기와 이주가 함께 쓴다."""
     s = world.s
     cfg = world.cfg
-    j = int(np.flatnonzero(~s.alive)[0])
+    j = int(np.flatnonzero(~s.alive & (s.egg_t == 0))[0])     # 알(egg_t > 0)인 칸은 빈 칸이 아니다
     aid = int(s.counters[k.C_NEXT_ID])
     s.counters[k.C_NEXT_ID] += 1
     s.counters[k.C_NALIVE] += 1

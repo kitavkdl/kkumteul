@@ -72,6 +72,7 @@ S_B2_EXPAND = 48    # 뇌 2.0 펼침 층의 고정된 성긴 연결 표(세계 �
 S_BUSH = 49         # 붙박이 열매 덤불: (덤불 번호 k, 용도) — 0·1 덤불의 x · y 자리. 48은 S_B2_EXPAND
 S_B2_PLACE = 50     # 뇌 2.0 위치 어림(경로 적분)의 잡음: (개체 id, 스텝 × 2 + 0 거리 · 1 방향). 49는 S_BUSH
 S_BUSH_ROT = 51     # 덤불 돌림(bush_rotate)의 순번 해시: (마디 번호 = step // bush_rotate, 덤불 번호 k). 상태 없는 해시라 난수 흐름이 아니다. 50은 S_B2_PLACE
+S_EGG = 52          # 알 단속(egg_steps): 알 먹기 차례의 시작 칸 (step, 0). 상태 없는 해시. 51은 S_BUSH_ROT
 
 # 눈가림 동전의 (관찰자, 시연자) 묶음 키 = 관찰자 id × SOC_ID_STRIDE + 시연자 id. id < 2^32를 가정한다(상수는 이 한 곳에만 둔다)
 SOC_ID_STRIDE = 1 << 32

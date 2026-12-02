@@ -16,7 +16,7 @@ import numpy as np
 from numba import njit, prange
 
 from .config import (ACT_ATTACK, ACT_CARRY, ACT_REPRO, ACT_SIG0, ACT_THRUST, ACT_TURN, BIN_AROUSAL, BIN_ACCEL, BIN_FATIGUE,
-                     BIN_FORCE, BIN_NM, BIN_PAIN, BIN_SINCE_MEAL, BIN_SINCE_PAIN, BIN_SPIN, BIN_TEMP, BOUT_JAW, BOUT_NM,
+                     BIN_FORCE, BIN_NM, BIN_PAIN, BIN_SEE_HIT, BIN_SINCE_MEAL, BIN_SINCE_PAIN, BIN_SPIN, BIN_TEMP, BOUT_JAW, BOUT_NM,
                      IN_HEAR, IN_KIN, M_GRIP, M_JAW, M_LEG_BACK, M_LEG_FWD, M_STRIKE, M_TURN_L, M_TURN_R, M_VOICE0,
                      M_VOICE1, N_INTERNAL, N_MUSCLE, N_NM, N_REFLEX_IN, NM_5HT, NM_CORT, NM_DA, NM_NA, NM_OXT, RS_ATE,
                      RS_COLD, RS_FATIGUE, RS_HUNGER, RS_PAIN, RS_TOUCH, FACE_ANGER, FACE_FEAR, FACE_PAIN, N_FACE, N_SIG)
@@ -44,7 +44,11 @@ BP_F0 = N_BP_HEAD + 56            # 근육 아홉의 지침 F
 BP_R0 = BP_F0 + N_MUSCLE          # 근육 아홉의 회복 R
 BP_UP0 = BP_R0 + N_MUSCLE         # 호르몬 다섯의 오름
 BP_DN0 = BP_UP0 + N_NM            # 호르몬 다섯의 내림
-N_BP = BP_DN0 + N_NM
+# 최근 침 흔적(짝 거절 · body_see_hit): 흔적을 쓰는가(stages.attack이 줄이고 세운다) · 한 스텝에 남는 몫 · 보이는 침 감각 칸을 쓰는가
+BP_HITTR = BP_DN0 + N_NM
+BP_HITTR_KEEP = BP_HITTR + 1
+BP_SEE_HIT = BP_HITTR + 2
+N_BP = BP_HITTR + 3
 
 _TWO_PI = 6.283185307179586
 _PI = 3.141592653589793
@@ -101,6 +105,12 @@ def pack_body_params(cfg) -> np.ndarray:
     for g in range(N_NM):
         bp[BP_UP0 + g] = ups[g]
         bp[BP_DN0 + g] = dns[g]
+    # 최근 침 흔적: 보이는 침 감각(body_see_hit)이나 짝 거절(bush_twokey_open — 먼저 뜯은 쪽 통계가 읽는다)이 켜져 있을 때만 쓴다
+    see_hit = on and cfg.body_see_hit and cfg.conflict_enabled
+    tk_open = cfg.bush_enabled and cfg.bush_twokey_steps > 0 and cfg.bush_twokey_open and cfg.conflict_enabled
+    bp[BP_SEE_HIT] = float(see_hit)
+    bp[BP_HITTR] = float(see_hit or tk_open)
+    bp[BP_HITTR_KEEP] = 1.0 - cfg.body_see_hit_decay
     return bp
 
 
@@ -225,16 +235,18 @@ def body_sense(step, s, fp, ip):
             s.own[i, 1] = held_val
             s.e_last[i] = s.energy[i]
             s.held_last[i] = held_val
-    if bp[BP_SIG] != 0.0 or bp[BP_FACE] != 0.0:
+    if bp[BP_SIG] != 0.0 or bp[BP_FACE] != 0.0 or bp[BP_SEE_HIT] != 0.0:
         _body_see_par(step, fp, ip, bp[BP_SIG] != 0.0, bp[BP_FACE] != 0.0, bp[BP_SIG_BLUR], s.alive, s.x, s.y, s.heading,
-                      s.ids, s.bsig, s.face, s.a_start, s.a_items, s.see_slot, s.see_c, s.see_sig, s.see_face)
+                      s.ids, s.bsig, s.face, s.a_start, s.a_items, s.see_slot, s.see_c, s.see_sig, s.see_face,
+                      bp[BP_SEE_HIT] != 0.0, s.hit_tr, s.obs, in0 + BIN_SEE_HIT)
 
 
 # ======================= 1b. 보이는 개체: 방위 칸마다 가장 가까운 개체의 서명 · 표정 =======================
 @njit(cache=True, parallel=True)
 def _body_see_par(step, fp, ip, sig_on, face_on, blur, alive, x, y, heading, ids, bsig, face, a_start, a_items,
-                  see_slot, see_c, see_sig, see_face):
+                  see_slot, see_c, see_sig, see_face, hit_on, hit_tr, obs, hit_col):
     """산 개체마다 시야 S칸(시야각 P_FOV를 S칸으로) 각각에서 가까움이 가장 큰 개체 하나를 찾아 그 서명 · 표정을 적는다.
+    hit_on(body_see_hit)이면 보이는 개체의 최근 침 흔적 × 가까움 가운데 가장 큰 값 하나를 obs[i, hit_col](몸 블록 BIN_SEE_HIT)에 쓴다.
     이웃 훑기 · 각도 · 칸 범위(몸이 걸치는 칸 모두) · 가까움 식은 kernels._sense_par의 개체 쪽 고리와 kernels._see를 그대로 본떴다
     (같은 float32 가까움, 같은 순회 순서 · 동률 규칙이라 먹이가 없으면 obs의 개체 시야 칸과 켜진 칸이 같다).
     임시 결정: 먹이가 개체를 가리는 것은 무시한다(개체끼리만 가린다). 서명은 멀수록 흐려진다(S_BODY_BLUR 잡음).
@@ -327,6 +339,16 @@ def _body_see_par(step, fp, ip, sig_on, face_on, blur, alive, x, y, heading, ids
             if face_on:
                 for d in range(N_FACE):
                     see_face[i, sec, d] = face[j, d]
+        if hit_on:
+            # 곁 개체의 최근 침: 칸마다 보이는 개체 하나의 흔적 × 가까움, 가장 큰 것 하나(누군지 · 어느 쪽인지는 안 준다)
+            mh = 0.0
+            for sec in range(nsec):
+                j = see_slot[i, sec]
+                if j >= 0:
+                    v = float(hit_tr[j]) * float(see_c[i, sec])
+                    if v > mh:
+                        mh = v
+            obs[i, hit_col] = mh
 
 
 @njit(cache=True)

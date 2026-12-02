@@ -155,6 +155,11 @@ class Config:
     attack_damage: float = 0.2    # 공격 출력 1일 때 스텝당 상대가 잃는 에너지
     attack_gain: float = 0.5      # 깎은 에너지 중 공격한 쪽이 얻는 비율(나머지는 사라진다)
     attack_cost: float = 0.02     # 공격 출력 1일 때 스텝당 드는 비용(빗나가도 든다)
+    attack_team_steps: int = 0    # 함께 쳐야 먹히는 치기(0 = 끔, 옛 동작과 비트까지 같다). 켜면(창 W 스텝) 맞은 대상을 이 공격자가 아닌 다른 개체가
+                                  # W스텝 안(같은 스텝 포함)에 마지막으로 쳤을 때만 피해가 다 들어가고, 아니면 피해가 attack_solo_frac배로 준다.
+                                  # 얻는 몫(attack_gain)은 실제로 깎인 피해에 비례하고 비용은 그대로. norm_enabled 없이 conflict_enabled만 있으면 된다.
+                                  # 생물학 근거: 침팬지·늑대·사자는 혼자서는 제압이 안 되는 상대를 여럿이 제압한다(Boesch 1994 · Wrangham의 연합 공격). 임시 결정
+    attack_solo_frac: float = 0.25  # 혼자 쳤을 때 피해에 곱하는 몫. [0, 1]. attack_team_steps가 0이면 안 쓴다. 임시 결정
     fight_extra: float = 0.0      # 맞공격 추가 손실(매-비둘기 판). 같은 스텝에 서로를 친 두 개체가 각자 이만큼 더 잃는다
                                   # (가진 것까지, L_LOST로 — 에너지는 안 생긴다). 0이면 꺼짐(옛 세계와 같은 해시).
                                   # 임시 결정. 지금 값(출력 1)에서 친 쪽 순이득 = 0.2 × 0.5 − 0.02 = 0.08, 맞은 쪽 −0.2,
@@ -369,7 +374,20 @@ class Config:
     bush_rotate: int = 0          # 0 = 끔. 켜면 이 스텝 수를 한 마디로 쳐서, 마디마다 덤불 bush_n곳 가운데 bush_rotate_open곳만 열려(다시 자람이 들어감) 있고 나머지는 그 마디 동안 다시 자람이 0이다
                                   # (든 양은 그대로 뜯을 수 있다). 안 들어간 몫은 흩어진 먹이 유입으로(총에너지 같음). 열릴 곳은 (seed, step // bush_rotate)만의 해시로 정해 난수 흐름을 안 쓴다. 임시 결정
     bush_rotate_open: int = 4     # 덤불 돌림이 켜져 있을 때 한 마디에 열리는 덤불 수(1 ~ bush_n). 임시 결정
+    bush_twokey_steps: int = 0    # 0 = 끔(옛 동작과 비트까지 같다). W > 0이면 두 열쇠 덤불: 덤불마다 W스텝 안에(이번 스텝 포함) 뜯을 자격이 있던 서로 다른 개체가 둘 이상 있었어야 열리고,
+                                  # 열리면 이번 스텝의 자격자들이 나눠 뜯는다(bush_single이 켜져 있어도 나눔 꼴 — 주인 규칙은 안 쓴다). 안 열리면 아무도 못 뜯고 든 양은 그대로다. 난수를 안 쓴다. 임시 결정
+    bush_twokey_open: bool = False  # 짝 거절(두 열쇠와 함께만). 켜면 열쇠 "자격"이 곁에 있기가 아니라 '연다' 출력을 낸 개체다: 뜯을 수 있고(_can_bite) 쥐기 출력 act[ACT_CARRY] > 0
+                                  # (쥐기 통로 CH_GRIP — 기저핵 문을 거친다 · 근육이 켜져 있으면 쥐기 힘이 문턱 이상). 상대는 안 고른다. 정족수 = W스텝 안에 연 서로 다른 개체 둘.
+                                  # 열리면 이번 스텝에 연 개체끼리만 뜯는다. 끄면 옛 동작과 비트까지 같다. carry_enabled와는 같이 못 쓴다(쥐기가 물건도 든다). 임시 결정
+    bush_twokey_first: float = 0.5  # 짝 거절: 둘 이상이 뜯을 때 "먼저 뜯는 쪽"(이번 스텝 쥐기 힘이 가장 센 개체 · 같으면 낮은 칸)의 몫. 나머지는 남은 몫을 똑같이 나눈다.
+                                  # 0.5면 옛 나눔(모두 똑같이)과 같다. bush_twokey_open이 켜져 있을 때만 쓴다. 임시 결정(계획 0.7)
                                   # 주인이 없으면 뜯을 수 있는 개체 가운데 중심에 가장 가까운 개체가 차지한다. 덤불이 주는 총량은 같다. 임시 결정
+
+    # --- 알 단속 (기본은 꺼짐. 읽는 법 kkumteul/egg.py) ---
+    egg_steps: int = 0            # 0 = 끔(옛 동작과 비트까지 같다). N > 0이면 자연 출생한 새끼가 곧바로 움직이지 않고 알로 N스텝 지낸다(낳은 자리 = 어미 곁 · 감각 · 행동 없음 ·
+                                  # 안 늙고 에너지를 안 씀). 치기 출력을 낸 개체가 곁의 알을 먹으면 알이 죽고 그 에너지가 통째로 옮겨진다. 알은 몸 시야에 표정 −1 · 어미의 서명으로 보인다.
+                                  # conflict_enabled · body_enabled · body_sig · body_face가 켜져 있어야 한다. 임시 결정(50 = 번식 가능 나이 repro_min_age 200의 1/4쯤 — 알 시기가
+                                  # 눈에 띌 만큼 길되 세대 간격을 크게 안 늘리는 값)
 
     # --- 대조 실행 (T14) ---
     passive: bool = False         # True면 자연 출생·사망을 끄고 기록된 사건을 무작위 개체에 적용
@@ -455,6 +473,10 @@ class Config:
     body_face: bool = False           # 표정 색(통증 · 두려움 · 공격 각성 — 남이 본다)
     body_amount: bool = False         # 통증의 양(맞아 잃은 에너지에 비례해 아프다)
     body_own: bool = False            # 에너지 변화 · 든 것의 값 · 든 것의 값 변화
+    body_see_hit: bool = False        # 곁 개체의 최근 침이 보인다: 개체마다 "최근 침" 흔적(남을 친 스텝에 1, 스텝마다 body_see_hit_decay만큼 줄어듦)을 두고,
+                                      # 시야 칸(see_slot)에 보이는 개체의 흔적 × 가까움 가운데 가장 큰 값 하나를 뇌 입력 몸 블록 칸 BIN_SEE_HIT에 넣는다(conflict_enabled 필요).
+                                      # 몸 블록의 남김 칸을 쓰므로 입력 크기는 안 바뀐다. 끄면 옛 동작과 비트까지 같다. 임시 결정
+    body_see_hit_decay: float = 0.05  # 최근 침 흔적이 한 스텝에 줄어드는 몫(0.05면 반감 약 14스텝). 임시 결정
     body_sig_init: float = 0.5        # 처음 무리의 서명 유전자 = 이 값 × 표준 정규(±1에서 자름)
     body_sig_sigma: float = 0.05      # 출생 때 서명 유전자 칸마다 정규 변이
     body_sig_noise0: float = 0.15     # 처음 무리의 발생 잡음 크기
@@ -798,7 +820,21 @@ class Config:
     lang_dir_gain: float = 0.0            # 유전자 처음 값: 말한 쪽 방향(cos · sin × 가까움)이 뇌 블록 입력 2칸에 실리는 이득
     lang_w_sigma: float = 0.2             # 말 부위 유전 가중치(겉질 → 낱말 · 낱말 → 뇌 입력)의 변이 폭 σ(변이 = σ × max(|값|, 0.1) × N(0, 1) — 0에서 한 세대에 0.02씩)
     lang_eta: float = 0.0                 # 평생 배움(3인자 꼴): 직전에 낸 낱말의 줄 W[k, ·] += 이 값 × 도파민 신호 × 흔적 × 그때의 겉질. 0이면 끔(기본)
-    lang_elig: float = 0.5                # 평생 배움의 적격 흔적이 스텝마다 남는 몫
+    lang_elig: float = 0.5                # 평생 배움의 적격 흔적이 스텝마다 남는 몫(듣는 쪽 평생 배움의 들은 낱말 흔적도 같은 몫으로 줄어든다)
+    lang_hear_eta: float = 0.0            # 듣는 쪽 평생 배움: 들은 낱말 k의 줄 V[k, j] += 이 값 × 흔적 × (m_j − V[k, j])(m = 듣는 쪽 제 감각의 "참인 정도"). 0이면 배움도 배운 떠올림도 없다(기본 — 옛 동작과 비트까지 같다). 0 ~ 1
+    lang_hear_learn: float = 1.0          # 배운 떠올림의 세기: 낱말 k를 들으면 낱말 j의 뜻 칸(감각 칸 쪽 효과)에 이 값 × 믿음 × lang_evoke × V[k, j]를 얹는다(lang_hear_tie는 곱하지 않는다). lang_hear_eta > 0일 때만 쓰인다
+    lang_hear_contrast: float = 0.0       # 듣는 쪽 평생 배움의 배경 대비(Rescorla 1968 우연성): 0이면 끔(기본 — 옛 동작과 비트까지 같다). 켜면(0 초과) 배움 목표가 m_j − 이 값 × mbar_j(mbar = 개체 자신의 평소 m 이동 평균)가 되어 V가 [−1, 1]이 되고, 소리가 배경보다 더 예고하는 것만 배운다. 0 ~ 1
+    lang_hear_bar_rate: float = 0.01      # 평소 m의 이동 평균 mbar_j의 스텝당 걸음(mbar_j += 이 값 × (m_j − mbar_j)). lang_hear_contrast > 0일 때만 쓰인다. 0 ~ 1
+    lang_hear_reward: float = 0.0         # 듣는 쪽 보상 배움(Roth–Erev): 0이면 끔(기본 — 옛 동작과 비트까지 같다). 켜면(0 초과) 개체마다 평생 표 Q[낱말 k, 행동 a](유전 아님 · 태어날 때 0 · [−1, 1])가 생기고, 낱말 k를 들은 스텝에 한 행동 a의 흔적 e[k, a]가 서서 Q[k, a] += 이 값 × r × e[k, a]가 된다(r = 먹어서 들어온 양 ÷ 번식 문턱 − 개체 자신의 평소 이득 이동 평균 — 득이 날 때만 오르고 손해면 내린다). 0 ~ 100
+    lang_hear_reward_win: float = 20.0    # 보상 배움의 흔적 창(스텝): 흔적이 스텝마다 (1 − 1/이 값)씩 남는다. 1 ~ 1000
+    lang_hear_reward_gain: float = 1.0    # 배운 Q의 쓰임: 낱말 k를 들으면 기저핵 문의 통로 a 문턱 θ_a를 이 값 × 믿음 × Q[k, a]만큼 낮춘다(Q > 0이면 열리기 쉬움 · 믿음은 들은 낱말의 믿음 유전자 — lang_hear_tie는 곱하지 않는다). 0이면 배우기만 하고 안 쓴다(배운 쓰임만 끄는 대조). lang_hear_reward > 0일 때만 쓰인다. 0 ~ 10
+    lang_hear_reward_act: float = 0.3     # 낱말을 들은 스텝에 통로 a의 문 지난 명령(0 ~ 1)이 이 값 이상이면 "a를 했다"(흔적을 세운다). lang_hear_reward > 0일 때만 쓰인다. 0 ~ 1
+    lang_hear_reward_bar: float = 0.01    # 평소 이득 이동 평균의 스텝당 걸음(개체마다 0에서 시작 — 처음 100스텝쯤은 배경이 덜 쌓였다). lang_hear_reward > 0일 때만 쓰인다. 0 ~ 1
+    # 말 부위 둘째 묶음(남 · 지난 일 · 앞일 · 약속을 말할 재료 — 말로 된 규칙 · 벌의 바탕). 넷 다 기본 꺼짐(옛 동작과 비트까지 같다). 켤 때의 숫자는 모두 임시 결정이다
+    lang_third: bool = False              # 3인칭: hit · give · eat · pain의 "참인 정도" m을 제 것 대신 시야 안 가장 가까운 남의 것으로(그 개체가 지난 스텝에 쳤다 · 줬다 · 이번 스텝 먹은 것이 들어왔다 · 아프다). 시야는 몸의 see_slot이라 body_sig 또는 body_face가 필요하다
+    lang_m_tau: float = 0.0               # 지난 일: 0이면 끔. 1 이상이면 사건 낱말 hit · give · eat · pain의 m을 지난 이 스텝 수의 지수 이동평균(걸음 1/tau)으로("아까 쳤다"). 평균이라 한 번 친 일은 m ≈ 1/tau로 작다 — 임시 결정으로 5 ~ 20을 권한다. 1 ~ 1000
+    lang_intent: bool = False             # 앞일: eat · hit · go · stop · give의 m을 이번 스텝 일어난 일 대신 기저핵 문을 지나기 전 겉질의 제안 크기(통로 턱 · 치기 · 앞 · 1 − 앞뒤 가운데 큰 것 · 주기)로(예고 · 위협 · 약속)
+    lang_self_bind: int = 0               # 제 말 묶기: 0이면 끔. N > 0이면 제가 낸 낱말을 N스텝 동안 제 떠올림(듣는 쪽 떠올림 길 — 방향이 없는 칸 효과 · 문턱 밀기 · 도파민만)에도 얹는다(약한 약속). 임시 결정으로 5 ~ 20. 0 ~ 1000
     lang_log_every: int = 20000           # talk 기록의 창: 이 스텝마다 lang_log_len 스텝 동안 낸 말을 실행 폴더의 talk.tsv에 적는다(0이면 안 적는다)
     lang_log_len: int = 20
     brain2_ctx_prune_rounds: int = 4      # 자르는 횟수(1 ~ 16)
@@ -1114,8 +1150,27 @@ class Config:
             raise ValueError("bush_tenure_steps는 bush_single이 켜져 있어야 쓸 수 있다")
         if self.bush_rotate < 0:
             raise ValueError("bush_rotate는 0 이상이어야 한다")
+        if self.bush_twokey_steps < 0:
+            raise ValueError("bush_twokey_steps는 0 이상이어야 한다")
+        if self.bush_twokey_steps > 0 and self.bush_tenure_steps > 0:
+            raise ValueError("bush_twokey_steps는 자리값(bush_tenure_steps)과 함께 쓸 수 없다(주인 규칙을 안 쓴다)")
         if self.bush_rotate > 0 and not (1 <= self.bush_rotate_open <= self.bush_n):
             raise ValueError("bush_rotate를 켜면 bush_rotate_open은 1 이상 bush_n 이하여야 한다")
+        if not (0.0 < self.bush_twokey_first < 1.0):
+            raise ValueError("bush_twokey_first는 0과 1 사이(양 끝 제외)여야 한다")
+        if self.bush_twokey_open:
+            if self.bush_twokey_steps <= 0:
+                raise ValueError("bush_twokey_open은 두 열쇠(bush_twokey_steps > 0)와 함께만 쓴다")
+            if self.n_out <= ACT_CARRY:
+                raise ValueError("bush_twokey_open은 쥐기 출력(ACT_CARRY)이 있는 크기가 필요하다")
+            if self.carry_enabled:
+                raise ValueError("bush_twokey_open은 carry_enabled와 같이 못 쓴다(쥐기 출력이 물건도 든다)")
+        elif self.bush_twokey_first != 0.5:
+            raise ValueError("bush_twokey_first는 bush_twokey_open이 켜져 있을 때만 바꿀 수 있다")
+        if self.egg_steps < 0:
+            raise ValueError("egg_steps는 0 이상이어야 한다")
+        if self.egg_steps > 0 and not (self.conflict_enabled and self.body_enabled and self.body_sig and self.body_face):
+            raise ValueError("egg_steps를 켜려면 conflict_enabled(알은 치기 출력으로 먹는다) · body_enabled · body_sig · body_face(알이 보이는 꼴)가 켜져 있어야 한다")
 
     def _validate_norm(self) -> None:
         """규범의 씨앗 설정 검사. 의존 키는 기본값이 아닐 때만 요구한다(기본값은 늘 있으므로 옛 설정이 통과하게)."""
@@ -1176,6 +1231,12 @@ class Config:
             raise ValueError("norm_loot_steps는 0 이상이어야 한다")
         if self.norm_coal_steps < 0:
             raise ValueError("norm_coal_steps는 0 이상이어야 한다")
+        if self.attack_team_steps < 0:
+            raise ValueError("attack_team_steps는 0 이상이어야 한다")
+        if not (0.0 <= self.attack_solo_frac <= 1.0):
+            raise ValueError("attack_solo_frac은 0과 1 사이여야 한다(1을 넘으면 혼자 칠 때 피해가 늘어난다)")
+        if self.attack_team_steps > 0 and not self.conflict_enabled:
+            raise ValueError("attack_team_steps는 공격(conflict_enabled)이 켜져 있어야 쓸 수 있다")
         if not (0.0 <= self.norm_coal_keep <= 1.0):
             raise ValueError("norm_coal_keep은 0과 1 사이여야 한다(1을 넘으면 환급이 음수가 된다)")
         if self.norm_mix_period > 0:
@@ -1210,6 +1271,10 @@ class Config:
                 raise ValueError(f"{name}은 0 이상이어야 한다")
         if self.body_pain_ref <= 0:
             raise ValueError("body_pain_ref는 양수여야 한다")
+        if not (0.0 <= self.body_see_hit_decay <= 1.0):
+            raise ValueError("body_see_hit_decay는 0과 1 사이여야 한다")
+        if self.body_see_hit and not (self.body_enabled and self.conflict_enabled):
+            raise ValueError("body_see_hit는 body_enabled와 conflict_enabled가 필요하다")
         if self.body_sig_noise0 > self.body_sig_noise_max:
             raise ValueError("body_sig_noise0은 body_sig_noise_max 이하여야 한다")
         if self.body_enabled:
@@ -1350,11 +1415,23 @@ class Config:
             if self.brain2_ctx_nm and not self.brain2_nm:
                 raise ValueError("brain2_ctx_nm은 조절물질 핵 brain2_nm이 켜져 있어야 쓸 수 있다")
         for name in ("lang_say_tie", "lang_hear_tie", "lang_gate_thr", "lang_cost", "lang_adapt", "lang_evoke", "lang_push", "lang_turn", "lang_turn_food", "lang_da",
-                     "lang_trust", "lang_w_sigma", "lang_eta"):
+                     "lang_trust", "lang_w_sigma", "lang_eta", "lang_hear_eta", "lang_hear_learn", "lang_hear_contrast", "lang_hear_bar_rate"):
             if getattr(self, name) < 0.0:
                 raise ValueError(f"{name}은 0 이상이어야 한다")
-        if not (0.0 <= self.lang_adapt_decay <= 1.0) or not (0.0 <= self.lang_elig <= 1.0) or self.lang_evoke > 1.0 or self.lang_trust > 3.0:
-            raise ValueError("lang_adapt_decay · lang_elig는 0 ~ 1, lang_evoke는 1 이하, lang_trust는 3 이하여야 한다")
+        if not (0.0 <= self.lang_adapt_decay <= 1.0) or not (0.0 <= self.lang_elig <= 1.0) or self.lang_evoke > 1.0 or self.lang_trust > 3.0 or self.lang_hear_eta > 1.0 or self.lang_hear_contrast > 1.0 or self.lang_hear_bar_rate > 1.0:
+            raise ValueError("lang_adapt_decay · lang_elig는 0 ~ 1, lang_evoke · lang_hear_eta · lang_hear_contrast · lang_hear_bar_rate는 1 이하, lang_trust는 3 이하여야 한다")
+        if self.lang_hear_reward < 0.0 or self.lang_hear_reward > 100.0 or self.lang_hear_reward_gain < 0.0 or self.lang_hear_reward_gain > 10.0:
+            raise ValueError("lang_hear_reward는 0 ~ 100, lang_hear_reward_gain은 0 ~ 10이어야 한다")
+        if not (1.0 <= self.lang_hear_reward_win <= 1000.0) or not (0.0 <= self.lang_hear_reward_act <= 1.0) or not (0.0 <= self.lang_hear_reward_bar <= 1.0):
+            raise ValueError("lang_hear_reward_win은 1 ~ 1000, lang_hear_reward_act · lang_hear_reward_bar는 0 ~ 1이어야 한다")
+        if self.lang_hear_reward > 0.0 and not self.brain2_lang:
+            raise ValueError("lang_hear_reward는 말 부위 brain2_lang이 켜져 있어야 쓸 수 있다")
+        if not (self.lang_m_tau == 0.0 or 1.0 <= self.lang_m_tau <= 1000.0) or not (0 <= self.lang_self_bind <= 1000):
+            raise ValueError("lang_m_tau는 0(끔) 또는 1 ~ 1000, lang_self_bind는 0 ~ 1000이어야 한다")
+        if (self.lang_third or self.lang_m_tau > 0.0 or self.lang_intent or self.lang_self_bind > 0) and not self.brain2_lang:
+            raise ValueError("lang_third · lang_m_tau · lang_intent · lang_self_bind는 말 부위 brain2_lang이 켜져 있어야 쓸 수 있다")
+        if self.lang_third and not (self.body_enabled and (self.body_sig or self.body_face)):
+            raise ValueError("lang_third는 시야 안 개체(몸의 see_slot)를 읽으므로 body_sig 또는 body_face가 켜져 있어야 한다")
         if self.lang_log_every < 0 or self.lang_log_len < 0 or abs(self.lang_dir_gain) > 3.0:
             raise ValueError("lang_log_every · lang_log_len은 0 이상, lang_dir_gain은 ±3 안이어야 한다")
         if self.brain2_enabled and self.brain2_sc and not self.brain2_amyg:
@@ -1528,7 +1605,8 @@ BIN_SINCE_PAIN = 35  # 아픔 뒤 시간
 BIN_GAZE = 36        # 시선 끝 넷(물결 3)
 BIN_CPG = 40         # 걷기 리듬 위상 둘(물결 3)
 BIN_GONAD = 42       # 생식 수치(물결 2)
-BIN_SPARE = 43       # 남김 다섯(43~47)
+BIN_SEE_HIT = 43     # 곁 개체의 최근 침(body_see_hit — 보이는 개체의 침 흔적 × 가까움의 최대. 꺼져 있으면 0)
+BIN_SPARE = 44       # 남김 넷(44~47)
 BOUT_JAW = 0         # 턱
 BOUT_NM = 1          # 분비 다섯(1~5)
 BOUT_GAZE = 6        # 시선(물결 3)

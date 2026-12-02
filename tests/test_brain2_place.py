@@ -162,11 +162,11 @@ TOUR = [(40.0, 25.0), (-30.0, 35.0), (-40.0, -20.0)]
 # 틀: 배치 · 버전 · 설정 · 끄기
 # =====================================================================================================================
 def test_layout_appends_only_and_version():
-    assert b2.B2_VERSION == 12 and b2.B2_READABLE == (3, 4, 5, 6, 7, 8, 9, 10, 11, 12) and b2.MAX_BLOCKS == 96
+    assert b2.B2_VERSION == 16 and b2.B2_READABLE == (3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16) and b2.MAX_BLOCKS == 96
     assert b2.SWITCHES[-8:-6] == ("place", "sr") and b2.SWITCHES[-9] == "soc" and len(b2.SWITCHES) == 24
     assert b2.L_SW_PLACE == b2.L_SW0 + 16 and b2.L_SW_SR == b2.L_SW0 + 17 and b2.L_K0 == b2.L_SW0 + 24
     names = [n for n, _ in b2.STATE_BLOCKS]
-    assert names[-15:-9] == ["pl_s", "pl_ev", "pl_out", "sr_m", "sr_s", "sr_out"] and names[-16] == "soc_out" and len(names) == 93      # 새 상태 블록은 끝에만
+    assert names[-18:-12] == ["pl_s", "pl_ev", "pl_out", "sr_m", "sr_s", "sr_out"] and names[-19] == "soc_out" and len(names) == 96      # 새 상태 블록은 끝에만
     gnames = [e[0] for e in b2.GENE_BLOCKS]
     assert gnames[-11] == "sr_gain" and gnames[-12] == "soc_assoc" and len(gnames) == 43
     assert rngmod.S_BUSH == 49 and rngmod.S_B2_PLACE == 50                                                    # 새 난수 용도는 맨 뒤에 덧붙였다
@@ -827,6 +827,8 @@ def _hash300(**kw) -> str:
     ng = gtab["soc_assoc"][0] + gtab["soc_assoc"][1]
     h = hashlib.sha256()
     for name, arr in sorted(w.state_arrays().items()):
+        if name in ("hit_tr", "egg_t", "egg_sig", "egg_tot") and not np.any(arr):
+            continue    # 고정값 뒤에 생긴 칸(짝 거절 · 알 단속) — 꺼진 세계에서는 늘 0이라 건너뛴다
         a = np.ascontiguousarray(arr[:, :nb] if name == "b2" else (arr[:, :ng] if name == "b2g" else arr))
         h.update(name.encode())
         h.update(a.tobytes())
@@ -933,7 +935,7 @@ def test_checkpoint_still_refuses_other_versions(tmp_path):
     w = World(small("stage4", "conflict", "brain2_place"))
     w.run(5)
     path = ckpt.save(w, tmp_path / "ck")
-    for bad in (2, 13):
+    for bad in (2, 17):
         meta = json.loads(path.with_suffix(".json").read_text())
         meta["b2_version"] = bad
         path.with_suffix(".json").write_text(json.dumps(meta))

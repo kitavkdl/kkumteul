@@ -200,7 +200,7 @@ def _check_fits(side: dict, world, where: str, n: int) -> None:
     if n < 1:
         raise ValueError("--n은 1 이상이어야 한다")
     measure.check_same_shape(side, measure.side_from_world(world, where))
-    free = int((~world.s.alive).sum())
+    free = int((~world.s.alive & (world.s.egg_t == 0)).sum())     # 알(egg_t > 0)인 칸은 빈 칸이 아니다
     if n > free:
         raise ValueError(f"빈 자리가 모자란다(넣을 수 {n}, 빈 자리 {free})")
 

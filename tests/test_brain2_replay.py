@@ -77,11 +77,11 @@ def live_through_a_hit(lab: Lab, s) -> None:
 # 틀: 배치 · 버전 · 설정 · 끄기
 # =====================================================================================================================
 def test_layout_appends_only_and_version():
-    assert b2.B2_VERSION == 12 and b2.B2_READABLE == (3, 4, 5, 6, 7, 8, 9, 10, 11, 12)
+    assert b2.B2_VERSION == 16 and b2.B2_READABLE == (3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16)
     assert b2.SWITCHES[-14:-10] == ("hipp", "sc", "replay", "replay_rem") and len(b2.SWITCHES) == 24 and b2.SWITCHES[-10:-8] == ("cb", "soc")
     assert b2.L_SW_REPLAY == b2.L_SW0 + 12 and b2.L_SW_REPLAY_REM == b2.L_SW0 + 13 and b2.L_K0 == b2.L_SW0 + 24
     names = [n for n, _ in b2.STATE_BLOCKS]
-    assert names[-31:-29] == ["rp_credit", "rp_out"] and names[-32] == "sc_out"                                  # 새 상태 블록은 끝에만
+    assert names[-34:-32] == ["rp_credit", "rp_out"] and names[-35] == "sc_out"                                  # 새 상태 블록은 끝에만
     gnames = [e[0] for e in b2.GENE_BLOCKS]
     assert gnames[-15] == "rp_par" and gnames[-16] == "sc_orient"
     assert rngmod.S_B2_EXPAND == 48 and rngmod.S_BUSH == 49                                              # 이 조각은 난수를 안 쓴다 — 용도 번호 그대로
@@ -369,6 +369,8 @@ def _hash300(preset: str, last_state: str, last_gene: str) -> str:
     ng = gtab[last_gene][0] + gtab[last_gene][1]
     h = hashlib.sha256()
     for name, arr in sorted(w.state_arrays().items()):
+        if name in ("hit_tr", "egg_t", "egg_sig", "egg_tot") and not np.any(arr):
+            continue    # 고정값 뒤에 생긴 칸(짝 거절 · 알 단속) — 꺼진 세계에서는 늘 0이라 건너뛴다
         a = np.ascontiguousarray(arr[:, :nb] if name == "b2" else (arr[:, :ng] if name == "b2g" else arr))
         h.update(name.encode())
         h.update(a.tobytes())
@@ -482,7 +484,7 @@ def test_checkpoint_still_refuses_other_versions(tmp_path):
     w = World(small("stage4", "conflict", "brain2_replay"))
     w.run(5)
     path = ckpt.save(w, tmp_path / "ck")
-    for bad in (2, 13):
+    for bad in (2, 17):
         meta = json.loads(path.with_suffix(".json").read_text())
         meta["b2_version"] = bad
         path.with_suffix(".json").write_text(json.dumps(meta))

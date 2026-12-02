@@ -43,7 +43,7 @@ from .brain2 import BQ_CB_NA, BQ_CB_SURP_ON, CBO_SURP, K_CB_OUT, L_SW_CB
 from .brain2 import BQ_SOC_NA, G_SOC_OUT, K_SOC_OUT, L_SW_SOC, SOO_DW, SOO_EXCESS, SOO_GATE
 from .brain2 import G_SR_GAIN, K_SR_S, L_SW_SR, SRS_V, SRS_VPREV
 from .brain2 import CS_DW, K_CTX_S, L_SW_CTX_W3
-from .brain2 import K_LANG_S, L_SW_LANG, LS_PUSH
+from .brain2 import HR_CH, HR_Q0, K_LANG_H, K_LANG_S, L_SW_LANG, LS_HR_B, LS_HR_K, LS_PUSH, N_HR_A
 from .config import ACT_SLEEP, ACT_TURN, BOUT_NM
 from .rng import S_B2_CLOCK, S_B2_EXPLORE, normal
 
@@ -683,6 +683,9 @@ def _gate_loop(b, g, L, P, lp, key_id, step):
     gso = L[G_SOC_OUT]
     lang = L[L_SW_LANG] != 0                                    # 말 부위(조각 15): 들은 no · yes가 이 스텝의 운동 통로 문턱을 민다(no = 멈춤 쪽 + · yes = Go 쪽 − · 믿음 유전자가 0이면 0)
     lang_push = b[L[K_LANG_S] + LS_PUSH]
+    hr_k = int(b[L[K_LANG_S] + LS_HR_K]) - 1                    # 보상 배움(lang_hear_reward): 이 스텝에 들은 낱말(−1 = 없음) · 배운 Q[k, a]가 통로 a의 문턱을 미는 세기(믿음 × lang_hear_reward_gain)
+    hr_b = b[L[K_LANG_S] + LS_HR_B]
+    kq = L[K_LANG_H] + HR_Q0
     pfc = P[BQ_PFC_BURST] * (max(b[kb + NM_NA], 0.0) + P[BQ_WM_DA_W] * abs(b[kb + NM_DA]))
     seed = int(P[BQ_SEED])
     width = max(P[BQ_GATE_WIDTH], 1e-3)
@@ -766,6 +769,10 @@ def _gate_loop(b, g, L, P, lp, key_id, step):
                 th += g[gso + c] * soc_v
             if lang:
                 th += lang_push
+                if hr_k >= 0 and hr_b != 0.0:                   # 배운 Q > 0이면 문턱을 낮춘다(열리기 쉬움) · < 0이면 높인다 — 문을 거치는 길(근육 직결이 아니다)
+                    for ai in range(N_HR_A):
+                        if HR_CH[ai] == c:
+                            th -= hr_b * b[kq + hr_k * N_HR_A + ai]
             if c == CH_STRIKE:
                 th -= P[BQ_GATE_ATTACK] * aggr
         th -= k_w * ser * vplus * (2.0 * gp - 1.0)             # 버팀: 기대 값이 높을 때 세로토닌이 하던 것을 이어 가게 한다

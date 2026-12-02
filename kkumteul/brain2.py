@@ -26,8 +26,8 @@ from .config import (ACT_ATTACK, ACT_CARRY, ACT_DEPOSIT, ACT_GIVE, ACT_REPRO, AC
                      TASTE_VAL, TASTE_VIS, N_TASTE_VIS, N_BRAIN_IN, NM_5HT, NM_CORT, NM_DA, NM_NA, NM_OXT)
 from .lexicon import LEX_GAIN as _LEX_GAIN, N_WORDS
 
-B2_VERSION = 12     # 배치가 바뀌면 올린다. L[0]에 실리고, 체크포인트의 것과 다르면 읽기를 거부한다(세계에 끼울 때 정한다)
-B2_READABLE = (3, 4, 5, 6, 7, 8, 9, 10, 11, 12)    # 읽을 수 있는 체크포인트 버전: 3 → 4 → … → 12는 블록을 끝에만 덧붙였으므로 뒤를 채워 읽는다(World.load_arrays · checkpoint.load)
+B2_VERSION = 16     # 배치가 바뀌면 올린다. L[0]에 실리고, 체크포인트의 것과 다르면 읽기를 거부한다(세계에 끼울 때 정한다)
+B2_READABLE = (3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16)    # 읽을 수 있는 체크포인트 버전: 3 → 4 → … → 16은 블록을 끝에만 덧붙였으므로 뒤를 채워 읽는다(World.load_arrays · checkpoint.load)
 
 # ---- 크기 상수 ----
 N_CH = 16           # 통로 수
@@ -255,9 +255,23 @@ BQ_LG_ADAPT = _bq("lang_adapt")               # 낸 낱말의 적응이 오르�
 BQ_LG_ADAPT_DECAY = _bq("lang_adapt_decay")   # 적응이 스텝마다 남는 몫
 BQ_LG_ETA = _bq("lang_eta")                   # 평생 배움의 빠르기(0 = 끔)
 BQ_LG_ELIG = _bq("lang_elig")                 # 평생 배움의 적격 흔적이 스텝마다 남는 몫
+BQ_LG_HEAR_ETA = _bq("lang_hear_eta")         # 듣는 쪽 평생 배움의 빠르기(0 = 끔 — 배움도 배운 떠올림도 없다)
+BQ_LG_LEARN = _bq("lang_hear_learn")          # 배운 떠올림의 세기(× 믿음 × lang_evoke × V)
+BQ_LG_CONTRAST = _bq("lang_hear_contrast")    # 듣는 쪽 평생 배움의 배경 대비(0 = 끔 — 옛 동작 · 1 = 배움 목표가 m_j − 평소 m의 평균)
+BQ_LG_BAR_RATE = _bq("lang_hear_bar_rate")    # 평소 m 이동 평균 mbar의 스텝당 걸음
+BQ_LG_HR = _bq("lang_hear_reward")            # 듣는 쪽 보상 배움의 빠르기(0 = 끔 — Q도 흔적도 쓰임도 없다)
+BQ_LG_HR_WIN = _bq("lang_hear_reward_win")    # 보상 배움의 흔적 창(스텝)
+BQ_LG_HR_GAIN = _bq("lang_hear_reward_gain")  # 배운 Q가 문 문턱을 미는 세기(0 = 배우기만 하고 안 쓴다)
+BQ_LG_HR_ACT = _bq("lang_hear_reward_act")    # "그 행동을 했다"의 문턱(문 지난 명령 크기)
+BQ_LG_HR_BAR = _bq("lang_hear_reward_bar")    # 평소 이득 이동 평균의 스텝당 걸음
 BQ_LG_FOV = _bq("vision_fov")                 # 시야각(떠올림이 말한 쪽 방위의 시야 칸을 고를 때)
 BQ_LG_HEAR_R = _bq("hear_range")              # 듣는 반경(옛 신호와 같은 값)
 BQ_LG_VRANGE = _bq("vision_range")            # 덤불이 보이는 거리
+# 말 부위 둘째 묶음(설정 묶음의 맨 끝에 덧붙인다 — 앞 칸 번호를 안 바꾼다): 남 · 지난 일 · 앞일 · 약속을 말할 재료. 모두 기본 꺼짐
+BQ_LG_THIRD = _bq("lang_third")               # 0/1: hit · give · eat · pain의 m을 시야 안 가장 가까운 남의 것으로(3인칭)
+BQ_LG_MTAU = _bq("lang_m_tau")                # 0 = 끔. 사건 낱말 hit · give · eat · pain의 m을 지난 tau스텝 지수 이동평균으로("아까 쳤다")
+BQ_LG_INTENT = _bq("lang_intent")             # 0/1: eat · hit · go · stop · give의 m을 문을 지나기 전 겉질의 제안(K_CH_U)으로(예고 · 위협 · 약속)
+BQ_LG_BIND = _bq("lang_self_bind")            # 0 = 끔. 제가 낸 낱말을 N스텝 동안 제 떠올림에도 얹는다(말이 제 몸을 묶는 약한 약속)
 
 # ---- 상태 · 유전자 블록 목록(조각마다 제 블록을 뒤에 덧붙인다) ----
 STATE_BLOCKS: list[tuple[str, str]] = []
@@ -675,17 +689,38 @@ G_CTX_PRUNE = _gene_block("ctx_prune", "2", _ctx_prune_default(True), _ctx_prune
 N_LEMB_H, N_LEMB_O = 6, 4     # 들은 낱말 · 제 직전 낱말이 뇌 블록 입력에 실리는 칸 수(낱말 24 → 이 칸들로 가는 유전 가중치)
 N_LS = 24
 (LS_SAID, LS_HEARD, LS_H_COS, LS_H_SIN, LS_H_NEAR, LS_BUSH, LS_MINE, LS_VOICE, LS_ZMAX, LS_ZTRUE, LS_PUSH, LS_TURN, LS_ELIG_K, LS_ELIG_A,
- LS_N_SAID, LS_N_HEARD, LS_EV, LS_DW) = range(18)
+ LS_N_SAID, LS_N_HEARD, LS_EV, LS_DW, LS_HT_K, LS_HT_A, LS_HR_K, LS_HR_B, LS_SB_K, LS_SB_N) = range(24)
 # K_LANG_S: 이번(지난) 스텝에 낸 낱말 + 1(0 = 말 없음 — lang_post가 쓰고 다음 스텝의 제 뇌 입력 · 이웃의 듣기 · 말 값이 읽는다) · 들은 낱말 + 1(0 = 못 들음 — 세계의 hear_pass가 쓴다) ·
 # 말한 쪽 방향(제 머리 방향 기준) cos · sin · 가까움(1 − 거리 ÷ 듣는 반경) · 가장 가까운 덤불의 가까움 · 제 것인가(덤불 주인 · 든 것 — 둘 다 hear_pass) ·
 # (읽는 자리) 문 지난 목소리 명령의 크기 · 이긴 z · 그 가운데 타고난 짝의 몫 · 이번 스텝의 운동 통로 문턱 밀기(no +, yes − — _gate_loop이 읽는다) · 돌기 기울임(come · away — lang_post가 읽는다) ·
-# 평생 배움의 적격 흔적: 낱말 + 1 · 크기 · (누계) 말한 횟수 · 들은 횟수 · (읽는 자리) 이번 스텝 떠올림의 세기 e · 평생 배움 값 (18 ~ 23은 자리만)
+# 평생 배움의 적격 흔적: 낱말 + 1 · 크기 · (누계) 말한 횟수 · 들은 횟수 · (읽는 자리) 이번 스텝 떠올림의 세기 e · 평생 배움 값 · 들은 낱말 흔적(듣는 쪽 평생 배움 lang_hear_eta): 낱말 + 1 · 크기 · 보상 배움(lang_hear_reward): 이번 스텝에 들은 낱말 + 1(0 = 안 들음 · 잠 · 끔 — 문 문턱 밀기와 흔적 세우기가 읽는다) · 문 문턱을 미는 세기 = 믿음 × lang_hear_reward_gain ·
+# 제 말 묶기(lang_self_bind): 묶인 낱말 + 1(0 = 없음) · 남은 스텝 수(lang_post가 말할 때 N으로 세우고 lang_evoke가 스텝마다 하나씩 줄인다)
 
 K_LANG_S = _state_block("lang_s", f"{N_LS}")                # 말 부위의 작은 상태 · 읽는 자리(LS_*)
 K_LANG_M = _state_block("lang_m", f"{N_WORDS}")             # 낱말마다 "참인 정도" m_k ∈ [0, 1](lang_sense · lang_post가 쓴다)
 K_LANG_A = _state_block("lang_adapt", f"{N_WORDS}")         # 낱말마다 적응(방금 낸 낱말은 잠깐 덜 나온다)
 K_LANG_W = _state_block("lang_w", f"{N_WORDS}*H")           # 평생 가중치 W(낱말 k × 은닉 j = [k * H + j] — lang_eta > 0일 때만 움직인다)
 K_LANG_HS = _state_block("lang_hs", "H")                    # 직전에 말할 때의 겉질 h(적격 흔적의 앞쪽 인자)
+K_LANG_V = _state_block("lang_v", f"{N_WORDS * N_WORDS}")    # 듣는 쪽 평생 행렬 V(들은 낱말 k × 뜻 낱말 j = [k * 24 + j] ∈ [0, 1] — lang_hear_eta > 0일 때만 움직인다. 유전 아님 · 태어날 때 0)
+K_LANG_B = _state_block("lang_vbar", f"{N_WORDS}")         # 듣는 쪽 평소 m의 이동 평균 mbar_j(뜻 낱말 j · 평생 상태 · 유전 아님 · 태어날 때 0 — lang_hear_contrast > 0일 때만 움직인다)
+
+# 듣는 쪽 보상 배움(lang_hear_reward): 개체마다 평생 표 Q[낱말 k, 행동 a] · 흔적 e[k, a](= [k * N_HR_A + a]) · 작은 상태 셋. 유전 아님 · 태어날 때 0.
+# 행동 a = 기저핵 문의 통로 여덟 가운데 하나(앞 · 뒤 · 왼 · 오른 · 치기 · 들기 · 주기 · 턱 = 먹기) — 이산으로 셀 수 있는 운동 출력. 쓰임은 그 통로의 문 문턱이다(뇌 안 — 근육 직결 아님)
+HR_CH = np.array([CH_FWD, CH_BACK, CH_LEFT, CH_RIGHT, CH_STRIKE, CH_GRIP, CH_GIVE, CH_JAW], dtype=np.int64)
+HR_NAMES = ("fwd", "back", "left", "right", "strike", "grip", "give", "jaw")
+N_HR_A = len(HR_CH)
+(HG_BAR, HG_PREV, HG_INIT) = range(3)       # K_LANG_G: 평소 이득 이동 평균 · 앞 스텝의 누계 먹은 양 · 처음 본 뒤인가 0/1
+HR_Q0, HR_E0, HR_G0 = 0, N_WORDS * N_HR_A, 2 * N_WORDS * N_HR_A      # 블록 안의 구간: Q[k, a] ∈ [−1, 1] · 흔적 e[k, a] ∈ [0, 1](낱말 k를 들은 스텝에 한 행동 a에 1 · 스텝마다 줄어든다) · 작은 상태(HG_*)
+# 말 부위 둘째 묶음(버전 16 — 상태 블록이 96개로 꽉 차 보상 배움 블록 끝에 덧붙였다): 3인칭 · 지난 일 · 의도. 모두 꺼져 있으면 0 그대로다.
+# 제 행동 hit · give(문 지난 명령 — 남이 3인칭으로 읽는다, lang_third일 때만 적는다) · 3인칭 m 넷(hit · give · eat · pain — 세계의 hear_pass가 시야 안 가장 가까운 남에게서 적는다) ·
+# 사건 낱말의 지수 이동평균 넷(hit · give · eat · pain — lang_m_tau > 0일 때만) · 시야에 남이 있었는가 0/1(3인칭 — 통계용)
+L2_OWN_HIT, L2_OWN_GIVE, L2_TH0, L2_EMA0, L2_SEEN = 0, 1, 2, 6, 10
+N_L2 = 11
+HR_L2 = 2 * N_WORDS * N_HR_A + 3              # lang_hr 블록 안에서 둘째 묶음이 시작하는 칸
+K_LANG_H = _state_block("lang_hr", f"{HR_L2 + N_L2}")   # 듣는 쪽 보상 배움의 Q · 흔적 · 작은 상태 + 말 부위 둘째 묶음(상태 블록 칸이 96개로 꽉 차 하나로 묶었다)
+B2_HR_TAIL = HR_L2                           # 보상 배움 칸 수 — 둘째 묶음 꼬리를 뺀 뒤 이 꼬리도 모두 0이면 상태 해시가 빼고 센다(꺼진 세계의 해시가 이 장치가 생기기 전과 같게)
+B2_L2_TAIL = N_L2                            # 맨 끝 꼬리(둘째 묶음)의 칸 수 — 모두 0이면 상태 해시가 먼저 이 꼬리를 뺀다(보상 배움만 켠 세계의 해시가 버전 15와 같게)
+assert STATE_BLOCKS[-1][0] == "lang_hr", "보상 배움 블록은 상태 블록의 맨 끝이어야 한다(새 블록은 이 뒤에 덧붙이고 B2_HR_TAIL을 손본다)"
 
 _lang_sigma = lambda c: float(c.lang_w_sigma) if c.brain2_lang else 0.0       # noqa: E731 — 말 부위가 꺼진 세계에서는 변이도 없다(켜는 순간 처음 값 그대로)
 _lang_sigma_s = lambda c: 0.05 if c.brain2_lang else 0.0                      # noqa: E731
