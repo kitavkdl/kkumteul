@@ -70,9 +70,13 @@ class World:
         if old.bush_enabled and cfg.bush_enabled and old.bush_n > cfg.bush_n:
             # 늘리기는 된다: 자리는 (seed, k)만으로 정해져 옛 덤불은 그대로 있고, 빠진 k만 스텝 앞에서 든 양 0으로 놓인다(bush_pass)
             raise ValueError("bush_n은 켠 채로는 실행 중에 줄일 수 없다(껐다 다시 켠다)")
-        if cfg.bush_twokey_steps > 0 and self.s.bush_tot.shape[0] < k.N_BUSH_T:
-            raise ValueError("bush_twokey_steps는 실행 중에 새로 켤 수 없다(계수 칸이 없다): 켠 설정으로 새 World를 만들어 체크포인트를 읽는다")
         cfg.validate()
+        if cfg.bush_twokey_steps > 0 and self.s.bush_tot.shape[0] < k.N_BUSH_T:
+            # 두 열쇠를 갈래에서 새로 켠다(옛 체크포인트를 켠 설정으로 읽는 길도 여기를 지난다): 계수 칸을 0 꼬리로 늘린다.
+            # 0 꼬리는 상태 해시에 안 들어가므로 늘리기만으로는 해시가 안 바뀐다
+            bt = np.zeros(k.N_BUSH_T, dtype=np.float64)
+            bt[:self.s.bush_tot.shape[0]] = self.s.bush_tot
+            self.s = self.s._replace(bush_tot=bt)
         # taste_g·soc_g는 지우지 않는다(속도 유전자는 장치를 끄고 켜도 몸에 남는다, 설계 5절)
         # juv_*를 런타임에 바꿔도 유전체는 그대로(미숙기 손잡이는 상태가 아니라 매 스텝 읽는 설정이다)
         if cfg.mind_enabled != old.mind_enabled or cfg.n_proto != old.n_proto:

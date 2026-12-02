@@ -184,8 +184,10 @@ def test_set_config_toggle_clears_stale_marks_and_validation():
     cfg = small(bush_enabled=True, bush_single=True, bush_n=24)
     w = World(cfg)
     w.run(60)
-    with pytest.raises(ValueError):                                  # 계수 칸이 없는 세계에는 실행 중에 못 켠다
-        w.set_config(Config.from_dict({**cfg.to_dict(), "bush_twokey_steps": 5}))
+    w.set_config(Config.from_dict({**cfg.to_dict(), "bush_twokey_steps": 5}))   # 갈래에서 새로 켠다: 계수 칸이 0 꼬리로 는다
+    assert w.s.bush_tot.shape[0] == k.N_BUSH_T and not w.s.bush_tot[k.N_BUSH_T_BASE:].any()
+    w.run(40)
+    assert w.s.bush_tot[k.BT_OPEN2] + w.s.bush_tot[k.BT_TKSOLO] > 0     # 켠 뒤 두 열쇠 계수가 돈다
     cfg2 = Config.from_dict({**cfg.to_dict(), "bush_twokey_steps": 5})
     w = World(cfg2)
     w.run(80)
