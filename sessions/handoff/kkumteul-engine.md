@@ -1,29 +1,39 @@
 # 꿈틀 엔진 판 인수인계 (세션 `kkumteul-engine`)
-마지막 갱신: 2026-12-02 18:38 ET · 쉰한째 엔진 세션(16:08~18:38 · Opus — Fable 한도로 12/3 08:00 ET까지 임시): **ct C4 — 말 재료 2.0 · 짝 거절 · 알 단속을 지어 올림(`53dfb04` · 시험 791) · 판 `c4-L` · `c4-E` 띄움(22:30쯤 끝) · 판정 도구 `e05db9b` · 사용자 18:28~18:29 방향 지시 · 다음 칸 = 순간이동 웅덩이(kkumteul이 짓는 중).**
-요약: 세계 시뮬레이션 꿈틀(공개 레포)의 **진화 시뮬레이션(엔진 판) 전담.** **최종 목표 셋(① 규범 · 법 → ② 철학 → ③ 시뮬레이션 인지 — 순서대로).** `<보관>` = `sessions/handoff/archive/kkumteul-history.md`(원래 폴더 판) · `<기록>` = `sessions/develop/kkumteul-communication.md`(끝 = 차례 52) · `<ct>` = `sessions/develop/kkumteul-engine-ct.md`(작업 폴더 판 · 끝 = "C4 실측") · 일하는 꼴 · 띄우는 틀 · 교훈 → `grep -n '엔진 인수인계 본문(2026-12-02 01:3x' <보관>` 뒤 200줄 — **처음에 그 절의 "일하는 꼴"(앞 50줄)을 읽는다.**
+마지막 갱신: 2026-12-02 22:4x ET · 쉰두째 엔진 세션(18:38~22:4x · Opus): **사용자 18:48 꿈틀 무기한 중지 → 19:13 ~ 19:31 범위가 커짐: "먹이사슬 + 지역 · 개체 수 + 긴 수명 · 문화 그릇 + 사회 지능 압력 + 지능 변화"를 다 갖춘 세계를 지은 뒤 짝 판 넷(다 켬 · 다 뺌 × 씨앗 둘) · 1주 돌리고 사용자가 계속/중단 결정(22:35).** 지역 장치 지어 올림(`d240ff8`) · 먹이사슬 지음(`b58235f` · 아직 안 가져옴) · C4 판 멈춤(판정 안 함) · real30/A·B 멈춤 · 양성 대조 PC 도는 중.
+요약: 세계 시뮬레이션 꿈틀(공개 레포)의 진화 시뮬레이션(엔진 판) 전담. 최종 목표 셋(① 규범 · 법 → ② 철학 → ③ 시뮬레이션 인지 — 순서대로). `<보관>` = `sessions/handoff/archive/kkumteul-history.md` · 일하는 꼴 → `grep -n '엔진 인수인계 본문(2026-12-02 01:3x' <보관>` 뒤 50줄. **사용자 말은 announcement가 옮긴다 — 보고도 announcement로만.**
 
-## 다음 세션이 이어서 할 것
-0. 사용자 최근 말(이 세션에 직접 친 말은 없음 — announcement가 옮긴 것)
-- (12/02 18:28 전언) "규칙이나 벌 등을 세우기 위해서 막 일부러 환경을 조성하지는 마. 다만 엉뚱하거나 이상한 것, 혹은 완벽하게 유사한 세계를 구현하는 방향성은 찬성이야." · (18:29 정정) "일부러 그렇게 계속해서 짜맞추는 행동만 하지 말라는거야. 아예 금하는게 아니고" → 처리됨(메모리 `kkumteul-no-norm-engineering-1202` · 다음 칸을 엉뚱 판으로 · 짝 거절은 그 뒤)
-- (12/01 01:12 전언) "메인은 본판 … cpu코어랑 메모리 oom 부족이나 그런거 안나게 잘 관리하면서 오늘밤도 쭉 진행해줘." → 지킴(골짜기 판 동시 둘 · 띄우기 전 여유 4GB · 부하 8 — 18:33 여유 1.7GB 경고 받음)
-1. **C4 판 읽고 판정(목표 ①)** — 판 `runs/c4/`(코드 `runs/code-53dfb04` · 바탕 a-w10 끝 · 2만 스텝): `c4-L` = keep · third · intent / `c4-E` = egg50 · tau8 · bind10. 끝나면 읽기 유닛 `c4-readL` · `c4-readE`가 저절로 돈다(`runs/c4/c4-read.sh` — hearwatch `--third --intent` 중간 `90450000` · 끝 두 체크포인트 · third-mute 대조 · eggwatch) → `runs/c4/hw-*.json` · `egg-E.json` · 끝 표시 `read-L.done` · `read-E.done`. **kkumteul이 done을 보고 판정표를 보내 주기로 함.** 기준은 `<ct>` C4 계획 ㉡ ㉢ ㉣(알: 제 알 `eater==mom` 뺌 · 남의 가문 ÷ 제 가문 추세 · 많이 낳은 어미 비). 판정 → `<ct>` C5 · C7 한 장 · status 관찰/기각 칸 · announcement 보고.
-2. **다음 빈 칸 = 순간이동 웅덩이 `portal_n`**(㉠ 엉뚱 · "맞은 쪽이 떠날 곳이 없어 안 떠난다"를 가름) — kkumteul이 서브에이전트로 짓는 중(바탕 `3d4e57a` · 커밋 해시가 이 세션으로 옴). 오면 cherry-pick → 캐시 지움 → 시험 → 올림 → `mkcode` → c4 한 유닛이 끝나 여유 4GB면 팔 하나(대조는 `runs/c4/L-keep` 재사용).
-3. 그 뒤 **짝 거절 셋**: `bash runs/c4/c4-launch.sh <커밋> R` · 읽기 `runs/c4/c4-read.sh R`(memcap --bg). 함정: 쥐기 바탕 0.9%라 덤불이 거의 닫힘(on30 팔이 W30). 짜맞추기 판이 줄줄이 안 되게 엉뚱/실제 본뜨기 판과 섞는다. 스위치만으로 되는 실제 본뜨기 후보(kkumteul): 계절(`season_enabled` + `autumn_len` 400 · `autumn_mult` 2 + `spoil_enabled` + `huddle_enabled`) · 사냥(`prey_enabled` + `carry_enabled`).
-4. 뇌 2.0 남은 것 · 덤불 줄 남은 후보 → 앞선 본문.
+## 다음 세션이 이어서 할 것 (순서대로)
+0. **사용자 22:35 결정(announcement 전언 · 원문 "ㅇㅇ fable도 돌리고 추천 세개 다 해줘. 지우는 건 나 안으로 갈게. 짝지어 내기로 하고, 수명 늘리기는 굶주림 줄이기랑 같이 할게. 그리고 일단 1주일을 하고 보는 것으로 하자.")** — ⓐ **짝지어 내기: 같은 체크포인트에서 "다 켠 판" · "다 뺀 판"을 씨앗 둘씩 = 판 넷**(띄우기 전 여유 3GB · 부하 10 · memcap — 930마리 판은 하나 1.2GB+ 어림이라 넷이 버티는지 재고, 못 버티면 announcement에 알려 사용자께 다시 묻는다) ⓑ **수명 늘리기 + 굶주림 줄이기를 묶음**: 번식 시작 2,000 · 어린 시기 1,000에 더해 굶어 죽음(84.7%)을 줄이기(먹이를 개체 수에 맞게 올리기 등) — 짧은 판에서 나이 중앙 · p99가 오르는지 (**22:36 정정: 수명 늘리기는 필수 아님 — 짧은 판에서 효과 없거나 필요 없으면 번식 2,000 · 어린 시기 1,000도 빼도 됨, 판단은 엔진 · 굶주림 줄이기는 그대로**) ⓒ 930마리(덤불 96) 그대로 ⓓ **1주 돌리고 본다** — 1주 중간 읽기 뒤 계속/중단은 사용자 · 미리 적기 문서에 기회 지표(생애당 위반 · 목격 제3자 · 같은 쌍 재조우)를 읽을거리로 ⓔ /dev ct 추천 셋(하늘 주기 · 세계가 응답하는 의례 · 속이 갈라진 생물)은 1주 중간 읽기 뒤에 — 지금 짓지 않는다. 판을 띄우면 판 이름 · 1주 시점 · 문서 경로를 announcement에 한 줄.
+- 먹이사슬 서브에이전트 22:36 보고: 구현 · 새 시험 16개 끝 · 짧은 판 t4 6,000스텝에서 네 종 모두 살고 포식이 사망의 15.7% · 뇌 2.0 해시 시험 10개(계수기 길이)를 고쳐 다시 도는 중 · 곧 `foodchain` 가지에 커밋 → 전체 시험 한 번 더(40분).
+1. **먹이사슬 받기 — 커밋 `b58235f`(가지 `foodchain` · 작업 폴더 `.claude/worktrees/agent-a5a3f16a160ed38f6` · push 안 됨)**: `git cherry-pick b58235f`(`d240ff8` 지역과 `config.py` 끝 · 계수기 · 시험 해시에서 충돌 가능 — 둘 다 살림) → `trash kkumteul/__pycache__/*.nb*` → `tests/test_foodchain.py`(16) · `tests/test_bush_regions.py`(13) · `tests/test_brain2_*` → 전체 시험 한 번(지역+먹이사슬 합친 상태로는 아무도 안 돌림) → 올림.
+   - 서브에이전트 보고 요지: 켤 설정 `prey_enabled=1 prey_breed=1 predator_enabled=1 max_animals=128`(기본값 `pred_vision=32 pred_basal=0.004 pred_e0=6 pred_solo_max=14 pred_pack_max=18 prey_breed_max=60 pred_grab=8 pred_strike=0.3` · 체력 혼자 10 · 무리 6) · 초식은 들판 먹이 알만(덤불 · 고기 X) · 포식자 둘 다 육식만 · 붙잡기 8스텝 중 남이 치면 놓침 · 포식자 쓰러지면 고기 · `EXT_PRED`로 뇌까지 · 0마리면 L_INJECT로 들여옴 · `stats.jsonl`에 `fc_*` · `w_predated` · **`attack_newly_on`을 고쳐 진화한 공격 편향을 지우지 않게 함** · 원래 깨져 있던 시험 둘(rng 개수 · clonevillage 분류)도 고침.
+   - 짧은 판 t4(6,000스텝 · 300마리 바탕 · 지역 없이): 우리 299 → 256 · 초식 24 → 60(상한) · 혼자 포식자 4 → 14(상한) · 무리 6 → 12 · 포식 사망 15.7%(창마다 9 ~ 23%) · 재주입 0 · 구해 냄 0. **걱정: 혼자 포식자 · 초식 수를 먹이가 아니라 상한이 막는다** — 930마리 · 4지역에서는 상한을 머릿수에 맞게 올려 오르내림을 짧은 판으로 볼 것. trash에 시험 판 체크포인트(판마다 1GB)가 남음.
+2. **다 켠 짧은 판(5,000 ~ 10,000스텝)**: 아래 설정으로 어느 종도 사라지거나 터지지 않는지 · 나이 분포(`z['age'][z['alive']]`) · 굶어 죽음 몫이 84.7%보다 안 나빠지는지. 안 되면 덤불 수 · 포식자 수만 맞춘다.
+3. **짝 판 넷 띄우기(위 0 ⓐ)**: `runs/real30/launch.sh`를 고쳐 쓴다(세션과 무관한 `memcap --bg` · 상한 3G · 체크포인트 드물게 · 이주 실험용으로 `ckpt_keep_last` 늘리거나 읽을 때 복사). 판 이름 · PID · 설정 · 분당 스텝 · 끝 예상을 이 파일에 적고 announcement에 한 통 → **wrapbo(새 세션 없음)**.
+4. **미리 적기 문서** `docs/real30-preregistration.md`(작업 폴더 · **아직 커밋 안 함**)를 먹이사슬 판으로 고쳐 커밋: 틀린 것 고침 — PC는 `attack_damage=2.0`(바탕 1.0 · 0.5 아님) · `norm_loot_steps=50`은 바탕에 이미 켜져 있음(A·B·PC 모두) · announcement 제안 넣기: 기회 지표 하한(생애당 위반 수 · 목격 제3자 수 · 같은 쌍 재조우 · 싸움 비용/먹는 양) · 경보 판정(경보 낱말 직후 청자 이동 · 생존 대 경보 끈 쪽).
+- 사용자께 묻는 중(announcement): 다 켠 판 + 다 뺀 판을 쌍으로 낼지(레포 규칙 "켜기 전후 같은 체크포인트 비교"). 답이 오면 따른다.
+
+## "다 켠 판"에 켤 설정 (정한 것 · 잰 값)
+- 바탕: `runs/lang50/a-w10/checkpoints/ckpt_000090436957.npz`(머릿수 ~300 · 몸 · 뇌 2.0 · 말 · 덤불 24 · 표시 물리 · 털이 50 · `attack_damage` 1.0 · `max_age` 12,000). 영어 낱말 24개는 그대로(사용자 19:19).
+- **`bush_single=1` 유지 — 0이면 5배 느리다**(같은 판 600스텝 55초 대 167초 · 원인 미확인). `bush_twokey_steps=0`.
+- 지역 · 개체 수: `bush_regions=4 bush_n=96`(→ 930마리 · 초당 6스텝 ≈ 한 달 1,500만 스텝) — 192면 1,687마리 · 초당 2.8. 속도는 머릿수보다 더 가파르게 준다(개체-스텝/초 8,100 → 5,400 → 4,600).
+- 실제 본뜨기: `season_enabled=1 autumn_len=400 autumn_mult=2.0 spoil_enabled=1 huddle_enabled=1 prey_enabled=1 prey_bite=0.02 carry_enabled=1` + 먹이사슬 설정(서브에이전트 보고).
+- 긴 수명: **`max_age`는 12,000 그대로**(나이 감각 입력이 age/max_age라 바꾸면 입력이 바뀜 · 바탕 나이 중앙 466 · 최대 4,864로 아무도 상한에 안 닿음 — 굶주림이 수명을 정함). 대신 `repro_min_age=2000 juv_enabled=1 juv_steps=1000`(4,000스텝에 평균 나이 702 → 1,190 · 중앙 466 → 898 · 머릿수 285 → 168 → 278 회복).
+- 문화 그릇: `food_kinds_enabled=1 taste_enabled=1 soc_taste_enabled=1 teach_enabled=1 niche_enabled=1`(독 먹이 자리 바뀜 `kind_flip_period` 1500 → 배움이 값을 가짐). 설정 검사 통과 · 1,000스텝 맛보기에서 묶음 하나씩은 바탕만큼 버팀(264 ~ 277), 다 켜면 313 → 172(겹쳐 떨어짐 — 먹이로 맞출 일).
+- 사회 지능 · 지능 변화: 이미 있음(함께 사냥 · give · 털이 · 뇌 2.0 사회 예측 · 겉질 크기 변이 `p_hidden_change` 0.03 + `brain_cost`).
+
+## 지금 도는 것
+- **양성 대조 `real30-PC`**(유닛 · python PID 2869121 무렵 · `runs/real30/PC` · 19:35 시작 · 100만 스텝 · 바탕 + `bush_twokey_steps=0 norm_loot_steps=50 attack_damage=2.0` · 씨앗 4 · 스크립트 `runs/real30/launch-pc.sh`). 끝나면 `scripts/stealwatch.py`로 사다리 2 · 3을 읽고 닫는다(문서 참조).
+- 멈춘 것: `runs/real30/A` · `B`(90,445,000쯤 · 느린 설정 · 이어 돌릴 일 없음) · `runs/c4/*`(판정 안 함).
+- 속도 기록: 프로파일 `runs/real30/prof.txt`(한 스텝 94%가 world.step numba) · 스레드 2 → 6 효과 없음 · `runs/real30/bis2.txt` · `grp.txt` · `life.txt`.
+
+## 다시 열 때 1순위 후보 (사용자 지시로 적어 둠)
+- 도구(이번엔 안 지음) · 경보 신호 판정 도구 · 포식자 종 더 늘리기.
 
 ## 결정 대기 (사용자) — 막지 않음
-- 시제품 작업 폴더(`.claude/worktrees/agent-*` — 내용이 main에 다 들어간 것들, 이 세션 것 넷 `agent-a2da6c6ed37ff6aa3` · `agent-a311a5e3247d7b8c0` · `agent-a3a88fc3af6dc7b3d` · `agent-a1625e4886140dac8` 포함) · `runs/respond/r1-try/`는 사용자 확인 전에는 안 지운다.
+- 시제품 작업 폴더(`.claude/worktrees/agent-*` — 지역 서브에이전트 `agent-acc4a1cc80e0b6505` 포함 · 내용이 main에 들어간 것들) · `runs/respond/r1-try/`는 사용자 확인 전에는 안 지운다.
 
-## 막다른 길
-- **짝 거절의 바탕 — 지금 판엔 따돌림이 없다**(rejectwatch · a-w10 끝 5,000스텝): 친 개체가 덤불에 와도 곁이 안 뜸 1.03 [0.85, 1.24] · 친 개체가 1.81배 더 먹음.
-- **말 줄(차례 44 ~ 52) — 낱말은 "곁에 누가 있다"만 실음** · 시야 8은 먹이를 못 봐 무너짐(321 → 101). P26(의도 단서 가리기)은 버림(시야에 방향 · 속력이 없음). 앞선 것 → status 기각 칸.
-
-## 시작 때 확인
-- `systemctl --user list-units 'c4-*' --no-legend; ls runs/c4/*.done 2>/dev/null` — 판 · 읽기 유닛과 끝난 것(원래 폴더에서)
-- `free -m | sed -n 2p; uptime` · `ListAgents`(kkumteul의 웅덩이 커밋 · 판정표 전언)
-- 끝난 것: C4 지음 `6295e8f`→`2ee444d` · `6261aaf` · `e5cb8ff` · 시험 고침 `53dfb04` · 읽기 도구 `e05db9b`
-
-## 교훈 (상황 → 찾을 곳)
-- 새 저장 칸(AGENT_FIELDS)을 넣으면 brain2 비트 같음 시험 9파일이 깨진다(시험이 저장 배열을 이름으로 다 해시) → grep -n '시험: 셋 합친' sessions/develop/kkumteul-engine-ct.md · 백그라운드 pytest는 `| tail -8` 말고 `grep -E '^FAILED|passed|failed'`로 남길 것(실패 목록이 잘렸다)
-- 서브에이전트 셋이 같은 자리(config 끝 · AGENT_FIELDS 끝 · HASH_DEFAULTS · bush_tot 해시)에 덧붙이면 cherry-pick이 충돌 → 둘 다 살리고 HASH_DEFAULTS · state_hash는 손으로 합침
-- ct 한 바퀴로 맥락 20만 → grep -n '정함' sessions/develop/kkumteul-engine-ct.md · `runs/mkcode.sh`는 origin/main에 올린 커밋만 · 앞선 교훈 → 앞 본문 "교훈" 칸.
+## 교훈
+- **스크래치패드(/tmp)는 메모리 위 tmpfs(8GB · 남들과 나눔)** — 실행 폴더를 거기 두지 말 것 · announcement가 끝난 세션의 /tmp를 지울 수 있어 백그라운드 출력도 `runs/` 아래 파일로 남길 것(이번에 측정값 둘을 잃음).
+- 바탕 설정 값을 가정하지 말고 `runs/<판>/config.json`에서 읽을 것(`attack_damage`가 1.0인 것을 0.2로 알고 PC를 잘못 띄웠다).
+- 앞선 교훈 → `<보관>` 앞 본문.
