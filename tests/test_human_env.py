@@ -1,4 +1,4 @@
-"""인간 재료 — 환경(hum-env) 시험: 낮밤 · 체온 · 질병 · 영양소 · 각본의 set_to.
+"""인간 재료 — 환경(hum-env) 시험: 낮밤 · 체온 · 질병 · 영양소.
 
 꺼짐 = 옛과 같음 · 장치마다 식대로(빛 주기 · 기온 → hm_met · 전염 · 면역 · 영양 바닥) · 에너지 장부 잔차 · 이어 돌리기 · 옛 체크포인트.
 박아 둔 해시 시험(test_stages · test_brain2_* …)이 꺼짐 = 옛과 같음을 따로 맡는다.
@@ -23,7 +23,6 @@ from kkumteul import config as cfgmod  # noqa: E402
 from kkumteul import human, human_eat, human_env, rng  # noqa: E402
 from kkumteul import kernels as k  # noqa: E402
 from kkumteul.config import Config  # noqa: E402
-from kkumteul.scenario import Scenario  # noqa: E402
 from kkumteul.world import World  # noqa: E402
 
 DEVICES = dict(hum_day=True, hum_temp=True, hum_disease=True, hum_nutri=True)
@@ -74,7 +73,7 @@ def test_config_defaults_pack_and_checks():
     c = Config()
     assert not (c.hum_day or c.hum_temp or c.hum_disease or c.hum_nutri)
     assert (c.hum_night_frac, c.hum_night_vis, c.hum_circadian) == (0.4, 0.7, 0.3)
-    assert (c.hum_tnz, c.hum_shiver, c.hum_heat, c.hum_T_anom) == (1.0, 1.0, 0.2, 0.0)
+    assert (c.hum_tnz, c.hum_shiver, c.hum_heat) == (1.0, 1.0, 0.2)
     off = human.pack_human_params(small("stage4", "conflict", **DEVICES))
     on = human.pack_human_params(small("stage4", "conflict", human_enabled=True, **DEVICES))
     for n in ("HU_DAY_ON", "HU_TEMP_ON", "HU_DIS_ON", "HU_NUT_ON"):
@@ -144,11 +143,11 @@ def test_circadian_entrains_sleep_clock_to_light():
 
 # ---- P. 체온 ----
 def test_t_world_formula_season_night_anomaly():
-    cfg = small("stage4", "conflict", "ext", human_enabled=True, hum_temp=True, season_enabled=True, hum_T_season=1.5, hum_T_night=0.5, hum_T_anom=-2.0)
+    cfg = small("stage4", "conflict", "ext", human_enabled=True, hum_temp=True, season_enabled=True, hum_T_season=1.5, hum_T_night=0.5)
     hu = human.pack_human_params(cfg)
     P, W = cfg.season_period, cfg.winter_len
     mid_winter = P - W // 2
-    assert human_env.t_world(mid_winter, hu, 1.0) == pytest.approx(-1.5 - 2.0, abs=0.05)   # 겨울 한가운데 가장 춥다
+    assert human_env.t_world(mid_winter, hu, 1.0) == pytest.approx(-1.5, abs=0.05)   # 겨울 한가운데 가장 춥다
     assert human_env.t_world(mid_winter, hu, 0.0) == pytest.approx(human_env.t_world(mid_winter, hu, 1.0) - 0.5)   # 밤은 −hum_T_night
     assert human_env.t_world(mid_winter - P // 2, hu, 1.0) > human_env.t_world(mid_winter, hu, 1.0) + 2.5
     flat = human.pack_human_params(small("stage4", "conflict", human_enabled=True, hum_temp=True))
@@ -334,43 +333,6 @@ def test_nutrient_floor_lowers_force_and_signals():
     assert d[0].min() > 0.9 and d[2].max() == 0.0 and d[3].max() == 0.0
     human_env.fill_nutrients(s, np.array([0]), 0.5)
     assert (s.hm_nut[0] > -1.0).all()
-
-
-def ramp(t0, t1, **vals):
-    ev = dict(to=t1, set_to=vals)
-    ev["from"] = t0
-    return ev
-
-
-def test_anomaly_via_set_config():
-    w = henv(hum_temp=True, **ZERO_T)
-    assert w.s.hum_p[human_eat.HU_T_ANOM] == 0.0
-    d = w.cfg.to_dict()
-    d["hum_T_anom"] = -3.5
-    w.set_config(Config.from_dict(d))
-    assert w.s.hum_p[human_eat.HU_T_ANOM] == -3.5                               # set_config가 hum_p에 다시 싣는다
-    step_env(w)
-    assert w.s.hm_env[human.HE_TEMP] == pytest.approx(-3.5) and np.allclose(w.s.hm_met, 1.0 + 1.0 * 2.5)
-
-
-def test_scenario_set_to_ramp():
-    base = small("stage4", "conflict", human_enabled=True, hum_temp=True)
-    ev = [ramp(100, 200, hum_T_anom=-4.0), ramp(300, 400, hum_T_anom=0.0)]
-    scn = Scenario.from_dict(dict(name="volcanic", update_every=10, events=ev))
-    v = lambda t: scn.values(base, t)["hum_T_anom"]
-    assert v(0) == 0.0 and v(100) == 0.0 and v(150) == pytest.approx(-2.0) and v(200) == -4.0 and v(250) == -4.0
-    assert v(350) == pytest.approx(-2.0) and v(400) == 0.0 and v(9999) == 0.0
-    assert Scenario.from_dict(scn.to_dict()).to_dict() == scn.to_dict() and scn.horizon() >= 400
-    scn.check(base)
-    w = World(base)
-    scn.apply(w, base, 150, 0, force=True)
-    assert w.cfg.hum_T_anom == pytest.approx(-2.0) and w.s.hum_p[human_eat.HU_T_ANOM] == pytest.approx(-2.0)
-
-
-@pytest.mark.parametrize("bad", [ramp(5, 5, hum_T_anom=1.0), ramp(0, 5, hum_temp=True), ramp(0, 5, no_such=1.0)])
-def test_scenario_set_to_rejects(bad):
-    with pytest.raises(ValueError):
-        Scenario.from_dict(dict(events=[bad]))
 
 
 # ---- 뇌 입력 · 장부 · 이어 돌리기 ----

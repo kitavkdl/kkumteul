@@ -32,7 +32,7 @@ from .human_eat import (DN_ALIVE, DN_CONTACT, DN_NUT_DEATH, DN_RESERVOIR, DN_SIC
                         HU_BIN0, HU_CIRC, HU_CONTACT_R2, HU_DAY_ON, HU_DAY_PERIOD, HU_DIS_ON, HU_FEVER, HU_HEAT, HU_HEAT_SPD,
                         HU_HUNGER_WEAK, HU_IMM_TAU, HU_NIGHT_FRAC, HU_NIGHT_VIS, HU_NUT_C_STEPS, HU_NUT_DEATH, HU_NUT_FRC,
                         HU_NUT_LOW, HU_NUT_ON, HU_NUT_P_STEPS, HU_NUT_REF, HU_RESERVOIR, HU_SEASON_P, HU_SHIVER, HU_SICK_CFR,
-                        HU_SICK_FRC, HU_SICK_JUV, HU_SICK_MULT, HU_SICK_OLD, HU_SICK_STEPS, HU_SPOIL_ON, HU_SPOIL_SICK, HU_T_ANOM,
+                        HU_SICK_FRC, HU_SICK_JUV, HU_SICK_MULT, HU_SICK_OLD, HU_SICK_STEPS, HU_SPOIL_ON, HU_SPOIL_SICK,
                         HU_T_BASE, HU_T_LAT, HU_T_NIGHT, HU_T_SEASON, HU_TEMP_ON, HU_TNZ, HU_VRANGE0, HU_WINTER_LEN)
 from .kernels import L_LOST, P_E_REPRO, P_H, P_INV_CELL, P_VRANGE, P_W, Q_GH, Q_GW, Q_SEED, _wdiff
 from .rng import S_HUM_ENV_DEATH, S_PATHOGEN, S_RESERVOIR, u01
@@ -63,7 +63,6 @@ def pack(cfg, p) -> None:
     p[HU_SHIVER] = cfg.hum_shiver
     p[HU_HEAT] = cfg.hum_heat
     p[HU_HEAT_SPD] = cfg.hum_heat_spd
-    p[HU_T_ANOM] = cfg.hum_T_anom
     p[HU_SEASON_P] = float(cfg.season_period) if cfg.season_enabled else 0.0
     p[HU_WINTER_LEN] = float(cfg.winter_len)
     p[HU_DIS_ON] = float(on and cfg.hum_disease)
@@ -136,9 +135,9 @@ def _entrain_sleep(t, s, hu) -> None:
 
 # ======================= P. 체온 =======================
 def t_world(t, hu, light) -> float:
-    """세계 전체의 기온(열중립 가운데 = 0 · 눈금 단위): 바탕 + 세계 편차(hum_T_anom) − 계절 − 밤. 계절은 이미 있는 겨울 달력의 위상을 쓴다
+    """세계 전체의 기온(열중립 가운데 = 0 · 눈금 단위): 바탕 − 계절 − 밤. 계절은 이미 있는 겨울 달력의 위상을 쓴다
     (겨울 한가운데가 가장 춥고 반대쪽이 가장 더운 코사인 · 진폭 hum_T_season)."""
-    T = float(hu[HU_T_BASE]) + float(hu[HU_T_ANOM])
+    T = float(hu[HU_T_BASE])
     P = float(hu[HU_SEASON_P])
     if P > 0.0:
         W = float(hu[HU_WINTER_LEN])

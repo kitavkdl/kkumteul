@@ -3,12 +3,11 @@
     {"name": "가뭄", "description": "...", "update_every": 100, "events": [ ... ]}
 
 시간은 모두 각본이 시작된 스텝부터 센 스텝 수다(시작 스텝은 실행 폴더 `run.json`의 `scenario_start`).
-사건의 종류는 여섯 가지다. 자세한 설명과 예는 `scenarios/README.md`에 있다.
+사건의 종류는 다섯 가지다. 자세한 설명과 예는 `scenarios/README.md`에 있다.
 
     {"at": T, "set": {"food_inflow": 4.0}}                    T부터 설정값을 바꾼다
     {"at": T, "for": D, "scale": {"food_inflow": 0.2}}        [T, T+D) 동안 값에 배율을 곱한다
     {"from": T0, "to": T1, "scale_to": {"basal_cost": 1.5}}   배율이 T0의 1에서 T1의 목표까지 곧게 변하고 그 뒤로 머문다
-    {"from": T0, "to": T1, "set_to": {"hum_T_anom": -3.0}}    값이 T0 때의 값에서 T1의 목표 값까지 곧게 옮겨 가고 그 뒤로 머문다(0에서 시작하는 값 · 배율로 못 움직이는 값용)
     {"every": P, "amp": {"food_inflow": 0.5}, "phase": 0.0}   계절: 배율 = 1 + amp * sin(2pi * (t/P + phase))
     {"at": T, "strike": {"radius": 60, "kill": 1.0, "burn_food": true, "x": null, "y": null}}
     {"every": P, "first": T, "strike": {...}}                 운석: 원 안의 개체를 죽이고 먹이를 없앤다
@@ -50,13 +49,12 @@ MAX_EVENTS = 1000          # 운석의 난수 번호에 사건 번호를 섞으�
 _KEY_BASE = 1024
 
 _TOP_KEYS = {"name", "description", "update_every", "events"}
-_ACTIONS = ("set", "scale", "scale_to", "set_to", "amp", "strike")
+_ACTIONS = ("set", "scale", "scale_to", "amp", "strike")
 # 사건 종류별 (꼭 있어야 하는 키, 있어도 되는 키). "note"는 어디에나 적을 수 있는 메모다.
 _KEYS = {
     "set": ({"at", "set"}, set()),
     "scale": ({"at", "for", "scale"}, set()),
     "scale_to": ({"from", "to", "scale_to"}, set()),
-    "set_to": ({"from", "to", "set_to"}, set()),
     "amp": ({"every", "amp"}, {"phase", "from"}),
     "strike_at": ({"at", "strike"}, set()),
     "strike_every": ({"every", "strike"}, {"first", "until"}),
@@ -103,10 +101,8 @@ def _values(where: str, d, action: str, types: dict) -> dict:
         if name in LOCKED:
             raise ValueError(f"{where}: {name}은 각본으로 바꿀 수 없다(배열 크기나 실행·기록 방법을 정하는 설정)")
         ty = types[name]
-        if action in ("set", "set_to"):
+        if action == "set":
             if ty == "bool":
-                if action == "set_to":
-                    raise ValueError(f"{where}: {name}은 켜고 끄는 설정이라 곧게 옮길 수 없다(set을 쓴다)")
                 if not isinstance(v, bool):
                     raise ValueError(f"{where}: {name}은 true/false여야 한다: {v!r}")
                 out[name] = v
@@ -152,7 +148,7 @@ def _event(i: int, ev, types: dict) -> dict:
         raise ValueError(f"{where}: 사건은 {{...}} 꼴이어야 한다")
     acts = [a for a in _ACTIONS if a in ev]
     if len(acts) != 1:
-        raise ValueError(f"{where}: set, scale, scale_to, set_to, amp, strike 가운데 정확히 하나가 있어야 한다")
+        raise ValueError(f"{where}: set, scale, scale_to, amp, strike 가운데 정확히 하나가 있어야 한다")
     act = acts[0]
     kind = act if act != "strike" else ("strike_every" if "every" in ev else "strike_at")
     need, optional = _KEYS[kind]
@@ -179,12 +175,6 @@ def _event(i: int, ev, types: dict) -> dict:
         if out["to"] <= out["from"]:
             raise ValueError(f"{where}: to는 from보다 커야 한다")
         out["values"] = _values(where, ev["scale_to"], "scale_to", types)
-    elif kind == "set_to":
-        out["from"] = _as_int(ev["from"], f"{where}: from", 0)
-        out["to"] = _as_int(ev["to"], f"{where}: to", 1)
-        if out["to"] <= out["from"]:
-            raise ValueError(f"{where}: to는 from보다 커야 한다")
-        out["values"] = _values(where, ev["set_to"], "set_to", types)
     elif kind == "amp":
         out["every"] = _as_int(ev["every"], f"{where}: every", 2)
         out["phase"] = _as_num(ev.get("phase", 0.0), f"{where}: phase")
@@ -221,7 +211,6 @@ class Scenario:
         self._types = _field_types()
         self._sets = sorted((e for e in events if e["kind"] == "set"), key=lambda e: e["at"])
         self._mults = [e for e in events if e["kind"] in ("scale", "scale_to", "amp")]
-        self._ramps = [e for e in events if e["kind"] == "set_to"]
         self._strikes = [(i, e) for i, e in enumerate(events) if e["kind"].startswith("strike")]
         touched = set()
         edges = set()
@@ -277,8 +266,6 @@ class Scenario:
                 out = {"at": e["at"], "for": e["for"], "scale": dict(e["values"])}
             elif kind == "scale_to":
                 out = {"from": e["from"], "to": e["to"], "scale_to": dict(e["values"])}
-            elif kind == "set_to":
-                out = {"from": e["from"], "to": e["to"], "set_to": dict(e["values"])}
             elif kind == "amp":
                 out = {"every": e["every"], "amp": dict(e["values"]), "phase": e["phase"]}
                 if e["from"]:
@@ -312,15 +299,6 @@ class Scenario:
             if t_rel >= e["at"]:
                 vals.update(e["values"])
         tq = t_rel - t_rel % self.update_every   # 서서히 변하는 배율은 이 스텝의 값으로 묶는다
-        for e in self._ramps:
-            # 곧게 옮기기(set_to): set이 적용된 값에서 출발해 목표까지(사건 목록의 차례대로 — 앞 사건이 끝난 값에서 다음 사건이 출발한다)
-            t0, t1 = e["from"], e["to"]
-            if tq <= t0:
-                continue
-            for n, target in e["values"].items():
-                v0 = vals[n]
-                v = target if tq >= t1 else v0 + (target - v0) * ((tq - t0) / (t1 - t0))
-                vals[n] = int(round(v)) if self._types[n] == "int" else v
         mult: dict = {}
         for e in self._mults:
             kind = e["kind"]
@@ -391,7 +369,7 @@ class Scenario:
                 h = max(h, e["at"])
             elif kind == "scale":
                 h = max(h, e["at"] + e["for"])
-            elif kind in ("scale_to", "set_to"):
+            elif kind == "scale_to":
                 h = max(h, e["to"])
             elif kind == "amp":
                 h = max(h, e["from"] + 2 * e["every"])
@@ -407,8 +385,8 @@ class Scenario:
         ts = set(range(0, h + grid + 1, grid))
         for t in self.edges:
             ts.update((t - 1, t))
-        for e in list(self._mults) + list(self._ramps):
-            if e["kind"] in ("scale_to", "set_to"):
+        for e in self._mults:
+            if e["kind"] == "scale_to":
                 ts.update((e["from"], e["to"] - e["to"] % u, e["to"] - e["to"] % u + u))
             elif e["kind"] == "amp":
                 # 한 주기에서 가장 높을 때와 가장 낮을 때 근처
