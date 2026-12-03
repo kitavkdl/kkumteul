@@ -961,6 +961,38 @@ class Config:
     hum_test_frc: float = 1.0      # 시험용: 힘(추력 · 치기 피해) 곱 칸에 곱한다(human_enabled일 때만). 시험 전용
     # ---- 인간 재료 — 몸(hum-body가 이 아래에 덧붙인다 · hum_p 칸 10 ~ 39) ----
     # ---- 인간 재료 — 번식(hum-repro가 이 아래에 덧붙인다 · hum_p 칸 40 ~ 69) ----
+    # 번식 묶음(임신 · 안김 · 수유 · 근친의 값). 모두 human_enabled가 켜져야 돌고, 하위 스위치 넷은 기본 꺼짐(꺼지면 난수를 안 뽑고 옛과 비트까지 같다).
+    # 시간은 사람 나이(년)로 적고 human.years가 스텝으로 옮긴다(1년 = max_age ÷ 85). 숫자는 모두 임시 결정(출처 · 확인 수준은 줄마다). 설계 runs/wk/spec-hum-repro.md
+    hum_preg: bool = False         # 임신: 잉태 = 태아 칸 잡기 · 어미의 쉬는 대사 일부가 스텝마다 태아 저장고로 · 기간이 차면 출산(켜면 child_frac · birth_cost 길은 안 씀)
+    hum_gest_y: float = 0.75       # 임신 기간(년). 사람 40주 [V — FAO/WHO/UNU 2004]
+    hum_tri1: float = 0.06         # 임신 1 · 2 · 3분기 추가 에너지 = 쉬는 대사(RMR)의 6 · 21 · 35%. FAO/WHO/UNU 2004 [V]
+    hum_tri2: float = 0.21
+    hum_tri3: float = 0.35
+    hum_preg_loss: float = 0.3     # 건넨 양 가운데 합성 손실(L_BASAL — 열로 사라짐). 임시 결정 [미확인]
+    hum_preg_slow: float = 0.1     # 임신 후기(진행 2/3 뒤)에 걷는 속도 상한이 최대 이만큼 줆. 임시 결정 [미확인 — 크기]
+    hum_miscarry: float = 0.153    # 잉태 때 이 임신이 앞 1/3 안에 끝나기로 정해질 확률. Quenby 2021 [V] 15.3%
+    hum_miscarry_hit: float = 4.0  # 외상 유산 확률 = (임신 중 한 스텝에 맞아 잃은 에너지 ÷ e_max) × 이 값, 상한 0.5. 둔상 뒤 태아 사망 3.4 ~ 38% · 중증 40 ~ 50% [2차]
+    hum_preg_starve: float = 0.1   # 임신 중 어미 에너지가 이 × e_max 아래면 유산. 임시 결정 [미확인]
+    hum_rmr_brain: float = 0.25    # 쉬는 대사 어림 RMR = 기초대사 × hm_met × (1 + 이 값)(뇌 몫 20%면 뇌 ÷ 기초 = 0.25). 계절 배율 · 개체별 뇌 값은 안 넣음. 임시 결정
+    hum_carry_infant: bool = False # 안김: 갓난이는 거의 못 움직이고 · 나이 < hum_carry_y인 개체는 들릴 수 있다(carry_enabled 필요). 누가 들지는 뇌 몫
+    hum_walk_y: float = 1.0        # 이 나이(년) 전의 갓난이는 속도 상한이 hum_infant_spd배. 사람 아기 첫 걸음 약 1세 [2차]
+    hum_infant_spd: float = 0.1    # 갓난이 속도 상한 곱. 임시 결정 [미확인]
+    hum_carry_y: float = 3.0       # 나이 < 이(년)이면 들릴 수 있다. 임시 결정(젖 떼기 · 업어 키우는 시기)
+    hum_touch_r: float = 0.5       # 닿는 거리 = 2 × agent_radius + 이 값(아기 들기 · 젖 물림 · 아기와 닿음 — egg_eat · 공격과 같은 꼴)
+    hum_infant_load: float = 0.5   # 아기를 들면 이동 비용 곱 = 1 + (carry_cost_mult − 1) × 이 값(아기 몸 크기 몫 — 몸 가지가 크기를 주면 잇는다). 임시 결정
+    hum_drop_wound: float = 0.5    # 든 개체의 hm_wound가 이 값을 넘으면 아기를 떨어뜨림(몸 가지가 hm_wound를 채울 때만 닿음). 임시 결정
+    hum_lact: bool = False         # 수유: 젖이 나오는 암컷과 닿은 젖먹이에게 에너지가 건너감(친자 확인 없음) · 수유 중 잉태 확률 ↓
+    hum_wean_y: float = 2.5        # 젖 떼기(년): 출산 뒤 이 기간 동안 젖이 나올 수 있고, 나이 < 이이면 젖먹이. Sellen & Smay 2001 [2차] 2.4 ~ 2.5년
+    hum_dry_y: float = 0.1         # 마지막으로 젖을 물린 지 이(년) 안이면 젖이 나옴 · 수유 무월경. 임시 결정 [미확인]
+    hum_lact_prl: float = 0.2      # hm_prl이 0보다 크면(호르몬 가지) 젖 조건을 타이머 대신 hm_prl > 이 값으로. 임시 결정
+    hum_milk: float = 0.5          # 젖 건넴(앞 hum_milk_switch_y년): 어미 RMR × 이. 완전 수유 = RMR의 약 50%(675 kcal/일) — FAO [V]
+    hum_milk2: float = 0.34        # 그 뒤: 어미 RMR × 이(460 kcal/일 — FAO 2004 [V])
+    hum_milk_switch_y: float = 0.5 # 젖 양이 hum_milk → hum_milk2로 바뀌는 아기 나이(년). FAO 2004 [V] 앞 6개월
+    hum_milk_loss: float = 0.2     # 건넨 양 가운데 젖 합성 손실(L_BASAL). 합성 효율 약 80%. 임시 결정
+    hum_lact_amen: float = 0.9     # 수유 중(최근 hum_dry_y 안에 젖을 물림) 잉태 확률 × (1 − 이). 수유 무월경 · 출산 간격 41.3개월 — Kaplan 2000 [V]. 임시 크기
+    hum_inbreed: bool = False      # 근친의 값: 근친 계수 F인 새끼는 어린 시절 사망 위험이 오름(sex_enabled 필요). 피하게 만드는 장치는 없음
+    hum_inbreed_k: float = 0.04    # 사촌 사이(F = 1/16)의 새끼가 hum_inbreed_age_y까지 더 죽는 확률. Bittles & Neel 1994 [2차] +3.5 ~ 4.4%. F에 비례
+    hum_inbreed_age_y: float = 10.0 # 근친 위험이 적용되는 나이(년). Bittles & Neel 1994 [2차] 10세까지
     # ---- 인간 재료 — 호르몬(hum-horm이 이 아래에 덧붙인다 · hum_p 칸 70 ~ 99) ----
     # ---- 인간 재료 — 환경(hum-env가 이 아래에 덧붙인다 · hum_p 칸 100 ~ 139) ----
 
@@ -1331,6 +1363,27 @@ class Config:
         for name in ("hum_test_met", "hum_test_spd", "hum_test_frc", "hum_test_brn"):
             if not (getattr(self, name) > 0.0):
                 raise ValueError(f"{name}은 0보다 커야 한다")
+        self._validate_human_repro()
+
+    def _validate_human_repro(self) -> None:
+        """인간 재료 번식 묶음 검사."""
+        for name in ("hum_gest_y", "hum_walk_y", "hum_carry_y", "hum_wean_y", "hum_dry_y", "hum_milk_switch_y", "hum_inbreed_age_y",
+                     "hum_rmr_brain", "hum_infant_spd", "hum_touch_r"):
+            if not (getattr(self, name) > 0.0):
+                raise ValueError(f"{name}은 0보다 커야 한다")
+        for name in ("hum_tri1", "hum_tri2", "hum_tri3", "hum_preg_loss", "hum_preg_slow", "hum_miscarry", "hum_miscarry_hit", "hum_preg_starve",
+                     "hum_infant_load", "hum_drop_wound", "hum_lact_prl", "hum_milk", "hum_milk2", "hum_milk_loss", "hum_lact_amen", "hum_inbreed_k"):
+            if getattr(self, name) < 0.0:
+                raise ValueError(f"{name}은 0 이상이어야 한다")
+        for name in ("hum_preg_loss", "hum_preg_slow", "hum_miscarry", "hum_milk_loss", "hum_lact_amen", "hum_infant_spd"):
+            if getattr(self, name) > 1.0:
+                raise ValueError(f"{name}은 1 이하여야 한다")
+        if self.hum_carry_infant and not self.carry_enabled:
+            raise ValueError("hum_carry_infant는 carry_enabled(들기 장치)가 켜져 있어야 쓸 수 있다")
+        if self.hum_inbreed and not self.sex_enabled:
+            raise ValueError("hum_inbreed는 sex_enabled(유성생식 — 아비가 있어야 근친이 생긴다)가 켜져 있어야 쓸 수 있다")
+        if self.hum_inbreed and self.hum_inbreed_k >= 1.0:
+            raise ValueError("hum_inbreed_k는 1보다 작아야 한다(사망 위험 −ln(1 − k × F ÷ 0.0625))")
 
     def _validate_sex(self) -> None:
         """유성생식 · 성선택 · 중립 표지 설정 검사."""
