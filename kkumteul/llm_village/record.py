@@ -24,7 +24,10 @@ def fingerprint(obj):
 
 
 def _sample(req):
-    return {"user": req.user, "options": req.options, "fields": req.fields}
+    # 앞 주고받음은 있을 때만 싣는다 — 없는 요청의 종이(옛 지문)가 안 바뀌게
+    prior = getattr(req, "prior", None)
+    return {"user": req.user, "options": req.options, "fields": req.fields,
+            **({"prior": [list(p) for p in prior]} if prior is not None else {})}
 
 
 def _sheet(seen, broken_answer, retries):

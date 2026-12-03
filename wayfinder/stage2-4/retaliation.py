@@ -739,7 +739,9 @@ def verdict(sm: dict, pooled: dict, n_seg: int, hit_match: float | None) -> dict
 
 # ---------------------------------------------------------------- 세계를 굴리며 센다
 def measure(world, burn: int | None = None, seg: int = 5000, n_seg: int = 6, every: int = 10, near: float = NEAR,
-            window: int = WINDOW, deltas=DELTAS, log=None) -> dict:
+            window: int = WINDOW, deltas=DELTAS, log=None, tap=None) -> dict:
+    """tap = 곁 받개(aggressor.Who · respond.Resp) — 세계 배열을 읽기만 하고 이 함수의 결과에는 아무것도 안 보탠다.
+    받개에 `step`이 있으면 스텝 끝마다 세계와 그 스텝의 해 묶음(없으면 None)을 넘긴다."""
     from kkumteul import kernels as k
     from kkumteul import stages as st
     from kkumteul.config import ACT_ATTACK
@@ -767,7 +769,11 @@ def measure(world, burn: int | None = None, seg: int = 5000, n_seg: int = 6, eve
         rt.counting = i >= burn
         if i == burn:
             eat0 = int(s.counters[k.C_EATEN])
+        if tap is not None and i >= burn and (i - burn) % tap.bin == 0:
+            live = np.flatnonzero(s.alive)
+            tap.edge(t, s.ids[live], energy=s.energy[live], parent=s.parent[live])
         c0 = int(s.counters[k.C_ATTACKS]) if harm else 0
+        hit = None
         if harm:
             idx0 = np.flatnonzero(s.alive)
             ids0 = s.ids[idx0].copy()
@@ -776,6 +782,8 @@ def measure(world, burn: int | None = None, seg: int = 5000, n_seg: int = 6, eve
         idx = np.flatnonzero(s.alive)
         if harm:
             rt.acts(t, s.ids[idx], np.asarray(s.act[idx, ACT_ATTACK]) > 0.0)
+            if tap is not None:
+                tap.acts(t, s.ids[idx], np.asarray(s.act[idx, ACT_ATTACK]) > 0.0, np.asarray(s.touch[idx]) > 0.0)
             dc = int(s.counters[k.C_ATTACKS]) - c0
             if dc > 0:
                 # 공격 때 있던 개체로 되짚는다(재회 도구와 같은 규칙 — 이 스텝에 태어난 개체는 빼고 맞아 죽었거나 늙어 죽은 개체는 넣는다)
@@ -797,12 +805,20 @@ def measure(world, burn: int | None = None, seg: int = 5000, n_seg: int = 6, eve
                             seed, t, int(ids[q]), imp_len, imp_p))):
                         amt[q] = 1.0
                 rt.hits(t, ids, hx, hy, awake, on, brain, pairs, amt=amt)
+                if tap is not None:
+                    tap.hits(t, ids, pairs, brain, np.asarray(s.touch[hidx]) > 0.0, alive=np.asarray(s.alive[hidx]))
+                    hit = {"ids": ids, "slots": hidx, "pairs": pairs, "brain": brain, "awake": awake, "on": on,
+                           "touch": np.asarray(s.touch[hidx]), "x": hx, "y": hy, "amt": amt}
                 if rt.counting:
                     tot["hits"] += len(pairs)
                     tot["amt"] += float(sum(amt[ai] for ai, _ in pairs))
                     found += len(pairs)
                     engine += dc
                     lost += n_lost
+        if tap is not None:
+            tap.close(t)
+            if hasattr(tap, "step"):
+                tap.step(t, world, hit)
         if rt.counting:
             tot["pop_steps"] += int(len(idx))
         done = i + 1
@@ -820,6 +836,9 @@ def measure(world, burn: int | None = None, seg: int = 5000, n_seg: int = 6, eve
                 b = blocks[-1]
                 print(f"토막 {len(blocks)}/{n_seg}: 스텝 {world.step_no} · 일화 {b['ep']['n']} · 세 개체 일화 {len(b['tri'])}"
                       f" · {time.time() - t0:.0f}s", file=log, flush=True)
+    if tap is not None:
+        live = np.flatnonzero(s.alive)
+        tap.edge(int(world.step_no), s.ids[live], energy=s.energy[live], parent=s.parent[live])
     return {"start_step": start, "end_step": int(world.step_no), "burn": burn, "seg": seg, "every": every, "window": window,
             "harm": harm, "hits_found": found, "hits_engine": engine, "dead_lost": lost,
             "hit_match": (found / engine if engine else None) if harm else None,
@@ -889,6 +908,29 @@ def print_summary(res: dict, sm: dict, pooled: dict, vd: dict, out=None) -> None
           + (f" · 덧: {' / '.join(vd['notes'])}" if vd["notes"] else ""), file=out)
 
 
+def apply_sets(world, sets) -> dict:
+    """`키=값` 목록으로 세계의 설정을 덮어쓴다(배열 크기를 안 바꾸는 설정만 — World.set_config). 덮어쓴 값을 돌려준다."""
+    from kkumteul.config import Config
+
+    d, over = world.cfg.to_dict(), {}
+    for kv in sets or ():
+        key, eq, val = kv.partition("=")
+        if not eq or key not in d:
+            raise ValueError(f"모르는 설정이거나 `키=값` 꼴이 아니다: {kv}")
+        old = d[key]
+        if isinstance(old, bool):
+            if val.lower() not in ("true", "false", "1", "0"):
+                raise ValueError(f"{key}는 true · false로 준다: {val}")
+            over[key] = val.lower() in ("true", "1")
+        elif isinstance(old, (int, float, str)):
+            over[key] = type(old)(val)
+        else:
+            raise ValueError(f"{key}는 이 인자로 못 바꾼다({type(old).__name__})")
+    if over:
+        world.set_config(Config.from_dict({**d, **over}))
+    return over
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("ckpt", type=Path)
@@ -897,22 +939,48 @@ def main(argv=None) -> int:
     ap.add_argument("--segs", type=int, default=6)
     ap.add_argument("--every", type=int, default=10)
     ap.add_argument("--json", type=Path)
+    ap.add_argument("--set", action="append", default=[], metavar="키=값", help="저장된 설정을 덮어쓴다(여러 번)")
+    ap.add_argument("--who", type=Path, help="개체별 공격성 진단(aggressor)의 json — 곁 받개를 단다")
+    ap.add_argument("--resp", type=Path, help="맞섬 · 떠남 · 참음 세기(respond)의 npz — 곁 받개를 단다(--who와 같이 못 쓴다)")
     a = ap.parse_args(argv)
+    if a.who and a.resp:
+        ap.error("--who와 --resp는 같이 못 쓴다(곁 받개는 하나)")
     from kkumteul import checkpoint as ckpt
 
     world, _ = ckpt.load(a.ckpt)                          # 저장된 설정 · 씨앗 그대로
-    res = measure(world, a.burn, a.seg, a.segs, a.every, log=sys.stderr)
+    over = apply_sets(world, a.set)                       # --set이 없으면 아무것도 안 건드린다
+    tap = None
+    if a.who:
+        import aggressor as ag
+        tap = ag.Who(seg=a.seg, imp_len=int(getattr(world.cfg, "norm_impulse_len", 1)))
+    elif a.resp:
+        import respond as rp
+        tap = rp.Resp(float(world.cfg.world_w), float(world.cfg.world_h), 2.0 * float(world.cfg.agent_radius) + 0.5,
+                      seg=a.seg, n_seg=a.segs, burn=int(world.cfg.max_age) if a.burn is None else a.burn, every=a.every)
+    res = measure(world, a.burn, a.seg, a.segs, a.every, log=sys.stderr, tap=tap)
     sm = build_summary(res["segments"])
     pooled = pooled_perm(res["blocks"])
     vd = verdict(sm, pooled, a.segs, res["hit_match"] if res["harm"] else None)
     if res["harm"] and res["hit_match"] is None:
         vd["main"] = "셈 없음"                            # 공격은 켜졌는데 세는 창에 맞힘이 0
     out = {"ckpt": a.ckpt.name, "args": {k_: (str(v) if isinstance(v, Path) else v) for k_, v in vars(a).items()},
-           **res, "summary": sm, "pooled": pooled, "verdict": vd}
+           "set": over, **res, "summary": sm, "pooled": pooled, "verdict": vd}
     if a.json:
         a.json.parent.mkdir(parents=True, exist_ok=True)
         a.json.write_text(json.dumps(out, indent=1, ensure_ascii=False, default=float))
     print_summary(res, sm, pooled, vd)
+    if a.resp:
+        a.resp.parent.mkdir(parents=True, exist_ok=True)
+        tap.dump(a.resp)
+        print(f"[받개] 줄 {len(tap.rows)} · 토막마다 " + " / ".join(
+            f"{n} {tap.counts[:, i].tolist()}" for i, n in enumerate(rp.COUNTS)), file=sys.stderr)
+    if a.who:
+        wd = {"ckpt": a.ckpt.name, "set": over, "start_step": res["start_step"], "end_step": res["end_step"],
+              "burn": res["burn"], "hits_found": res["hits_found"], "hit_match": res["hit_match"], **ag.summarize(tap)}
+        a.who.parent.mkdir(parents=True, exist_ok=True)
+        a.who.write_text(json.dumps(wd, indent=1, ensure_ascii=False, default=float))
+        tap.dump(a.who.with_suffix(".npz"))
+        ag.print_who(wd, a.ckpt.name)
     return 0
 
 

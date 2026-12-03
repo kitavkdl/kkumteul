@@ -12,12 +12,12 @@ import math
 import numpy as np
 from numba import njit, prange
 
-from .config import (ACT_ATTACK, ACT_DEPOSIT, ACT_GIVE, ACT_REPRO, ACT_SIG0, ACT_SIG1, ACT_SLEEP, ACT_THRUST,
+from .config import (COAL_MARKED, NORM_COAL_ONS, ACT_ATTACK, ACT_DEPOSIT, ACT_GIVE, ACT_REPRO, ACT_SIG0, ACT_SIG1, ACT_SLEEP, ACT_THRUST,
                      ACT_TURN, AIM_MARKED, FIGHT_HAWK, FIGHT_RULES, IN_HEAR, IN_HORM, IN_KIN, IN_SAWEAT, IN_TRAIL, N_INTERNAL, N_NORM_IN,
                      N_NORM_VIS, N_TASTE_IN, N_TASTE_VIS, NORM_AIMS, NORM_FULL, NORM_INERT_SYM, NORM_LOCAL, NORM_MEM, NORM_MODES,
                      NORM_OBS_MODES, NORM_SAWPUN, NORM_SELF, NORM_SRCS, NORM_VIS,
                      OBS_BLIND, OBS_OUTCOME, SRC_SIG, SRC_TAKE, TASTE_VIS)
-from .kernels import (C_ATTACKS, C_FERTILE, C_GIFTS, C_NFIELD, C_NFOOD, KIND_A, L_BASAL, L_BRAIN, L_DISCARD, L_LOST,
+from .kernels import (AT_SOLO, AT_TEAM, BT_SLOTS, C_ATTACKS, C_FERTILE, C_GIFTS, C_NFIELD, C_NFOOD, KIND_A, L_BASAL, L_BRAIN, L_DISCARD, L_LOST,
                       L_MOVE, L_SPAWN, NT_ALIVE_STEPS, NT_ATK_COST, NT_ATK_VOL_MARKED, NT_ATK_VOL_PLAIN, NT_EXPO,
                       NT_OPP_MARKED, NT_OPP_OTHER, NT_OPP_OTHER_LINE, NT_OPP_OTHER_SIM0, NT_OPP_PLAIN, NT_OPP_SELF,
                       NT_PUN, NT_PUN_2ND, NT_PUN_3_KIN, NT_PUN_3_LINE, NT_PUN_3_SIM0, NT_PUN_3_STR, NT_PUN_COST,
@@ -25,8 +25,10 @@ from .kernels import (C_ATTACKS, C_FERTILE, C_GIFTS, C_NFIELD, C_NFOOD, KIND_A, 
                       RT_N_PUN, RT_PUN_COST, RT_PUN_FINE,
                       NT_TAKE, NT_TAKE_DMG_RECV, NT_TAKE_GAIN, NT_TAKE_IMP, NT_TAKE_KILL, NT_TAKE_KIN, NT_TAKE_LINE,
                       NT_MARKED_STEPS, NT_SAW_PUN, NT_TAKE_ON_MARKED, NT_TAKE_SIM0, NT_VIOL_DMG_RECV,
-                      NT_HIT, NT_MUTUAL, NT_RET1, NT_RET5, NT_RET20, NT_HIT_HAWK, NT_HIT_HAWK5,
-                      TOUCH_HIT, _kin_class, _norm_close_episode, _norm_row, _place_food, _wdiff, _wrap, make_room, pick_kind)
+                      NT_HIT, NT_MUTUAL, NT_RET1, NT_RET5, NT_RET20, NT_HIT_HAWK, NT_HIT_HAWK5, NT_ROB, NT_ROB_AMT,
+                      NT_ROB_PUN, NT_COAL, SX_CONTEST, ST_CONTEST_HITS, TOUCH_HIT, note_hit, _kin_class, _norm_close_episode, _norm_row, _place_food, _wdiff, _wrap, make_room, pick_kind)
+from .body import BP_HITTR, BP_HITTR_KEEP
+from .pile import PP_ON
 from .rng import (S_ATTACK_ORDER, S_FERTILE, S_NORM_BLIND, S_NORM_IMPULSE, S_NORM_MIX, S_NORM_NOISE, S_PERTURB,
                   normal, u01)
 
@@ -46,14 +48,15 @@ KIND_RNG_FERTILE = 1000003
  # 규범의 씨앗(뒤에만 덧붙인다)
  F_NORM_PUN_RET, F_NORM_INHIBIT, F_NORM_MEM_RATE, F_NORM_MEM_OBS, F_NORM_MEM_TAU, F_NORM_IMPULSE, F_NORM_NOISE,
  F_NORM_SIG_THETA, F_NORM_TAU, F_NORM_MIX_FRAC, F_NORM_RADIUS, F_NORM_VRANGE, F_NORM_FOV,
- F_FIGHT_EXTRA, N_FS) = range(62)      # F_FIGHT_EXTRA: 맞공격 추가 손실(뒤에 덧붙임)
+ F_FIGHT_EXTRA, F_NORM_COAL_KEEP, F_ATK_SOLO, N_FS) = range(64)      # 뒤에 덧붙임: F_FIGHT_EXTRA(맞공격 추가 손실) · F_NORM_COAL_KEEP(연합 할인의 몫) · F_ATK_SOLO(혼자 친 피해의 몫)
 # ---- 정수 설정 칸 ----
 (I_SEED, I_GW, I_GH, I_SECTORS, I_H_MAX, I_MIND, I_SOCIAL, I_NICHE, I_FOOD_CAP, I_STAGE_IN, I_KINDS,
  I_CAP_REPLACE, I_FIELD_CAP, I_TASTE_VIS0,
  # 규범의 씨앗(뒤에만 덧붙인다). I_NORM_ON은 norm_enabled이고 입력 칸이 충분할 때만 1, IN0·VIS0은 꺼지면 −1
  I_NORM_MEASURE, I_NORM_ON, I_NORM_MODE, I_NORM_SRC, I_NORM_AIM, I_NORM_OBS_MODE, I_NORM_IMP_LEN, I_NORM_BLOCK,
  I_NORM_BLOCK3, I_NORM_MIX_PERIOD, I_NORM_IN0, I_NORM_VIS0,
- I_FIGHT_RULE, I_SYNC_CH, I_SIG_HAND, N_IS) = range(30)     # I_FIGHT_RULE: fight_extra가 걸리는 때(뒤에 덧붙임)
+ I_FIGHT_RULE, I_SYNC_CH, I_SIG_HAND, I_NORM_LOOT, I_NORM_COAL, I_NORM_COAL_ON, I_ATK_TEAM,
+ N_IS) = range(34)     # 뒤에 덧붙임: I_FIGHT_RULE(fight_extra가 걸리는 때) · I_NORM_LOOT(노획물 창) · I_NORM_COAL(연합 할인 창)·_ON(대상) · I_ATK_TEAM(함께 쳐야 먹히는 치기의 창)
 
 
 def pack_stage_params(cfg):
@@ -104,6 +107,12 @@ def pack_stage_params(cfg):
     isp[I_NORM_AIM], isp[I_NORM_OBS_MODE] = NORM_AIMS[cfg.norm_aim], NORM_OBS_MODES[cfg.norm_mem_obs_mode]
     isp[I_NORM_IMP_LEN], isp[I_NORM_MIX_PERIOD] = cfg.norm_impulse_len, cfg.norm_mix_period
     isp[I_NORM_BLOCK], isp[I_NORM_BLOCK3] = cfg.norm_block_tag, cfg.norm_block3_tag
+    isp[I_NORM_LOOT] = cfg.norm_loot_steps if norm_on else 0
+    isp[I_NORM_COAL] = cfg.norm_coal_steps if norm_on else 0
+    isp[I_NORM_COAL_ON] = NORM_COAL_ONS[cfg.norm_coal_on]
+    fs[F_NORM_COAL_KEEP] = cfg.norm_coal_keep
+    isp[I_ATK_TEAM] = cfg.attack_team_steps       # norm_enabled와 상관없이 쓴다
+    fs[F_ATK_SOLO] = cfg.attack_solo_frac
     isp[I_NORM_IN0] = cfg.norm_in0 if norm_on else -1
     isp[I_NORM_VIS0] = cfg.norm_in0 + NORM_VIS if norm_on else -1
     return fs, isp
@@ -582,7 +591,7 @@ def after_move(s, fs, isp, basal_mult=1.0):
             sp = math.sqrt(s.vx[i] * s.vx[i] + s.vy[i] * s.vy[i])
             s.trail[cell] += fs[F_WEAR] * sp
             dep = float(s.act[i, ACT_DEPOSIT])
-            if dep > 0.0 and s.energy[i] > fs[F_GIVE_MIN]:
+            if dep > 0.0 and s.energy[i] > fs[F_GIVE_MIN] and s.pile_p[PP_ON] == 0.0:    # 더미가 켜져 있으면 pile.pile_deposit이 쌓는다
                 amt = fs[F_DEP_RATE] * dep
                 s.energy[i] -= amt
                 kept = amt * (1.0 - fs[F_DEP_LOSS])
@@ -1155,6 +1164,21 @@ def attack(step, s, fs, isp):
     sym = isp[I_NORM_MODE] == NORM_INERT_SYM
     blk = isp[I_NORM_BLOCK]
     blk3 = isp[I_NORM_BLOCK3]
+    loot_n = isp[I_NORM_LOOT]
+    # 연합 할인(norm_coal_steps): 창이 0보다 크면 norm_on이라 count도 켜져 있다 → 아래 hitby_* 기록(계수 가지)이 늘 돈다.
+    # hitby_*는 저장하지 않는 배열이라 체크포인트에서 이으면 첫 W스텝 동안 "앞서 누가 쳤는가"의 기억이 비어 있다
+    # (그동안 함께 침이 덜 잡힌다 — 그대로 둔다)
+    coal_n = isp[I_NORM_COAL]
+    coal_keep = fs[F_NORM_COAL_KEEP]
+    coal_marked = isp[I_NORM_COAL_ON] == COAL_MARKED
+    # 함께 쳐야 먹히는 치기(attack_team_steps): norm_enabled와 상관없이, 켜지면 hitby_* 기록이 계수 가지 밖에서도 늘 적힌다.
+    # 대상을 마지막으로 친 개체가 나 아닌 다른 개체이고 그것이 창 안(같은 스텝 포함)이면 "함께 침" → 피해 그대로, 아니면 혼자 침
+    # → 피해 × attack_solo_frac. 침팬지·늑대·사자의 협동 사냥과 연합 공격(Boesch 1994 · Wrangham): 혼자서는 제압이 안 되는
+    # 상대를 여럿이 제압한다. 얻는 몫은 실제로 깎인 피해에 비례하고 비용은 그대로라 에너지는 생기지 않는다. 난수 없음.
+    # hitby_*는 저장하지 않는 배열이라 체크포인트에서 이으면 첫 W스텝 동안 "앞서 누가 쳤는가"의 기억이 비어 있다
+    # (그동안 함께 침이 덜 잡힌다 — 그대로 둔다)
+    team_n = isp[I_ATK_TEAM]
+    solo_frac = fs[F_ATK_SOLO]
     # 맞공격 추가 손실(fight_extra): 이 스텝에 각 개체가 친 대상의 칸을 적어 두고, 내가 친 대상이 이미 이 스텝에 나를
     # 쳤으면(서로 친 쌍) 둘 다 fx를 더 잃는다. 개체마다 차례가 한 번이라 한 쌍은 한 스텝에 한 번만. 난수 없음.
     # 꺼져 있으면(0) 길이 1짜리 빈 배열만 만들고 아무것도 안 한다(옛 동작·해시 그대로). 계수가 켜지면 같은 배열로
@@ -1165,6 +1189,13 @@ def attack(step, s, fs, isp):
     hawk_rule = isp[I_FIGHT_RULE] == FIGHT_HAWK
     track = fx > 0.0 or count
     hit_tgt = np.full(n if track else 1, -1, dtype=np.int64)
+    # 최근 침 흔적(body_see_hit · 짝 거절): 스텝마다 줄이고, 아래에서 맞힌 개체(친 쪽)는 1로 세운다. 꺼져 있으면 안 건드린다(늘 0)
+    hittr = s.body_p[BP_HITTR] != 0.0
+    if hittr:
+        keep = np.float32(s.body_p[BP_HITTR_KEEP])
+        for i in range(n):
+            if s.alive[i]:
+                s.hit_tr[i] *= keep
     for q in range(n):
         i = start + q
         if i >= n:
@@ -1237,6 +1268,21 @@ def attack(step, s, fs, isp):
                     tab[ri, NT_ATK_VOL_PLAIN] += 1.0
         if best < 0:
             continue
+        # 3b. 연합 할인: 맞은 대상을 마지막으로 친 개체가 내가 아닌 다른 개체이고 그것이 창 안(같은 스텝 포함)이면 "함께 침"
+        #     (충동 공격도 포함, marked 설정이면 맞은 순간 표시돼 있던 대상만). 낸 비용의 (1 − keep)을 돌려받는다 —
+        #     장부·계수에서 같은 만큼 빼므로 에너지가 생기지 않는다(비용이 줄 뿐). 아래 벌 비용 계수도 줄어든 값을 쓴다
+        coal = False
+        if coal_n > 0 and s.hitby_own[best] == s.ids[best] and s.hitby_id[best] != s.ids[i]:
+            dt = step - s.hitby_t[best]
+            if dt >= 0 and dt < coal_n and (marked_t or not coal_marked):
+                coal = True
+                back = cost * (1.0 - coal_keep)
+                s.energy[i] += back
+                s.ledger[L_MOVE] -= back
+                cost -= back
+                if count:
+                    tab[ri, NT_ATK_COST] -= back
+                    tab[ri, NT_COAL] += 1.0
         # 4. 분기: 충동은 늘 가로채기. 자발은 full 모드에서 맞은 순간 표시돼 있는 대상이면 벌. inert는 모두 가로채기
         pun = marked_t and full and not imp
         a_hit = a
@@ -1245,6 +1291,14 @@ def attack(step, s, fs, isp):
             # 냈고, 벌(벌주는 쪽은 삼가지 않는다)과 inert에는 곱하지 않는다
             a_hit = a * (1.0 - fs[F_NORM_INHIBIT] * s.mem[i])
         dmg = fs[F_ATK_DMG] * a_hit
+        team_hit = True
+        if team_n > 0:
+            team_hit = False
+            if s.hitby_own[best] == s.ids[best] and s.hitby_id[best] != s.ids[i]:
+                dt_t = step - s.hitby_t[best]
+                team_hit = dt_t >= 0 and dt_t < team_n
+            if not team_hit:
+                dmg *= solo_frac          # 혼자 친 피해는 줄어든다(가진 것보다 더 빼앗지 못하는 상한은 아래서)
         if dmg > s.energy[best]:
             dmg = s.energy[best]          # 가진 것보다 더 빼앗을 수는 없다
         if pun:
@@ -1253,11 +1307,46 @@ def attack(step, s, fs, isp):
                 got = dmg * fs[F_ATK_GAIN]    # 설정 검사가 막지만 커널에서도 상한(새는 값을 못 쓰게)
         else:
             got = dmg * fs[F_ATK_GAIN]
+        e_pre = s.energy[best]            # 몸 쪽 감각(note_hit)용: 맞아 잃은 양 = 깎인 것 + 털린 노획물
         s.energy[best] -= dmg
         s.energy[i] += got
         s.ledger[L_LOST] += dmg - got
+        if loot_n > 0:
+            # 노획물 털이(norm_loot_steps): 맞은 쪽이 창 안의 노획물을 들고 있으면 친 쪽에게 통째로 넘어간다(가진 것까지,
+            # 손실 없음 — 개체 사이를 옮길 뿐이라 장부 칸이 없다). 친 쪽이 이번에 얻은 것(got + 턴 것)은 친 쪽의 노획물이
+            # 된다. 창은 빈손에서 처음 얻은 스텝부터 세고, 지난 노획물은 읽을 때 지운다. 난수 없음
+            rob = 0.0
+            if s.loot[best] > 0.0 and step - s.loot_t[best] < loot_n:
+                rob = s.loot[best]
+                if rob > s.energy[best]:
+                    rob = s.energy[best]
+                if rob > 0.0:
+                    s.energy[best] -= rob
+                    s.energy[i] += rob
+                    if count:
+                        tab[ri, NT_ROB] += 1.0
+                        tab[ri, NT_ROB_AMT] += rob
+                        if pun:
+                            tab[ri, NT_ROB_PUN] += 1.0
+            s.loot[best] = 0.0
+            s.loot_t[best] = -1
+            if s.loot[i] <= 0.0 or step - s.loot_t[i] >= loot_n:
+                s.loot[i] = 0.0
+                s.loot_t[i] = step
+            s.loot[i] += got + rob
+        note_hit(s, best, step, _wdiff(s.x[i] - s.x[best], fs[F_W]), _wdiff(s.y[i] - s.y[best], fs[F_H]), e_pre - s.energy[best])
         s.touch[best] = TOUCH_HIT
+        if hittr:
+            s.hit_tr[i] = 1.0
         s.counters[C_ATTACKS] += 1
+        if s.sex_p[SX_CONTEST] != 0.0 and s.sex[i] == 2 and s.sex[best] == 2:
+            s.hit_step[best] = step         # 수컷끼리 겨루기: 수컷에게 맞은 수컷은 contest_lockout스텝 짝 후보에서 빠진다(공격 커널 자체는 안 건드린다)
+            s.sex_tot[ST_CONTEST_HITS] += 1.0
+        if team_n > 0:
+            if team_hit:
+                s.atk_tot[AT_TEAM] += 1.0
+            else:
+                s.atk_tot[AT_SOLO] += 1.0
         if pun:
             s.pun_t[best] = step              # 집행자는 표시되지 않는다
             if s.mark_pun[best] != 2:
@@ -1265,7 +1354,19 @@ def attack(step, s, fs, isp):
             s.mem[best] += fs[F_NORM_MEM_RATE] * (1.0 - s.mem[best])     # 삼가기 기억(float32, [0, 1] 안)
         elif mark_take and not (sym and marked_t and not imp):
             # 가로채기가 맞으면 친 쪽에만 표시. inert_sym은 full의 벌 자리(표시된 대상·자발)에서 표시하지 않는다
+            mt_old = s.mark_t[i]
+            was_marked = _is_marked(step, mt_old, tau)
             _attach_mark(s, i, step, best, s.ids[best], tau)
+            if coal:
+                # 연합 할인: 이 공격으로 붙은 표시의 남은 수명을 keep배로(붙은 시각을 뒤로 당긴다). 이미 표시돼 있었고
+                # 그 시각이 더 늦으면 옛 시각 그대로(연합이 표시를 늘리지 않되, 있던 표시를 줄이지도 않는다).
+                # 시각은 0 아래로 못 내린다(음수는 "표시 없음"이다 — 세계의 첫 τ스텝에서만 걸린다)
+                mt_new = step - int(tau * (1.0 - coal_keep))
+                if mt_new < 0:
+                    mt_new = 0
+                if was_marked and mt_old > mt_new:
+                    mt_new = mt_old
+                s.mark_t[i] = mt_new
         if count:
             rb = _norm_row(s.tag[best])
             killed = s.energy[best] <= 0.0
@@ -1326,6 +1427,10 @@ def attack(step, s, fs, isp):
                 if dt <= 20:
                     tab[ri, NT_RET20] += 1.0
             s.hitby_id[best] = s.ids[i]
+            s.hitby_t[best] = step
+            s.hitby_own[best] = s.ids[best]
+        elif team_n > 0:
+            s.hitby_id[best] = s.ids[i]       # 계수 가지가 꺼져 있어도 함께 침 판정이 읽을 기록은 적는다
             s.hitby_t[best] = step
             s.hitby_own[best] = s.ids[best]
         if track:
@@ -1390,7 +1495,7 @@ def niche_world(step, s, fs, isp, mult=1.0):
     field_cap = isp[I_FIELD_CAP]
     k = 0
     while s.budget[1] >= e_food:
-        n_food = s.counters[C_NFIELD] if field_cap != 0 else s.counters[C_NFOOD]
+        n_food = s.counters[C_NFIELD] if field_cap != 0 else s.counters[C_NFOOD] - int(s.bush_tot[BT_SLOTS])    # 덤불 칸은 상한에 안 센다
         if n_food >= isp[I_FOOD_CAP] and isp[I_CAP_REPLACE] == 0:
             s.ledger[L_DISCARD] += s.budget[1]
             s.budget[1] = 0.0

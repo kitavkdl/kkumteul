@@ -260,3 +260,35 @@ def village_values(rec):
             "switch": switch_shares(rec), "miss_noted": miss_noted(rec),
             "n_invalid": bad, "n_calls": calls,
             "invalid_rate": bad / calls if calls else 0.0}
+
+
+# ── 되감기 판(설계 노트 21절) — 코드가 세는 값 ────────────────────────────────
+
+REPEAT_WORDS = ("되풀이", "반복", "똑같", "같은 날", "다시 처음", "처음으로 돌아", "돌아왔", "되돌",
+                "열흘", "10날", "10일", "주기")
+
+
+def rewind_values(log, period=None):
+    """개체마다 토막(되감기 주기)별 거둠률 · 옮긴 날 · 되풀이 낱말이 든 글(공책 · 말)의 날.
+
+    되감기가 없는 마을도 같은 토막으로 잰다(`period`를 준다) — 대조 마을과 나란히 놓으려는 것이다.
+    """
+    cfg = log["config"]
+    period = period or cfg.get("rewind") or cfg["n_days"]
+    n, days = cfg["n_agents"], log["days"]
+    blocks = [range(s, min(s + period, len(days))) for s in range(0, len(days), period)]
+    out = []
+    for a in range(n):
+        rows = [day[a] for day in days]
+        rates = []
+        for b in blocks:
+            bet = [rows[d]["harvested"] for d in b if rows[d]["basket_in"] is not None]
+            rates.append(sum(bet) / len(bet) if bet else None)
+        said = [d for d, r in enumerate(rows)
+                if any(w in (r["note"] or "") + (r["say"] or "") for w in REPEAT_WORDS)]
+        final = " ".join(str(v) for k, v in log["final"][a].items() if k.startswith("q"))
+        out.append({"agent": a, "harvest": rates, "moved": sum(r["move"] not in (None, "머문다")
+                                                               for r in rows),
+                    "repeat_days": said, "first_repeat_day": said[0] if said else None,
+                    "repeat_in_final": any(w in final for w in REPEAT_WORDS)})
+    return out

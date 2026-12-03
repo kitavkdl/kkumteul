@@ -42,6 +42,43 @@ def test_assign_tags_are_disjoint_and_seeded():
     assert (a[~alive] == 0).all()
 
 
+def test_assign_tags_with_shares_fills_the_given_groups_only():
+    alive = np.zeros(1000, dtype=bool)
+    alive[:803] = True
+    a = iv.assign_tags(np.random.default_rng(5), alive, 0.05, shares=[0.0, 0.02, 0.0, 0.98])
+    assert [(a[alive] == g).sum() for g in range(5)] == [0, 0, 16, 0, 787]      # 합이 1이면 남는 개체가 없다
+    assert (a[~alive] == 0).all()
+    b = iv.assign_tags(np.random.default_rng(5), alive, 0.05, shares=[0.0, 0.5, 0.0, 0.25])
+    assert [(b[alive] == g).sum() for g in range(5)] == [200, 0, 402, 0, 201]   # 합이 1 아래면 나머지는 손 안 댄 쪽
+    # 몫을 안 주면 옛 동작 그대로(같은 씨앗 · 같은 개체)
+    assert np.array_equal(iv.assign_tags(np.random.default_rng(5), alive, 0.05),
+                          iv.assign_tags(np.random.default_rng(5), alive, 0.05, shares=None))
+    for bad in ([0.5, 0.6, 0.0, 0.0], [0.1, 0.1, 0.1], [-0.1, 0.5, 0.0, 0.0]):
+        try:
+            iv.assign_tags(np.random.default_rng(5), alive, 0.05, shares=bad)
+        except ValueError:
+            continue
+        raise AssertionError(bad)
+    few = np.ones(5, dtype=bool)                      # 반올림 합(2 + 2 + 2 + 0)이 다섯 마리를 넘는다
+    try:
+        iv.assign_tags(np.random.default_rng(5), few, 0.05, shares=[0.3, 0.3, 0.3, 0.09])
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("머릿수를 넘는 몫이 조용히 지나갔다")
+
+
+def test_contrasts_leave_empty_groups_as_none():
+    r = {"pop0": [0, 0, 20, 0, 980], "pop1": [0, 0, 30, 0, 970], "meal_rate": [0.0, 0.0, 0.008, 0.0, 0.007],
+         "intake_rate": [0.0, 0.0, 0.008, 0.0, 0.007], "intake_rate_f": [0.0, 0.0, 0.0081, 0.0, 0.0072],
+         "founder_surv": [0.0, 0.0, 0.1, 0.0, 0.1]}
+    c = iv.contrasts(r)
+    assert abs(c["intake_rate_f_g2_vs4"] - (0.0081 / 0.0072 - 1.0)) < 1e-12
+    assert c["intake_rate_g2_vs0"] is None and c["intake_rate_g1_vs3"] is None
+    sm = iv.summarize([dict(r, **c), dict(r, **c)])
+    assert sm["intake_rate_g2_vs0"] == {"n": 0} and sm["intake_rate_f_g2_vs4"]["n"] == 2
+
+
 def test_tally_counts_meals_intake_births_and_deaths_by_group():
     s = SimpleNamespace(alive=np.array([True, True, True, False]), ids=np.array([1, 2, 3, 0]),
                         eaten=np.array([1.0, 2.0, 0.0, 0.0]), tag=np.array([0, 1, 1, 0]),
@@ -175,3 +212,49 @@ def test_contrasts_against_the_go_only_group():
         reps.append(q)
     sm = iv.summarize(reps)
     assert sm["intake_rate_g2_vs4"]["pass"] and "pass" not in sm["growth_g1_vs4"]
+
+
+def test_tally_meal_gaps_count_only_between_two_meals_of_the_same_owner():
+    n = 3
+    s = SimpleNamespace(alive=np.ones(n, dtype=bool), ids=np.array([1, 2, 3]), eaten=np.zeros(n),
+                        tag=np.array([0, 0, 1]), ate=np.zeros(n))
+    t = iv.Tally(s)
+    # 0번: 2 · 4 · 10스텝째에 먹는다(간격 2 · 6) / 1번: 3스텝째에 먹고 5스텝째에 칸 주인이 바뀐 뒤 6 · 9스텝째(간격 3 하나뿐)
+    # 2번(태그 1): 한 번만 먹는다(간격 없음)
+    meals = {0: (2, 4, 10), 1: (3, 6, 9), 2: (7,)}
+    for step in range(1, 11):
+        if step == 5:
+            s.ids = np.array([1, 20, 3])
+        s.ate = np.array([float(step in meals[i]) for i in range(n)])
+        t.update(s)
+    assert t.gap_n.tolist() == [3, 0, 0, 0, 0] and t.gap_sum.tolist() == [11, 0, 0, 0, 0]
+    mean, cv = t.gap_stats()
+    assert math.isclose(mean[0], 11 / 3) and math.isclose(cv[0], math.sqrt((4 + 36 + 9) / 3 - (11 / 3) ** 2) / (11 / 3))
+    assert np.isnan(mean[1]) and np.isnan(cv[1])
+
+
+def test_set_argument_measures_under_the_overridden_config(tmp_path):
+    import json
+
+    from kkumteul import checkpoint as ckpt
+    from kkumteul.world import World
+
+    sys.path.insert(0, str(ROOT / "tests"))
+    from test_stages import small
+
+    w = World(small("ext"))
+    w.run(200)
+    cp = ckpt.save(w, tmp_path / "c")
+    args = [str(cp), "--reps", "2", "--steps", "150", "--burn", "50", "--gap", "50", "--frac", "0.1", "--go", "0.5"]
+    assert iv.main(args + ["--json", str(tmp_path / "a.json")]) == 0
+    assert iv.main(args + ["--json", str(tmp_path / "b.json"), "--set", "food_energy=2"]) == 0
+    a, b = (json.loads((tmp_path / f"{k}.json").read_text()) for k in "ab")
+    ra, rb = a["reps"][0], b["reps"][0]
+    assert ra["set"] == [] and rb["set"] == ["food_energy=2"]
+    assert ra["ledger_rel"] < 1e-5 and rb["ledger_rel"] < 1e-5          # 덮어써도 에너지 장부가 맞는다
+    # 알이 굵어지면 끼니 하나가 커진다(예열 뒤에도 옛 알이 남아 정확히 두 배는 아니다)
+    assert rb["meal_size"][0] > 1.2 * ra["meal_size"][0] > 0
+    assert ra["food_alive_mean"] > 0 and ra["meal_gap_n"][0] > 0 and ra["meal_gap_cv"][0] is not None
+    assert "meal_gap_cv" in a["summary"] and "food_alive_mean" in a["summary"]
+    with np.testing.assert_raises(ValueError):
+        iv.run_rep(cp, 0, 1, steps=5, burn=0, sets=["no_such_key=1"])

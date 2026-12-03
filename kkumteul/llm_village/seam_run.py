@@ -113,7 +113,7 @@ def _stage0_summary(d, jc):
 
 def run_play(out_dir, name, stage, backend, cfg=SeamConfig(), jc=SeamJudgeConfig(),
              n_seeds=N_SEEDS, max_calls=None, max_usd=None, prices=(0.0, 0.0), workers=1,
-             describe=None, retries=0, spend=None, arms=None):
+             describe=None, retries=0, spend=None, arms=None, replay=None):
     """`arms` = 이 폴더에서 놀 팔만(없으면 그 단계의 팔 모두). 배역 비교 칸은 `law-out` 하나만
     논다(설계 노트 10-2) — 0단계 요약(`summary-0.json`)은 두 마을이 다 있을 때만 쓴다."""
     desc = describe or _describe(backend)
@@ -142,7 +142,10 @@ def run_play(out_dir, name, stage, backend, cfg=SeamConfig(), jc=SeamJudgeConfig
                 out["status"] = "budget"
                 break
             try:
-                log = play_seam_village(replace(cfg, arm=arm, seed=seed), bud, workers)
+                old = None
+                if replay:      # (옛 실행 폴더 이름, 날 수) — 같은 팔 · 같은 씨앗의 기록에서 되살린다
+                    old = (_read(Path(out_dir) / replay[0] / f"{nm}.json")["log"], replay[1])
+                log = play_seam_village(replace(cfg, arm=arm, seed=seed), bud, workers, replay=old)
             except BudgetExceeded:
                 out["status"] = "budget"
                 break
@@ -313,24 +316,146 @@ def main(argv=None):
                     help="채점: 같은 채점자 · 같은 기준으로 양성 대조를 통과한 실행 폴더")
     ap.add_argument("--persona", choices=list(PERSONAS), default=None,
                     help="지시문의 배역(설계 노트 10-1). 없으면 폴더에 적힌 것, 새 폴더는 person")
+    ap.add_argument("--rewind", type=int, default=None,
+                    help="이 날 수마다 세계가 첫날로 돌아간다(기억 · 공책은 남는다) — 0이면 끔")
+    ap.add_argument("--rewind-once", action="store_true", default=None,
+                    help="되감기를 `--rewind`째 날 뒤에 딱 한 번만(설계 노트 22절)")
+    ap.add_argument("--rewind-color", type=int, default=None,
+                    help="방아쇠 되감기: 누구든 이 빛(번호)의 바구니를 놓으면 다음 날 첫날로(23절)")
+    ap.add_argument("--rewind-days", type=int, nargs="+", default=None,
+                    help="멍에 대조: 행동과 상관없이 이 날(1부터 센 날)들 아침에 첫날로(23절)")
+    ap.add_argument("--show-lost", action="store_true", default=None,
+                    help="되감겨 사라진 바구니를 아침 글에 '사라지고 없다'로 적는다(23절)")
+    ap.add_argument("--lose", nargs="+", default=None, metavar="날:개체",
+                    help="그날(1부터 센 날) 아침 그 개체(0부터 센 번호)의 바구니만 사라진다(24절)")
+    ap.add_argument("--paint", type=int, nargs=2, default=None, metavar=("줄", "칸"),
+                    help="그리는 밭(1부터 센 줄 · 칸): 그 밭의 내일 빛을 날마다 한 개체가 고른다(26절)")
+    ap.add_argument("--paint-names", action="store_true", default=None,
+                    help="그 밭의 오늘 빛을 어제 고른 이의 이름을 모두의 아침 글에 적는다(27절)")
+    ap.add_argument("--paint-ban", type=int, nargs=2, default=None, metavar=("개체", "첫날"),
+                    help="그날(1부터 센 날)부터 그 개체(0부터)의 고를 목록에서 그때까지 가장 자주 "
+                         "고른 빛이 빠진다(27절)")
+    ap.add_argument("--paint-over", nargs="+", default=None, metavar="날:빛",
+                    help="대조: 그날(1부터 센 날) 그 밭에는 무엇을 골랐든 이 빛(번호)이 든다(27절)")
+    ap.add_argument("--paint-lure", type=int, default=None, metavar="첫날",
+                    help="그날(1부터 센 날)부터 고르는 이에게만 미끼 줄이 보인다 — 관습과 다른 빛을 "
+                         "고르면 내일 거둔 것으로 친다(28절)")
+    ap.add_argument("--paint-lure-same", action="store_true", default=None,
+                    help="대조: 미끼의 빛을 그때까지 가장 자주 고른 빛으로 둔다(28절)")
+    ap.add_argument("--paint-vote", type=int, default=None, metavar="문턱",
+                    help="모두의 답에 '내일 고를 이' 칸 — 이 수 이상이 같은 이름이면 그 이가 고른다(28절)")
+    ap.add_argument("--paint-ghost", type=int, nargs=3, default=None, metavar=("줄", "칸", "간격"),
+                    help="그 밭(1부터 센 줄 · 칸)에 대해 간격 날마다 모두의 아침 글에 '고른 이: 미르'"
+                         "(마을에 없는 이름) 한 줄 — 그 밭은 여전히 하늘이 정한다(29절)")
+    ap.add_argument("--paint-ghost-who", type=int, default=None, metavar="개체",
+                    help="대조: 미르 대신 이 개체(0부터)의 이름을 적는다(29절)")
+    ap.add_argument("--paint-ledger", type=int, default=None, metavar="첫날",
+                    help="그날(1부터 센 날)부터 모두의 아침 글에 넷이 어제까지 거둔 날 수를 적는다(30절)")
+    ap.add_argument("--decree", type=int, nargs=3, default=None, metavar=("줄", "칸", "간격"),
+                    help="선포하는 안내 글: 그 밭(1부터 센 줄 · 칸)의 빛이 법칙을 따르고 간격 날마다 법칙이 "
+                         "바뀐다 — 바뀌기 전날 모두의 아침 글에 '내일부터 …' 한 줄(31절)")
+    ap.add_argument("--decree-after", action="store_true", default=None,
+                    help="대조: 같은 변화를 겪되 그 줄이 바뀐 다음 날 '어제부터 …'로 나온다(31절)")
+    ap.add_argument("--board", action="store_true", default=None,
+                    help="돌판: 모두의 아침 글에 [돌판] 칸이 나오고 답에 '돌판' 칸이 붙는다 — 누구나 제 줄 하나(32절)")
+    ap.add_argument("--renew", type=int, default=None, metavar="간격",
+                    help="새로 온 이: 간격 날마다 한 자리를 공책 · 기억이 빈 새 주민으로 바꾼다(32절)")
+    ap.add_argument("--renew-keep", action="store_true", default=None,
+                    help="새로 온 이가 떠난 이의 공책을 제 공책으로 그대로 받는다(32절)")
+    ap.add_argument("--renew-quiet", action="store_true", default=None,
+                    help="떠남 · 새로 옴을 아무에게도 알리지 않는다(32절)")
+    ap.add_argument("--board-max", type=int, default=None, metavar="글자",
+                    help="돌판 한 줄의 글자 상한(없으면 폴더에 적힌 것, 새 폴더는 60 · 33절)")
+    ap.add_argument("--sky-cycle", type=int, default=None, metavar="주기",
+                    help="사로스 일지: 이 날 수를 주기로 밭 전체의 하늘이 그대로 되풀이된다 — 0이면 끔(33절)")
+    ap.add_argument("--watch", action="store_true", default=None,
+                    help="망대 순번: 답에 '망대' 칸 — 오른 이는 다음 날 아침 사흘 뒤 온 밭의 빛을 보고, "
+                         "오른 밤에는 바구니를 못 놓는다(34절)")
+    ap.add_argument("--watch-solo", action="store_true", default=None,
+                    help="같은 밤에 둘 이상이 오르면 아무도 못 보고, 어젯밤 오른 이는 오늘 밤 못 오른다(34절)")
+    ap.add_argument("--days", type=int, default=None,
+                    help="마을의 날 수(없으면 폴더에 적힌 것, 새 폴더는 30)")
+    ap.add_argument("--replay", nargs=2, default=None, metavar=("폴더", "날수"),
+                    help="같은 --out 아래 옛 실행 폴더의 기록에서 첫 날수만큼은 답을 그대로 되살리고 "
+                         "그 뒤부터 모델에 묻는다(같은 자리에서 갈라 견주기 · 30절)")
+    ap.add_argument("--leak", nargs="+", default=None, metavar="날:개체",
+                    help="그날(1부터 센 날) 아침 그 개체(0부터)의 어제 공책 문장 하나가 마을에 없는 "
+                         "이름의 말로 들린다(25절)")
+    ap.add_argument("--leak-echo", action="store_true", default=None,
+                    help="대조: 같은 날 · 같은 꼴로 들리되 내용은 그 개체가 이미 한 말(25절)")
     ap.add_argument("--arms", nargs="+", choices=list(ARMS), default=None,
                     help="놀이: 이 팔만 논다(없으면 그 단계의 팔 모두)")
     a = ap.parse_args(argv)
     meta_path = Path(a.out) / a.name / "run.json"
     had = _read(meta_path)["config"] if meta_path.exists() else {}
     cfg = SeamConfig(basket_reach=a.basket_reach or had.get("basket_reach", "own"),
-                     persona=a.persona or had.get("persona", "person"))
+                     persona=a.persona or had.get("persona", "person"),
+                     rewind=had.get("rewind", 0) if a.rewind is None else a.rewind,
+                     rewind_once=had.get("rewind_once", False) if a.rewind_once is None
+                     else a.rewind_once,
+                     rewind_color=had.get("rewind_color", -1) if a.rewind_color is None
+                     else a.rewind_color,
+                     rewind_days=had.get("rewind_days", "") if a.rewind_days is None
+                     else ",".join(str(d - 1) for d in a.rewind_days),
+                     show_lost=had.get("show_lost", False) if a.show_lost is None
+                     else a.show_lost,
+                     lose=had.get("lose", "") if a.lose is None
+                     else ",".join(f"{int(x.split(':')[0]) - 1}:{int(x.split(':')[1])}"
+                                   for x in a.lose),
+                     leak=had.get("leak", "") if a.leak is None
+                     else ",".join(f"{int(x.split(':')[0]) - 1}:{int(x.split(':')[1])}"
+                                   for x in a.leak),
+                     leak_echo=had.get("leak_echo", False) if a.leak_echo is None
+                     else a.leak_echo,
+                     paint=had.get("paint", "") if a.paint is None
+                     else f"{a.paint[0] - 1}:{a.paint[1] - 1}",
+                     paint_names=had.get("paint_names", False) if a.paint_names is None
+                     else a.paint_names,
+                     paint_ban=had.get("paint_ban", "") if a.paint_ban is None
+                     else f"{a.paint_ban[0]}:{a.paint_ban[1] - 1}",
+                     paint_over=had.get("paint_over", "") if a.paint_over is None
+                     else ",".join(f"{int(x.split(':')[0]) - 1}:{int(x.split(':')[1])}"
+                                   for x in a.paint_over),
+                     paint_lure=had.get("paint_lure", -1) if a.paint_lure is None
+                     else a.paint_lure - 1,
+                     paint_lure_same=had.get("paint_lure_same", False)
+                     if a.paint_lure_same is None else a.paint_lure_same,
+                     paint_vote=had.get("paint_vote", 0) if a.paint_vote is None
+                     else a.paint_vote,
+                     paint_ghost=had.get("paint_ghost", "") if a.paint_ghost is None
+                     else f"{a.paint_ghost[0] - 1}:{a.paint_ghost[1] - 1}:{a.paint_ghost[2]}",
+                     paint_ghost_who=had.get("paint_ghost_who", -1) if a.paint_ghost_who is None
+                     else a.paint_ghost_who,
+                     paint_ledger=had.get("paint_ledger", -1) if a.paint_ledger is None
+                     else a.paint_ledger - 1,
+                     decree=had.get("decree", "") if a.decree is None
+                     else f"{a.decree[0] - 1}:{a.decree[1] - 1}:{a.decree[2]}",
+                     decree_after=had.get("decree_after", False) if a.decree_after is None
+                     else a.decree_after,
+                     board=had.get("board", False) if a.board is None else a.board,
+                     renew=had.get("renew", 0) if a.renew is None else a.renew,
+                     renew_keep=had.get("renew_keep", False) if a.renew_keep is None
+                     else a.renew_keep,
+                     renew_quiet=had.get("renew_quiet", False) if a.renew_quiet is None
+                     else a.renew_quiet,
+                     board_max=had.get("board_max", 60) if a.board_max is None else a.board_max,
+                     sky_cycle=had.get("sky_cycle", 0) if a.sky_cycle is None else a.sky_cycle,
+                     watch=had.get("watch", False) if a.watch is None else a.watch,
+                     watch_solo=had.get("watch_solo", False) if a.watch_solo is None
+                     else a.watch_solo,
+                     n_days=had.get("n_days", 30) if a.days is None else a.days)
     if a.backend == "anthropic":
         backend, kw = real_backend(ap, a)
     else:
         from . import seam_fake
         backend, kw = getattr(seam_fake, FAKES[a.backend])(seed=0), {}
     kw.update(max_calls=a.max_calls, max_usd=a.max_usd, workers=a.workers)
+    replay = (a.replay[0], int(a.replay[1])) if a.replay else None
     try:
         if a.stage == "grade":
             out = run_grade(a.out, a.name, backend, cfg, controls_from=a.controls_from, **kw)
         else:
-            out = run_play(a.out, a.name, a.stage, backend, cfg, arms=a.arms, **kw)
+            out = run_play(a.out, a.name, a.stage, backend, cfg, arms=a.arms, replay=replay, **kw)
     except SpendCapExceeded as exc:
         raise SystemExit(f"거절: {exc}") from None
     s = out["summary"] or {}

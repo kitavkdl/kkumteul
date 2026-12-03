@@ -26,6 +26,7 @@ import numpy as np
 
 from . import SOURCE_HASH, STATE_VERSION, __version__
 from . import checkpoint as ckpt
+from .brain2 import refuse_brain2
 from .config import Config
 from . import measure
 from .measure import GENOME, OPTIONAL_GENOME
@@ -119,6 +120,7 @@ def read(path: Path) -> tuple[dict, Config, dict]:
             raise ValueError(f"묶음에 유전체 배열이 빠졌다: {missing}")
         cfg = Config.from_dict(json.loads(str(z["config_json"])))
         info = json.loads(str(z["info_json"]))
+    refuse_brain2(cfg, "생물 묶음")
     n = len(genomes["n_hidden"])
     if n == 0 or any(len(v) != n for v in genomes.values()):
         raise ValueError(f"묶음이 깨졌다(개체 수가 배열마다 다르거나 0이다): {Path(path).name}")
@@ -198,7 +200,7 @@ def _check_fits(side: dict, world, where: str, n: int) -> None:
     if n < 1:
         raise ValueError("--n은 1 이상이어야 한다")
     measure.check_same_shape(side, measure.side_from_world(world, where))
-    free = int((~world.s.alive).sum())
+    free = int((~world.s.alive & (world.s.egg_t == 0)).sum())     # 알(egg_t > 0)인 칸은 빈 칸이 아니다
     if n > free:
         raise ValueError(f"빈 자리가 모자란다(넣을 수 {n}, 빈 자리 {free})")
 

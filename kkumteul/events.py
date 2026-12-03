@@ -1,4 +1,4 @@
-"""출생·사망 기록 파일. 스텝 구간마다 파일을 나눠 덧붙인다(`events/births_000012.bin`).
+"""출생·사망(그리고 알 단속의 알 먹힘) 기록 파일. 스텝 구간마다 파일을 나눠 덧붙인다(`events/births_000012.bin`).
 
 한 파일로 끝없이 쌓으면 며칠 뒤에는 분석이 램에 안 들어간다. 나눠 두면 필요한 구간만 읽고,
 오래된 구간은 지우거나 옮길 수 있다.
@@ -11,10 +11,10 @@ from pathlib import Path
 
 import numpy as np
 
-from .world import BIRTH_DTYPE, DEATH_DTYPE
+from .world import BIRTH_DTYPE, DEATH_DTYPE, EGG_DTYPE
 
-DTYPES = {"births": BIRTH_DTYPE, "deaths": DEATH_DTYPE}
-_NAME = re.compile(r"^(births|deaths)_(\d+)\.bin$")
+DTYPES = {"births": BIRTH_DTYPE, "deaths": DEATH_DTYPE, "eggs": EGG_DTYPE}
+_NAME = re.compile(r"^(births|deaths|eggs)_(\d+)\.bin$")
 
 
 def seg_path(run_dir: Path, kind: str, seg: int) -> Path:

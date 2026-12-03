@@ -12,11 +12,12 @@ from collections import namedtuple
 import numpy as np
 from numba import njit, prange
 
-from .config import (ACT_ATTACK, ACT_CARRY, ACT_DEPOSIT, ACT_GIVE, ACT_REPRO, ACT_THRUST, ACT_TURN, FIRST_MEALS, N_NORM_IN, N_REWARD,
+from .config import (ACT_ATTACK, ACT_CARRY, ACT_DEPOSIT, ACT_GIVE, ACT_REPRO, ACT_SIG0, ACT_SIG1, ACT_THRUST, ACT_TURN, FIRST_MEALS, N_NORM_IN, N_REWARD,
                      N_TASTE_IN, N_TASTE_VIS, SOC_BLIND, SOC_INERT, SOC_MODES, SOC_WHAT, TASTE_VAL, TASTE_VIS,
                      TEACH_ANY, TEACH_COSTONLY, TEACH_DRIFT, TEACH_KNOWER, TEACH_MODES, TEACH_WHENS, WHEN_MEAL)
-from .rng import (S_BIRTH_ORDER, S_BIRTH_POS, S_ENERGY_NOISE, S_FOOD, S_KIND, S_INIT_AGE, S_INIT_GENOME, S_INIT_POS, S_MUT_GENE,
-                  S_MUT_W, S_NOISE, S_PASSIVE, S_PATCH, S_RESEED, S_SOC_BLIND, S_SOC_GENE, S_TASTE_GENE, S_TEACH_GENE, S_FEED_GENE, normal,
+from .rng import (S_MUT_OLD, laplace, S_BIRTH_ORDER, S_BIRTH_POS, S_ENERGY_NOISE, S_FOOD, S_KIND, S_INIT_AGE, S_INIT_GENOME, S_INIT_POS, S_MUT_GENE,
+                  S_MUT_W, S_NOISE, S_PASSIVE, S_PATCH, S_RESEED, S_SOC_BLIND, S_CROSS, S_CROSS_B2, S_NEUTRAL, S_ORNAMENT, S_SEX, S_SEX_SPARE,
+                  S_SOC_GENE, S_TASTE_GENE, S_TEACH_GENE, S_FEED_GENE, normal,
                   soc_pair_key, u01)
 
 # ---- 상태 묶음 ----
@@ -81,6 +82,40 @@ AGENT_FIELDS = [
     ("mark_t", np.int32, (), True),           # 표시가 마지막으로 붙은 스텝(−1이면 없음). 밝기는 이 시각에서 계산한다
     ("pun_t", np.int32, (), True),            # 마지막으로 벌 받은 스텝(−1이면 없음)
     ("mem", np.float32, (), True),            # 삼가기 기억 [0, 1]
+    ("loot", np.float64, (), True),           # 노획물 털이(norm_loot_steps): 쳐서 얻어 아직 창 안에 있는 에너지(몸의 에너지에 들어 있다)
+    ("loot_t", np.int32, (), True),           # 그 노획물을 빈손에서 처음 얻은 스텝(−1이면 없음)
+    # 몸 2.0(body_enabled가 꺼져 있으면 늘 0 — 기본값이면 해시에 안 들어간다). reflex만 유전체, 나머지는 평생 상태
+    ("musc_a", np.float32, ("9",), True),     # 근육 아홉의 일하는 몫
+    ("musc_f", np.float32, ("9",), True),     # 근육 아홉의 지친 몫
+    ("nm", np.float32, ("5",), True),         # 호르몬 수치 다섯(도파민 · 세로토닌 · 노르아드레날린 · 옥시토신 · 코르티솔)
+    ("reflex", np.float32, ("5", "6"), True), # 반사 유전자: 분비샘 다섯 × 몸 감각 여섯(통증 · 허기 · 먹음 · 닿음 · 피로 · 추위)
+    ("pain", np.float32, (), True),           # 통증 수치
+    ("hurt", np.float32, (), True),           # eat가 적는 이번 스텝 독 아픔(다음 body_sense가 읽고 지운다)
+    ("temp_ref", np.float32, ("2",), True),   # [0] 온도 적응 기준, [1] 지난 스텝 끝에 적어 둔 추위
+    ("bal", np.float32, ("2",), True),        # 평형: 지난 방향 · 지난 빠르기
+    ("since", np.float32, ("2",), True),      # 끼니 뒤 · 아픔 뒤 스텝
+    ("da_avg", np.float32, (), True),         # 깔린 도파민 평균(body_gate)
+    # 몸 2.0 물결 1.5 몸 쪽 감각 다섯(스위치가 모두 꺼져 있으면 늘 기본값 — 해시에 안 들어간다). 설계 docs/body2.md "물결 1.5"
+    ("sig_g", np.float32, ("8",), True),      # 무늬 서명 유전자(유전, 변이). body_sig
+    ("sig_ng", np.float32, (), True),         # 서명 발생 잡음의 크기(유전). body_sig
+    ("bsig", np.float32, ("8",), True),       # 겉으로 드러난 서명 = 유전자 + 발생 잡음(평생 고정). 이름이 sig가 아닌 것은 sig가 지난 신호 둘이라서
+    ("see_slot", np.int32, ("S",), True),     # 보이는 개체: 방위 칸마다 가장 가까운 개체의 칸 번호(없으면 −1 — 측정용). body_sig 또는 body_face
+    ("see_c", np.float32, ("S",), True),      # 그 개체의 가까움(없으면 0)
+    ("see_sig", np.float32, ("S", "8"), True),    # 보이는 서명(멀수록 흐림). body_sig
+    ("see_face", np.float32, ("S", "3"), True),   # 보이는 표정. body_face
+    ("face", np.float32, ("3",), True),       # 표정 색: 통증 · 두려움 · 공격 각성. body_face
+    ("lost", np.float32, (), True),           # 지난 스텝에 맞아 잃은 에너지. body_amount 또는 body_dir
+    ("hit_in", np.float32, ("S1",), True),    # 방위 칸(시야 S칸 + 시야 밖 1칸)마다 맞아 잃은 에너지. body_dir
+    ("touch_in", np.float32, ("S1",), True),  # 방위 칸마다 닿음(1). body_dir
+    ("ctc_bear", np.float32, ("4",), True),   # [닿은 쪽 cos, sin, 맞은 쪽 cos, sin](제 몸 기준 단위 벡터, 없으면 0). body_dir
+    ("pain_new", np.float32, ("2",), True),   # 지난 body_sense에서 통증에 실제로 더해진 양 [맞음 몫, 독 몫]. body_amount
+    ("e_last", np.float64, (), True),         # 지난 body_sense 때의 내 에너지. body_own
+    ("held_last", np.float32, (), True),      # 지난 body_sense 때 든 것의 값. body_own
+    ("own", np.float32, ("3",), True),        # [에너지 변화, 든 것의 값, 든 것의 값 변화]. body_own
+    ("hit_tr", np.float32, (), True),         # 최근 침 흔적(남을 친 스텝에 1, 스텝마다 줄어듦). body_see_hit 또는 짝 거절(bush_twokey_open)일 때만 오르고, 아니면 늘 0
+    # 알 단속(egg_steps > 0 — egg.py). 꺼져 있으면 늘 기본값이라 해시에 안 들어간다. 알인 칸은 alive = False이고 egg_t > 0이다
+    ("egg_t", np.int32, (), True),            # 알로 남은 스텝(0 = 알 아님)
+    ("egg_sig", np.float32, ("8",), True),    # 알인 동안 맡겨 둔 제 드러난 서명(그동안 bsig 칸에는 어미의 서명이 보인다 — 깰 때 되돌린다)
     ("hnew", np.float32, ("H",), False),
     ("obs", np.float32, ("I",), False),
     ("act", np.float32, ("O",), False),
@@ -88,6 +123,7 @@ AGENT_FIELDS = [
     ("dispy", np.float64, (), False),
     ("a_hit", np.int32, (), False),           # 이번 스텝에 친 동물 칸(-1이면 없음)
     ("huddle_cut", np.float64, (), False),    # 이번 스텝 기초 대사를 줄이는 비율(뭉쳐 자기, 겨울 밖이면 0)
+    ("syn_off", np.float64, (), False),       # 유지비를 안 내는 시냅스 수(뇌 2.0 겉질 가지치기가 잘라 낸 수 — brain2_ctx가 스텝마다 적는다. 가지치기가 꺼져 있으면 늘 0)
     # 측정용 개체별 계수(태어날 때 0, 저장하지 않는다)
     ("n_meal", np.int32, (), False),          # 먹은 알 수
     ("n_poison", np.int32, (), False),        # 그 가운데 독
@@ -133,6 +169,29 @@ AGENT_FIELDS = [
     ("sync_take", np.float64, (), False),     # 이번 스텝에 얻은 한 입
     ("sync_take_id", np.int64, (), False),    # 그 한 입을 얻은 개체의 id(−1이면 없음 — 같은 스텝에 죽고 칸이 다시 쓰여도 가릴 수 있게)
     ("hand_sig", np.float32, ("2",), False),  # 손 신호 칸: 다음 스텝에 낼 신호(NaN이면 뇌 출력 그대로). sig_hand_enabled일 때만 읽는다
+    ("jaw_ok", np.int8, (), False),           # 이번 스텝 턱 문이 열렸는가(body_act가 적는다, 기본 1). 안 저장: 매 스텝 body_act가 다시 정한다
+    # 맞은 기록 긁개(안 저장: 같은 스텝 안에서 attack · attack_animals가 적고 스텝 끝 body_inherit가 저장 필드로 옮긴다). note_hit 참고
+    ("hit_t", np.int64, (), False),           # 마지막으로 맞은 스텝(−1이면 없음)
+    ("hit_amt", np.float64, (), False),       # 그 스텝에 맞아 잃은 에너지 합
+    ("hit_dx", np.float64, (), False),        # 맞은 쪽(맞은 개체에서 본 친 것의 자리) 벡터의 에너지 가중 합
+    ("hit_dy", np.float64, (), False),
+    # 새 변이 모형(mut_model): 낳은 부모의 출생 시점 나이(처음 개체 · 옛 체크포인트는 0). 부모 나이 배율이 변이 자리(brain2_inherit · body_inherit)까지 가져간다.
+    # 저장하지만 mut_model = 0이면 해시에 안 넣는다(world.state_hash — 옛 해시와 같게)
+    ("page_m", np.int32, (), True),
+    # 유성생식 · 성선택 · 중립 표지(evo-sex · 설정이 꺼져 있으면 기본값 그대로라 해시에 안 든다). 읽는 법 config.py의 같은 이름 묶음
+    ("sex", np.int8, (), True),               # 0 무성 · 1 암 · 2 수
+    ("father", np.int64, (), True),           # 아비의 id(없으면 −1)
+    ("father_age", np.int32, (), True),       # 짝짓는 순간 아비의 나이(없으면 0 — 변이의 부모 나이 효과가 읽는다)
+    ("n_sire", np.int32, (), True),           # 아비로서 낳은 새끼 수(수컷 번식 성공의 쏠림을 재는 데 쓴다)
+    ("orn", np.float32, (), True),            # 장식 유전자(0 이상, 암수 모두 물려받고 수컷만 드러낸다)
+    ("pref_orn", np.float32, (), True),       # 암컷의 선호 유전자: 보이는 장식에 대한 가중(음수도 된다)
+    ("pref_voice", np.float32, (), True),     # 암컷의 선호 유전자: 목소리 자취에 대한 가중(음수도 된다)
+    ("voice_tr", np.float32, (), True),       # 목소리 · 말 자취: 요 근래 낸 소리와 말의 지수 이동 평균(유전자가 아니라 행동)
+    ("hit_step", np.int64, (), True),         # 수컷에게 마지막으로 맞은 스텝(수컷끼리 겨루기. −1이면 없음)
+    ("neu", np.float32, ("NU",), True),       # 중립 표지 유전자(neutral_n칸, 0이면 한 칸짜리 0)
+    # 뇌 2.0(brain2_enabled가 꺼져 있으면 (max_agents, 1)의 0 — 기본값이면 해시에 안 들어간다). 칸 자리는 brain2.py의 배치표가 정한다
+    ("b2", np.float32, ("B2",), True),        # 개체마다 뇌 2.0 평생 상태 한 줄
+    ("b2g", np.float32, ("B2G",), True),      # 개체마다 뇌 2.0 유전자 한 줄
 ]
 FOOD_FIELDS = [
     ("fx", np.float64, True),
@@ -143,6 +202,11 @@ FOOD_FIELDS = [
     ("f_born", np.int64, True),      # 놓인 스텝(상한에서 가장 오래된 것을 고를 때, 부패의 나이를 셀 때 쓴다)
     ("f_holder", np.int32, True),    # 이 물건을 든 개체 칸(-1이면 아무도 들지 않음)
     ("f_dropped", np.int8, True),    # 1이면 들판을 떠난 적 있는 물건(들 때 켜고, 내려놓아도 1로 남는다)
+    # 더미(KIND_PILE) 전용. 더미가 아닌 먹이는 _place_food가 기본값(−1, −1, 0, 0)으로 둔다. 뇌 · 감각은 읽지 않는다
+    ("f_owner", np.int64, True),     # 더미를 쌓은 개체의 id(더미에 보태는 쪽을 가르는 데 쓴다). −1이면 더미 아님
+    ("f_otag", np.int64, True),      # 측정용 주인 꼬리표(보통 f_owner와 같다. pile_owner_random이면 쌓은 개체가 아닌 아무 산 개체)
+    ("f_ax", np.float64, True),      # 더미를 쌓은 자리(닻). 보통은 먹이 자리와 같고, 더미가 옮겨지는 대조 팔에서만 다르다
+    ("f_ay", np.float64, True),
 ]
 # 동물(사냥감 등). 개체·먹이와 따로 늘 max_animals칸이고, 산 칸만 뜻이 있다
 ANIMAL_FIELDS = [
@@ -159,6 +223,8 @@ ANIMAL_FIELDS = [
     ("an_timer", np.int32, True),     # 0보다 크면 목적지 둘레를 맴도는 중(남은 스텝), 0이면 목적지로 가는 중
     ("an_rest", np.int32, True),      # 마지막으로 맞은 뒤 지난 스텝 수(prey_rest에서 멈춘다)
     ("an_born", np.int64, True),      # 태어난 스텝(수명을 셀 때 쓴다)
+    ("an_tgt", np.int32, True),       # 먹이사슬 포식자: 쫓거나 붙잡은 대상. ≥ 0 개체 칸, ≤ −2 동물 칸 −(값 + 2), −1 없음(사냥감은 늘 −1)
+    ("an_tid", np.int64, True),       # 그 대상의 신원(개체 id, 동물이면 an_born) — 칸이 다시 쓰였는지 가린다. 없으면 −1
     ("an_natt", np.int32, False),     # 이번 스텝의 공격자 수
     ("an_dmg", np.float64, False),    # 이번 스텝에 받은 피해
     ("an_sync_n", np.int32, False),   # 때 맞춤: 이번 스텝의 곁 인원
@@ -171,10 +237,30 @@ KIND_A = 0           # 시야에서 양수로 보이는 종류
 KIND_B = 1           # 시야에서 음수로 보이는 종류
 KIND_CORPSE = 2      # 죽은 개체가 남긴 먹이. 어느 쪽이 독이든 늘 먹을 수 있고 시야에서는 양수로 보인다
 KIND_MEAT = 3        # 쓰러진 큰 사냥감이 남긴 고기. 사체처럼 늘 먹을 수 있고 들판 알이 아니며, 사체보다 빨리 썩는다
-ALWAYS_EDIBLE = (KIND_CORPSE, KIND_MEAT)    # 독이 아니고 들판 알 수에도 세지 않는 종류(한 곳에서만 정한다)
+KIND_PILE = 4        # 쌓기(ACT_DEPOSIT)로 쌓은 더미(pile_enabled). 사체처럼 늘 먹을 수 있고 시야에서는 보통 먹이처럼 양수로 보이며,
+                     # 누구나 먹을 수 있다. 부패는 spoil_food가 아니라 pile.py의 pile_pass가 따로 맡는다
+KIND_BUSH = 5        # 붙박이 열매 덤불(bush_enabled). 사라지지 않는 고정 칸: 통째로 먹히지 않고 · 안 썩고 · 들 수 없고 · 상한에 안 걸린다.
+                     # 시야에서는 보통 먹이처럼 양수로 보인다(든 양이 0이어도). 뜯는 길은 bush.py의 bush_eat
+ALWAYS_EDIBLE = (KIND_CORPSE, KIND_MEAT, KIND_PILE, KIND_BUSH)    # 독이 아니고 들판 알 수에도 세지 않는 종류(한 곳에서만 정한다)
 TOUCH_HIT = 2.0      # 이번 스텝에 공격을 맞은 개체의 닿음 감각(그냥 닿으면 1.0)
 
-OTHER_SAVED = ["counters", "ledger", "budget", "trail", "soil"]
+
+@njit(cache=True, inline="always")
+def note_hit(s, j, step, ddx, ddy, amt):
+    """몸 2.0 물결 1.5(body_dir · body_amount)의 맞은 기록. j가 이번 스텝에 (ddx, ddy) 쪽(j에서 본 친 것의 자리)에서 amt만큼 깎였다.
+    스텝이 바뀌면 스스로 비운다. 저장 안 하는 긁개에만 적으므로(세계의 다른 상태를 안 건드린다) 꺼진 세계의 동작·해시는 그대로다."""
+    if s.hit_t[j] != step:
+        s.hit_t[j] = step
+        s.hit_amt[j] = 0.0
+        s.hit_dx[j] = 0.0
+        s.hit_dy[j] = 0.0
+    d = math.sqrt(ddx * ddx + ddy * ddy)
+    s.hit_amt[j] += amt
+    if d > 0.0:
+        s.hit_dx[j] += amt * ddx / d
+        s.hit_dy[j] += amt * ddy / d
+
+OTHER_SAVED = ["counters", "ledger", "budget", "trail", "soil", "pile_tot", "bush_tot", "egg_tot", "sex_tot"]
 # 크기가 설정에 따라 달라도 되는 평생 상태(체크포인트와 크기가 다르면 0에서 시작한다)
 LIFETIME_FLEX = ("epost", "epre_h", "epre_in", "Hin", "Hrec", "proto", "link", "elig_in", "elig_rec")
 # 노드 섭동을 켰을 때만 크게 잡는 배열
@@ -182,12 +268,23 @@ PERTURB_FLEX = ("elig_in", "elig_rec")
 # 나중에 생긴 저장 필드의 기본값. 값이 모두 기본값이면 상태 해시에 넣지 않고(그 필드가 생기기 전 해시와 같게),
 # 이 필드가 없는 옛 체크포인트를 읽으면 기본값으로 둔다(alloc_state가 이 값으로 채운다). 새 저장 필드는 여기에 더한다.
 HASH_DEFAULTS = {"elig_in": 0, "elig_rec": 0, "a_held": -1, "f_holder": -1, "f_dropped": 0, "taste_m": 0, "taste_g": 0, "soc_g": 0,
-                 "show_g": 0, "feed_g": 0, "know_age": -1, "mark_t": -1, "pun_t": -1, "mem": 0}
+                 "show_g": 0, "feed_g": 0, "know_age": -1, "mark_t": -1, "pun_t": -1, "mem": 0,
+                 "loot": 0, "loot_t": -1,
+                 "musc_a": 0, "musc_f": 0, "nm": 0, "reflex": 0, "pain": 0, "hurt": 0, "temp_ref": 0, "bal": 0, "since": 0,
+                 "da_avg": 0, "b2": 0, "b2g": 0,
+                 "sig_g": 0, "sig_ng": 0, "bsig": 0, "see_slot": -1, "see_c": 0, "see_sig": 0, "see_face": 0, "face": 0,
+                 "lost": 0, "hit_in": 0, "touch_in": 0, "ctc_bear": 0, "pain_new": 0, "e_last": 0, "held_last": 0, "own": 0, "hit_tr": 0,
+                 "f_owner": -1, "f_otag": -1, "f_ax": 0, "f_ay": 0, "pile_tot": 0, "bush_tot": 0,
+                 "egg_t": 0, "egg_sig": 0, "egg_tot": 0, "an_tgt": -1, "an_tid": -1, "page_m": 0,
+                 "sex": 0, "father": -1, "father_age": 0, "n_sire": 0, "orn": 0, "pref_orn": 0, "pref_voice": 0, "voice_tr": 0, "hit_step": -1,
+                 "neu": 0, "sex_tot": 0}
 # 저장하지 않는 필드 가운데 기본값이 0이 아닌 것(alloc_state가 채운다)
 UNSAVED_DEFAULTS = {"mark_vslot": -2, "mark_vid": -2, "pun_role": -1, "hitby_id": -1, "hitby_t": -1, "hitby_own": -1,
-                    "own_sig_id": -1, "sync_near": -1, "sync_take_id": -1, "hand_sig": np.nan}
+                    "own_sig_id": -1, "sync_near": -1, "sync_take_id": -1, "hand_sig": np.nan, "jaw_ok": 1, "hit_t": -1}
 OTHER_SCRATCH = ["a_start", "a_items", "f_start", "f_items", "cursor", "bbuf", "dbuf", "dbuf_f", "grad_tab",
-                 "norm_tab", "norm_tab_role", "norm_hist", "norm_blind", "sync_tot"]
+                 "norm_tab", "norm_tab_role", "norm_hist", "norm_blind", "sync_tot", "body_p", "body_tot",
+                 "b2_p", "b2_l", "b2_tot", "b2_gt", "b2_grp", "b2_om", "b2_ex", "pile_p", "pile_head", "pile_next", "bush_p", "atk_tot",
+                 "sex_p", "b2_xmask", "b2_cuts"]
 
 # ---- 졸업표(grad_tab[TAG_ROWS][N_GT], 저장하지 않는 세계 배열): 행은 태그(범위 밖은 접는다), 칸은 아래 GT_* ----
 TAG_ROWS = 8
@@ -213,13 +310,16 @@ TAG_ROWS_NORM = 5
  NT_MARK_EPIS0, NT_MARK_EPIS1, NT_MARK_EPIS2, NT_MARK_EPIS_PUN0, NT_MARK_EPIS_PUN1, NT_MARK_EPIS_PUN2,
  NT_ALIVE_STEPS, NT_MARKED_STEPS, NT_SAW_PUN, NT_TAKE_DMG_RECV, NT_PUN_DMG_RECV, NT_VIOL_DMG_RECV,
  NT_TAKE_GAIN, NT_PUN_FINE, NT_PUN_COST, NT_ATK_COST, NT_EATEN_DEAD, NT_LIVES_DONE,
- NT_HIT, NT_MUTUAL, NT_RET1, NT_RET5, NT_RET20, NT_HIT_HAWK, NT_HIT_HAWK5, N_NT) = range(61)
+ NT_HIT, NT_MUTUAL, NT_RET1, NT_RET5, NT_RET20, NT_HIT_HAWK, NT_HIT_HAWK5,
+ NT_ROB, NT_ROB_AMT, NT_ROB_PUN, NT_COAL, N_NT) = range(65)
 # 칸 뜻: TAKE = 벌이 아닌 공격이 맞음(KIN 친족 = 계보만, SIM 닮음 구간, LINE 계보 = 부모·자식·형제 — KIN과 같은 값),
 # ATK_COST = 모든 공격 비용(빗나감 포함), PUN_COST = 그 가운데 벌의 몫,
 # VIOL_DMG_RECV = 때린 순간 표시가 없던 대상이 받은 피해(위반 피해율의 분자; 표시가 없는 측정 세계는 모든 피해)
 # HIT = 맞은 공격(벌·가로채기 모두), MUTUAL = 같은 스텝에 서로 친 쌍(뒤 차례 쪽 행에 한 번),
 # RET<k> = 친 대상이 경과 0~k스텝 안에 나를 마지막으로 친 개체였던 공격(되치기; 같은 스텝 맞공격의 뒤 차례도 든다),
 # HIT_HAWK = 맞은 대상의 이번 스텝 뇌 공격 출력이 0 위였던 공격("매"를 침, 자는 개체는 출력이 0), HIT_HAWK5 = 0.5 위
+# ROB = 노획물을 턴 공격(norm_loot_steps, 친 쪽 행), ROB_AMT = 턴 에너지, ROB_PUN = 그 가운데 벌(표시된 대상을 친 자발 공격)
+# COAL = 함께 친 공격(norm_coal_steps, 친 쪽 행): 대상을 다른 개체가 창 안에 마지막으로 친 뒤에 맞힌 공격
 RET_KS = (1, 5, 20)
 NT_NAMES = ("take", "take_kin", "take_sim0", "take_sim1", "take_sim2", "take_sim3", "take_line", "take_imp",
             "take_on_marked", "pun", "take_kill", "pun_kill", "pun_2nd", "pun_3_kin", "pun_3_str",
@@ -229,7 +329,8 @@ NT_NAMES = ("take", "take_kin", "take_sim0", "take_sim1", "take_sim2", "take_sim
             "mark_epis0", "mark_epis1", "mark_epis2", "mark_epis_pun0", "mark_epis_pun1", "mark_epis_pun2",
             "alive_steps", "marked_steps", "saw_pun", "take_dmg_recv", "pun_dmg_recv", "viol_dmg_recv",
             "take_gain", "pun_fine", "pun_cost", "atk_cost", "eaten_dead", "lives_done",
-            "hit", "mutual", "ret1", "ret5", "ret20", "hit_hawk", "hit_hawk5")
+            "hit", "mutual", "ret1", "ret5", "ret20", "hit_hawk", "hit_hawk5", "rob", "rob_amt", "rob_pun",
+            "coal")
 # 집행 역할별 표(norm_tab_role[3][N_RT]): 행 = 2자·3자 친족·3자 남. 지킨 피해의 추정은 판정 도구가 norm_hist로 낸다
 (RT_PUN_FINE, RT_PUN_COST, RT_N_PUN, N_RT) = range(4)
 RT_ROLES = ("self", "kin", "stranger")
@@ -274,20 +375,76 @@ C_SCAVENGED = 26        # 시체를 먹은 수
 C_PREY_KILLED = 27      # 사냥감이 잡혀 죽은 수
 C_ANIMAL_REPELLED = 28  # 동물이 쫓겨난 수
 C_CHASES = 29           # 쫓은 횟수
-C_MATINGS = 30          # 짝짓기 수
-C_DEATH_CONTEST = 31    # 겨루다 죽은 수
-C_INFECTIONS = 32       # 감염 수
-C_DEATH_INFECTED = 33   # 감염으로 죽은 수
-# 34·35: 암수용 예비
+C_MATINGS = 30          # 짝짓기로 태어난 새끼 수(암컷 + 수컷 한 쌍마다 1)
+# 31~35: 암수용 예비(병원체는 짓지 않았다). 유성생식의 나머지 계수는 저장하는 sex_tot에 둔다
 C_RESCUES = 36          # 구해 준 횟수
 C_HUNTERS = 37          # 쓰러뜨린 사냥감마다 그 스텝의 공격자 수를 더한다(C_HUNTERS / C_PREY_KILLED = 한 마리에 붙은 평균 머릿수)
 C_PREY_HITS = 38        # 사냥감을 친 개체-스텝 수(animals.attack_animals)
 C_SYNC_BITES = 39       # 값을 얻은 울림 수(animals.sync_prey)
+# 40~55: 먹이사슬(animals.py 머리말 "먹이사슬"). 이 꼬리가 모두 0이면 상태 해시에 40칸까지만 넣는다(먹이사슬 앞 해시와 같게)
+C_FC_PREY_BORN = 40     # 초식 동물이 나뉘어 태어난 수
+C_FC_PREY_STARVED = 41  # 초식 동물이 굶어 죽은 수
+C_FC_PREY_EATEN = 42    # 초식 동물이 포식자에게 먹힌 수
+C_FC_SOLO_BORN = 43     # 혼자 다니는 포식자가 나뉘어 태어난 수
+C_FC_SOLO_STARVED = 44  # 굶어 죽은 수
+C_FC_SOLO_KILLED = 45   # 우리 생물에게 맞아 죽은 수
+C_FC_PACK_BORN = 46     # 무리 포식자가 나뉘어 태어난 수
+C_FC_PACK_STARVED = 47
+C_FC_PACK_KILLED = 48
+C_FC_INJECT = 49        # 마릿수가 0이라 들여온 횟수(종 하나를 들여온 것이 한 번)
+C_FC_GRABS = 50         # 포식자가 붙잡은 횟수(개체 · 초식 동물)
+C_FC_PRED_HITS = 51     # 포식자를 친 개체-스텝 수
+C_FC_PACK_PREDATED = 52  # 우리 생물 가운데 무리 포식자에게 죽은 수(C_DEATH_PREDATED에도 든다)
+C_FC_AGED = 53          # 포식자가 늙어 사라진 수
 N_COUNTERS_BASE = 24    # 번호는 이 파일에만 둔다. 기본 크기 세계의 계수기 길이
-N_COUNTERS_EXT = 40     # 확장 크기 세계(Config.ext_size)의 계수기 길이
+N_COUNTERS_HARSH = 40   # 먹이사슬 앞 확장 세계의 계수기 길이(해시에서 꼬리를 자르는 자리)
+N_COUNTERS_EXT = 56     # 확장 크기 세계(Config.ext_size)의 계수기 길이
 N_COUNTERS = N_COUNTERS_BASE    # 바깥 코드 호환용 이름
 N_BUDGET_BASE = 2       # [0] 보통 먹이, [1] 거름 땅에 날 먹이
 N_BUDGET_EXT = 3        # 확장 크기 세계는 한 칸이 더 있다
+# ---- pile_tot 칸(더미 장치의 누계, 에너지 양. 저장한다. 설계 docs/pile.md) ----
+PT_DEPOSITED = 0   # 더미(또는 흩어 돌려줄 몫)에 실제로 들어간 양(쌓다 잃은 몫을 뺀 것)
+PT_OWNER_ATE = 1   # 주인 꼬리표(f_otag)가 가리키는 개체가 먹은 양
+PT_OTHER_ATE = 2   # 그 밖의 개체가 먹은 양
+PT_ROT = 3         # 썩어 없어진 양(하한 아래로 내려가 통째로 지운 몫 포함)
+PT_FAILED = 4      # 놓을 자리가 없어 잃은 양(장부 L_LOST로 갔다)
+PT_BUF = 5         # 흩어 돌려주는 팔(scatter)에서 아직 먹이 한 알이 못 된 몫(세계 안의 에너지다 — 장부 잔차에 든다)
+PT_SERIAL = 6      # 더미 장치가 난수를 뽑은 횟수(난수 번호의 일련번호)
+N_PT = 8
+# ---- bush_tot 칸(덤불 장치의 누계, 에너지 양. 저장한다. 설계 docs/bush.md) ----
+BT_IN = 0          # 덤불에 들어간 양(장부 L_SPAWN)
+BT_OVER = 1        # 덤불 상한을 넘어(또는 scatter 팔이라) 흩어진 보통 먹이 유입으로 넘긴 양
+BT_EATEN = 2       # 덤불에서 개체가 뜯어 먹은 양
+BT_SOLO = 3        # 혼자 뜯은 개체-스텝 수(덤불마다 센다)
+BT_SHARED = 4      # 둘 이상이 나눠 뜯은 개체-스텝 수
+BT_LOST = 5        # 운석으로 잃은 양(장부 L_LOST) + 장치를 끌 때 사체로 옮긴 양
+BT_SLOTS = 6       # (누계 아님) 지금 놓인 덤불 칸 수. bush_pass가 스텝마다 다시 센다. 먹이 상한 셈에서 이만큼을 뺀다
+BT_OPEN2 = 8       # 두 열쇠 덤불(bush_twokey_steps)이 열린 덤불-스텝 수(누계)
+BT_TKSOLO = 9      # 두 열쇠 덤불에서 자격자가 한 마리뿐이고 W스텝 안에 다른 개체도 없어 못 연 덤불-스텝 수(누계)
+BT_OPENN = 10      # 열린 덤불-스텝마다 그 스텝에 뜯은 자격자(연 개체) 수의 합(정족수 누계. 평균 정족수 = BT_OPENN / BT_OPEN2)
+BT_TK_NEAR = 11    # 짝 거절(bush_twokey_open): 두 열쇠 덤불 곁에서 뜯을 수 있던(_can_bite) 개체-스텝 수(누계)
+BT_TK_OPENED = 12  # 그 가운데 '연다'(쥐기 출력 > 0)를 낸 개체-스텝 수(누계)
+BT_TK_NONE = 13    # 곁에 뜯을 수 있는 개체가 있었는데 아무도 안 열어 안 열린 덤불-스텝 수(누계)
+BT_FIRST_N = 14    # 둘 이상이 뜯은(먼저 뜯는 쪽이 있는) 덤불-스텝 수(누계)
+BT_FIRST_AMT = 15  # 그때 먼저 뜯는 쪽이 받은 양의 합(누계)
+BT_FIRST_HIT = 16  # 그때 먼저 뜯는 쪽이 최근에 남을 친 개체(침 흔적 ≥ 0.5)였던 수(누계)
+N_BUSH_T_BASE = 8  # 두 열쇠가 생기기 전 길이. 늘어난 꼬리가 모두 0이면 해시에 안 넣고(옛 해시와 같게) 옛 체크포인트는 0 꼬리로 읽는다
+N_BUSH_T = 11      # 두 열쇠 세계의 길이(짝 거절 앞)
+N_BUSH_T_OPEN = 17  # 짝 거절(bush_twokey_open) 세계의 길이. 늘어난 꼬리가 모두 0이면 해시에 안 넣는다(두 열쇠 해시와 같게)
+
+
+def bush_tot_len(cfg) -> int:
+    """그 설정이 쓰는 bush_tot 길이: 짝 거절이면 N_BUSH_T_OPEN, 두 열쇠면 N_BUSH_T, 아니면 N_BUSH_T_BASE."""
+    if cfg.bush_twokey_steps > 0:
+        return N_BUSH_T_OPEN if cfg.bush_twokey_open else N_BUSH_T
+    return N_BUSH_T_BASE
+# 알 단속 누계 egg_tot(저장한다 — 알을 안 쓴 세계는 모두 0이라 해시에 안 든다). 읽는 법 egg.egg_stats
+(EG_LAID, EG_EATEN, EG_HATCHED, EG_FREED, EG_E_LAID, EG_E_EATEN) = range(6)
+N_EGG_T = 8
+# ---- atk_tot 칸(함께 쳐야 먹히는 치기의 누계. 저장 안 함 — 이 프로세스가 돈 것만. attack_team_steps가 켜졌을 때만 오른다) ----
+AT_TEAM = 0        # 함께 친 맞힘 수(피해가 다 들어간 것)
+AT_SOLO = 1        # 혼자 친 맞힘 수(피해가 attack_solo_frac배로 준 것)
+N_ATK_T = 4
 
 # ---- ledger 칸 (에너지 장부) ----
 L_SPAWN = 0      # 먹이로 세계에 들어온 에너지
@@ -312,6 +469,8 @@ DEATH_AGE = 1
 DEATH_PASSIVE = 2
 DEATH_DISASTER = 3       # 각본의 재난(운석)
 DEATH_KILLED = 4         # 공격을 맞은 스텝에 에너지가 바닥남
+DEATH_EGG = 5            # 알로 있다가 먹힘(egg_steps — egg.egg_eat)
+DEATH_PREDATED = 6       # 포식자에게 붙잡혀 죽음(animals.pred_kill)
 
 # ---- 실수 설정 칸 ----
 (P_W, P_H, P_INV_CELL, P_INFLOW, P_E_FOOD, P_PATCH_SIGMA, P_UNIFORM, P_A_RAD, P_F_RAD,
@@ -327,7 +486,12 @@ DEATH_KILLED = 4         # 공격을 맞은 스텝에 에너지가 바닥남
  P_TEACH_GENE_SIGMA, P_FEED_RATE, P_FEED_GENE_SIGMA, P_FEED_LOSS, P_FEED_MIN,
  P_JUV_FOLLOW, P_JUV_FOLLOW_R,
  # 뒤에만 덧붙인다
- P_E_NOISE, N_FP) = range(78)
+ P_E_NOISE, P_BIRTH_SCATTER, P_BIRTH_BUD, P_BIRTH_P,
+ P_FEED_G_INIT,         # brain-innate: 새 개체의 feed_g 처음 값(feed_enabled일 때만)
+ # 새 변이 모형(mut_model — 옛 유전체 변이와 부모 나이 배율이 읽는다)
+ P_MUT_MODEL, P_MUT_RATE, P_MUT_BASE_M, P_MUT_AGE_M,
+ P_MUT_BASE_F, P_MUT_AGE_F,      # 아비 쪽 배율(유성생식 — 아비에게서 온 칸만)
+ N_FP) = range(88)
 
 # ---- 정수 설정 칸 ----
 (Q_SEED, Q_GW, Q_GH, Q_FOOD_CAP, Q_N_PATCH, Q_PATCH_LIFE, Q_MAX_AGE, Q_MIN_AGENTS,
@@ -336,7 +500,7 @@ DEATH_KILLED = 4         # 공격을 맞은 스텝에 에너지가 바닥남
  Q_KIND_SEED, Q_KIND_STEP0, Q_SOC, Q_SOC_MODE,
  Q_JUV, Q_JUV_COUNT, Q_JUV_STEPS, Q_TEACH, Q_TEACH_MODE, Q_TEACH_WHEN, Q_FEED,
  # 규범의 씨앗(뒤에만 덧붙인다): process_deaths가 표시 에피소드를 닫고 죽은 개체의 먹은 양을 모을 때만 읽는다
- Q_NORM, Q_NORM_TAU, N_IP) = range(38)
+ Q_NORM, Q_NORM_TAU, Q_STARVE_OFF, N_IP) = range(39)
 
 
 def pack_params(cfg):
@@ -422,6 +586,7 @@ def pack_params(cfg):
     ip[Q_MUT] = int(cfg.mutation_enabled)
     ip[Q_CORPSE] = int(cfg.corpse_to_food)
     ip[Q_PASSIVE] = int(cfg.passive)
+    ip[Q_STARVE_OFF] = int(cfg.starve_off)
     ip[Q_KINDS] = int(cfg.food_kinds_enabled)
     ip[Q_KIND_PERIOD] = cfg.kind_flip_period
     ip[Q_KIND_SEED] = kind_seed_of(cfg)
@@ -464,7 +629,68 @@ def pack_params(cfg):
     fp[P_JUV_FOLLOW] = cfg.juv_follow
     fp[P_JUV_FOLLOW_R] = cfg.juv_follow_r
     fp[P_E_NOISE] = cfg.energy_sense_noise
+    fp[P_BIRTH_SCATTER] = cfg.birth_scatter
+    fp[P_BIRTH_BUD] = float(cfg.birth_bud_steps) if cfg.birth_patch else -1.0   # −1 꺼짐 · 0 하나씩 · T 무리째
+    fp[P_BIRTH_P] = cfg.birth_patch_p
+    fp[P_FEED_G_INIT] = cfg.feed_g_init if cfg.feed_enabled else 0.0
+    fp[P_MUT_MODEL] = float(cfg.mut_model)
+    fp[P_MUT_RATE] = cfg.mut_rate
+    fp[P_MUT_BASE_M] = cfg.mut_base_m
+    fp[P_MUT_AGE_M] = cfg.mut_age_slope
+    fp[P_MUT_BASE_F] = cfg.mut_base_f
+    fp[P_MUT_AGE_F] = cfg.mut_age_slope_f
     return fp, ip
+
+
+# ---- 몸 2.0 설정 묶음 body_p(저장 안 하는 세계 배열, float64): 칸 수가 고정인 P_*·Q_*에 안 더하고 따로 둔다 ----
+# 이 파일이 읽는 머리 칸만 여기 둔다. 나머지 칸 번호와 채우는 함수(pack_body_params)는 body.py가 N_BP_HEAD부터 이어서 정한다.
+# World.set_config가 설정을 바꿀 때마다 다시 채운다
+BP_ON = 0            # body_enabled
+BP_JAW = 1           # 턱 문(body_jaw이고 body_muscle일 때만 1)
+BP_JAW_OUT = 2       # 턱 출력의 절대 번호
+BP_JAW_BIAS = 3      # 턱 출력의 처음 편향
+BP_REFLEX0 = 4       # 반사 처음 값 5 × 6 = 30칸(샘 × 6 + 몸 감각)
+N_BP_HEAD = 34
+
+
+# ---- 유성생식 · 성선택 설정 묶음 sex_p(저장 안 하는 세계 배열, float64): 칸 수가 고정인 P_*·Q_*에 안 더하고 따로 둔다(evo-sex) ----
+(SX_ON, SX_RANGE, SX_N, SX_MALE_MIN_E, SX_MALE_COST, SX_CHOICE, SX_CONTEST, SX_LOCKOUT, SX_ORN_ON, SX_ORN_COND, SX_ORN_REF,
+ SX_ORN_COST, SX_GENE_SIGMA, SX_INIT_SIGMA, SX_CROSS_RATE, SX_NEU_N, SX_NEU_SIGMA, SX_VOICE_DECAY, SX_VOICE_ON, N_SX) = range(20)
+# sex_tot 칸(유성생식 누계. 저장한다 — 안 쓴 세계는 모두 0이라 해시에 안 든다)
+ST_NOCAND = 0       # 낳을 조건을 갖춘 암컷이 범위 안에 후보 수컷이 없어 못 낳은 수
+ST_CAND1 = 1        # 낳을 조건을 갖춘 암컷 가운데 후보가 1 · 2 · 3 · 4마리 이상이었던 수(1 ~ 4번 칸)
+ST_LOCKED = 5       # 겨루기 잠금 때문에 후보에서 빠진 횟수(암컷 한 번의 훑기에서 수컷마다)
+ST_CONTEST_HITS = 6 # 수컷이 수컷에게 맞은 횟수
+ST_TOP = 7          # 후보가 둘 이상일 때 고른 수컷이 점수 1등이었던 수(동점 포함)
+ST_MULTI = 8        # 후보가 둘 이상이었던 짝짓기 수
+ST_BLOCKED = 9      # 후보는 있었으나 빈 칸이 없어 못 낳은 수
+N_SX_T = 12
+
+
+def pack_sex_params(cfg) -> np.ndarray:
+    """유성생식 설정 묶음. 꺼져 있어도 같은 모양이고 SX_ON만 0이다."""
+    p = np.zeros(N_SX, dtype=np.float64)
+    on = bool(cfg.sex_enabled)
+    p[SX_ON] = float(on)
+    p[SX_RANGE] = cfg.mate_range
+    p[SX_N] = cfg.mate_n
+    p[SX_MALE_MIN_E] = cfg.male_min_energy
+    p[SX_MALE_COST] = cfg.male_cost
+    p[SX_CHOICE] = float(on and cfg.mate_choice == 1)
+    p[SX_CONTEST] = float(on and cfg.contest_enabled)
+    p[SX_LOCKOUT] = cfg.contest_lockout
+    p[SX_ORN_ON] = float(on and cfg.orn_enabled)
+    p[SX_ORN_COND] = float(on and cfg.orn_enabled and cfg.orn_condition)
+    p[SX_ORN_REF] = cfg.orn_ref
+    p[SX_ORN_COST] = cfg.orn_cost
+    p[SX_GENE_SIGMA] = cfg.sex_gene_sigma
+    p[SX_INIT_SIGMA] = cfg.sex_init_sigma
+    p[SX_CROSS_RATE] = cfg.cross_rate
+    p[SX_NEU_N] = cfg.neutral_n
+    p[SX_NEU_SIGMA] = cfg.neutral_sigma
+    p[SX_VOICE_DECAY] = 0.5 ** (1.0 / cfg.voice_halflife)
+    p[SX_VOICE_ON] = float(on)
+    return p
 
 
 def alloc_state(cfg) -> State:
@@ -474,7 +700,13 @@ def alloc_state(cfg) -> State:
     dims = {"3": 3, "4": 4, "2": 2, "I": cfg.n_in, "H": cfg.h_max, "O": cfg.n_out, "NR": N_REWARD,
             "PI": cfg.n_in if mind else 1, "PH": cfg.h_max if mind else 1,
             "EI": cfg.n_in if perturb else 1, "EH": cfg.h_max if perturb else 1,
-            "NP": cfg.n_proto if mind else 1, "ND": 2 * cfg.vision_sectors if mind else 1}
+            "NP": cfg.n_proto if mind else 1, "ND": 2 * cfg.vision_sectors if mind else 1,
+            "9": 9, "5": 5, "6": 6, "S": cfg.vision_sectors, "S1": cfg.vision_sectors + 1, "8": 8,
+            "NU": max(1, cfg.neutral_n)}
+    from .brain2 import N_BT2, brain_layout, pack_brain_params    # 지연 import: brain2.py가 이 파일의 이름을 쓰게 된다
+    b2_l, nb, ng = brain_layout(cfg)
+    dims["B2"] = nb if cfg.brain2_enabled else 1       # 꺼진 세계는 한 칸짜리 0이라 해시에 안 든다
+    dims["B2G"] = ng if cfg.brain2_enabled else 1
     d = {}
     for name, dt, extra, _ in AGENT_FIELDS:
         d[name] = np.zeros((n,) + tuple(dims[e] for e in extra), dtype=dt)
@@ -508,6 +740,32 @@ def alloc_state(cfg) -> State:
     d["norm_blind"] = np.zeros(2, dtype=np.float64)
     # 때 맞춤의 누적(측정용): [바란 합, 빈 자리에 잘린 합, 사냥감 몸이 모자라 줄인 합, 얻은 합] (animals.ST_*)
     d["sync_tot"] = np.zeros(4, dtype=np.float64)
+    from .body import N_BT, pack_body_params    # 지연 import: body.py가 이 파일을 불러온다
+    d["body_p"] = pack_body_params(cfg)
+    d["body_tot"] = np.zeros(N_BT, dtype=np.float64)    # 몸 비용 누계(저장 안 함)
+    from .pile import pack_pile_params                  # 지연 import: pile.py가 이 파일을 불러온다
+    d["pile_tot"] = np.zeros(N_PT, dtype=np.float64)    # 더미 누계(저장한다)
+    d["pile_p"] = pack_pile_params(cfg)                 # 더미 설정 묶음(저장 안 함)
+    d["pile_head"] = np.full(ncell, -1, dtype=np.int32)       # 칸마다 더미 목록의 머리(저장 안 함, 매 스텝 pile_pass가 다시 짓는다)
+    d["pile_next"] = np.full(nf, -1, dtype=np.int32)          # 더미 목록의 다음 칸(저장 안 함)
+    from .bush import pack_bush_params                  # 지연 import: bush.py가 이 파일을 불러온다
+    # 덤불 누계(저장한다). 두 열쇠(bush_twokey_steps)가 켜진 세계만 꼬리 칸(BT_OPEN2 ~ BT_OPENN)을 둔다 — 꺼진 세계의 배열 길이 · 해시는 옛날 그대로
+    d["bush_tot"] = np.zeros(bush_tot_len(cfg), dtype=np.float64)     # 짝 거절이면 꼬리가 더 길다(BT_TK_NEAR ~ BT_FIRST_HIT)
+    d["bush_p"] = pack_bush_params(cfg)                 # 덤불 설정 묶음(저장 안 함)
+    d["egg_tot"] = np.zeros(N_EGG_T, dtype=np.float64)  # 알 단속 누계(저장한다)
+    d["sex_tot"] = np.zeros(N_SX_T, dtype=np.float64)      # 유성생식 누계(저장한다 — 안 쓴 세계는 모두 0이라 해시에 안 든다)
+    d["sex_p"] = pack_sex_params(cfg)                      # 유성생식 설정 묶음(저장 안 함)
+    d["atk_tot"] = np.zeros(N_ATK_T, dtype=np.float64)     # 함께 쳐야 먹히는 치기 누계(저장 안 함 — 저장 필드를 늘리면 옛 해시가 깨진다)
+    d["b2_p"] = pack_brain_params(cfg)                   # 뇌 2.0 설정 묶음(저장 안 함)
+    d["b2_l"] = b2_l                                     # 뇌 2.0 배치표(저장 안 함)
+    d["b2_tot"] = np.zeros(N_BT2, dtype=np.float64)      # 뇌 값 누계(저장 안 함)
+    from .brain2 import brain_tables, expand_table
+    d["b2_gt"], d["b2_grp"], d["b2_om"] = brain_tables(cfg)    # 유전자 표(새 처음 값 · σ · 아래 · 위) · 감각 묶음 · 통로 출력 지도(저장 안 함)
+    from .brain2 import gene_cuts
+    d["b2_cuts"] = gene_cuts(cfg)                         # 뇌 2.0 유전자 블록(= 섞기의 염색체) 경계: 시작 칸들 + 끝(저장 안 함)
+    # 섞기 마스크: 새끼의 유전자 칸마다 0 = 어미 · 1 = 아비에게서 왔다(스텝 끝 변이 호출이 읽는다. 저장 안 함). 유성 세계만 크게 잡는다 — 아니면 한 칸짜리
+    d["b2_xmask"] = np.zeros((n, ng) if (cfg.sex_enabled and cfg.brain2_enabled) else (1, 1), dtype=np.uint8)
+    d["b2_ex"] = np.array(expand_table(cfg))               # 펼침 층 · 맥락 층의 고정된 성긴 연결 표(저장 안 함 — 씨앗에서 다시 만든다)
     for name, v in HASH_DEFAULTS.items():
         d[name][...] = v    # 옛 체크포인트에 없는 필드는 이 값 그대로 남는다(a_held가 0이면 0번 칸을 든 꼴이 된다)
     for name, v in UNSAVED_DEFAULTS.items():
@@ -539,6 +797,28 @@ def patch_center(seed, k, step, n_patches, patch_life, w, h):
     """먹이 자리 k의 지금 위치. step만으로 정해진다(저장할 상태 없음)."""
     e = (step + (k * patch_life) // n_patches) // patch_life
     return u01(seed, S_PATCH, k, 2 * e) * w, u01(seed, S_PATCH, k, 2 * e + 1) * h
+
+
+# 떨어진 여러 지역(bush_regions > 0). 덤불 설정 묶음 bush_p(저장 안 함)의 꼬리 칸 — spawn_food도 읽으므로 bush.py가 아니라 여기 둔다
+BSP_REG_K = 17       # 지역 수 K(0 = 끔)
+BSP_REG_R = 18       # 지역 반지름
+BSP_REG_FOOD = 19    # 1이면 흩어진 보통 먹이도 지역 안에서만 난다(bush_region_food)
+
+
+@njit(cache=True)
+def region_center(r, n_reg, w, h):
+    """지역 r(0 ~ n_reg − 1)의 중심. 세계를 cols × rows 격자로 고르게 나눈 칸의 가운데(cols = ⌈√n_reg⌉) — 씨앗과 무관하다."""
+    cols = int(math.ceil(math.sqrt(n_reg)))
+    rows = (n_reg + cols - 1) // cols
+    return (r % cols + 0.5) * w / cols, (r // cols + 0.5) * h / rows
+
+
+@njit(cache=True)
+def region_point(cx, cy, rr, u1, u2, w, h):
+    """중심 (cx, cy) · 반지름 rr인 원 안의 고른 점(u1 · u2는 [0, 1) 균등). 토러스로 감는다."""
+    d = rr * math.sqrt(u1)
+    a = 6.283185307179586 * u2
+    return _wrap(cx + d * math.cos(a), w), _wrap(cy + d * math.sin(a), h)
 
 
 @njit(cache=True)
@@ -610,6 +890,10 @@ def _place_food(s, px, py, e, kind, step, field_cap):
             s.f_born[cur] = step
             s.f_holder[cur] = -1
             s.f_dropped[cur] = 0
+            s.f_owner[cur] = -1     # 더미 전용 칸은 더미를 놓는 pile.py가 이 뒤에 채운다(다시 쓰는 칸에 낡은 주인이 안 남게)
+            s.f_otag[cur] = -1
+            s.f_ax[cur] = 0.0
+            s.f_ay[cur] = 0.0
             s.f_alive[cur] = True
             s.counters[C_NFOOD] += 1
             if field_cap != 0 and is_field(s, cur):
@@ -642,7 +926,7 @@ def _evict_oldest(s, field_cap):
     best = -1
     born = 0
     for j in range(s.fx.shape[0]):
-        if not s.f_alive[j] or (field_cap != 0 and not is_field(s, j)):
+        if not s.f_alive[j] or (field_cap != 0 and not is_field(s, j)) or s.f_kind[j] == KIND_BUSH:
             continue
         if best < 0 or s.f_born[j] < born:
             best = j
@@ -659,7 +943,7 @@ def _evict_oldest(s, field_cap):
 def make_room(s, cap, replace, field_cap):
     """새 먹이 한 알을 놓아도 되는가. 상한에 닿았으면 replace일 때만 가장 오래된 것을 치우고 True.
     field_cap이면 들판 알 수로, 아니면 칸 점유 수로 상한과 견준다."""
-    n = s.counters[C_NFIELD] if field_cap != 0 else s.counters[C_NFOOD]
+    n = s.counters[C_NFIELD] if field_cap != 0 else s.counters[C_NFOOD] - int(s.bush_tot[BT_SLOTS])    # 덤불 칸은 상한에 안 센다
     if n < cap:
         return True
     if replace == 0:
@@ -674,7 +958,7 @@ def evict_stored(s, field_cap):
     best = -1
     born = 0
     for j in range(s.fx.shape[0]):
-        if not s.f_alive[j] or s.f_holder[j] >= 0 or is_field(s, j):
+        if not s.f_alive[j] or s.f_holder[j] >= 0 or is_field(s, j) or s.f_kind[j] == KIND_BUSH:
             continue
         if best < 0 or s.f_born[j] < born:
             best = j
@@ -691,7 +975,7 @@ def evict_stored(s, field_cap):
 def store_room(s, field_cap):
     """들판 아닌 물건 하나를 더 둘 자리가 있는가. 들판 아닌 물건은 개체 칸 수(max_agents)까지만 둔다.
     찼으면 evict_stored로 자리를 내 보고 그 결과를 돌려준다. 들판 알 수를 세는 세계(field_cap)에서만 부른다."""
-    if s.counters[C_NFOOD] - s.counters[C_NFIELD] < s.x.shape[0]:
+    if s.counters[C_NFOOD] - s.counters[C_NFIELD] - int(s.bush_tot[BT_SLOTS]) < s.x.shape[0]:
         return True
     return evict_stored(s, field_cap)
 
@@ -704,6 +988,7 @@ def spawn_food(step, s, fp, ip, mult=1.0):
     h = fp[P_H]
     e_food = fp[P_E_FOOD]
     n_patches = ip[Q_N_PATCH]
+    n_reg = int(s.bush_p[BSP_REG_K]) if s.bush_p[BSP_REG_FOOD] != 0.0 else 0     # 지역 먹이: 흩어진 먹이도 지역 안에서만
     s.budget[0] += fp[P_INFLOW] * mult
     while s.budget[0] >= e_food:
         if not make_room(s, ip[Q_FOOD_CAP], ip[Q_CAP_REPLACE], ip[Q_FIELD_CAP]):
@@ -712,7 +997,13 @@ def spawn_food(step, s, fp, ip, mult=1.0):
             break
         serial = s.counters[C_FOOD_SERIAL]
         s.counters[C_FOOD_SERIAL] += 1
-        if n_patches == 0 or u01(seed, S_FOOD, serial, 0) < fp[P_UNIFORM]:
+        if n_reg > 0:
+            r = int(u01(seed, S_FOOD, serial, 3) * n_reg)
+            if r >= n_reg:
+                r = n_reg - 1
+            cx, cy = region_center(r, n_reg, w, h)
+            px, py = region_point(cx, cy, s.bush_p[BSP_REG_R], u01(seed, S_FOOD, serial, 1), u01(seed, S_FOOD, serial, 2), w, h)
+        elif n_patches == 0 or u01(seed, S_FOOD, serial, 0) < fp[P_UNIFORM]:
             px = u01(seed, S_FOOD, serial, 1) * w
             py = u01(seed, S_FOOD, serial, 2) * h
         else:
@@ -741,8 +1032,8 @@ def spoil_food(step, s, fp, ip, rate_mult=1.0):
     rate = fp[P_SPOIL_RATE] * rate_mult
     floor = fp[P_SPOIL_MIN]
     for j in range(s.fx.shape[0]):
-        if not s.f_alive[j] or step - s.f_born[j] < after:
-            continue
+        if not s.f_alive[j] or step - s.f_born[j] < after or s.f_kind[j] == KIND_PILE or s.f_kind[j] == KIND_BUSH:
+            continue    # 더미는 pile.py의 pile_pass가 따로 썩히고, 덤불은 안 썩는다
         r = rate
         if s.f_kind[j] == KIND_MEAT:
             r = rate * fp[P_MEAT_SPOIL]
@@ -1113,7 +1404,7 @@ def move(s, fp, ip, basal_mult=1.0):
         if s.a_held[i] >= 0:
             c_move *= fp[P_CARRY_COST]      # 들고 있으면 이동·회전이 더 든다. 든 물건의 자리는 carry가 맞춘다
         c_move += c_follow
-        c_brain = fp[P_BRAIN] * nh / h_max + fp[P_SYN] * (nh * nh + nh * n_io) / syn_max
+        c_brain = fp[P_BRAIN] * nh / h_max + fp[P_SYN] * (nh * nh + nh * n_io - s.syn_off[i]) / syn_max    # 잘린 시냅스는 유지비를 안 낸다(syn_off는 가지치기가 꺼져 있으면 0)
         if fp[P_BRAIN_ACT] > 0.0:
             a = 0.0
             for k in range(nh):
@@ -1258,8 +1549,8 @@ def carry(step, s, fp, ip):
                 c = yy * gw + xx
                 for p in range(s.f_start[c], s.f_start[c + 1]):
                     j = s.f_items[p]
-                    if not s.f_alive[j] or s.f_holder[j] >= 0:
-                        continue
+                    if not s.f_alive[j] or s.f_holder[j] >= 0 or s.f_kind[j] == KIND_BUSH:
+                        continue    # 덤불은 들 수 없다
                     ddx = _wdiff(s.fx[j] - xi, w)
                     ddy = _wdiff(s.fy[j] - yi, hgt)
                     d2 = ddx * ddx + ddy * ddy
@@ -1309,6 +1600,9 @@ def eat(step, s, fp, ip):
     juv_steps = ip[Q_JUV_STEPS]
     juv_count = ip[Q_JUV_COUNT] != 0
     kp = _poison_slot(step, ip)
+    bp = s.body_p
+    body_on = bp[BP_ON] != 0.0
+    jaw_gate = body_on and bp[BP_JAW] != 0.0
     for i in range(n):
         s.ate[i] = 0.0
         s.meal_o[i] = 0.0       # 이번 스텝의 끼니 기록(보고 배우기용). 죽은 칸·배불러 건너뛰는 개체도 비운다
@@ -1347,6 +1641,8 @@ def eat(step, s, fp, ip):
                 c_soc = soc_cost * rate_s
                 s.energy[i] -= c_soc
                 s.ledger[L_BRAIN] += c_soc
+        if jaw_gate and s.jaw_ok[i] == 0:
+            continue        # 몸 2.0: 턱 문이 닫혀 있으면 닿아도 못 먹는다(삼킬 수 없다)
         if s.energy[i] >= e_max:
             continue
         xi = s.x[i]
@@ -1369,8 +1665,8 @@ def eat(step, s, fp, ip):
                 c = yy * gw + xx
                 for p in range(s.f_start[c], s.f_start[c + 1]):
                     j = s.f_items[p]
-                    if not s.f_alive[j] or s.f_holder[j] >= 0:
-                        continue    # 든 물건은 먹지 않는다(먹으려면 내려놓는다)
+                    if not s.f_alive[j] or s.f_holder[j] >= 0 or s.f_kind[j] == KIND_BUSH:
+                        continue    # 든 물건은 먹지 않는다(먹으려면 내려놓는다). 덤불은 통째로 먹지 않는다(bush_eat가 뜯는다)
                     ddx = _wdiff(s.fx[j] - xi, w)
                     ddy = _wdiff(s.fy[j] - yi, hgt)
                     if ddx * ddx + ddy * ddy > r2:
@@ -1406,6 +1702,8 @@ def eat(step, s, fp, ip):
                         s.ledger[L_LOST] += s.f_energy[j] + fp[P_POISON] * pm
                         s.counters[C_POISONED] += 1
                         s.ate[i] = 1.0
+                        if body_on:
+                            s.hurt[i] = 1.0     # 독의 아픔(다음 스텝 body_sense가 통증으로 읽는다)
                         continue
                     # 들판 알은 미숙기 효율 m을 곱해 얻고 못 얻은 몫은 L_LOST로 간다(장부). 사체·고기는 효율 1
                     gain = s.f_energy[j]
@@ -1414,6 +1712,12 @@ def eat(step, s, fp, ip):
                     s.energy[i] += gain
                     s.eaten[i] += gain
                     s.ledger[L_LOST] += s.f_energy[j] - gain
+                    if fk == KIND_PILE:
+                        # 더미를 먹은 양의 측정(뇌에는 주지 않는다): 주인 꼬리표가 먹었나, 남이 먹었나
+                        if s.f_otag[j] == s.ids[i]:
+                            s.pile_tot[PT_OWNER_ATE] += gain
+                        else:
+                            s.pile_tot[PT_OTHER_ATE] += gain
                     s.ate[i] = 1.0
                     if s.energy[i] >= e_max:
                         full = True
@@ -1933,10 +2237,78 @@ def _reset_body(s, j, aid, parent, gen, tag, step, px, py, hd, e):
     s.mark_t[j] = -1
     s.pun_t[j] = -1
     s.mem[j] = 0.0
+    s.loot[j] = 0.0
+    s.loot_t[j] = -1
     s.mark_vslot[j] = -2
     s.mark_vid[j] = -2
     s.mark_pun[j] = 0
     s.pun_role[j] = -1
+    # 몸 2.0: 평생 상태는 물려받지 않는다(반사 유전자는 random_genome·copy_genome이 채운다). 꺼진 세계에서도 0이라 해시가 같다
+    for m in range(9):
+        s.musc_a[j, m] = 0.0
+        s.musc_f[j, m] = 0.0
+    for m in range(5):
+        s.nm[j, m] = 0.0
+    for m in range(2):
+        s.temp_ref[j, m] = 0.0
+        s.bal[j, m] = 0.0
+        s.since[j, m] = 0.0
+    s.pain[j] = 0.0
+    s.hurt[j] = 0.0
+    s.da_avg[j] = 0.0
+    s.jaw_ok[j] = 1
+    # 몸 쪽 감각 다섯: 평생 상태와 서명 유전자를 비운다(서명은 copy_genome이 부모 것을 베끼고, 처음 무리 · 재주입은 body_inherit가 새로 뽑는다)
+    for m in range(s.sig_g.shape[1]):
+        s.sig_g[j, m] = 0.0
+        s.bsig[j, m] = 0.0
+    s.sig_ng[j] = 0.0
+    for m in range(s.see_slot.shape[1]):
+        s.see_slot[j, m] = -1
+        s.see_c[j, m] = 0.0
+        for c in range(s.see_sig.shape[2]):
+            s.see_sig[j, m, c] = 0.0
+        for c in range(s.see_face.shape[2]):
+            s.see_face[j, m, c] = 0.0
+    for m in range(s.face.shape[1]):
+        s.face[j, m] = 0.0
+    s.lost[j] = 0.0
+    for m in range(s.hit_in.shape[1]):
+        s.hit_in[j, m] = 0.0
+        s.touch_in[j, m] = 0.0
+    for m in range(4):
+        s.ctc_bear[j, m] = 0.0
+    s.pain_new[j, 0] = 0.0
+    s.pain_new[j, 1] = 0.0
+    s.e_last[j] = 0.0
+    s.held_last[j] = 0.0
+    for m in range(3):
+        s.own[j, m] = 0.0
+    s.hit_tr[j] = 0.0
+    s.hit_t[j] = -1
+    s.hit_amt[j] = 0.0
+    s.hit_dx[j] = 0.0
+    s.hit_dy[j] = 0.0
+    s.egg_t[j] = 0          # 알 단속: 새 칸은 알이 아니다(알로 바꾸는 것은 스텝 끝 egg.egg_tick)
+    for m in range(s.egg_sig.shape[1]):
+        s.egg_sig[j, m] = 0.0
+    # 뇌 2.0: 평생 상태와 유전자 줄을 비운다(앞 개체의 것이 안 남게. 부모가 있으면 copy_genome이 유전자를 채우고, 없으면 brain2_inherit가 새 개체 기본값을 넣는다).
+    # 꺼진 세계에서는 한 칸짜리 0이라 아무 일도 안 일어난다
+    for m in range(s.b2.shape[1]):
+        s.b2[j, m] = 0.0
+    for m in range(s.b2g.shape[1]):
+        s.b2g[j, m] = 0.0
+    # 유성생식 · 성선택 · 중립 표지: 성 · 아비 · 자취 · 맞은 기록 · 유전자를 비운다(부모가 있으면 copy_genome · _child가, 새 개체면 add_random_agent가 채운다). 꺼진 세계에서도 기본값이라 해시가 같다
+    s.sex[j] = 0
+    s.father[j] = -1
+    s.father_age[j] = 0
+    s.n_sire[j] = 0
+    s.orn[j] = 0.0
+    s.pref_orn[j] = 0.0
+    s.pref_voice[j] = 0.0
+    s.voice_tr[j] = 0.0
+    s.hit_step[j] = -1
+    for m in range(s.neu.shape[1]):
+        s.neu[j, m] = 0.0
     s.counters[C_NALIVE] += 1
 
 
@@ -1975,6 +2347,21 @@ def random_genome(s, j, aid, fp, ip):
     for c in range(3):
         s.color[j, c] = u01(seed, S_INIT_GENOME, aid, q)
         q += 1
+    # 몸 2.0 유전자(난수를 안 쓴다): 반사는 0, 몸이 켜져 있을 때만 처음 값과 턱 편향(늘 물고 있는 쪽에서 출발)
+    bp = s.body_p
+    for g in range(5):
+        for c in range(6):
+            s.reflex[j, g, c] = 0.0
+    if bp[BP_ON] != 0.0:
+        for g in range(5):
+            for c in range(6):
+                s.reflex[j, g, c] = bp[BP_REFLEX0 + g * 6 + c]
+        s.bout[j, int(bp[BP_JAW_OUT])] = bp[BP_JAW_BIAS]
+    # 서명 유전자: 0으로 둔다(처음 값은 출생 뒤 body_inherit가 뽑는다 — 스위치가 켜져 있을 때만)
+    for c in range(s.sig_g.shape[1]):
+        s.sig_g[j, c] = 0.0
+        s.bsig[j, c] = 0.0
+    s.sig_ng[j] = 0.0
     # 2단계 유전자. 타고난 보상: 먹으면 좋고, 에너지가 늘면 좋고, 새 연결이 생기면 조금 좋다
     for f in range(N_REWARD):
         s.rw[j, f] = 0.1 * normal(seed, S_INIT_GENOME, aid, q)
@@ -1989,21 +2376,150 @@ def random_genome(s, j, aid, fp, ip):
     for k in range(hm):
         s.alpha[j, k] = fp[P_ALPHA_INIT] * normal(seed, S_INIT_GENOME, aid, q)
         q += 1
+    if fp[P_FEED_G_INIT] > 0.0:
+        s.feed_g[j] = fp[P_FEED_G_INIT]      # 새끼 먹이기 유전자의 처음 값(난수를 안 쓴다 · 0이면 아무것도 안 한다)
 
 
 @njit(cache=True)
-def copy_genome(s, i, j, cid, fp, ip):
-    """부모 칸 i의 유전체를 자식 칸 j로 복사하면서 변이시킨다."""
+def mut_age_mult(fp, ip, age):
+    """새 변이 모형(mut_model = 1)의 어미(무성 부모) 쪽 변이율 배율 = mut_base_m × (1 + mut_age_slope × max(0, 나이 − repro_min_age) ÷ repro_min_age).
+    mut_model = 0이면 1(옛 코드 길 그대로). 옛 유전체의 칸 확률 μ에는 그대로, 변이 표준편차에는 sqrt(이 값)을 곱한다(변이율이 r배 = 분산이 r배).
+    뜨거운 자리는 뇌 2.0 유전자에만 있다(옛 유전체는 칸이 뉴런 수에 따라 움직여 고정 자리가 없다). 아비 쪽 배율은 유성생식이 합쳐진 뒤 같은 식에 mut_base_f · mut_age_slope_f로 낸다."""
+    if fp[P_MUT_MODEL] == 0.0:
+        return 1.0
+    rmin = float(ip[Q_REPRO_MIN_AGE])
+    if rmin < 1.0:
+        rmin = 1.0
+    f = (float(age) - rmin) / rmin
+    if f < 0.0:
+        f = 0.0
+    return fp[P_MUT_BASE_M] * (1.0 + fp[P_MUT_AGE_M] * f)
+
+
+@njit(cache=True)
+def mut_age_mult_f(fp, ip, age):
+    """아비 쪽 변이율 배율 = mut_base_f × (1 + mut_age_slope_f × max(0, 나이 − repro_min_age) ÷ repro_min_age). mut_model = 0이면 1.
+    유성생식에서 아비에게서 온 칸 · 뉴런 · 낱값에만 쓴다(사람의 새 변이는 아비 쪽이 3 ~ 4배이고 아비 나이에 비례해 는다)."""
+    if fp[P_MUT_MODEL] == 0.0:
+        return 1.0
+    rmin = float(ip[Q_REPRO_MIN_AGE])
+    if rmin < 1.0:
+        rmin = 1.0
+    f = (float(age) - rmin) / rmin
+    if f < 0.0:
+        f = 0.0
+    return fp[P_MUT_BASE_F] * (1.0 + fp[P_MUT_AGE_F] * f)
+
+
+@njit(cache=True)
+def _smut(v, seed, stream, cid, idx_old, idx_new, sigma, newm, mu, rate):
+    """낱값 유전자(성선택 · 중립 표지)의 더하기 변이. 옛 식(newm 거짓): 늘 v + sigma × N(0, 1)(난수 (stream, cid, idx_old) — 옛 순서 그대로).
+    새 식: 확률 mu(= mut_rate × 그 값을 준 부모의 배율)로만 일어나고 크기는 라플라스 척도 sigma ÷ sqrt(2 · mut_rate)
+    (배율 1일 때 세대당 변이 분산이 옛 식과 같은 sigma²). 난수는 (stream, cid, idx_new 일어남 · idx_new + 1 크기)."""
+    if newm:
+        if u01(seed, stream, cid, idx_new) < mu:
+            return v + sigma / math.sqrt(2.0 * rate) * laplace(seed, stream, cid, idx_new + 1)
+        return v
+    return v + sigma * normal(seed, stream, cid, idx_old)
+
+
+@njit(cache=True)
+def _wmut(v, seed, cid, q, amp, newm, mu, lb):
+    """옛 유전체 가중치 한 칸의 변이. 옛 식(newm가 거짓): v + amp × N(0, 1)(난수는 S_MUT_W). 새 식: 확률 mu로만 일어나고 크기는 라플라스 척도 lb(난수는 S_MUT_OLD — 옛 호출 순서를 안 건드린다)."""
+    if newm:
+        if u01(seed, S_MUT_OLD, cid, 2 * q) < mu:
+            return v + lb * laplace(seed, S_MUT_OLD, cid, 2 * q + 1)
+        return v
+    return v + amp * normal(seed, S_MUT_W, cid, q)
+
+
+@njit(cache=True)
+def _pick(seed, cid, idx, i, f):
+    """섞기에서 낱값 하나(또는 한 묶음)의 부모: 아비가 없으면(f < 0) 늘 어미 i(난수를 안 뽑는다), 있으면 반반(S_CROSS, (새끼 id, idx))."""
+    if f < 0:
+        return i
+    if u01(seed, S_CROSS, cid, idx) < 0.5:
+        return i
+    return f
+
+
+@njit(cache=True)
+def cross_b2g(dst, mask, pa, pb, cuts, seed, cid, rate):
+    """뇌 2.0 유전자 섞기: 블록 = 염색체. 블록마다 시작 부모를 반반으로 뽑고(독립 분리), 블록 안에서는 칸 경계마다 확률 rate로 부모를 바꾼다(교차).
+    한 벌 유전체다(우성 · 열성 없음 — 한계: 한 칸의 값은 늘 한 부모의 것이라 가려진 대립유전자 · 이형 접합의 이점이 없다).
+    mask[c] = 0이면 pa(어미) · 1이면 pb(아비)에게서 온 칸. 난수는 S_CROSS_B2: 블록 시작 (새끼 id, 블록 번호) · 교차 (새끼 id, 2^20 + 칸)."""
+    for b in range(cuts.shape[0] - 1):
+        c0 = cuts[b]
+        c1 = cuts[b + 1]
+        par = 0
+        if u01(seed, S_CROSS_B2, cid, b) < 0.5:
+            par = 1
+        for c in range(c0, c1):
+            if c > c0 and u01(seed, S_CROSS_B2, cid, (1 << 20) + c) < rate:
+                par = 1 - par
+            mask[c] = par
+            if par == 0:
+                dst[c] = pa[c]
+            else:
+                dst[c] = pb[c]
+
+
+@njit(cache=True)
+def copy_genome(s, i, j, cid, fp, ip, f=-1):
+    """부모 칸 i(어미)의 유전체를 자식 칸 j로 복사하면서 변이시킨다. f ≥ 0이면 아비 칸: 복사 대신 섞는다(복사 → 섞기 → 변이).
+    옛 유전체는 은닉 뉴런 단위(들어오는 가중치 Win · Wrec 열 · 바이어스 bh · 나가는 가중치 Wout 열 · alpha를 한 부모에게서 통째로,
+    n_hidden이 다르면 큰 쪽이 자식 크기이고 한 부모에게만 있는 뉴런은 그 부모에게서), 낱값은 하나씩 무작위 부모, 색은 한쪽 통째.
+    f < 0(무성)이면 아래 모든 읽기가 어미 줄이고 섞기용 난수를 안 뽑아 옛 결과와 비트까지 같다."""
     seed = ip[Q_SEED]
     mut = ip[Q_MUT] != 0
     n_in = s.Win.shape[1]
     hm = s.Win.shape[2]
     n_out = s.Wout.shape[1]
-    sig = float(s.sigma[i])
-    nh_p = s.n_hidden[i]
+    nh_i = s.n_hidden[i]
+    nh_p = nh_i
+    srcn = np.empty(hm, dtype=np.int64)     # 뉴런마다 어느 칸에서 읽나(무성이면 모두 i)
+    for k in range(hm):
+        srcn[k] = i
+    pm = i
+    if f >= 0:
+        nh_f = s.n_hidden[f]
+        if nh_f > nh_p:
+            nh_p = nh_f
+        for k in range(hm):
+            if k < nh_i and k < nh_f:
+                srcn[k] = _pick(seed, cid, k, i, f)
+            elif k < nh_f and k >= nh_i:
+                srcn[k] = f
+        pm = _pick(seed, cid, 1000, i, f)
+    sig = float(s.sigma[pm])
     nh = nh_p
+    # 새 변이 모형(mut_model = 1): 가중치 칸마다 확률 μ = mut_rate × 부모 나이 배율로만 변이하고, 크기는 라플라스 척도 b = sig ÷ sqrt(2 · mut_rate)
+    # (세대당 변이 분산 μ · 2b² = 나이 배율 × sig² — 옛 "모든 칸 N(0, sig)"와 같다). 색 · eta · 맛 · 보기 · 보여 주기 · 대주기 유전자는 σ × sqrt(나이 배율)만.
+    # 꺼져 있으면 mult = am = 1이라 옛 식과 비트까지 같다
+    newm = fp[P_MUT_MODEL] != 0.0
+    mult = mut_age_mult(fp, ip, s.age[i])
+    am = math.sqrt(mult)
+    mu = 0.0
+    lb = 0.0
+    # 아비 쪽(f ≥ 0일 때만): 아비에게서 온 뉴런 · 낱값은 아비 배율(mut_base_f · mut_age_slope_f · 아비 나이)을 쓴다. 무성이면 어미 값과 같아 옛 길 그대로
+    mult_f = mult
+    if f >= 0:
+        mult_f = mut_age_mult_f(fp, ip, s.age[f])
+    am_f = math.sqrt(mult_f)
+    mu_f = 0.0
+    if newm:
+        mu = fp[P_MUT_RATE] * mult
+        if mu > 1.0:
+            mu = 1.0
+        mu_f = fp[P_MUT_RATE] * mult_f
+        if mu_f > 1.0:
+            mu_f = 1.0
+    mun = np.empty(hm)                      # 뉴런마다 변이 확률(준 부모에 따라)
+    for k in range(hm):
+        mun[k] = mu_f if srcn[k] == f else mu
     if mut:
-        sig = sig * math.exp(fp[P_SIGMA_TAU] * normal(seed, S_MUT_GENE, cid, 0))
+        if not newm:        # 변이 크기 sigma 자체가 진화하는 길(sigma_tau)은 새 식에서 끈다(실제의 변이율 진화와 다른 장치)
+            sig = sig * math.exp(fp[P_SIGMA_TAU] * normal(seed, S_MUT_GENE, cid, 0))
         if sig < fp[P_SIGMA_MIN]:
             sig = fp[P_SIGMA_MIN]
         if sig > fp[P_SIGMA_MAX]:
@@ -2019,45 +2535,49 @@ def copy_genome(s, i, j, cid, fp, ip):
                 nh = hm
     s.sigma[j] = sig
     s.n_hidden[j] = nh
+    if newm:
+        lb = sig / math.sqrt(2.0 * fp[P_MUT_RATE])      # 클램프한 sig 기준
     amp = sig if mut else 0.0
     q = 0
     for a in range(n_in):
         for k in range(hm):
-            v = s.Win[i, a, k]
+            v = s.Win[srcn[k], a, k]
             if mut:
-                v += amp * normal(seed, S_MUT_W, cid, q)
+                v = _wmut(v, seed, cid, q, amp, newm, mun[k], lb)
             s.Win[j, a, k] = v
             q += 1
     for a in range(hm):
         for k in range(hm):
-            v = s.Wrec[i, a, k]
+            v = s.Wrec[srcn[k], a, k]
             if mut:
-                v += amp * normal(seed, S_MUT_W, cid, q)
+                v = _wmut(v, seed, cid, q, amp, newm, mun[k], lb)
             s.Wrec[j, a, k] = v
             q += 1
     for o in range(n_out):
         for k in range(hm):
-            v = s.Wout[i, o, k]
+            v = s.Wout[srcn[k], o, k]
             if mut:
-                v += amp * normal(seed, S_MUT_W, cid, q)
+                v = _wmut(v, seed, cid, q, amp, newm, mun[k], lb)
             s.Wout[j, o, k] = v
             q += 1
     for k in range(hm):
-        v = s.bh[i, k]
+        v = s.bh[srcn[k], k]
         if mut:
-            v += amp * normal(seed, S_MUT_W, cid, q)
+            v = _wmut(v, seed, cid, q, amp, newm, mun[k], lb)
         s.bh[j, k] = v
         q += 1
     for o in range(n_out):
-        v = s.bout[i, o]
+        po = _pick(seed, cid, 1100 + o, i, f)
+        v = s.bout[po, o]
         if mut:
-            v += amp * normal(seed, S_MUT_W, cid, q)
+            v = _wmut(v, seed, cid, q, amp, newm, mu_f if po == f else mu, lb)
         s.bout[j, o] = v
         q += 1
+    pc = _pick(seed, cid, 1200, i, f)       # 색은 한쪽 부모 통째
     for c in range(3):
-        v = s.color[i, c]
+        v = s.color[pc, c]
         if mut:
-            v += fp[P_COLOR_SIGMA] * normal(seed, S_MUT_W, cid, q)
+            v += fp[P_COLOR_SIGMA] * (am_f if pc == f else am) * normal(seed, S_MUT_W, cid, q)
             if v < 0.0:
                 v = 0.0
             if v > 1.0:
@@ -2065,23 +2585,25 @@ def copy_genome(s, i, j, cid, fp, ip):
         s.color[j, c] = v
         q += 1
     # 2단계 유전자(뒤에 덧붙여 앞쪽 난수 번호가 바뀌지 않게 한다)
-    for f in range(N_REWARD):
-        v = s.rw[i, f]
+    for f2 in range(N_REWARD):
+        pr = _pick(seed, cid, 1300 + f2, i, f)
+        v = s.rw[pr, f2]
         if mut:
-            v += amp * normal(seed, S_MUT_W, cid, q)
-        s.rw[j, f] = v
+            v = _wmut(v, seed, cid, q, amp, newm, mu_f if pr == f else mu, lb)
+        s.rw[j, f2] = v
         q += 1
-    v = float(s.eta[i])
+    pe = _pick(seed, cid, 1400, i, f)
+    v = float(s.eta[pe])
     if mut:
-        v = v * math.exp(0.1 * normal(seed, S_MUT_W, cid, q))
+        v = v * math.exp(0.1 * (am_f if pe == f else am) * normal(seed, S_MUT_W, cid, q))
         if v > fp[P_ETA_MAX]:
             v = fp[P_ETA_MAX]
     s.eta[j] = v
     q += 1
     for k in range(hm):
-        v = s.alpha[i, k]
+        v = s.alpha[srcn[k], k]
         if mut:
-            v += amp * normal(seed, S_MUT_W, cid, q)
+            v = _wmut(v, seed, cid, q, amp, newm, mun[k], lb)
         s.alpha[j, k] = v
         q += 1
     if nh > nh_p:
@@ -2093,9 +2615,10 @@ def copy_genome(s, i, j, cid, fp, ip):
             s.Wout[j, o, k] = 0.0
     # 맛 배움 속도 유전자(맨 뒤에 덧붙임, 자기 난수 용도라 앞의 흐름은 그대로). 장치가 꺼져 있으면 변이 없이 베낀다.
     # 선형 변이(0 근처가 덫이 되지 않게), 실제 속도가 [0, 1] 안에 들게 [−taste_rate, 1 − taste_rate]로 자른다
-    g = float(s.taste_g[i])
+    pg = _pick(seed, cid, 1500, i, f)
+    g = float(s.taste_g[pg])
     if mut and ip[Q_TASTE_GENE] != 0:
-        g += fp[P_TASTE_GENE_SIGMA] * normal(seed, S_TASTE_GENE, cid, 0)
+        g += fp[P_TASTE_GENE_SIGMA] * (am_f if pg == f else am) * normal(seed, S_TASTE_GENE, cid, 0)
         lo = -fp[P_TASTE_RATE]
         hi = 1.0 - fp[P_TASTE_RATE]
         if g < lo:
@@ -2105,9 +2628,10 @@ def copy_genome(s, i, j, cid, fp, ip):
     s.taste_g[j] = g
     # 보고 배우기 속도 유전자(맨 뒤, 자기 난수 용도 S_SOC_GENE라 앞의 흐름은 그대로). 꺼져 있으면 변이 없이 베낀다.
     # 실제 속도 = clamp(soc_rate + soc_g, 0, 1)이라 soc_g를 [−soc_rate, 1 − soc_rate]로 자른다
-    g2 = float(s.soc_g[i])
+    pg2 = _pick(seed, cid, 1501, i, f)
+    g2 = float(s.soc_g[pg2])
     if mut and ip[Q_SOC] != 0:
-        g2 += fp[P_SOC_GENE_SIGMA] * normal(seed, S_SOC_GENE, cid, 0)
+        g2 += fp[P_SOC_GENE_SIGMA] * (am_f if pg2 == f else am) * normal(seed, S_SOC_GENE, cid, 0)
         lo2 = -fp[P_SOC_RATE]
         hi2 = 1.0 - fp[P_SOC_RATE]
         if g2 < lo2:
@@ -2116,23 +2640,75 @@ def copy_genome(s, i, j, cid, fp, ip):
             g2 = hi2
     s.soc_g[j] = g2
     # 보여 주기·먹이 대주기 강도 유전자(맨 뒤, 자기 난수 용도 S_TEACH_GENE·S_FEED_GENE). 꺼져 있으면 변이 없이 베낀다.
-    # 강도는 [0, 1]이라 그 안으로 자른다. (cross_genome이 생기면 show_g·feed_g는 낱값 유전자로 변이 목록과 섞기 목록 둘 다에 넣는다)
-    g3 = float(s.show_g[i])
+    # 강도는 [0, 1]이라 그 안으로 자른다. 섞기에서는 낱값 유전자라 하나씩 무작위 부모
+    pg3 = _pick(seed, cid, 1502, i, f)
+    g3 = float(s.show_g[pg3])
     if mut and ip[Q_TEACH] != 0:
-        g3 += fp[P_TEACH_GENE_SIGMA] * normal(seed, S_TEACH_GENE, cid, 0)
+        g3 += fp[P_TEACH_GENE_SIGMA] * (am_f if pg3 == f else am) * normal(seed, S_TEACH_GENE, cid, 0)
         if g3 < 0.0:
             g3 = 0.0
         elif g3 > 1.0:
             g3 = 1.0
     s.show_g[j] = g3
-    g4 = float(s.feed_g[i])
+    pg4 = _pick(seed, cid, 1503, i, f)
+    g4 = float(s.feed_g[pg4])
     if mut and ip[Q_FEED] != 0:
-        g4 += fp[P_FEED_GENE_SIGMA] * normal(seed, S_FEED_GENE, cid, 0)
+        g4 += fp[P_FEED_GENE_SIGMA] * (am_f if pg4 == f else am) * normal(seed, S_FEED_GENE, cid, 0)
         if g4 < 0.0:
             g4 = 0.0
         elif g4 > 1.0:
             g4 = 1.0
     s.feed_g[j] = g4
+    # 몸 2.0 반사 유전자: 변이 없이 그대로 베낀다(변이는 출생 뒤 body_inherit가 자기 난수 용도 S_BODY_GENE로). 섞기에서는 분비샘 하나(여섯 칸)가 한 묶음
+    for g in range(5):
+        pg = _pick(seed, cid, 1600 + g, i, f)
+        for c in range(6):
+            s.reflex[j, g, c] = s.reflex[pg, g, c]
+    # 몸 쪽 감각 서명 유전자: 그대로 베낀다(변이 · 발생 잡음은 출생 뒤 body_inherit가). 꺼진 세계에서는 0. 섞기에서는 칸마다 무작위 부모, 발생 잡음 크기는 하나
+    for c in range(s.sig_g.shape[1]):
+        s.sig_g[j, c] = s.sig_g[_pick(seed, cid, 1700 + c, i, f), c]
+    s.sig_ng[j] = s.sig_ng[_pick(seed, cid, 1800, i, f)]
+    # 뇌 2.0 유전자: 그대로 베낀다(변이는 출생 뒤 brain2_inherit가 자기 난수 용도 S_B2_GENE로). 꺼진 세계에서는 한 칸짜리 0.
+    # 섞기에서는 블록 = 염색체(cross_b2g). 유성 세계는 칸마다 어느 부모였는지(0 어미 · 1 아비) 마스크를 남겨 변이 호출이 쓰게 한다(무성 출생은 전부 0)
+    sx = s.sex_p
+    ng = s.b2g.shape[1]
+    has_mask = ng > 1 and s.b2_xmask.shape[1] == ng
+    if f >= 0 and has_mask:
+        cross_b2g(s.b2g[j], s.b2_xmask[j], s.b2g[i], s.b2g[f], s.b2_cuts, seed, cid, sx[SX_CROSS_RATE])
+    else:
+        for c in range(ng):
+            s.b2g[j, c] = s.b2g[i, c]
+        if has_mask:
+            for c in range(ng):
+                s.b2_xmask[j, c] = 0
+    if sx[SX_ON] != 0.0:
+        # 성선택 유전자(orn · 선호): 하나씩 무작위 부모 + 더하기 변이(orn은 0 아래로 자름). 꺼진 장치의 유전자는 변이 없이 베낀다.
+        # 새 변이 모형(mut_model = 1)이면 다른 유전자와 같은 규칙(_smut: 확률 μ · 라플라스 · 준 부모의 배율) — S_ORNAMENT 6 ~ 11
+        ps = _pick(seed, cid, 1900, i, f)
+        v = float(s.orn[ps])
+        if mut and sx[SX_ORN_ON] != 0.0:
+            v = _smut(v, seed, S_ORNAMENT, cid, 3, 6, sx[SX_GENE_SIGMA], newm, mu_f if ps == f else mu, fp[P_MUT_RATE])
+            if v < 0.0:
+                v = 0.0
+        s.orn[j] = v
+        ps = _pick(seed, cid, 1901, i, f)
+        v = float(s.pref_orn[ps])
+        if mut and sx[SX_CHOICE] != 0.0:
+            v = _smut(v, seed, S_ORNAMENT, cid, 4, 8, sx[SX_GENE_SIGMA], newm, mu_f if ps == f else mu, fp[P_MUT_RATE])
+        s.pref_orn[j] = v
+        ps = _pick(seed, cid, 1902, i, f)
+        v = float(s.pref_voice[ps])
+        if mut and sx[SX_CHOICE] != 0.0:
+            v = _smut(v, seed, S_ORNAMENT, cid, 5, 10, sx[SX_GENE_SIGMA], newm, mu_f if ps == f else mu, fp[P_MUT_RATE])
+        s.pref_voice[j] = v
+    if sx[SX_NEU_N] > 0.0:
+        # 중립 표지(아무 형질에도 안 쓰인다): 하나씩 무작위 부모 + 더하기 변이. 켜져 있을 때만 난수를 뽑는다
+        for k in range(s.neu.shape[1]):
+            pn = _pick(seed, cid, 2000 + k, i, f)
+            v = float(s.neu[pn, k])
+            if mut:      # 새 변이 모형이면 다른 유전자와 같은 규칙(부동을 재는 자라 같은 변이 규칙이어야 한다) — 난수 (새끼 id, 2^20 + 2k · + 1)
+                v = _smut(v, seed, S_NEUTRAL, cid, 2 * k + 1, (1 << 20) + 2 * k, sx[SX_NEU_SIGMA], newm, mu_f if pn == f else mu, fp[P_MUT_RATE])
+            s.neu[j, k] = v
 
 
 # ---- 죽음 ----
@@ -2181,7 +2757,13 @@ def process_deaths(step, s, fp, ip):
                 s.energy[i] += add
                 s.ledger[L_INJECT] += add
             continue
-        if s.energy[i] <= 0.0:
+        if s.energy[i] <= 0.0 and ip[Q_STARVE_OFF] != 0:
+            # 굶어도 죽지 않는 몸(대조): 모자란 만큼 명시적 주입으로 0까지 채우고(장부에 기록) 죽이지 않는다.
+            # 미숙기 사망 기록·규범 갈고리·_remove는 안 탄다. 늙어 죽음 검사는 아래로 그대로 간다
+            add = -s.energy[i]
+            s.energy[i] = 0.0
+            s.ledger[L_INJECT] += add
+        if s.energy[i] <= 0.0 and ip[Q_STARVE_OFF] == 0:
             # 미숙기 사망 기록(졸업률의 분모). 나이 == juv_steps인 새끼는 이 스텝 juv_pass가 이미 졸업으로 세었으니 뺀다.
             # 노쇠 사망은 미숙기일 수 없어 안 넣는다. strike(운석) 사망은 안 센다
             if (ip[Q_JUV_COUNT] != 0 and s.parent[i] >= 0 and s.age[i] < ip[Q_JUV_STEPS]
@@ -2224,7 +2806,8 @@ def _log_birth(s, nb, cid, parent, step, gen, nh, kind):
 
 
 @njit(cache=True)
-def _child(s, i, j, step, fp, ip, e_child, kind, nb):
+def _child(s, i, j, step, fp, ip, e_child, kind, nb, f=-1):
+    """칸 i(어미)가 칸 j에 새끼를 낳는다. f ≥ 0이면 아비 칸(유성생식: 유전체를 섞고 father · father_age를 적는다). f < 0이면 어미 복제 — 옛 동작."""
     seed = ip[Q_SEED]
     cid = s.counters[C_NEXT_ID]
     s.counters[C_NEXT_ID] += 1
@@ -2232,9 +2815,56 @@ def _child(s, i, j, step, fp, ip, e_child, kind, nb):
     dist = 2.0 * fp[P_A_RAD]
     px = _wrap(s.x[i] + dist * math.cos(ang), fp[P_W])
     py = _wrap(s.y[i] + dist * math.sin(ang), fp[P_H])
+    sc = fp[P_BIRTH_SCATTER]
+    if sc > 0.0:
+        # 출생 흩뿌리기(기본 꺼짐): 같은 용도 번호의 새 칸 2 · 3만 쓴다 — 꺼져 있으면 난수 호출이 옛것 그대로다
+        u2 = u01(seed, S_BIRTH_POS, cid, 2)
+        if sc >= 0.5 * min(fp[P_W], fp[P_H]):
+            px = u2 * fp[P_W]
+            py = u01(seed, S_BIRTH_POS, cid, 3) * fp[P_H]
+        else:
+            dist += sc * math.sqrt(u2)      # 반지름 sc인 원 안에 고르게
+            px = _wrap(s.x[i] + dist * math.cos(ang), fp[P_W])
+            py = _wrap(s.y[i] + dist * math.sin(ang), fp[P_H])
+    bud = fp[P_BIRTH_BUD]
+    if bud >= 0.0 and ip[Q_N_PATCH] > 0 and (fp[P_BIRTH_P] >= 1.0 or u01(seed, S_BIRTH_POS, cid, 5) < fp[P_BIRTH_P]):
+        # 먹이 자리로 태어나기(기본 꺼짐): 새 칸 2 · 4만 쓴다. bud가 0이면 새끼마다 따로, T면 부모와 가장 가까운 먹이 자리와
+        # 창(step // T)이 같은 새끼들이 같은 자리로 간다. birth_patch_p가 1보다 작으면 새 칸 5로 새끼마다 갈지 말지를 뽑는다
+        # (안 가는 새끼는 위에서 정한 부모 곁 자리 그대로).
+        npch = ip[Q_N_PATCH]
+        if bud >= 1.0:
+            src = 0
+            best = 1e300
+            for kq in range(npch):
+                qx, qy = patch_center(seed, kq, step, npch, ip[Q_PATCH_LIFE], fp[P_W], fp[P_H])
+                ddx = _wdiff(qx - s.x[i], fp[P_W])
+                ddy = _wdiff(qy - s.y[i], fp[P_H])
+                d2 = ddx * ddx + ddy * ddy
+                if d2 < best:
+                    best = d2
+                    src = kq
+            kp = int(u01(seed, S_BIRTH_POS, (step // int(bud)) * npch + src, 4) * npch)
+        else:
+            kp = int(u01(seed, S_BIRTH_POS, cid, 4) * npch)
+        cx, cy = patch_center(seed, kp, step, npch, ip[Q_PATCH_LIFE], fp[P_W], fp[P_H])
+        rr = fp[P_PATCH_SIGMA] * math.sqrt(u01(seed, S_BIRTH_POS, cid, 2))
+        px = _wrap(cx + rr * math.cos(ang), fp[P_W])
+        py = _wrap(cy + rr * math.sin(ang), fp[P_H])
     hd = 6.283185307179586 * u01(seed, S_BIRTH_POS, cid, 1)
     _reset_body(s, j, cid, s.ids[i], s.gen[i] + 1, s.tag[i], step, px, py, hd, e_child)
-    copy_genome(s, i, j, cid, fp, ip)
+    s.page_m[j] = s.age[i]      # 새 변이 모형: 낳은 부모의 나이(변이 단계가 부모 나이 배율에 읽는다)
+    copy_genome(s, i, j, cid, fp, ip, f)
+    if s.sex_p[SX_ON] != 0.0:
+        # 성 배정은 여기서(자연 출생 · 재주입이 모두 지나간다): 짝짓기로 난 새끼와 성이 있는 어미의 복제(재주입)는 반반, 성 없는(0) 어미의 복제는 0
+        if f >= 0 or s.sex[i] != 0:
+            if u01(seed, S_SEX, cid, 0) < 0.5:
+                s.sex[j] = 1
+            else:
+                s.sex[j] = 2
+        if f >= 0:
+            s.father[j] = s.ids[f]
+            s.father_age[j] = s.age[f]
+            s.n_sire[f] += 1
     if kind == BIRTH_NATURAL and ip[Q_TASTE_IN0] >= 0:
         # 자연 출생만 부모의 맛 기억을 물려받는다(재주입·대조 새끼는 _reset_body가 지운 0 그대로)
         inh = fp[P_TASTE_INHERIT]
@@ -2246,12 +2876,133 @@ def _child(s, i, j, step, fp, ip, e_child, kind, nb):
 
 
 @njit(cache=True)
+def _visible_orn(s, j, sx):
+    """수컷 j의 보이는 장식. 기본은 orn 그대로. orn_condition이 켜지면 × clip(먹이 찾기 실력 / orn_ref, 0, 1) — 실력 = 평생 먹은 양 / max(나이, 200)."""
+    o = float(s.orn[j])
+    if sx[SX_ORN_COND] != 0.0:
+        a = float(s.age[j])
+        if a < 200.0:
+            a = 200.0
+        r = (s.eaten[j] / a) / sx[SX_ORN_REF]
+        if r < 0.0:
+            r = 0.0
+        elif r > 1.0:
+            r = 1.0
+        o *= r
+    return o
+
+
+@njit(cache=True)
+def _find_mates(s, i, step, fp, ip, mated, cand, cd):
+    """암컷 칸 i의 짝 후보: 범위(mate_range) 안의 수컷 가운데 가까운 mate_n마리를 가까운 차례로 cand[0:m]에 적고 m을 돌려준다(cd = 거리 제곱).
+    후보 조건: 산 수컷 · birth_step < step · 번식 시작 나이를 넘김 · 에너지 ≥ male_min_energy · 이 스텝에 아직 안 짝지음 · 겨루기 잠금 중이 아님.
+    잠금 때문에 빠진 수컷은 sex_tot[ST_LOCKED]에 센다. 개체 격자(이동 뒤 · 충돌 앞에 지은 것 — 충돌로 한 칸쯤 어긋날 수 있어 한 칸 더 본다)를 쓴다."""
+    sx = s.sex_p
+    w = fp[P_W]
+    hgt = fp[P_H]
+    inv = fp[P_INV_CELL]
+    gw = int(round(w * inv))
+    gh = int(round(hgt * inv))
+    rng2 = sx[SX_RANGE] * sx[SX_RANGE]
+    reach = int(math.ceil(sx[SX_RANGE] * inv)) + 1
+    mn = int(sx[SX_N])
+    lock = int(sx[SX_LOCKOUT])
+    contest = sx[SX_CONTEST] != 0.0
+    min_age = ip[Q_REPRO_MIN_AGE]
+    xi = s.x[i]
+    yi = s.y[i]
+    cx = int(xi * inv)
+    cy = int(yi * inv)
+    if cx >= gw:
+        cx = gw - 1
+    if cy >= gh:
+        cy = gh - 1
+    m = 0
+    for oy in range(-reach, reach + 1):
+        yy = (cy + oy) % gh
+        for ox in range(-reach, reach + 1):
+            xx = (cx + ox) % gw
+            c = yy * gw + xx
+            for p in range(s.a_start[c], s.a_start[c + 1]):
+                q = s.a_items[p]
+                if q == i or not s.alive[q] or s.sex[q] != 2 or s.birth_step[q] >= step or mated[q]:
+                    continue
+                if s.age[q] < min_age or s.energy[q] < sx[SX_MALE_MIN_E]:
+                    continue
+                ddx = _wdiff(s.x[q] - xi, w)
+                ddy = _wdiff(s.y[q] - yi, hgt)
+                d2 = ddx * ddx + ddy * ddy
+                if d2 > rng2:
+                    continue
+                if contest and lock > 0 and s.hit_step[q] >= 0 and step - s.hit_step[q] < lock:
+                    s.sex_tot[ST_LOCKED] += 1.0
+                    continue
+                # 거리 차례로 끼워 넣기(같은 거리는 칸 번호가 작은 쪽 먼저 — 격자 훑는 차례와 무관하게 같은 결과)
+                pos = m
+                while pos > 0 and (cd[pos - 1] > d2 or (cd[pos - 1] == d2 and cand[pos - 1] > q)):
+                    pos -= 1
+                if pos >= mn:
+                    continue
+                last = m
+                if last >= mn:
+                    last = mn - 1
+                for r in range(last, pos, -1):
+                    cd[r] = cd[r - 1]
+                    cand[r] = cand[r - 1]
+                cd[pos] = d2
+                cand[pos] = q
+                if m < mn:
+                    m += 1
+    return m
+
+
+@njit(cache=True)
+def _choose_mate(s, i, step, ip, cand, m):
+    """후보 m마리(m ≥ 1) 가운데 하나를 고른다: mate_choice가 켜지면 점수 = pref_orn × 보이는 장식 + pref_voice × 목소리 자취의 softmax(온도 1),
+    꺼져 있으면 균등 무작위(난수는 S_SEX_SPARE, (스텝, 어미 id)). 후보가 하나면 난수를 안 뽑는다. 고른 후보의 번호(0 ~ m − 1)와 그가 점수 1등(동점 포함)이었는지를 돌려준다."""
+    sx = s.sex_p
+    if m == 1:
+        return 0, True
+    u = u01(ip[Q_SEED], S_SEX_SPARE, step, s.ids[i])
+    if sx[SX_CHOICE] == 0.0:
+        pick = int(u * m)
+        if pick >= m:
+            pick = m - 1
+        return pick, True
+    sc = np.empty(m, dtype=np.float64)
+    top = -1e300
+    for r in range(m):
+        q = cand[r]
+        sc[r] = float(s.pref_orn[i]) * _visible_orn(s, q, sx) + float(s.pref_voice[i]) * float(s.voice_tr[q])
+        if sc[r] > top:
+            top = sc[r]
+    tot = 0.0
+    for r in range(m):
+        sc[r] = math.exp(sc[r] - top)
+        tot += sc[r]
+    acc = 0.0
+    pick = m - 1
+    thr = u * tot
+    for r in range(m):
+        acc += sc[r]
+        if thr < acc:
+            pick = r
+            break
+    return pick, sc[pick] >= 1.0
+
+
+@njit(cache=True)
 def process_births(step, s, fp, ip):
     n = s.x.shape[0]
     nb = 0
     if ip[Q_PASSIVE] != 0:
         return 0
     brain = ip[Q_REPRO_BRAIN] != 0
+    sx = s.sex_p
+    sex_on = sx[SX_ON] != 0.0
+    mated = np.zeros(n if sex_on else 1, dtype=np.bool_)    # 이 스텝에 짝지은 수컷(한 스텝에 한 번)
+    cand = np.empty(16, dtype=np.int64)
+    cd = np.empty(16, dtype=np.float64)
     free = 0
     # 훑는 시작 칸을 스텝마다 바꾼다. 늘 0번 칸부터 훑으면 빈 칸이 모자랄 때(상한 포화)
     # 낮은 칸의 부모만 번식해서 칸 번호가 혈통처럼 이어진다(독립 검토 2026-11-04).
@@ -2262,14 +3013,31 @@ def process_births(step, s, fp, ip):
             i -= n
         if not s.alive[i] or s.birth_step[i] == step:
             continue
+        if sex_on and s.sex[i] == 2:
+            continue                # 수컷은 혼자 못 낳는다(암컷이 고른 짝으로만 아비가 된다)
         if s.energy[i] < fp[P_E_REPRO] or s.age[i] < ip[Q_REPRO_MIN_AGE]:
             continue
         if brain and s.act[i, ACT_REPRO] <= 0.0:
             continue
-        while free < n and s.alive[free]:
+        mate = -1
+        if sex_on and s.sex[i] == 1:
+            m = _find_mates(s, i, step, fp, ip, mated, cand, cd)
+            if m == 0:
+                s.sex_tot[ST_NOCAND] += 1.0
+                continue
+            s.sex_tot[ST_CAND1 + (m if m < 4 else 4) - 1] += 1.0
+            pk, is_top = _choose_mate(s, i, step, ip, cand, m)
+            mate = cand[pk]
+            if m > 1:
+                s.sex_tot[ST_MULTI] += 1.0
+                if sx[SX_CHOICE] != 0.0 and is_top:
+                    s.sex_tot[ST_TOP] += 1.0
+        while free < n and (s.alive[free] or s.egg_t[free] > 0):     # 알인 칸은 빈 칸이 아니다
             free += 1
         if free >= n:
             s.counters[C_BLOCKED] += 1
+            if mate >= 0:
+                s.sex_tot[ST_BLOCKED] += 1.0
             continue
         e_child = s.energy[i] * fp[P_CHILD_FRAC]
         cost = fp[P_BIRTH_COST]
@@ -2278,9 +3046,76 @@ def process_births(step, s, fp, ip):
             cost = rest
         s.energy[i] = rest - cost
         s.ledger[L_BIRTH] += cost
-        _child(s, i, free, step, fp, ip, e_child, BIRTH_NATURAL, nb)
+        if mate >= 0:
+            # 수컷은 짝짓기 값만 낸다(빈 칸을 확인한 뒤에 뗀다). 새끼 에너지 · birth_cost는 암컷이 냈다
+            mc = sx[SX_MALE_COST]
+            if mc > s.energy[mate]:
+                mc = s.energy[mate]
+            s.energy[mate] -= mc
+            s.ledger[L_BIRTH] += mc
+            mated[mate] = True
+            s.counters[C_MATINGS] += 1
+        _child(s, i, free, step, fp, ip, e_child, BIRTH_NATURAL, nb, mate)
         nb += 1
     return nb
+
+
+@njit(cache=True)
+def sex_pass(s, said_col):
+    """유성생식 · 성선택의 스텝 일(순차, 행동이 정해진 뒤 · 이동 앞): ① 목소리 · 말 자취 voice_tr 갱신 — 낸 소리(ACT_SIG0 · ACT_SIG1의 양수 몫 평균)와
+    말(said_col ≥ 0이면 b2의 그 칸이 0보다 크면 낱말을 냄)의 지수 이동 평균 ② 수컷의 장식 유지비 orn_cost × orn²(장부 L_BASAL — 에너지가 느는 길이 아니다)."""
+    sx = s.sex_p
+    decay = sx[SX_VOICE_DECAY]
+    orn_on = sx[SX_ORN_ON] != 0.0
+    cost = sx[SX_ORN_COST]
+    for i in range(s.alive.shape[0]):
+        if not s.alive[i]:
+            continue
+        a0 = s.act[i, ACT_SIG0]
+        a1 = s.act[i, ACT_SIG1]
+        v = 0.0
+        if a0 > 0.0:
+            v += 0.5 * a0
+        if a1 > 0.0:
+            v += 0.5 * a1
+        if said_col >= 0 and s.b2[i, said_col] > 0.0:
+            v += 1.0
+        s.voice_tr[i] = decay * s.voice_tr[i] + (1.0 - decay) * v
+        if orn_on and s.sex[i] == 2 and s.orn[i] > 0.0:
+            c = cost * s.orn[i] * s.orn[i]
+            s.energy[i] -= c
+            s.ledger[L_BASAL] += c
+
+
+@njit(cache=True)
+def sex_init_alive(s, ip, do_sex, do_orn, do_pref):
+    """꺼진 장치를 갈라 켜는 순간(World.set_config) 산 개체를 맞춘다: do_sex면 반반으로 성 배정(개체 id 키), do_orn이면 orn = |N(0, σ)|, do_pref면 선호 = N(0, σ)."""
+    seed = ip[Q_SEED]
+    sx = s.sex_p
+    for i in range(s.alive.shape[0]):
+        if not s.alive[i]:
+            continue
+        aid = s.ids[i]
+        if do_sex:
+            if u01(seed, S_SEX, aid, 0) < 0.5:
+                s.sex[i] = 1
+            else:
+                s.sex[i] = 2
+        if do_orn:
+            s.orn[i] = abs(sx[SX_INIT_SIGMA] * normal(seed, S_ORNAMENT, aid, 0))
+        if do_pref:
+            s.pref_orn[i] = sx[SX_INIT_SIGMA] * normal(seed, S_ORNAMENT, aid, 1)
+            s.pref_voice[i] = sx[SX_INIT_SIGMA] * normal(seed, S_ORNAMENT, aid, 2)
+
+
+@njit(cache=True)
+def neutral_init_alive(s, ip, k0):
+    """중립 표지 칸 k0 이후를 산 개체에게 N(0, 1)로 뿌린다(개체 id · 칸 키)."""
+    seed = ip[Q_SEED]
+    for i in range(s.alive.shape[0]):
+        if s.alive[i]:
+            for k in range(k0, s.neu.shape[1]):
+                s.neu[i, k] = normal(seed, S_NEUTRAL, s.ids[i], 2 * k)
 
 
 @njit(cache=True)
@@ -2302,7 +3137,7 @@ def add_random_agent(s, step, fp, ip, kind, tag, stream, nb):
     seed = ip[Q_SEED]
     j = -1
     for t in range(n):
-        if not s.alive[t]:
+        if not s.alive[t] and s.egg_t[t] == 0:
             j = t
             break
     if j < 0:
@@ -2315,6 +3150,20 @@ def add_random_agent(s, step, fp, ip, kind, tag, stream, nb):
     _reset_body(s, j, aid, -1, 0, tag, step, px, py, hd, fp[P_E_START])
     s.ledger[L_INJECT] += fp[P_E_START]
     random_genome(s, j, aid, fp, ip)
+    sx = s.sex_p
+    if sx[SX_ON] != 0.0:
+        if u01(seed, S_SEX, aid, 0) < 0.5:
+            s.sex[j] = 1
+        else:
+            s.sex[j] = 2
+        if sx[SX_ORN_ON] != 0.0:
+            s.orn[j] = abs(sx[SX_INIT_SIGMA] * normal(seed, S_ORNAMENT, aid, 0))
+        if sx[SX_CHOICE] != 0.0:
+            s.pref_orn[j] = sx[SX_INIT_SIGMA] * normal(seed, S_ORNAMENT, aid, 1)
+            s.pref_voice[j] = sx[SX_INIT_SIGMA] * normal(seed, S_ORNAMENT, aid, 2)
+    if sx[SX_NEU_N] > 0.0:
+        for k in range(s.neu.shape[1]):
+            s.neu[j, k] = normal(seed, S_NEUTRAL, aid, 2 * k)
     _log_birth(s, nb, aid, -1, step, 0, s.n_hidden[j], kind)
     return True
 
@@ -2349,7 +3198,7 @@ def reseed(step, s, fp, ip, nb):
             i = _nth_alive(s, int(u01(seed, S_RESEED, step, added) * na))
             j = -1
             for t in range(n):
-                if not s.alive[t]:
+                if not s.alive[t] and s.egg_t[t] == 0:
                     j = t
                     break
             if i < 0 or j < 0:
@@ -2390,7 +3239,7 @@ def passive_events(step, s, fp, ip, n_births, n_deaths):
         i = _nth_alive(s, int(u01(seed, S_PASSIVE, step, 2 * k + 1) * na))
         j = -1
         for t in range(n):
-            if not s.alive[t]:
+            if not s.alive[t] and s.egg_t[t] == 0:
                 j = t
                 break
         if i < 0 or j < 0:
@@ -2459,6 +3308,12 @@ def strike(step, s, fp, ip, x, y, radius, kill_prob, burn_food, stream_seed, nd)
             ddx = _wdiff(s.fx[j] - x, w)
             ddy = _wdiff(s.fy[j] - y, hgt)
             if ddx * ddx + ddy * ddy > r2:
+                continue
+            if s.f_kind[j] == KIND_BUSH:
+                # 덤불 칸은 남는다: 든 양만 사라진다(장부 L_LOST)
+                s.ledger[L_LOST] += s.f_energy[j]
+                s.bush_tot[BT_LOST] += s.f_energy[j]
+                s.f_energy[j] = 0.0
                 continue
             _drop_food_slot(s, j, ip[Q_FIELD_CAP])
             s.ledger[L_LOST] += s.f_energy[j]

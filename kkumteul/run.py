@@ -26,6 +26,7 @@ from pathlib import Path
 import numpy as np
 
 from . import checkpoint as ckpt
+from . import brain2_lang as lg
 from . import events
 from . import kernels as k
 from .config import Config
@@ -136,6 +137,7 @@ class Runner:
         self.ckpt_dir.mkdir(parents=True, exist_ok=True)
         self.f_stats = open(run_dir / "stats.jsonl", "ab")
         self.f_key = open(run_dir / "keyframes.bin", "ab")
+        self.f_talk = None                   # 말 부위의 talk 기록(talk.tsv) — 첫 줄을 쓸 때 연다
         self.f_seg = None
         self.seg_frames = 0
         self.stop = False
@@ -204,7 +206,8 @@ class Runner:
         seg = cmeta.get("event_seg", 0)
         events.truncate_after(run_dir, "births", seg, cmeta.get("births_bytes", 0))
         events.truncate_after(run_dir, "deaths", seg, cmeta.get("deaths_bytes", 0))
-        for name, key in (("stats.jsonl", "stats_bytes"), ("keyframes.bin", "key_bytes")):
+        events.truncate_after(run_dir, "eggs", seg, cmeta.get("eggs_bytes", 0))
+        for name, key in (("stats.jsonl", "stats_bytes"), ("keyframes.bin", "key_bytes"), ("talk.tsv", "talk_bytes")):
             p = run_dir / name
             if p.exists() and key in cmeta and p.stat().st_size > cmeta[key]:
                 with open(p, "r+b") as f:
@@ -219,7 +222,7 @@ class Runner:
     @classmethod
     def branch(cls, src: Path, run_dir: Path, at: int | None, overrides: list[str],
                new_stream: bool, passive: bool, scenario=None, calm_attack: bool = False,
-               reseed_attack: bool = False, attack_b0: float = -1.0) -> "Runner":
+               reseed_attack: bool = False, attack_b0: float = -1.0, b2g_set: list[str] | None = None) -> "Runner":
         """scenario(각본 파일 경로나 Scenario)를 주면 갈라낸 스텝부터 그 각본을 적용한다.
 
         calm_attack이거나 이 갈래에서 공격(conflict_enabled)이나 동물 장치(사냥감)가 새로 켜지면(attack_newly_on),
@@ -268,6 +271,10 @@ class Runner:
             edits += world.calm_attack()
         if reseed_attack:
             edits += world.reseed_attack_row(attack_b0)
+        if b2g_set:
+            edits += world.set_b2g(b2g_set)
+        if world.region_moves["bushes"]:
+            edits.append(f"bush_regions: 덤불 {world.region_moves['bushes']}곳 · 개체 {world.region_moves['agents']}마리를 지역 자리로 옮김")
         diff = {key: [getattr(old, key), val] for key, val in d.items() if getattr(old, key) != val}
         scn = read_scenario(scenario, cfg)
         lock = acquire_lock(run_dir)
@@ -308,10 +315,23 @@ class Runner:
         b, d = self.world.drain_events()
         events.append(self.dir, "births", b, cfg.event_segment_steps)
         events.append(self.dir, "deaths", d, cfg.event_segment_steps)
+        events.append(self.dir, "eggs", self.world.drain_eggs(), cfg.event_segment_steps)    # 알 단속(egg_steps)의 알 먹힘 사건
         if len(d):
             self.win_life_sum += float(d["age"].sum())
             self.win_life_n += len(d)
             self.win_eaten_sum += float(d["eaten"].sum())
+
+    def write_talk(self) -> None:
+        """말 부위의 talk 기록을 실행 폴더의 talk.tsv에 덧붙인다(탭으로 나눈 글 — 스텝 · 말한 개체 id · 영어 낱말 · 자리 x · y · 들은 가장 가까운 개체 id)."""
+        rec = self.world.drain_talk()
+        if not len(rec):
+            return
+        if self.f_talk is None:
+            self.f_talk = open(self.dir / "talk.tsv", "ab")
+            if self.f_talk.tell() == 0:
+                self.f_talk.write(lg.TALK_HEADER.encode())
+        self.f_talk.write(lg.talk_lines(rec).encode())
+        self.f_talk.flush()
 
     def write_stats(self) -> dict:
         w = self.world
@@ -320,6 +340,7 @@ class Runner:
         dc = c - self.win_counters
         steps = w.step_no - self.win_start_step
         row = w.summary()
+        row.update(w.region_window())      # 지역 이주 수(bush_regions가 꺼져 있으면 빈 dict)
         bal = w.energy_balance()
         row.update({
             "wall": round(now, 2),
@@ -327,7 +348,8 @@ class Runner:
             "w_steps": int(steps),
             "w_births": int(dc[k.C_BIRTHS]),
             "w_deaths": int(dc[k.C_DEATH_STARVE] + dc[k.C_DEATH_AGE] + dc[k.C_DEATH_PASSIVE]
-                            + dc[k.C_DEATH_DISASTER] + dc[k.C_DEATH_KILLED]),
+                            + dc[k.C_DEATH_DISASTER] + dc[k.C_DEATH_KILLED]
+                            + (dc[k.C_DEATH_PREDATED] if len(dc) > k.C_DEATH_PREDATED else 0)),
             "w_starve": int(dc[k.C_DEATH_STARVE]),
             "w_age": int(dc[k.C_DEATH_AGE]),
             "w_disaster": int(dc[k.C_DEATH_DISASTER]),
@@ -341,6 +363,8 @@ class Runner:
         })
         if w.cfg.conflict_enabled or w.cfg.prey_enabled:
             row["w_killed"] = int(dc[k.C_DEATH_KILLED])     # 맞아 죽은 수(사냥감의 반격 포함, w_starve에는 들어 있지 않다)
+        if w.cfg.predator_enabled:
+            row["w_predated"] = int(dc[k.C_DEATH_PREDATED])   # 포식자에게 죽은 수(w_deaths에 든다)
         if self.scenario is not None:
             # 각본이 건드리는 설정의 지금 값
             row["scn"] = {name: getattr(w.cfg, name) for name in self.scenario.touched}
@@ -373,21 +397,26 @@ class Runner:
     def checkpoint(self) -> Path:
         cfg = self.world.cfg
         self.flush_events()
-        for f in (self.f_stats, self.f_key):
-            f.flush()
-            os.fsync(f.fileno())
+        self.write_talk()
+        for f in (self.f_stats, self.f_key, self.f_talk):
+            if f:
+                f.flush()
+                os.fsync(f.fileno())
         seg = self._cur_seg()
         extra = {
             "event_seg": seg,
             "births_bytes": events.sync(self.dir, "births", seg),
             "deaths_bytes": events.sync(self.dir, "deaths", seg),
+            "eggs_bytes": events.sync(self.dir, "eggs", seg),
             "stats_bytes": self.f_stats.tell(), "key_bytes": self.f_key.tell(),
+            "talk_bytes": self.f_talk.tell() if self.f_talk else ((self.dir / "talk.tsv").stat().st_size if (self.dir / "talk.tsv").exists() else 0),
             "wall": time.time(),
         }
         p = ckpt.save(self.world, self.ckpt_dir, extra)
         ckpt.thin(self.ckpt_dir, cfg.ckpt_keep_last, cfg.ckpt_keep_every)
         events.prune(self.dir, "births", seg, cfg.event_keep_segments)
         events.prune(self.dir, "deaths", seg, cfg.event_keep_segments)
+        events.prune(self.dir, "eggs", seg, cfg.event_keep_segments)
         return p
 
     def disk_ok(self) -> bool:
@@ -412,6 +441,8 @@ class Runner:
                 force = False
             w.step()
             t = w.step_no
+            if w.talk:
+                self.write_talk()
             if (t % cfg.frame_every == 0 or t <= self.dense_until
                     or (cfg.clip_every > 0 and t % cfg.clip_every < cfg.clip_len)):
                 self.write_frame()
@@ -452,7 +483,7 @@ class Runner:
         _sd_notify("STOPPING=1")
 
     def close(self) -> None:
-        for f in (self.f_stats, self.f_key, self.f_seg, self.lock):
+        for f in (self.f_stats, self.f_key, self.f_talk, self.f_seg, self.lock):
             if f:
                 f.close()
 
@@ -479,6 +510,8 @@ def main(argv=None) -> int:
                            help="공격 출력 편향을 -1로 맞춘다(공격이나 사냥감을 켠 갈래와 견줄 대조 갈래에 준다)")
             p.add_argument("--reseed-attack-row", action="store_true",
                            help="공격 출력 행(편향과 가중치)을 새 개체의 초기 분포로 다시 뽑는다(규범 갈래)")
+            p.add_argument("--b2g-set", action="append", default=[], metavar="블록.통로.열=값",
+                           help="산 개체 전원의 뇌 2.0 유전자 칸에 값을 써 넣는다(여러 번 가능). 예: am_out.strike.fear=2.0 · hp_out.strike.aver=2.0 · soc_out.fwd=0.5 · ctx_gain=default · ctx_wm_m=draw · feed_g=0.3. 내용은 run.json의 genome_edits에 남는다")
             p.add_argument("--attack-b0", type=float, default=None,
                            help="--reseed-attack-row의 공격 편향(기본 -1, 기울기 시작판은 -0.3)")
     args = ap.parse_args(argv)
@@ -493,7 +526,7 @@ def main(argv=None) -> int:
     else:
         runner = Runner.branch(args.src, args.run, args.at, args.set, args.new_stream, args.passive,
                                args.scenario, args.calm_attack, args.reseed_attack_row,
-                               -1.0 if args.attack_b0 is None else args.attack_b0)
+                               -1.0 if args.attack_b0 is None else args.attack_b0, args.b2g_set)
 
     cfg = runner.world.cfg
     if cfg.threads > 0:

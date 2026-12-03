@@ -29,6 +29,7 @@ import numpy as np
 
 from . import checkpoint as ckpt
 from . import kernels as k
+from .brain2 import refuse_brain2
 from .config import ACT_ATTACK, FIRST_MEALS, Config
 from .world import World
 
@@ -49,6 +50,7 @@ def t95(df: int) -> float:
 
 
 def extract_genomes(world: World) -> dict:
+    refuse_brain2(world.cfg, "유전체 뽑기")
     a = np.flatnonzero(world.s.alive)
     g = {name: getattr(world.s, name)[a].copy() for name in GENOME}
     g["gen"] = world.s.gen[a].copy()
@@ -100,6 +102,7 @@ def check_same_shape(a: dict, b: dict) -> None:
 
 
 def arena_config(cfg: Config, seed: int, n_total: int) -> Config:
+    refuse_brain2(cfg, "겨루기 마당")
     d = cfg.to_dict()
     d.update(seed=seed, mutation_enabled=False, min_agents=0, passive=False, init_agents=0)
     if n_total > d["max_agents"]:
@@ -113,7 +116,7 @@ def inject_agent(world: World, genomes: dict, row: int, tag: int, x: float, y: f
     에너지는 e_start를 주고 장부(L_INJECT)에 적는다. 겨루기와 이주가 함께 쓴다."""
     s = world.s
     cfg = world.cfg
-    j = int(np.flatnonzero(~s.alive)[0])
+    j = int(np.flatnonzero(~s.alive & (s.egg_t == 0))[0])     # 알(egg_t > 0)인 칸은 빈 칸이 아니다
     aid = int(s.counters[k.C_NEXT_ID])
     s.counters[k.C_NEXT_ID] += 1
     s.counters[k.C_NALIVE] += 1
@@ -152,6 +155,8 @@ def inject_agent(world: World, genomes: dict, row: int, tag: int, x: float, y: f
     # 규범: 표시·벌 없음, 삼가기 기억 0, 피해자는 −2(미지)
     s.mark_t[j] = s.pun_t[j] = -1
     s.mem[j] = 0.0
+    s.loot[j] = 0.0
+    s.loot_t[j] = -1
     s.mark_vslot[j] = s.mark_vid[j] = -2
     s.mark_pun[j] = 0
     s.pun_role[j] = -1

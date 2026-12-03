@@ -11,6 +11,7 @@ from pathlib import Path
 import numpy as np
 
 from . import SOURCE_HASH, STATE_VERSION, __version__
+from .brain2 import B2_READABLE, B2_VERSION
 from .config import N_ACTIONS, N_STAGE_IN, N_STAGE_OUT, Config
 from .world import World
 
@@ -64,6 +65,8 @@ def save(world: World, ckpt_dir: Path, extra: dict | None = None) -> Path:
         "npz_sha256": file_sha256(path),
         "summary": world.summary(),
     }
+    if world.cfg.brain2_enabled:
+        meta["b2_version"] = B2_VERSION        # 뇌 2.0 배치(블록 차례 · 길이)의 버전 — 다르면 읽기를 거부한다
     meta.update(extra or {})
     atomic_write_bytes(path.with_suffix(".json"), json.dumps(meta, indent=1).encode())
     return path
@@ -94,10 +97,14 @@ def load(path: Path, cfg: Config | None = None, verify: bool = True) -> tuple[Wo
         raise ValueError(f"체크포인트 파일이 기록과 다르다(깨졌거나 바뀌었다): {path}")
     if meta["state_version"] != STATE_VERSION:
         raise ValueError(f"상태 형식이 다르다: {meta['state_version']} != {STATE_VERSION}")
+    if meta.get("b2_version", B2_VERSION) not in B2_READABLE:
+        raise ValueError(f"뇌 2.0 배치 버전이 다르다: {meta['b2_version']} != {B2_VERSION}(블록 차례가 바뀐 코드로는 이 체크포인트를 못 읽는다). "
+                         f"읽을 수 있는 버전: {B2_READABLE}(3 → 4는 블록을 끝에만 덧붙여 뒤를 채워 읽는다)")
     cd = _min_size(meta["config"])
     if cfg is not None:
         cd["n_spare_in"] = max(cd["n_spare_in"], cfg.n_spare_in)
         cd["n_spare_out"] = max(cd["n_spare_out"], cfg.n_spare_out)
+        cd["max_animals"] = max(cd.get("max_animals", cfg.max_animals), cfg.max_animals)    # 먹이사슬 갈래는 동물 칸을 늘려 읽는다
     upgraded = cd != meta["config"]
     saved_cfg = Config.from_dict(cd)
     world = World(saved_cfg, populate=False)
@@ -110,6 +117,9 @@ def load(path: Path, cfg: Config | None = None, verify: bool = True) -> tuple[Wo
     if cfg is not None:
         world.set_config(Config.from_dict({**cfg.to_dict(), "n_spare_in": saved_cfg.n_spare_in,
                                            "n_spare_out": saved_cfg.n_spare_out}))
+        if world.b2_filled_from is not None:
+            world.fill_new_b2_genes()      # 옛 배치에서 채워 읽었다: 새 유전자의 처음 값은 분기한 설정(cfg)의 것으로
+    meta["b2_filled_from"] = world.b2_filled_from       # None 또는 (옛 상태 칸 수, 옛 유전자 칸 수)
     meta["enlarged_out"] = (N_ACTIONS + meta["config"].get("n_spare_out", 0), world.cfg.n_out)
     meta["lifetime_reset"] = list(world.lifetime_reset)    # 크기를 올려 읽어 0에서 다시 시작한 평생 학습 배열
     if meta.get("source_hash") not in (None, SOURCE_HASH):

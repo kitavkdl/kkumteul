@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# LLM 마을의 실행 통로 — `python -m kkumteul.llm_village.<모듈>`을 한 꼴로만 부른다.
+#
+#   scripts/llm-call <모듈> [인자…]
+#   scripts/llm-call spend                      (누계 장부 — 호출 없음)
+#   scripts/llm-call react_run --name r1 --backend anthropic --model … --effort … --max-calls … --max-usd …
+#
+# 하는 일은 셋뿐이다:
+#   1. 모듈 이름이 아래 허용 목록에 있는지 본다 — 없으면 아무것도 실행하지 않고 거절한다(끝 코드 2).
+#   2. 키가 환경에 없으면 키 파일에서 `ANTHROPIC_API_KEY` 한 줄만 읽어 자식 프로세스에 넘긴다.
+#      파일을 통째로 실행하지 않고, 값은 어디에도 출력하지 않는다. 파일이 없으면 그냥 지나간다
+#      (가짜 개체 실행에는 키가 필요 없다 — 실제 모델이면 SDK가 키가 없다고 알린다).
+#      키 파일 자리: 환경변수 `KKUMTEUL_LLM_ENV`, 없으면 사용자 설정 폴더의 `kkumteul/anthropic.env`.
+#   3. 이 스크립트가 든 체크아웃을 작업 폴더로 삼아 모듈을 실행한다(인자는 글자 그대로 넘긴다).
+#
+# 금액 상한(실행마다의 `--max-usd` · 누계 장부)은 여기서 보지 않는다 — 코드가 본다(`spend.py` · `run.py`).
+set -euo pipefail
+
+# 실행 진입점이 있는 모듈만(실제 모델을 부를 수 있는 것 + 호출 없는 장부 읽기)
+ALLOWED=(run seam_run seam_ceiling seam_purpose seam_spread seam_elder seam_elder_grade
+         protest protest_live commons gifts trust hearth react_run react_authority react_clash spend)
+
+usage() {
+    echo "쓰는 법: scripts/llm-call <모듈> [인자…]" >&2
+    echo "모듈: ${ALLOWED[*]}" >&2
+}
+
+if [ "$#" -lt 1 ]; then
+    usage
+    exit 2
+fi
+mod="$1"
+shift
+ok=0
+for m in "${ALLOWED[@]}"; do
+    if [ "$mod" = "$m" ]; then
+        ok=1
+        break
+    fi
+done
+if [ "$ok" -ne 1 ]; then
+    echo "거절: 허용 목록에 없는 모듈이다 — 아무것도 실행하지 않았다" >&2
+    usage
+    exit 2
+fi
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+# 파이썬 — 이 체크아웃의 .venv, 원래 체크아웃(작업 폴더로 갈라진 경우)의 .venv, 없으면 python3.
+# 환경변수로 실행 파일을 바꾸는 길은 두지 않는다(이 통로로 다른 것을 돌릴 수 없게)
+py="python3"
+main="$(cd "$here" && git rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
+for cand in "$here/.venv/bin/python" "${main:+$(dirname "$main")/.venv/bin/python}"; do
+    if [ -n "$cand" ] && [ -x "$cand" ]; then
+        py="$cand"
+        break
+    fi
+done
+
+# 키 — 이미 환경에 있으면 그대로 둔다. 파일에서는 그 한 줄만 읽는다(값은 출력하지 않는다)
+if [ -z "${ANTHROPIC_API_KEY:-}" ]; then
+    envfile="${KKUMTEUL_LLM_ENV:-${XDG_CONFIG_HOME:-$HOME/.config}/kkumteul/anthropic.env}"
+    if [ -r "$envfile" ]; then
+        key="$(sed -n 's/^[[:space:]]*\(export[[:space:]]\{1,\}\)\{0,1\}ANTHROPIC_API_KEY=//p' "$envfile" | head -n 1)"
+        key="${key%$'\r'}"
+        key="${key#[\"\']}"
+        key="${key%[\"\']}"
+        if [ -n "$key" ]; then
+            export ANTHROPIC_API_KEY="$key"
+        fi
+        unset key
+    fi
+fi
+
+cd "$here"
+exec "$py" -m "kkumteul.llm_village.$mod" "$@"

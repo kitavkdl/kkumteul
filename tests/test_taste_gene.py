@@ -58,7 +58,7 @@ def test_new_rng_stream_appended():
     assert rng.S_TEACH_GENE == 34 and rng.S_FEED_GENE == 35
     assert rng.S_NORM_IMPULSE == 36 and rng.S_NORM_NOISE == 37 and rng.S_NORM_MIX == 38 and rng.S_NORM_BLIND == 39
     assert rng.S_ENERGY_NOISE == 40
-    assert max(vals) == 40                           # 새 용도는 뒤에만 덧붙인다
+    assert sorted(vals) == list(range(1, max(vals) + 1))     # 새 용도는 뒤에만 덧붙인다(빈 번호 없이)
 
 
 # ---- 먹기: 실제 배움 속도 ----

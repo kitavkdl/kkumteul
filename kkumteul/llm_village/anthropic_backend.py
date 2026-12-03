@@ -1,7 +1,7 @@
 """실제 모델 백엔드(Anthropic Messages API).
 
 유료 호출이다 — 실행기의 호출 수 · 금액 상한 없이 쓰지 않는다. API 키는 SDK가
-환경에서 읽는다(코드 · 기록에 남기지 않는다). 모델에 가는 것은 지시문과 물음뿐이고
+환경에서 읽는다(코드 · 기록에 남기지 않는다). 모델에 가는 것은 지시문 · 물음(· 요청에 적힌 앞 주고받음)뿐이고
 `Request.info`(가짜 백엔드 · 기록용)는 보내지 않는다.
 
 표본 뽑기 손잡이(temperature 등)는 최신 모델이 받지 않아 보내지 않는다. "고정"은
@@ -12,7 +12,7 @@ import json
 import time
 from pathlib import Path
 
-from .backend import BatchMiss, BatchPending, Reply
+from .backend import BatchMiss, BatchPending, Reply, in_chars, messages_of
 from .config import (BATCH_DISCOUNT, BATCH_POLL_S, BATCH_WAIT_MAX_S, MODEL_MAX_TOKENS,
                      MODEL_PRICES, MODEL_TIMEOUT_S, RESERVE_IN_OVERHEAD, RESERVE_TOKENS_PER_CHAR)
 
@@ -39,7 +39,7 @@ class AnthropicBackend:
 
     def ceiling_usd(self, req):
         """이 호출이 쓸 수 있는 가장 큰 값 — 입력은 글자 수로 넉넉히, 출력은 상한까지."""
-        n_in = (len(req.system) + len(req.user)) * RESERVE_TOKENS_PER_CHAR + RESERVE_IN_OVERHEAD
+        n_in = in_chars(req) * RESERVE_TOKENS_PER_CHAR + RESERVE_IN_OVERHEAD
         return (n_in * self.prices[0] + self.max_tokens * self.prices[1]) / 1e6
 
     def classify(self, exc):
@@ -79,7 +79,7 @@ class AnthropicBackend:
                 "properties": {"choice": {"type": "string", "enum": list(req.options)}},
                 "required": ["choice"], "additionalProperties": False}}
         return {"model": self.model, "max_tokens": self.max_tokens, "system": req.system,
-                "messages": [{"role": "user", "content": req.user}],
+                "messages": messages_of(req),
                 "thinking": {"type": "adaptive", "display": "summarized"},
                 "output_config": output_config}
 

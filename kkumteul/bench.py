@@ -22,7 +22,11 @@ from .config import WHEN_NEAR, Config
 from .world import World
 
 
-def make_config(n: int, h: int) -> Config:
+# 팔: base = 기본 세계(마음 · 몸 · 뇌 2.0 모두 꺼짐) · body = 4단계 + 다툼 + 몸 2.0 · brain2 = body에 뇌 2.0을 얹은 것(같은 입력 크기)
+ARMS = ("base", "body", "brain2")
+
+
+def make_config(n: int, h: int, arm: str = "base", extra: tuple = ()) -> Config:
     base = Config()
     side = max(8 * 12, int(round(base.world_w * math.sqrt(n / 1000.0) / base.cell)) * int(base.cell))
     d = base.to_dict()
@@ -30,7 +34,14 @@ def make_config(n: int, h: int) -> Config:
              min_agents=min(100, n // 4), food_inflow=base.food_inflow * n / 1000.0,
              food_cap=max(200, int(base.food_cap * n / 1000)), n_patches=max(2, int(16 * n / 1000)),
              h_max=max(base.h_max, h), h_init=h, p_hidden_change=0.0)
-    return Config.from_dict(d)
+    cfg = Config.from_dict(d)
+    if arm != "base":
+        # 입력 크기가 달라야 하므로 두 팔 모두 brain2_size 위에서 연다(body 팔은 입력만 같고 뇌 2.0은 꺼진 채)
+        names = ["preset=stage4", "preset=conflict", "preset=brain2_size", "body_enabled=true"]
+        if arm == "brain2":
+            names.append("brain2_enabled=true")
+        cfg = cfg.with_overrides(names + list(extra))
+    return cfg
 
 
 def state_bytes(world: World) -> int:
@@ -86,8 +97,8 @@ def kernel_breakdown(world: World, steps: int) -> dict:
     return {key: round(100 * v / tot, 1) for key, v in acc.items()}
 
 
-def bench_one(n: int, h: int, steps: int, warm: int) -> dict:
-    cfg = make_config(n, h)
+def bench_one(n: int, h: int, steps: int, warm: int, arm: str = "base", extra: tuple = ()) -> dict:
+    cfg = make_config(n, h, arm, extra)
     w = World(cfg)
     w.run(warm)
     w.drain_events()
@@ -99,8 +110,8 @@ def bench_one(n: int, h: int, steps: int, warm: int) -> dict:
             pops.append(int(w.s.counters[k.C_NALIVE]))
     dt = time.perf_counter() - t0
     w.drain_events()
-    share = kernel_breakdown(w, 200)
-    return {"n_target": n, "h": h, "world": cfg.world_w, "pop_mean": round(float(np.mean(pops)), 1),
+    share = kernel_breakdown(w, 200) if arm == "base" else {}      # 쪼갠 비중은 마음 · 몸이 없는 기본 세계의 길만 안다
+    return {"arm": arm, "n_target": n, "h": h, "world": cfg.world_w, "pop_mean": round(float(np.mean(pops)), 1),
             "steps_per_sec": round(steps / dt, 1), "ms_per_step": round(1000 * dt / steps, 3),
             "state_mb": round(state_bytes(w) / 1e6, 1), "rss_mb": round(rss_mb(), 1), "share_pct": share}
 
@@ -112,22 +123,24 @@ def main(argv=None) -> int:
     ap.add_argument("--threads", type=int, default=0)
     ap.add_argument("--steps", type=int, default=1500)
     ap.add_argument("--warm", type=int, default=300)
+    ap.add_argument("--arm", nargs="+", default=["base"], choices=ARMS, help="세계의 팔(base · body · brain2)")
+    ap.add_argument("--set", nargs="*", default=[], help="팔 설정 위에 얹는 key=value(body · brain2 팔에만)")
     ap.add_argument("--out")
     args = ap.parse_args(argv)
     if args.threads > 0:
         numba.set_num_threads(args.threads)
-    World(make_config(200, 16)).run(5)   # 컴파일
+    for arm in args.arm:
+        World(make_config(200, 16, arm, tuple(args.set))).run(5)   # 컴파일
     info = {"machine": platform.machine(), "system": platform.system(), "python": platform.python_version(),
             "numpy": np.__version__, "numba": numba.__version__, "threads": numba.get_num_threads()}
     print(json.dumps(info))
     rows = []
-    print(f"{'개체':>6} {'뇌':>4} {'세계':>6} {'실제 개체':>9} {'초당 스텝':>9} {'ms/스텝':>8} {'상태MB':>7} {'RSS MB':>7}  비중(%)")
-    for n in args.n:
-        for h in args.h:
-            r = bench_one(n, h, args.steps, args.warm)
-            rows.append(r)
-            print(f"{n:>6} {h:>4} {r['world']:>6.0f} {r['pop_mean']:>9.0f} {r['steps_per_sec']:>9.0f} "
-                  f"{r['ms_per_step']:>8.3f} {r['state_mb']:>7.1f} {r['rss_mb']:>7.0f}  {r['share_pct']}", flush=True)
+    print(f"{'팔':>6} {'개체':>6} {'뇌':>4} {'세계':>6} {'실제 개체':>9} {'초당 스텝':>9} {'ms/스텝':>8} {'상태MB':>7} {'RSS MB':>7}  비중(%)")
+    for arm, n, h in ((arm, n, h) for arm in args.arm for n in args.n for h in args.h):
+        r = bench_one(n, h, args.steps, args.warm, arm, tuple(args.set))
+        rows.append(r)
+        print(f"{arm:>6} {n:>6} {h:>4} {r['world']:>6.0f} {r['pop_mean']:>9.0f} {r['steps_per_sec']:>9.0f} "
+              f"{r['ms_per_step']:>8.3f} {r['state_mb']:>7.1f} {r['rss_mb']:>7.0f}  {r['share_pct']}", flush=True)
     if args.out:
         with open(args.out, "w") as f:
             json.dump({"info": info, "rows": rows}, f, indent=1)
