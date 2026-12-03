@@ -844,6 +844,18 @@ def block_table(cfg, genes: bool = False) -> dict:
     return out
 
 
+def gene_cuts(cfg) -> np.ndarray:
+    """유전자 블록 경계(int64): [블록 0의 시작, 블록 1의 시작, ..., 줄 끝]. 유성생식의 섞기(kernels.cross_b2g)가 블록 하나를 염색체 하나로 본다.
+    길이가 0인 블록은 경계가 겹쳐 아무 일도 안 한다. 뇌 2.0이 꺼져 있으면 [0, 1](한 칸짜리 줄)."""
+    dims = brain_dims(cfg)
+    cuts, col = [], 0
+    for e in GENE_BLOCKS:
+        cuts.append(col)
+        col += _eval_len(e[1], dims)
+    cuts.append(max(col, 1))
+    return np.array(cuts, dtype=np.int64)
+
+
 def brain_layout(cfg) -> tuple:
     """(L, NB, NG). L은 int64: 머리(버전 · dims · NB · NG · 스위치 아홉) 뒤에 상태 블록 시작 칸들, 유전자 블록 시작 칸들.
     블록이 하나도 없어도 NB ≥ 1 · NG ≥ 1이다(배열이 0칸이 되지 않게)."""

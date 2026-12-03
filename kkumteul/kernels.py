@@ -12,11 +12,11 @@ from collections import namedtuple
 import numpy as np
 from numba import njit, prange
 
-from .config import (ACT_ATTACK, ACT_CARRY, ACT_DEPOSIT, ACT_GIVE, ACT_REPRO, ACT_THRUST, ACT_TURN, FIRST_MEALS, N_NORM_IN, N_REWARD,
+from .config import (ACT_ATTACK, ACT_CARRY, ACT_DEPOSIT, ACT_GIVE, ACT_REPRO, ACT_SIG0, ACT_SIG1, ACT_THRUST, ACT_TURN, FIRST_MEALS, N_NORM_IN, N_REWARD,
                      N_TASTE_IN, N_TASTE_VIS, SOC_BLIND, SOC_INERT, SOC_MODES, SOC_WHAT, TASTE_VAL, TASTE_VIS,
                      TEACH_ANY, TEACH_COSTONLY, TEACH_DRIFT, TEACH_KNOWER, TEACH_MODES, TEACH_WHENS, WHEN_MEAL)
 from .rng import (S_BIRTH_ORDER, S_BIRTH_POS, S_ENERGY_NOISE, S_FOOD, S_KIND, S_INIT_AGE, S_INIT_GENOME, S_INIT_POS, S_MUT_GENE,
-                  S_MUT_W, S_NOISE, S_PASSIVE, S_PATCH, S_RESEED, S_SOC_BLIND, S_SOC_GENE, S_TASTE_GENE, S_TEACH_GENE, S_FEED_GENE, normal,
+                  S_MUT_W, S_NOISE, S_PASSIVE, S_PATCH, S_RESEED, S_SOC_BLIND, S_CROSS, S_CROSS_B2, S_NEUTRAL, S_ORNAMENT, S_SEX, S_SEX_SPARE, S_SOC_GENE, S_TASTE_GENE, S_TEACH_GENE, S_FEED_GENE, normal,
                   soc_pair_key, u01)
 
 # ---- 상태 묶음 ----
@@ -174,6 +174,17 @@ AGENT_FIELDS = [
     ("hit_amt", np.float64, (), False),       # 그 스텝에 맞아 잃은 에너지 합
     ("hit_dx", np.float64, (), False),        # 맞은 쪽(맞은 개체에서 본 친 것의 자리) 벡터의 에너지 가중 합
     ("hit_dy", np.float64, (), False),
+    # 유성생식 · 성선택 · 중립 표지(evo-sex · 설정이 꺼져 있으면 기본값 그대로라 해시에 안 든다). 읽는 법 config.py의 같은 이름 묶음
+    ("sex", np.int8, (), True),               # 0 무성 · 1 암 · 2 수
+    ("father", np.int64, (), True),           # 아비의 id(없으면 −1)
+    ("father_age", np.int32, (), True),       # 짝짓는 순간 아비의 나이(없으면 0 — 변이의 부모 나이 효과가 읽는다)
+    ("n_sire", np.int32, (), True),           # 아비로서 낳은 새끼 수(수컷 번식 성공의 쏠림을 재는 데 쓴다)
+    ("orn", np.float32, (), True),            # 장식 유전자(0 이상, 암수 모두 물려받고 수컷만 드러낸다)
+    ("pref_orn", np.float32, (), True),       # 암컷의 선호 유전자: 보이는 장식에 대한 가중(음수도 된다)
+    ("pref_voice", np.float32, (), True),     # 암컷의 선호 유전자: 목소리 자취에 대한 가중(음수도 된다)
+    ("voice_tr", np.float32, (), True),       # 목소리 · 말 자취: 요 근래 낸 소리와 말의 지수 이동 평균(유전자가 아니라 행동)
+    ("hit_step", np.int64, (), True),         # 수컷에게 마지막으로 맞은 스텝(수컷끼리 겨루기. −1이면 없음)
+    ("neu", np.float32, ("NU",), True),       # 중립 표지 유전자(neutral_n칸, 0이면 한 칸짜리 0)
     # 뇌 2.0(brain2_enabled가 꺼져 있으면 (max_agents, 1)의 0 — 기본값이면 해시에 안 들어간다). 칸 자리는 brain2.py의 배치표가 정한다
     ("b2", np.float32, ("B2",), True),        # 개체마다 뇌 2.0 평생 상태 한 줄
     ("b2g", np.float32, ("B2G",), True),      # 개체마다 뇌 2.0 유전자 한 줄
@@ -245,7 +256,7 @@ def note_hit(s, j, step, ddx, ddy, amt):
         s.hit_dx[j] += amt * ddx / d
         s.hit_dy[j] += amt * ddy / d
 
-OTHER_SAVED = ["counters", "ledger", "budget", "trail", "soil", "pile_tot", "bush_tot", "egg_tot"]
+OTHER_SAVED = ["counters", "ledger", "budget", "trail", "soil", "pile_tot", "bush_tot", "egg_tot", "sex_tot"]
 # 크기가 설정에 따라 달라도 되는 평생 상태(체크포인트와 크기가 다르면 0에서 시작한다)
 LIFETIME_FLEX = ("epost", "epre_h", "epre_in", "Hin", "Hrec", "proto", "link", "elig_in", "elig_rec")
 # 노드 섭동을 켰을 때만 크게 잡는 배열
@@ -260,13 +271,16 @@ HASH_DEFAULTS = {"elig_in": 0, "elig_rec": 0, "a_held": -1, "f_holder": -1, "f_d
                  "sig_g": 0, "sig_ng": 0, "bsig": 0, "see_slot": -1, "see_c": 0, "see_sig": 0, "see_face": 0, "face": 0,
                  "lost": 0, "hit_in": 0, "touch_in": 0, "ctc_bear": 0, "pain_new": 0, "e_last": 0, "held_last": 0, "own": 0, "hit_tr": 0,
                  "f_owner": -1, "f_otag": -1, "f_ax": 0, "f_ay": 0, "pile_tot": 0, "bush_tot": 0,
-                 "egg_t": 0, "egg_sig": 0, "egg_tot": 0, "an_tgt": -1, "an_tid": -1}
+                 "egg_t": 0, "egg_sig": 0, "egg_tot": 0, "an_tgt": -1, "an_tid": -1,
+                 "sex": 0, "father": -1, "father_age": 0, "n_sire": 0, "orn": 0, "pref_orn": 0, "pref_voice": 0, "voice_tr": 0, "hit_step": -1,
+                 "neu": 0, "sex_tot": 0}
 # 저장하지 않는 필드 가운데 기본값이 0이 아닌 것(alloc_state가 채운다)
 UNSAVED_DEFAULTS = {"mark_vslot": -2, "mark_vid": -2, "pun_role": -1, "hitby_id": -1, "hitby_t": -1, "hitby_own": -1,
                     "own_sig_id": -1, "sync_near": -1, "sync_take_id": -1, "hand_sig": np.nan, "jaw_ok": 1, "hit_t": -1}
 OTHER_SCRATCH = ["a_start", "a_items", "f_start", "f_items", "cursor", "bbuf", "dbuf", "dbuf_f", "grad_tab",
                  "norm_tab", "norm_tab_role", "norm_hist", "norm_blind", "sync_tot", "body_p", "body_tot",
-                 "b2_p", "b2_l", "b2_tot", "b2_gt", "b2_grp", "b2_om", "b2_ex", "pile_p", "pile_head", "pile_next", "bush_p", "atk_tot"]
+                 "b2_p", "b2_l", "b2_tot", "b2_gt", "b2_grp", "b2_om", "b2_ex", "pile_p", "pile_head", "pile_next", "bush_p", "atk_tot",
+                 "sex_p", "b2_xmask", "b2_cuts"]
 
 # ---- 졸업표(grad_tab[TAG_ROWS][N_GT], 저장하지 않는 세계 배열): 행은 태그(범위 밖은 접는다), 칸은 아래 GT_* ----
 TAG_ROWS = 8
@@ -357,11 +371,8 @@ C_SCAVENGED = 26        # 시체를 먹은 수
 C_PREY_KILLED = 27      # 사냥감이 잡혀 죽은 수
 C_ANIMAL_REPELLED = 28  # 동물이 쫓겨난 수
 C_CHASES = 29           # 쫓은 횟수
-C_MATINGS = 30          # 짝짓기 수
-C_DEATH_CONTEST = 31    # 겨루다 죽은 수
-C_INFECTIONS = 32       # 감염 수
-C_DEATH_INFECTED = 33   # 감염으로 죽은 수
-# 34·35: 암수용 예비
+C_MATINGS = 30          # 짝짓기로 태어난 새끼 수(암컷 + 수컷 한 쌍마다 1)
+# 31~35: 암수용 예비(병원체는 짓지 않았다). 유성생식의 나머지 계수는 저장하는 sex_tot에 둔다
 C_RESCUES = 36          # 구해 준 횟수
 C_HUNTERS = 37          # 쓰러뜨린 사냥감마다 그 스텝의 공격자 수를 더한다(C_HUNTERS / C_PREY_KILLED = 한 마리에 붙은 평균 머릿수)
 C_PREY_HITS = 38        # 사냥감을 친 개체-스텝 수(animals.attack_animals)
@@ -626,6 +637,46 @@ BP_REFLEX0 = 4       # 반사 처음 값 5 × 6 = 30칸(샘 × 6 + 몸 감각)
 N_BP_HEAD = 34
 
 
+# ---- 유성생식 · 성선택 설정 묶음 sex_p(저장 안 하는 세계 배열, float64): 칸 수가 고정인 P_*·Q_*에 안 더하고 따로 둔다(evo-sex) ----
+(SX_ON, SX_RANGE, SX_N, SX_MALE_MIN_E, SX_MALE_COST, SX_CHOICE, SX_CONTEST, SX_LOCKOUT, SX_ORN_ON, SX_ORN_COND, SX_ORN_REF,
+ SX_ORN_COST, SX_GENE_SIGMA, SX_INIT_SIGMA, SX_CROSS_RATE, SX_NEU_N, SX_NEU_SIGMA, SX_VOICE_DECAY, SX_VOICE_ON, N_SX) = range(20)
+# sex_tot 칸(유성생식 누계. 저장한다 — 안 쓴 세계는 모두 0이라 해시에 안 든다)
+ST_NOCAND = 0       # 낳을 조건을 갖춘 암컷이 범위 안에 후보 수컷이 없어 못 낳은 수
+ST_CAND1 = 1        # 낳을 조건을 갖춘 암컷 가운데 후보가 1 · 2 · 3 · 4마리 이상이었던 수(1 ~ 4번 칸)
+ST_LOCKED = 5       # 겨루기 잠금 때문에 후보에서 빠진 횟수(암컷 한 번의 훑기에서 수컷마다)
+ST_CONTEST_HITS = 6 # 수컷이 수컷에게 맞은 횟수
+ST_TOP = 7          # 후보가 둘 이상일 때 고른 수컷이 점수 1등이었던 수(동점 포함)
+ST_MULTI = 8        # 후보가 둘 이상이었던 짝짓기 수
+ST_BLOCKED = 9      # 후보는 있었으나 빈 칸이 없어 못 낳은 수
+N_SX_T = 12
+
+
+def pack_sex_params(cfg) -> np.ndarray:
+    """유성생식 설정 묶음. 꺼져 있어도 같은 모양이고 SX_ON만 0이다."""
+    p = np.zeros(N_SX, dtype=np.float64)
+    on = bool(cfg.sex_enabled)
+    p[SX_ON] = float(on)
+    p[SX_RANGE] = cfg.mate_range
+    p[SX_N] = cfg.mate_n
+    p[SX_MALE_MIN_E] = cfg.male_min_energy
+    p[SX_MALE_COST] = cfg.male_cost
+    p[SX_CHOICE] = float(on and cfg.mate_choice == 1)
+    p[SX_CONTEST] = float(on and cfg.contest_enabled)
+    p[SX_LOCKOUT] = cfg.contest_lockout
+    p[SX_ORN_ON] = float(on and cfg.orn_enabled)
+    p[SX_ORN_COND] = float(on and cfg.orn_enabled and cfg.orn_condition)
+    p[SX_ORN_REF] = cfg.orn_ref
+    p[SX_ORN_COST] = cfg.orn_cost
+    p[SX_GENE_SIGMA] = cfg.sex_gene_sigma
+    p[SX_INIT_SIGMA] = cfg.sex_init_sigma
+    p[SX_CROSS_RATE] = cfg.cross_rate
+    p[SX_NEU_N] = cfg.neutral_n
+    p[SX_NEU_SIGMA] = cfg.neutral_sigma
+    p[SX_VOICE_DECAY] = 0.5 ** (1.0 / cfg.voice_halflife)
+    p[SX_VOICE_ON] = float(on)
+    return p
+
+
 def alloc_state(cfg) -> State:
     n = cfg.max_agents
     mind = cfg.mind_enabled
@@ -634,7 +685,8 @@ def alloc_state(cfg) -> State:
             "PI": cfg.n_in if mind else 1, "PH": cfg.h_max if mind else 1,
             "EI": cfg.n_in if perturb else 1, "EH": cfg.h_max if perturb else 1,
             "NP": cfg.n_proto if mind else 1, "ND": 2 * cfg.vision_sectors if mind else 1,
-            "9": 9, "5": 5, "6": 6, "S": cfg.vision_sectors, "S1": cfg.vision_sectors + 1, "8": 8}
+            "9": 9, "5": 5, "6": 6, "S": cfg.vision_sectors, "S1": cfg.vision_sectors + 1, "8": 8,
+            "NU": max(1, cfg.neutral_n)}
     from .brain2 import N_BT2, brain_layout, pack_brain_params    # 지연 import: brain2.py가 이 파일의 이름을 쓰게 된다
     b2_l, nb, ng = brain_layout(cfg)
     dims["B2"] = nb if cfg.brain2_enabled else 1       # 꺼진 세계는 한 칸짜리 0이라 해시에 안 든다
@@ -685,12 +737,18 @@ def alloc_state(cfg) -> State:
     d["bush_tot"] = np.zeros(bush_tot_len(cfg), dtype=np.float64)     # 짝 거절이면 꼬리가 더 길다(BT_TK_NEAR ~ BT_FIRST_HIT)
     d["bush_p"] = pack_bush_params(cfg)                 # 덤불 설정 묶음(저장 안 함)
     d["egg_tot"] = np.zeros(N_EGG_T, dtype=np.float64)  # 알 단속 누계(저장한다)
+    d["sex_tot"] = np.zeros(N_SX_T, dtype=np.float64)      # 유성생식 누계(저장한다 — 안 쓴 세계는 모두 0이라 해시에 안 든다)
+    d["sex_p"] = pack_sex_params(cfg)                      # 유성생식 설정 묶음(저장 안 함)
     d["atk_tot"] = np.zeros(N_ATK_T, dtype=np.float64)     # 함께 쳐야 먹히는 치기 누계(저장 안 함 — 저장 필드를 늘리면 옛 해시가 깨진다)
     d["b2_p"] = pack_brain_params(cfg)                   # 뇌 2.0 설정 묶음(저장 안 함)
     d["b2_l"] = b2_l                                     # 뇌 2.0 배치표(저장 안 함)
     d["b2_tot"] = np.zeros(N_BT2, dtype=np.float64)      # 뇌 값 누계(저장 안 함)
     from .brain2 import brain_tables, expand_table
     d["b2_gt"], d["b2_grp"], d["b2_om"] = brain_tables(cfg)    # 유전자 표(새 처음 값 · σ · 아래 · 위) · 감각 묶음 · 통로 출력 지도(저장 안 함)
+    from .brain2 import gene_cuts
+    d["b2_cuts"] = gene_cuts(cfg)                         # 뇌 2.0 유전자 블록(= 섞기의 염색체) 경계: 시작 칸들 + 끝(저장 안 함)
+    # 섞기 마스크: 새끼의 유전자 칸마다 0 = 어미 · 1 = 아비에게서 왔다(스텝 끝 변이 호출이 읽는다. 저장 안 함). 유성 세계만 크게 잡는다 — 아니면 한 칸짜리
+    d["b2_xmask"] = np.zeros((n, ng) if (cfg.sex_enabled and cfg.brain2_enabled) else (1, 1), dtype=np.uint8)
     d["b2_ex"] = np.array(expand_table(cfg))               # 펼침 층 · 맥락 층의 고정된 성긴 연결 표(저장 안 함 — 씨앗에서 다시 만든다)
     for name, v in HASH_DEFAULTS.items():
         d[name][...] = v    # 옛 체크포인트에 없는 필드는 이 값 그대로 남는다(a_held가 0이면 0번 칸을 든 꼴이 된다)
@@ -2223,6 +2281,18 @@ def _reset_body(s, j, aid, parent, gen, tag, step, px, py, hd, e):
         s.b2[j, m] = 0.0
     for m in range(s.b2g.shape[1]):
         s.b2g[j, m] = 0.0
+    # 유성생식 · 성선택 · 중립 표지: 성 · 아비 · 자취 · 맞은 기록 · 유전자를 비운다(부모가 있으면 copy_genome · _child가, 새 개체면 add_random_agent가 채운다). 꺼진 세계에서도 기본값이라 해시가 같다
+    s.sex[j] = 0
+    s.father[j] = -1
+    s.father_age[j] = 0
+    s.n_sire[j] = 0
+    s.orn[j] = 0.0
+    s.pref_orn[j] = 0.0
+    s.pref_voice[j] = 0.0
+    s.voice_tr[j] = 0.0
+    s.hit_step[j] = -1
+    for m in range(s.neu.shape[1]):
+        s.neu[j, m] = 0.0
     s.counters[C_NALIVE] += 1
 
 
@@ -2293,15 +2363,64 @@ def random_genome(s, j, aid, fp, ip):
 
 
 @njit(cache=True)
-def copy_genome(s, i, j, cid, fp, ip):
-    """부모 칸 i의 유전체를 자식 칸 j로 복사하면서 변이시킨다."""
+def _pick(seed, cid, idx, i, f):
+    """섞기에서 낱값 하나(또는 한 묶음)의 부모: 아비가 없으면(f < 0) 늘 어미 i(난수를 안 뽑는다), 있으면 반반(S_CROSS, (새끼 id, idx))."""
+    if f < 0:
+        return i
+    if u01(seed, S_CROSS, cid, idx) < 0.5:
+        return i
+    return f
+
+
+@njit(cache=True)
+def cross_b2g(dst, mask, pa, pb, cuts, seed, cid, rate):
+    """뇌 2.0 유전자 섞기: 블록 = 염색체. 블록마다 시작 부모를 반반으로 뽑고(독립 분리), 블록 안에서는 칸 경계마다 확률 rate로 부모를 바꾼다(교차).
+    한 벌 유전체다(우성 · 열성 없음 — 한계: 한 칸의 값은 늘 한 부모의 것이라 가려진 대립유전자 · 이형 접합의 이점이 없다).
+    mask[c] = 0이면 pa(어미) · 1이면 pb(아비)에게서 온 칸. 난수는 S_CROSS_B2: 블록 시작 (새끼 id, 블록 번호) · 교차 (새끼 id, 2^20 + 칸)."""
+    for b in range(cuts.shape[0] - 1):
+        c0 = cuts[b]
+        c1 = cuts[b + 1]
+        par = 0
+        if u01(seed, S_CROSS_B2, cid, b) < 0.5:
+            par = 1
+        for c in range(c0, c1):
+            if c > c0 and u01(seed, S_CROSS_B2, cid, (1 << 20) + c) < rate:
+                par = 1 - par
+            mask[c] = par
+            if par == 0:
+                dst[c] = pa[c]
+            else:
+                dst[c] = pb[c]
+
+
+@njit(cache=True)
+def copy_genome(s, i, j, cid, fp, ip, f=-1):
+    """부모 칸 i(어미)의 유전체를 자식 칸 j로 복사하면서 변이시킨다. f ≥ 0이면 아비 칸: 복사 대신 섞는다(복사 → 섞기 → 변이).
+    옛 유전체는 은닉 뉴런 단위(들어오는 가중치 Win · Wrec 열 · 바이어스 bh · 나가는 가중치 Wout 열 · alpha를 한 부모에게서 통째로,
+    n_hidden이 다르면 큰 쪽이 자식 크기이고 한 부모에게만 있는 뉴런은 그 부모에게서), 낱값은 하나씩 무작위 부모, 색은 한쪽 통째.
+    f < 0(무성)이면 아래 모든 읽기가 어미 줄이고 섞기용 난수를 안 뽑아 옛 결과와 비트까지 같다."""
     seed = ip[Q_SEED]
     mut = ip[Q_MUT] != 0
     n_in = s.Win.shape[1]
     hm = s.Win.shape[2]
     n_out = s.Wout.shape[1]
-    sig = float(s.sigma[i])
-    nh_p = s.n_hidden[i]
+    nh_i = s.n_hidden[i]
+    nh_p = nh_i
+    srcn = np.empty(hm, dtype=np.int64)     # 뉴런마다 어느 칸에서 읽나(무성이면 모두 i)
+    for k in range(hm):
+        srcn[k] = i
+    pm = i
+    if f >= 0:
+        nh_f = s.n_hidden[f]
+        if nh_f > nh_p:
+            nh_p = nh_f
+        for k in range(hm):
+            if k < nh_i and k < nh_f:
+                srcn[k] = _pick(seed, cid, k, i, f)
+            elif k < nh_f and k >= nh_i:
+                srcn[k] = f
+        pm = _pick(seed, cid, 1000, i, f)
+    sig = float(s.sigma[pm])
     nh = nh_p
     if mut:
         sig = sig * math.exp(fp[P_SIGMA_TAU] * normal(seed, S_MUT_GENE, cid, 0))
@@ -2324,39 +2443,40 @@ def copy_genome(s, i, j, cid, fp, ip):
     q = 0
     for a in range(n_in):
         for k in range(hm):
-            v = s.Win[i, a, k]
+            v = s.Win[srcn[k], a, k]
             if mut:
                 v += amp * normal(seed, S_MUT_W, cid, q)
             s.Win[j, a, k] = v
             q += 1
     for a in range(hm):
         for k in range(hm):
-            v = s.Wrec[i, a, k]
+            v = s.Wrec[srcn[k], a, k]
             if mut:
                 v += amp * normal(seed, S_MUT_W, cid, q)
             s.Wrec[j, a, k] = v
             q += 1
     for o in range(n_out):
         for k in range(hm):
-            v = s.Wout[i, o, k]
+            v = s.Wout[srcn[k], o, k]
             if mut:
                 v += amp * normal(seed, S_MUT_W, cid, q)
             s.Wout[j, o, k] = v
             q += 1
     for k in range(hm):
-        v = s.bh[i, k]
+        v = s.bh[srcn[k], k]
         if mut:
             v += amp * normal(seed, S_MUT_W, cid, q)
         s.bh[j, k] = v
         q += 1
     for o in range(n_out):
-        v = s.bout[i, o]
+        v = s.bout[_pick(seed, cid, 1100 + o, i, f), o]
         if mut:
             v += amp * normal(seed, S_MUT_W, cid, q)
         s.bout[j, o] = v
         q += 1
+    pc = _pick(seed, cid, 1200, i, f)       # 색은 한쪽 부모 통째
     for c in range(3):
-        v = s.color[i, c]
+        v = s.color[pc, c]
         if mut:
             v += fp[P_COLOR_SIGMA] * normal(seed, S_MUT_W, cid, q)
             if v < 0.0:
@@ -2366,13 +2486,13 @@ def copy_genome(s, i, j, cid, fp, ip):
         s.color[j, c] = v
         q += 1
     # 2단계 유전자(뒤에 덧붙여 앞쪽 난수 번호가 바뀌지 않게 한다)
-    for f in range(N_REWARD):
-        v = s.rw[i, f]
+    for f2 in range(N_REWARD):
+        v = s.rw[_pick(seed, cid, 1300 + f2, i, f), f2]
         if mut:
             v += amp * normal(seed, S_MUT_W, cid, q)
-        s.rw[j, f] = v
+        s.rw[j, f2] = v
         q += 1
-    v = float(s.eta[i])
+    v = float(s.eta[_pick(seed, cid, 1400, i, f)])
     if mut:
         v = v * math.exp(0.1 * normal(seed, S_MUT_W, cid, q))
         if v > fp[P_ETA_MAX]:
@@ -2380,7 +2500,7 @@ def copy_genome(s, i, j, cid, fp, ip):
     s.eta[j] = v
     q += 1
     for k in range(hm):
-        v = s.alpha[i, k]
+        v = s.alpha[srcn[k], k]
         if mut:
             v += amp * normal(seed, S_MUT_W, cid, q)
         s.alpha[j, k] = v
@@ -2394,7 +2514,7 @@ def copy_genome(s, i, j, cid, fp, ip):
             s.Wout[j, o, k] = 0.0
     # 맛 배움 속도 유전자(맨 뒤에 덧붙임, 자기 난수 용도라 앞의 흐름은 그대로). 장치가 꺼져 있으면 변이 없이 베낀다.
     # 선형 변이(0 근처가 덫이 되지 않게), 실제 속도가 [0, 1] 안에 들게 [−taste_rate, 1 − taste_rate]로 자른다
-    g = float(s.taste_g[i])
+    g = float(s.taste_g[_pick(seed, cid, 1500, i, f)])
     if mut and ip[Q_TASTE_GENE] != 0:
         g += fp[P_TASTE_GENE_SIGMA] * normal(seed, S_TASTE_GENE, cid, 0)
         lo = -fp[P_TASTE_RATE]
@@ -2406,7 +2526,7 @@ def copy_genome(s, i, j, cid, fp, ip):
     s.taste_g[j] = g
     # 보고 배우기 속도 유전자(맨 뒤, 자기 난수 용도 S_SOC_GENE라 앞의 흐름은 그대로). 꺼져 있으면 변이 없이 베낀다.
     # 실제 속도 = clamp(soc_rate + soc_g, 0, 1)이라 soc_g를 [−soc_rate, 1 − soc_rate]로 자른다
-    g2 = float(s.soc_g[i])
+    g2 = float(s.soc_g[_pick(seed, cid, 1501, i, f)])
     if mut and ip[Q_SOC] != 0:
         g2 += fp[P_SOC_GENE_SIGMA] * normal(seed, S_SOC_GENE, cid, 0)
         lo2 = -fp[P_SOC_RATE]
@@ -2417,8 +2537,8 @@ def copy_genome(s, i, j, cid, fp, ip):
             g2 = hi2
     s.soc_g[j] = g2
     # 보여 주기·먹이 대주기 강도 유전자(맨 뒤, 자기 난수 용도 S_TEACH_GENE·S_FEED_GENE). 꺼져 있으면 변이 없이 베낀다.
-    # 강도는 [0, 1]이라 그 안으로 자른다. (cross_genome이 생기면 show_g·feed_g는 낱값 유전자로 변이 목록과 섞기 목록 둘 다에 넣는다)
-    g3 = float(s.show_g[i])
+    # 강도는 [0, 1]이라 그 안으로 자른다. 섞기에서는 낱값 유전자라 하나씩 무작위 부모
+    g3 = float(s.show_g[_pick(seed, cid, 1502, i, f)])
     if mut and ip[Q_TEACH] != 0:
         g3 += fp[P_TEACH_GENE_SIGMA] * normal(seed, S_TEACH_GENE, cid, 0)
         if g3 < 0.0:
@@ -2426,7 +2546,7 @@ def copy_genome(s, i, j, cid, fp, ip):
         elif g3 > 1.0:
             g3 = 1.0
     s.show_g[j] = g3
-    g4 = float(s.feed_g[i])
+    g4 = float(s.feed_g[_pick(seed, cid, 1503, i, f)])
     if mut and ip[Q_FEED] != 0:
         g4 += fp[P_FEED_GENE_SIGMA] * normal(seed, S_FEED_GENE, cid, 0)
         if g4 < 0.0:
@@ -2434,17 +2554,51 @@ def copy_genome(s, i, j, cid, fp, ip):
         elif g4 > 1.0:
             g4 = 1.0
     s.feed_g[j] = g4
-    # 몸 2.0 반사 유전자: 변이 없이 그대로 베낀다(변이는 출생 뒤 body_inherit가 자기 난수 용도 S_BODY_GENE로)
+    # 몸 2.0 반사 유전자: 변이 없이 그대로 베낀다(변이는 출생 뒤 body_inherit가 자기 난수 용도 S_BODY_GENE로). 섞기에서는 분비샘 하나(여섯 칸)가 한 묶음
     for g in range(5):
+        pg = _pick(seed, cid, 1600 + g, i, f)
         for c in range(6):
-            s.reflex[j, g, c] = s.reflex[i, g, c]
-    # 몸 쪽 감각 서명 유전자: 그대로 베낀다(변이 · 발생 잡음은 출생 뒤 body_inherit가 자기 난수 용도 S_BODY_SIG로). 꺼진 세계에서는 0
+            s.reflex[j, g, c] = s.reflex[pg, g, c]
+    # 몸 쪽 감각 서명 유전자: 그대로 베낀다(변이 · 발생 잡음은 출생 뒤 body_inherit가). 꺼진 세계에서는 0. 섞기에서는 칸마다 무작위 부모, 발생 잡음 크기는 하나
     for c in range(s.sig_g.shape[1]):
-        s.sig_g[j, c] = s.sig_g[i, c]
-    s.sig_ng[j] = s.sig_ng[i]
-    # 뇌 2.0 유전자: 그대로 베낀다(변이는 출생 뒤 brain2_inherit가 자기 난수 용도 S_B2_GENE로). 꺼진 세계에서는 한 칸짜리 0
-    for c in range(s.b2g.shape[1]):
-        s.b2g[j, c] = s.b2g[i, c]
+        s.sig_g[j, c] = s.sig_g[_pick(seed, cid, 1700 + c, i, f), c]
+    s.sig_ng[j] = s.sig_ng[_pick(seed, cid, 1800, i, f)]
+    # 뇌 2.0 유전자: 그대로 베낀다(변이는 출생 뒤 brain2_inherit가 자기 난수 용도 S_B2_GENE로). 꺼진 세계에서는 한 칸짜리 0.
+    # 섞기에서는 블록 = 염색체(cross_b2g). 유성 세계는 칸마다 어느 부모였는지(0 어미 · 1 아비) 마스크를 남겨 변이 호출이 쓰게 한다(무성 출생은 전부 0)
+    sx = s.sex_p
+    ng = s.b2g.shape[1]
+    has_mask = ng > 1 and s.b2_xmask.shape[1] == ng
+    if f >= 0 and has_mask:
+        cross_b2g(s.b2g[j], s.b2_xmask[j], s.b2g[i], s.b2g[f], s.b2_cuts, seed, cid, sx[SX_CROSS_RATE])
+    else:
+        for c in range(ng):
+            s.b2g[j, c] = s.b2g[i, c]
+        if has_mask:
+            for c in range(ng):
+                s.b2_xmask[j, c] = 0
+    if sx[SX_ON] != 0.0:
+        # 성선택 유전자(orn · 선호): 하나씩 무작위 부모 + 더하기 변이(orn은 0 아래로 자름). 꺼진 장치의 유전자는 변이 없이 베낀다
+        v = float(s.orn[_pick(seed, cid, 1900, i, f)])
+        if mut and sx[SX_ORN_ON] != 0.0:
+            v += sx[SX_GENE_SIGMA] * normal(seed, S_ORNAMENT, cid, 3)
+            if v < 0.0:
+                v = 0.0
+        s.orn[j] = v
+        v = float(s.pref_orn[_pick(seed, cid, 1901, i, f)])
+        if mut and sx[SX_CHOICE] != 0.0:
+            v += sx[SX_GENE_SIGMA] * normal(seed, S_ORNAMENT, cid, 4)
+        s.pref_orn[j] = v
+        v = float(s.pref_voice[_pick(seed, cid, 1902, i, f)])
+        if mut and sx[SX_CHOICE] != 0.0:
+            v += sx[SX_GENE_SIGMA] * normal(seed, S_ORNAMENT, cid, 5)
+        s.pref_voice[j] = v
+    if sx[SX_NEU_N] > 0.0:
+        # 중립 표지(아무 형질에도 안 쓰인다): 하나씩 무작위 부모 + 더하기 변이. 켜져 있을 때만 난수를 뽑는다
+        for k in range(s.neu.shape[1]):
+            v = float(s.neu[_pick(seed, cid, 2000 + k, i, f), k])
+            if mut:
+                v += sx[SX_NEU_SIGMA] * normal(seed, S_NEUTRAL, cid, 2 * k + 1)
+            s.neu[j, k] = v
 
 
 # ---- 죽음 ----
@@ -2542,7 +2696,8 @@ def _log_birth(s, nb, cid, parent, step, gen, nh, kind):
 
 
 @njit(cache=True)
-def _child(s, i, j, step, fp, ip, e_child, kind, nb):
+def _child(s, i, j, step, fp, ip, e_child, kind, nb, f=-1):
+    """칸 i(어미)가 칸 j에 새끼를 낳는다. f ≥ 0이면 아비 칸(유성생식: 유전체를 섞고 father · father_age를 적는다). f < 0이면 어미 복제 — 옛 동작."""
     seed = ip[Q_SEED]
     cid = s.counters[C_NEXT_ID]
     s.counters[C_NEXT_ID] += 1
@@ -2587,7 +2742,18 @@ def _child(s, i, j, step, fp, ip, e_child, kind, nb):
         py = _wrap(cy + rr * math.sin(ang), fp[P_H])
     hd = 6.283185307179586 * u01(seed, S_BIRTH_POS, cid, 1)
     _reset_body(s, j, cid, s.ids[i], s.gen[i] + 1, s.tag[i], step, px, py, hd, e_child)
-    copy_genome(s, i, j, cid, fp, ip)
+    copy_genome(s, i, j, cid, fp, ip, f)
+    if s.sex_p[SX_ON] != 0.0:
+        # 성 배정은 여기서(자연 출생 · 재주입이 모두 지나간다): 짝짓기로 난 새끼와 성이 있는 어미의 복제(재주입)는 반반, 성 없는(0) 어미의 복제는 0
+        if f >= 0 or s.sex[i] != 0:
+            if u01(seed, S_SEX, cid, 0) < 0.5:
+                s.sex[j] = 1
+            else:
+                s.sex[j] = 2
+        if f >= 0:
+            s.father[j] = s.ids[f]
+            s.father_age[j] = s.age[f]
+            s.n_sire[f] += 1
     if kind == BIRTH_NATURAL and ip[Q_TASTE_IN0] >= 0:
         # 자연 출생만 부모의 맛 기억을 물려받는다(재주입·대조 새끼는 _reset_body가 지운 0 그대로)
         inh = fp[P_TASTE_INHERIT]
@@ -2599,12 +2765,133 @@ def _child(s, i, j, step, fp, ip, e_child, kind, nb):
 
 
 @njit(cache=True)
+def _visible_orn(s, j, sx):
+    """수컷 j의 보이는 장식. 기본은 orn 그대로. orn_condition이 켜지면 × clip(먹이 찾기 실력 / orn_ref, 0, 1) — 실력 = 평생 먹은 양 / max(나이, 200)."""
+    o = float(s.orn[j])
+    if sx[SX_ORN_COND] != 0.0:
+        a = float(s.age[j])
+        if a < 200.0:
+            a = 200.0
+        r = (s.eaten[j] / a) / sx[SX_ORN_REF]
+        if r < 0.0:
+            r = 0.0
+        elif r > 1.0:
+            r = 1.0
+        o *= r
+    return o
+
+
+@njit(cache=True)
+def _find_mates(s, i, step, fp, ip, mated, cand, cd):
+    """암컷 칸 i의 짝 후보: 범위(mate_range) 안의 수컷 가운데 가까운 mate_n마리를 가까운 차례로 cand[0:m]에 적고 m을 돌려준다(cd = 거리 제곱).
+    후보 조건: 산 수컷 · birth_step < step · 번식 시작 나이를 넘김 · 에너지 ≥ male_min_energy · 이 스텝에 아직 안 짝지음 · 겨루기 잠금 중이 아님.
+    잠금 때문에 빠진 수컷은 sex_tot[ST_LOCKED]에 센다. 개체 격자(이동 뒤 · 충돌 앞에 지은 것 — 충돌로 한 칸쯤 어긋날 수 있어 한 칸 더 본다)를 쓴다."""
+    sx = s.sex_p
+    w = fp[P_W]
+    hgt = fp[P_H]
+    inv = fp[P_INV_CELL]
+    gw = int(round(w * inv))
+    gh = int(round(hgt * inv))
+    rng2 = sx[SX_RANGE] * sx[SX_RANGE]
+    reach = int(math.ceil(sx[SX_RANGE] * inv)) + 1
+    mn = int(sx[SX_N])
+    lock = int(sx[SX_LOCKOUT])
+    contest = sx[SX_CONTEST] != 0.0
+    min_age = ip[Q_REPRO_MIN_AGE]
+    xi = s.x[i]
+    yi = s.y[i]
+    cx = int(xi * inv)
+    cy = int(yi * inv)
+    if cx >= gw:
+        cx = gw - 1
+    if cy >= gh:
+        cy = gh - 1
+    m = 0
+    for oy in range(-reach, reach + 1):
+        yy = (cy + oy) % gh
+        for ox in range(-reach, reach + 1):
+            xx = (cx + ox) % gw
+            c = yy * gw + xx
+            for p in range(s.a_start[c], s.a_start[c + 1]):
+                q = s.a_items[p]
+                if q == i or not s.alive[q] or s.sex[q] != 2 or s.birth_step[q] >= step or mated[q]:
+                    continue
+                if s.age[q] < min_age or s.energy[q] < sx[SX_MALE_MIN_E]:
+                    continue
+                ddx = _wdiff(s.x[q] - xi, w)
+                ddy = _wdiff(s.y[q] - yi, hgt)
+                d2 = ddx * ddx + ddy * ddy
+                if d2 > rng2:
+                    continue
+                if contest and lock > 0 and s.hit_step[q] >= 0 and step - s.hit_step[q] < lock:
+                    s.sex_tot[ST_LOCKED] += 1.0
+                    continue
+                # 거리 차례로 끼워 넣기(같은 거리는 칸 번호가 작은 쪽 먼저 — 격자 훑는 차례와 무관하게 같은 결과)
+                pos = m
+                while pos > 0 and (cd[pos - 1] > d2 or (cd[pos - 1] == d2 and cand[pos - 1] > q)):
+                    pos -= 1
+                if pos >= mn:
+                    continue
+                last = m
+                if last >= mn:
+                    last = mn - 1
+                for r in range(last, pos, -1):
+                    cd[r] = cd[r - 1]
+                    cand[r] = cand[r - 1]
+                cd[pos] = d2
+                cand[pos] = q
+                if m < mn:
+                    m += 1
+    return m
+
+
+@njit(cache=True)
+def _choose_mate(s, i, step, ip, cand, m):
+    """후보 m마리(m ≥ 1) 가운데 하나를 고른다: mate_choice가 켜지면 점수 = pref_orn × 보이는 장식 + pref_voice × 목소리 자취의 softmax(온도 1),
+    꺼져 있으면 균등 무작위(난수는 S_SEX_SPARE, (스텝, 어미 id)). 후보가 하나면 난수를 안 뽑는다. 고른 후보의 번호(0 ~ m − 1)와 그가 점수 1등(동점 포함)이었는지를 돌려준다."""
+    sx = s.sex_p
+    if m == 1:
+        return 0, True
+    u = u01(ip[Q_SEED], S_SEX_SPARE, step, s.ids[i])
+    if sx[SX_CHOICE] == 0.0:
+        pick = int(u * m)
+        if pick >= m:
+            pick = m - 1
+        return pick, True
+    sc = np.empty(m, dtype=np.float64)
+    top = -1e300
+    for r in range(m):
+        q = cand[r]
+        sc[r] = float(s.pref_orn[i]) * _visible_orn(s, q, sx) + float(s.pref_voice[i]) * float(s.voice_tr[q])
+        if sc[r] > top:
+            top = sc[r]
+    tot = 0.0
+    for r in range(m):
+        sc[r] = math.exp(sc[r] - top)
+        tot += sc[r]
+    acc = 0.0
+    pick = m - 1
+    thr = u * tot
+    for r in range(m):
+        acc += sc[r]
+        if thr < acc:
+            pick = r
+            break
+    return pick, sc[pick] >= 1.0
+
+
+@njit(cache=True)
 def process_births(step, s, fp, ip):
     n = s.x.shape[0]
     nb = 0
     if ip[Q_PASSIVE] != 0:
         return 0
     brain = ip[Q_REPRO_BRAIN] != 0
+    sx = s.sex_p
+    sex_on = sx[SX_ON] != 0.0
+    mated = np.zeros(n if sex_on else 1, dtype=np.bool_)    # 이 스텝에 짝지은 수컷(한 스텝에 한 번)
+    cand = np.empty(16, dtype=np.int64)
+    cd = np.empty(16, dtype=np.float64)
     free = 0
     # 훑는 시작 칸을 스텝마다 바꾼다. 늘 0번 칸부터 훑으면 빈 칸이 모자랄 때(상한 포화)
     # 낮은 칸의 부모만 번식해서 칸 번호가 혈통처럼 이어진다(독립 검토 2026-11-04).
@@ -2615,14 +2902,31 @@ def process_births(step, s, fp, ip):
             i -= n
         if not s.alive[i] or s.birth_step[i] == step:
             continue
+        if sex_on and s.sex[i] == 2:
+            continue                # 수컷은 혼자 못 낳는다(암컷이 고른 짝으로만 아비가 된다)
         if s.energy[i] < fp[P_E_REPRO] or s.age[i] < ip[Q_REPRO_MIN_AGE]:
             continue
         if brain and s.act[i, ACT_REPRO] <= 0.0:
             continue
+        mate = -1
+        if sex_on and s.sex[i] == 1:
+            m = _find_mates(s, i, step, fp, ip, mated, cand, cd)
+            if m == 0:
+                s.sex_tot[ST_NOCAND] += 1.0
+                continue
+            s.sex_tot[ST_CAND1 + (m if m < 4 else 4) - 1] += 1.0
+            pk, is_top = _choose_mate(s, i, step, ip, cand, m)
+            mate = cand[pk]
+            if m > 1:
+                s.sex_tot[ST_MULTI] += 1.0
+                if sx[SX_CHOICE] != 0.0 and is_top:
+                    s.sex_tot[ST_TOP] += 1.0
         while free < n and (s.alive[free] or s.egg_t[free] > 0):     # 알인 칸은 빈 칸이 아니다
             free += 1
         if free >= n:
             s.counters[C_BLOCKED] += 1
+            if mate >= 0:
+                s.sex_tot[ST_BLOCKED] += 1.0
             continue
         e_child = s.energy[i] * fp[P_CHILD_FRAC]
         cost = fp[P_BIRTH_COST]
@@ -2631,9 +2935,76 @@ def process_births(step, s, fp, ip):
             cost = rest
         s.energy[i] = rest - cost
         s.ledger[L_BIRTH] += cost
-        _child(s, i, free, step, fp, ip, e_child, BIRTH_NATURAL, nb)
+        if mate >= 0:
+            # 수컷은 짝짓기 값만 낸다(빈 칸을 확인한 뒤에 뗀다). 새끼 에너지 · birth_cost는 암컷이 냈다
+            mc = sx[SX_MALE_COST]
+            if mc > s.energy[mate]:
+                mc = s.energy[mate]
+            s.energy[mate] -= mc
+            s.ledger[L_BIRTH] += mc
+            mated[mate] = True
+            s.counters[C_MATINGS] += 1
+        _child(s, i, free, step, fp, ip, e_child, BIRTH_NATURAL, nb, mate)
         nb += 1
     return nb
+
+
+@njit(cache=True)
+def sex_pass(s, said_col):
+    """유성생식 · 성선택의 스텝 일(순차, 행동이 정해진 뒤 · 이동 앞): ① 목소리 · 말 자취 voice_tr 갱신 — 낸 소리(ACT_SIG0 · ACT_SIG1의 양수 몫 평균)와
+    말(said_col ≥ 0이면 b2의 그 칸이 0보다 크면 낱말을 냄)의 지수 이동 평균 ② 수컷의 장식 유지비 orn_cost × orn²(장부 L_BASAL — 에너지가 느는 길이 아니다)."""
+    sx = s.sex_p
+    decay = sx[SX_VOICE_DECAY]
+    orn_on = sx[SX_ORN_ON] != 0.0
+    cost = sx[SX_ORN_COST]
+    for i in range(s.alive.shape[0]):
+        if not s.alive[i]:
+            continue
+        a0 = s.act[i, ACT_SIG0]
+        a1 = s.act[i, ACT_SIG1]
+        v = 0.0
+        if a0 > 0.0:
+            v += 0.5 * a0
+        if a1 > 0.0:
+            v += 0.5 * a1
+        if said_col >= 0 and s.b2[i, said_col] > 0.0:
+            v += 1.0
+        s.voice_tr[i] = decay * s.voice_tr[i] + (1.0 - decay) * v
+        if orn_on and s.sex[i] == 2 and s.orn[i] > 0.0:
+            c = cost * s.orn[i] * s.orn[i]
+            s.energy[i] -= c
+            s.ledger[L_BASAL] += c
+
+
+@njit(cache=True)
+def sex_init_alive(s, ip, do_sex, do_orn, do_pref):
+    """꺼진 장치를 갈라 켜는 순간(World.set_config) 산 개체를 맞춘다: do_sex면 반반으로 성 배정(개체 id 키), do_orn이면 orn = |N(0, σ)|, do_pref면 선호 = N(0, σ)."""
+    seed = ip[Q_SEED]
+    sx = s.sex_p
+    for i in range(s.alive.shape[0]):
+        if not s.alive[i]:
+            continue
+        aid = s.ids[i]
+        if do_sex:
+            if u01(seed, S_SEX, aid, 0) < 0.5:
+                s.sex[i] = 1
+            else:
+                s.sex[i] = 2
+        if do_orn:
+            s.orn[i] = abs(sx[SX_INIT_SIGMA] * normal(seed, S_ORNAMENT, aid, 0))
+        if do_pref:
+            s.pref_orn[i] = sx[SX_INIT_SIGMA] * normal(seed, S_ORNAMENT, aid, 1)
+            s.pref_voice[i] = sx[SX_INIT_SIGMA] * normal(seed, S_ORNAMENT, aid, 2)
+
+
+@njit(cache=True)
+def neutral_init_alive(s, ip, k0):
+    """중립 표지 칸 k0 이후를 산 개체에게 N(0, 1)로 뿌린다(개체 id · 칸 키)."""
+    seed = ip[Q_SEED]
+    for i in range(s.alive.shape[0]):
+        if s.alive[i]:
+            for k in range(k0, s.neu.shape[1]):
+                s.neu[i, k] = normal(seed, S_NEUTRAL, s.ids[i], 2 * k)
 
 
 @njit(cache=True)
@@ -2668,6 +3039,20 @@ def add_random_agent(s, step, fp, ip, kind, tag, stream, nb):
     _reset_body(s, j, aid, -1, 0, tag, step, px, py, hd, fp[P_E_START])
     s.ledger[L_INJECT] += fp[P_E_START]
     random_genome(s, j, aid, fp, ip)
+    sx = s.sex_p
+    if sx[SX_ON] != 0.0:
+        if u01(seed, S_SEX, aid, 0) < 0.5:
+            s.sex[j] = 1
+        else:
+            s.sex[j] = 2
+        if sx[SX_ORN_ON] != 0.0:
+            s.orn[j] = abs(sx[SX_INIT_SIGMA] * normal(seed, S_ORNAMENT, aid, 0))
+        if sx[SX_CHOICE] != 0.0:
+            s.pref_orn[j] = sx[SX_INIT_SIGMA] * normal(seed, S_ORNAMENT, aid, 1)
+            s.pref_voice[j] = sx[SX_INIT_SIGMA] * normal(seed, S_ORNAMENT, aid, 2)
+    if sx[SX_NEU_N] > 0.0:
+        for k in range(s.neu.shape[1]):
+            s.neu[j, k] = normal(seed, S_NEUTRAL, aid, 2 * k)
     _log_birth(s, nb, aid, -1, step, 0, s.n_hidden[j], kind)
     return True
 

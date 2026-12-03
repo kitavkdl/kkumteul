@@ -26,7 +26,7 @@ from .kernels import (AT_SOLO, AT_TEAM, BT_SLOTS, C_ATTACKS, C_FERTILE, C_GIFTS,
                       NT_TAKE, NT_TAKE_DMG_RECV, NT_TAKE_GAIN, NT_TAKE_IMP, NT_TAKE_KILL, NT_TAKE_KIN, NT_TAKE_LINE,
                       NT_MARKED_STEPS, NT_SAW_PUN, NT_TAKE_ON_MARKED, NT_TAKE_SIM0, NT_VIOL_DMG_RECV,
                       NT_HIT, NT_MUTUAL, NT_RET1, NT_RET5, NT_RET20, NT_HIT_HAWK, NT_HIT_HAWK5, NT_ROB, NT_ROB_AMT,
-                      NT_ROB_PUN, NT_COAL, TOUCH_HIT, note_hit, _kin_class, _norm_close_episode, _norm_row, _place_food, _wdiff, _wrap, make_room, pick_kind)
+                      NT_ROB_PUN, NT_COAL, SX_CONTEST, ST_CONTEST_HITS, TOUCH_HIT, note_hit, _kin_class, _norm_close_episode, _norm_row, _place_food, _wdiff, _wrap, make_room, pick_kind)
 from .body import BP_HITTR, BP_HITTR_KEEP
 from .pile import PP_ON
 from .rng import (S_ATTACK_ORDER, S_FERTILE, S_NORM_BLIND, S_NORM_IMPULSE, S_NORM_MIX, S_NORM_NOISE, S_PERTURB,
@@ -1339,6 +1339,9 @@ def attack(step, s, fs, isp):
         if hittr:
             s.hit_tr[i] = 1.0
         s.counters[C_ATTACKS] += 1
+        if s.sex_p[SX_CONTEST] != 0.0 and s.sex[i] == 2 and s.sex[best] == 2:
+            s.hit_step[best] = step         # 수컷끼리 겨루기: 수컷에게 맞은 수컷은 contest_lockout스텝 짝 후보에서 빠진다(공격 커널 자체는 안 건드린다)
+            s.sex_tot[ST_CONTEST_HITS] += 1.0
         if team_n > 0:
             if team_hit:
                 s.atk_tot[AT_TEAM] += 1.0
