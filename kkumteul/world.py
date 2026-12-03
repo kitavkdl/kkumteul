@@ -662,7 +662,9 @@ class World:
                 exact = False
                 dst[...] = 0
                 dst[:, :src.shape[1]] = src
-                prev = self.b2_filled_from or (0, 0)
+                # 늘지 않은 쪽 줄은 모양이 같아 위 `continue`로 빠지므로 옛 칸 수 = 지금 칸 수다(0으로 두면 fill_new_b2_genes가 0번 칸부터
+                # 산 개체의 진화한 유전자를 전부 기본값으로 덮는다 — 상태 줄만 늘어난 버전 올림에서 갈래 때 뇌 유전자가 지워진 버그). 읽는 차례와 무관하게 맞다
+                prev = self.b2_filled_from or (self.s.b2.shape[1], self.s.b2g.shape[1])
                 self.b2_filled_from = (src.shape[1] if name == "b2" else prev[0], src.shape[1] if name == "b2g" else prev[1])
             elif (src.ndim == dst.ndim and all(a <= b for a, b in zip(src.shape, dst.shape))
                   and (name in ("budget", "counters", "bush_tot") or (name in ("Win", "Wout", "bout")
