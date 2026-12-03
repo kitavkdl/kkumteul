@@ -8,6 +8,7 @@ motor_step · brain_cost는 조각 6이 채웠다.
 """
 import math
 
+import numpy as np
 from numba import njit
 
 from .brain2 import (AX_PAIN, AX_STRESS, BI_ATE, BI_ENERGY, BI_FATIGUE, BI_HURT, BI_NM0, BI_PAIN, BI_TEMP, BI_TOUCH,
@@ -299,8 +300,12 @@ def bg_step(b, g, L, P, h, n_hidden, key_id, step):
     # 앞이마 문: 통로 CH_WM0 + j의 문(Go/NoGo · 새는 적분 · 제 문 되먹임 · 시상밑핵을 거친 g). 문턱은 (타고난 θ − 세기 × (NA 터짐 + 도파민 몫 × |DA 터짐|))
     # — 앞 스텝의 터짐. 닫힌 문(g < closed)은 새 값이 안 들어온다
     kgt = L[K_GATE]
+    go_a = np.empty(L[L_NC])                                    # 통로마다 Go · NoGo 합(Σ 가중치 × x̂) — _go_nogo가 채우고 _gate_loop이 읽는다
+    nogo_a = np.empty(L[L_NC])
     if L[L_SW_GATE] != 0:
-        _gate_loop(b, g, L, P, 5, key_id, step)
+        if P[BQ_PFC_LEARN] >= 0.5:                              # 앞이마 고리가 Go/NoGo를 쓰는 판에서만(타고난 꼴은 합을 안 읽는다) — 입력은 앞 스텝의 x̂
+            _go_nogo(b, L, CH_WM0, L[L_NC], go_a, nogo_a)
+        _gate_loop(b, g, L, P, 5, key_id, step, go_a, nogo_a)
     else:
         for c in range(L[L_NC]):
             b[kgt + c] = 1.0
@@ -415,8 +420,9 @@ def bg_step(b, g, L, P, h, n_hidden, key_id, step):
     nc = L[L_NC]
     if L[L_SW_GATE] != 0:
         gate_learn(b, g, L, P, _da_signal(b, g, L, P))
+        _go_nogo(b, L, 0, CH_WM0, go_a, nogo_a)                 # 나머지 고리 다섯의 통로(0 ~ CH_WM0 − 1): 배운 뒤의 가중치 × 이번 x̂
         for lp in range(N_LOOPS - 1):
-            _gate_loop(b, g, L, P, lp, key_id, step)
+            _gate_loop(b, g, L, P, lp, key_id, step, go_a, nogo_a)
     else:
         for c in range(nc):
             b[kgt + c] = 1.0
@@ -648,7 +654,25 @@ def gate_learn(b, g, L, P, da):
 
 
 @njit(cache=True)
-def _gate_loop(b, g, L, P, lp, key_id, step):
+def _go_nogo(b, L, c0, c1, go_a, nogo_a):
+    """통로 c0 ~ c1 − 1의 Go · NoGo 합(Σᵢ 가중치 × x̂ᵢ)을 go_a · nogo_a에 쓴다. 통로마다 더하는 차례는 i가 커지는 차례 그대로이고 x̂ᵢ = 0인 칸만 건너뛴다
+    (유한한 가중치 × 0은 0이라 합이 비트까지 같다). 통로들을 한 고리에서 같이 더해 덧셈 사슬 여럿이 나란히 돈다 — 속도만 다르다."""
+    nx = L[L_NX]
+    kx, kg, kn = L[K_X], L[K_GO], L[K_NOGO]
+    for c in range(c0, c1):
+        go_a[c] = 0.0
+        nogo_a[c] = 0.0
+    for i in range(nx):
+        xi = b[kx + i]
+        if xi == 0.0:
+            continue
+        for c in range(c0, c1):
+            go_a[c] += b[kg + c * nx + i] * xi
+            nogo_a[c] += b[kn + c * nx + i] * xi
+
+
+@njit(cache=True)
+def _gate_loop(b, g, L, P, lp, key_id, step, go_a, nogo_a):
     """고리 lp의 통로들의 문(설계 6.2). 입력은 K_X의 지금 값(㉠에서 앞이마 고리를 셈할 때는 앞 스텝의 x̂, 나머지 고리는 이번 x̂).
     a_c = (1 + ρ)·Go − (1 − ρ)·NoGo + 탐색 잡음 → 새는 적분기 A ← A + (a − A)/τ_ch → 제 문 되먹임 A_c' = A + k_h·(2g(앞) − 1) →
     시상밑핵: 같은 고리 1등 · 2등이 가까우면 갈등 = max(0, 1 − 차/폭) · θ_stn = k_stn · 갈등 · s(s는 이번 스텝에 쓰고 나서 지친다) →
@@ -703,13 +727,8 @@ def _gate_loop(b, g, L, P, lp, key_id, step):
         if LOOP_OF[c] != lp:
             continue
         n += 1
-        go = 0.0
-        nogo = 0.0
-        base = c * nx
-        for i in range(nx):
-            xi = b[kx + i]
-            go += b[kg + base + i] * xi
-            nogo += b[kn + base + i] * xi
+        go = go_a[c]                                            # Σ Go 가중치 × x̂ · Σ NoGo 가중치 × x̂(_go_nogo가 미리 셈했다)
+        nogo = nogo_a[c]
         a = (1.0 + rho) * go - (1.0 - rho) * nogo
         a += explore * normal(seed, S_B2_EXPLORE, key_id, step * nc + c)
         a = min(max(a, -100.0), 100.0)

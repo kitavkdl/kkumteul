@@ -87,18 +87,33 @@ def build_table(seed: int, nsec: int, nci: int, fan_sig: int, fan_ctx: int, fov:
 # =====================================================================================================================
 @njit(cache=True)
 def _top_k(score, k, out):
-    """score가 가장 큰 k칸을 out에 1로 쓴다(같으면 앞 칸). out은 0으로 시작한다."""
+    """score가 가장 큰 k칸을 out에 1로 쓴다(같으면 앞 칸). out은 0으로 시작한다.
+    한 번만 훑으며 센 차례로 k개를 들고 간다 — "가장 센 칸을 k번 고르기"와 같은 칸들이 켜진다(값이 같으면 앞 번호가 이긴다 · NaN과 이미 켜진 칸은 안 고른다)."""
     n = score.shape[0]
-    for _ in range(k):
-        best = -1
-        bv = -1e300
-        for i in range(n):
-            if out[i] == 0.0 and score[i] > bv:
-                bv = score[i]
-                best = i
-        if best < 0:
-            break
-        out[best] = 1.0
+    if k <= 0:
+        return
+    tv = np.empty(k)
+    ti = np.empty(k, dtype=np.int64)
+    m = 0
+    for i in range(n):
+        if out[i] != 0.0:
+            continue
+        v = score[i]
+        if not (v > -1e300):
+            continue
+        if m == k and not (v > tv[k - 1]):
+            continue
+        j = m if m < k else k - 1
+        while j > 0 and tv[j - 1] < v:
+            tv[j] = tv[j - 1]
+            ti[j] = ti[j - 1]
+            j -= 1
+        tv[j] = v
+        ti[j] = i
+        if m < k:
+            m += 1
+    for j in range(m):
+        out[ti[j]] = 1.0
 
 
 @njit(cache=True)

@@ -36,21 +36,30 @@ N_PERS = 5      # 한 스텝에 알아보는 개체 수의 위 끝: 주목 · �
 # =====================================================================================================================
 @njit(cache=True)
 def _top_cells(vals, n, k, out, off, shift, thresh):
-    """vals[0:n] 가운데 thresh보다 큰 칸을 센 순서(같으면 앞 번호)로 최대 k개 골라 번호 + 1 + shift를 out[off ...]에 쓴다. 모자라면 나머지는 그대로(0)."""
-    used = np.zeros(n)
-    for q in range(k):
-        best = -1
-        bv = thresh
-        for i in range(n):
-            if used[i] == 0.0:
-                v = vals[i]
-                if v == v and v > bv:
-                    bv = v
-                    best = i
-        if best < 0:
-            break
-        used[best] = 1.0
-        out[off + q] = best + 1 + shift
+    """vals[0:n] 가운데 thresh보다 큰 칸을 센 순서(같으면 앞 번호)로 최대 k개 골라 번호 + 1 + shift를 out[off ...]에 쓴다. 모자라면 나머지는 그대로(0).
+    한 번만 훑으며 센 차례로 k개를 들고 간다 — "가장 센 칸을 k번 고르기"와 같은 차례다."""
+    if k <= 0:
+        return
+    tv = np.empty(k)
+    ti = np.empty(k, dtype=np.int64)
+    m = 0
+    for i in range(n):
+        v = vals[i]
+        if not (v > thresh):
+            continue
+        if m == k and not (v > tv[k - 1]):
+            continue
+        j = m if m < k else k - 1
+        while j > 0 and tv[j - 1] < v:
+            tv[j] = tv[j - 1]
+            ti[j] = ti[j - 1]
+            j -= 1
+        tv[j] = v
+        ti[j] = i
+        if m < k:
+            m += 1
+    for q in range(m):
+        out[off + q] = ti[q] + 1 + shift
 
 
 @njit(cache=True)
