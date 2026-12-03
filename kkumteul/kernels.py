@@ -706,6 +706,28 @@ def patch_center(seed, k, step, n_patches, patch_life, w, h):
     return u01(seed, S_PATCH, k, 2 * e) * w, u01(seed, S_PATCH, k, 2 * e + 1) * h
 
 
+# 떨어진 여러 지역(bush_regions > 0). 덤불 설정 묶음 bush_p(저장 안 함)의 꼬리 칸 — spawn_food도 읽으므로 bush.py가 아니라 여기 둔다
+BSP_REG_K = 17       # 지역 수 K(0 = 끔)
+BSP_REG_R = 18       # 지역 반지름
+BSP_REG_FOOD = 19    # 1이면 흩어진 보통 먹이도 지역 안에서만 난다(bush_region_food)
+
+
+@njit(cache=True)
+def region_center(r, n_reg, w, h):
+    """지역 r(0 ~ n_reg − 1)의 중심. 세계를 cols × rows 격자로 고르게 나눈 칸의 가운데(cols = ⌈√n_reg⌉) — 씨앗과 무관하다."""
+    cols = int(math.ceil(math.sqrt(n_reg)))
+    rows = (n_reg + cols - 1) // cols
+    return (r % cols + 0.5) * w / cols, (r // cols + 0.5) * h / rows
+
+
+@njit(cache=True)
+def region_point(cx, cy, rr, u1, u2, w, h):
+    """중심 (cx, cy) · 반지름 rr인 원 안의 고른 점(u1 · u2는 [0, 1) 균등). 토러스로 감는다."""
+    d = rr * math.sqrt(u1)
+    a = 6.283185307179586 * u2
+    return _wrap(cx + d * math.cos(a), w), _wrap(cy + d * math.sin(a), h)
+
+
 @njit(cache=True)
 def good_kind(seed, step, period):
     """지금 먹어도 되는 먹이 종류(0 또는 1). 구간마다 무작위로 다시 정해진다."""
@@ -873,6 +895,7 @@ def spawn_food(step, s, fp, ip, mult=1.0):
     h = fp[P_H]
     e_food = fp[P_E_FOOD]
     n_patches = ip[Q_N_PATCH]
+    n_reg = int(s.bush_p[BSP_REG_K]) if s.bush_p[BSP_REG_FOOD] != 0.0 else 0     # 지역 먹이: 흩어진 먹이도 지역 안에서만
     s.budget[0] += fp[P_INFLOW] * mult
     while s.budget[0] >= e_food:
         if not make_room(s, ip[Q_FOOD_CAP], ip[Q_CAP_REPLACE], ip[Q_FIELD_CAP]):
@@ -881,7 +904,13 @@ def spawn_food(step, s, fp, ip, mult=1.0):
             break
         serial = s.counters[C_FOOD_SERIAL]
         s.counters[C_FOOD_SERIAL] += 1
-        if n_patches == 0 or u01(seed, S_FOOD, serial, 0) < fp[P_UNIFORM]:
+        if n_reg > 0:
+            r = int(u01(seed, S_FOOD, serial, 3) * n_reg)
+            if r >= n_reg:
+                r = n_reg - 1
+            cx, cy = region_center(r, n_reg, w, h)
+            px, py = region_point(cx, cy, s.bush_p[BSP_REG_R], u01(seed, S_FOOD, serial, 1), u01(seed, S_FOOD, serial, 2), w, h)
+        elif n_patches == 0 or u01(seed, S_FOOD, serial, 0) < fp[P_UNIFORM]:
             px = u01(seed, S_FOOD, serial, 1) * w
             py = u01(seed, S_FOOD, serial, 2) * h
         else:

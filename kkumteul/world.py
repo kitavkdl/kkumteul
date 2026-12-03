@@ -58,6 +58,8 @@ class World:
         self.talk: list[np.ndarray] = []     # 말 부위: 아직 파일에 안 쓴 talk 기록(lang_log_every 창 안의 말만)
         self.eggs: list[np.ndarray] = []     # 알 단속: 아직 파일에 안 쓴 알 먹힘 사건(EGG_DTYPE)
         self.egg_buf = np.zeros((2 * cfg.max_agents + 8, eg.N_EV), dtype=np.float64)    # 알 먹힘 사건 긁개(egg.egg_eat이 쓴다)
+        self.region_moves = {"bushes": 0, "agents": 0}   # 지역(bush_regions)을 켜거나 끌 때 bush_relocate가 옮긴 덤불 · 개체 수(이 프로세스가 한 것만)
+        self.reg_prev = None                 # 지역 이주 계수: 지난 창 끝의 (id 정렬 배열, 지역) — 저장 안 함(이어 읽은 첫 창은 0)
         if cfg.field_cap:
             self.recount_field()
         if populate:
@@ -138,6 +140,10 @@ class World:
             bl.bush_single_off(self.s)     # 두 열쇠를 켜거나 끈다: 덤불 칸의 f_ax · f_ay를 주인 표지와 열쇠 기록이 서로 안 읽게 비운다
         if old.bush_enabled and (not cfg.bush_enabled or cfg.bush_arm != old.bush_arm):
             bl.bush_off(self.s)     # 끈다(또는 대조 팔로 바꾼다): 든 덤불은 사체로, 빈 덤불 칸은 비운다
+        if cfg.bush_regions > 0 or old.bush_regions > 0:
+            # 떨어진 여러 지역을 켜거나 끄거나 바꾼다: 덤불 칸을 새 자리로, 덤불 곁 개체를 같이 한 번 옮긴다(이미 제자리면 아무것도 안 한다)
+            mv = bl.bush_relocate(self.s, cfg)
+            self.region_moves = {key: self.region_moves[key] + v for key, v in mv.items()}
         if cfg.body_enabled and not old.body_enabled:
             self.init_body()        # 새로 켠다: 산 개체에 턱 편향·반사 처음 값을 넣는다(갈라 켜는 길)
         elif old.body_enabled and not cfg.body_enabled:
@@ -927,6 +933,11 @@ class World:
         if self.cfg.bush_enabled:
             for key, v in bl.bush_stats(s).items():     # 덤불 통계. 읽는 법 docs/bush.md
                 out[f"bush_{key}"] = v
+        if self.cfg.bush_regions > 0:
+            # 지역별 머릿수(지역 = 가장 가까운 지역 중심)
+            cnt = np.bincount(bl.region_of(self.cfg, s.x[a], s.y[a]), minlength=self.cfg.bush_regions) if n else np.zeros(self.cfg.bush_regions, int)
+            for r in range(self.cfg.bush_regions):
+                out[f"reg{r}_n"] = int(cnt[r])
         if self.cfg.egg_steps > 0 or s.egg_tot.any():
             for key, v in eg.egg_stats(s).items():      # 알 단속 통계. 읽는 법 egg.egg_stats
                 out[f"egg_{key}"] = v
@@ -944,6 +955,25 @@ class World:
             out["sync_bites"] = int(c[k.C_SYNC_BITES])              # 값을 얻은 울림 수
             out["sync_take"] = float(s.sync_tot[an.ST_TAKE])        # 얻은 한 입의 합(이 프로세스가 본 것만 — 저장 안 함)
         return out
+
+    def region_window(self) -> dict:
+        """지역 이주 계수(stats.jsonl 창마다 한 번 · 저장 안 함): 지난 창 끝과 지금 둘 다 살아 있는 개체 가운데 가장 가까운 지역 중심이 바뀐 수.
+        창 사이에 갔다 돌아온 개체는 안 센다. 이어 읽은 첫 창은 견줄 것이 없어 0."""
+        if self.cfg.bush_regions <= 0:
+            return {}
+        s = self.s
+        a = s.alive
+        ids = s.ids[a].astype(np.int64)
+        reg = bl.region_of(self.cfg, s.x[a], s.y[a])
+        o = np.argsort(ids, kind="mergesort")
+        ids, reg = ids[o], reg[o]
+        moved = 0
+        if self.reg_prev is not None:
+            pid, preg = self.reg_prev
+            both, ia, ib = np.intersect1d(pid, ids, assume_unique=True, return_indices=True)
+            moved = int((preg[ia] != reg[ib]).sum())
+        self.reg_prev = (ids, reg)
+        return {"w_reg_moved": moved}
 
     def energy_balance(self) -> dict:
         """에너지 장부 점검. residual이 0에 가까워야 한다(새는 곳 감시)."""

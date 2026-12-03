@@ -271,6 +271,8 @@ class Runner:
             edits += world.calm_attack()
         if reseed_attack:
             edits += world.reseed_attack_row(attack_b0)
+        if world.region_moves["bushes"]:
+            edits.append(f"bush_regions: 덤불 {world.region_moves['bushes']}곳 · 개체 {world.region_moves['agents']}마리를 지역 자리로 옮김")
         diff = {key: [getattr(old, key), val] for key, val in d.items() if getattr(old, key) != val}
         scn = read_scenario(scenario, cfg)
         lock = acquire_lock(run_dir)
@@ -336,6 +338,7 @@ class Runner:
         dc = c - self.win_counters
         steps = w.step_no - self.win_start_step
         row = w.summary()
+        row.update(w.region_window())      # 지역 이주 수(bush_regions가 꺼져 있으면 빈 dict)
         bal = w.energy_balance()
         row.update({
             "wall": round(now, 2),

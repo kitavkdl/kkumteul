@@ -856,6 +856,12 @@ class Config:
     event_keep_segments: int = 0   # 최근 이만큼의 기록 파일만 남긴다(0이면 전부 남김)
     min_free_gb: float = 2.0       # 디스크 여유가 이보다 적으면 저장하고 멈춘다
 
+    # --- 떨어진 여러 지역(덤불과 함께 · 기본은 꺼짐. 읽는 법 bush.py 머리말) ---
+    bush_regions: int = 0          # 0 = 끔(옛 동작 · 상태 해시까지 같다). K > 0이면 덤불 k를 지역 k % K의 원 안에 몰아 놓는다(지역 중심 = 세계를 고른 격자로 나눈 칸 가운데).
+                                   # 지역 사이는 덤불이 없는 빈 땅 — 무리마다 역사가 갈라지되 건너가기(이주)는 된다. 옛 체크포인트에서 켜면 덤불 곁 개체를 덤불과 같이 한 번 옮긴다. 임시 결정
+    bush_region_r: float = 48.0    # 지역 반지름. 지역 가장자리 사이(중심 간격 − 2 × 이 값)가 시야 · 듣기 거리보다 멀어야 한다(검사한다). 임시 결정
+    bush_region_food: bool = True  # 켜면(지역이 켜져 있을 때만) 흩어진 보통 먹이도 지역 안에서만 난다 — 빈 땅을 건너는 길에 먹이가 거의 없다. 임시 결정
+
     # ---- 파생 값 ----
     @property
     def n_in(self) -> int:
@@ -1167,6 +1173,18 @@ class Config:
                 raise ValueError("bush_twokey_open은 carry_enabled와 같이 못 쓴다(쥐기 출력이 물건도 든다)")
         elif self.bush_twokey_first != 0.5:
             raise ValueError("bush_twokey_first는 bush_twokey_open이 켜져 있을 때만 바꿀 수 있다")
+        if self.bush_regions < 0:
+            raise ValueError("bush_regions는 0 이상이어야 한다")
+        if self.bush_regions > 0:
+            if not self.bush_enabled:
+                raise ValueError("bush_regions는 덤불(bush_enabled)이 켜져 있어야 쓸 수 있다")
+            if self.bush_region_r <= 0.0:
+                raise ValueError("bush_region_r은 0보다 커야 한다")
+            cols = int(math.ceil(math.sqrt(self.bush_regions)))
+            rows = (self.bush_regions + cols - 1) // cols
+            gap = min(self.world_w / cols if cols > 1 else math.inf, self.world_h / rows if rows > 1 else math.inf) - 2.0 * self.bush_region_r
+            if gap <= max(self.vision_range, self.hear_range):
+                raise ValueError(f"지역 가장자리 사이({gap:.1f})가 시야 · 듣기 거리보다 가깝다: bush_regions를 줄이거나 bush_region_r을 줄인다")
         if self.egg_steps < 0:
             raise ValueError("egg_steps는 0 이상이어야 한다")
         if self.egg_steps > 0 and not (self.conflict_enabled and self.body_enabled and self.body_sig and self.body_face):

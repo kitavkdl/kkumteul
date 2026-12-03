@@ -42,6 +42,11 @@
   통계 tk_near(곁 · 뜯을 수 있음 개체-스텝) · tk_opened(그 가운데 연 것) · open_frac · tk_none(아무도 안 열어 못 연 덤불-스텝) · open_share(정족수로 열린 몫
   = open2 ÷ (open2 + tk_solo + tk_none)) · first_n · first_amt · first_hit(먼저 뜯는 쪽이 최근에 남을 친 개체 — 침 흔적 ≥ 0.5 — 였던 수).
   생물학 근거: 청소놀래기 손님의 갈아타기 · 생물 시장의 짝 고르기, 사람 실험의 짝 바꾸기(Rand 2011 · Sasaki & Uchida 2013).
+- 떨어진 여러 지역(bush_regions = K > 0): 덤불 k는 지역 k % K(지역 중심 = kernels.region_center — 세계를 고른 격자로 나눈 칸 가운데)의
+  반지름 bush_region_r 원 안, (seed, k)만으로 정한 자리에 놓인다(S_BUSH의 b = 2 · 3 해시 — 상태 · 난수 흐름 없음). 지역 사이는 덤불이 없는 빈 땅이다.
+  bush_region_food면 흩어진 보통 먹이(spawn_food)도 지역 안에서만 난다(지역 고르게 · 원 안 고르게). 옛 체크포인트에서 켜면(World.set_config)
+  bush_relocate가 한 번, 덤불 칸을 새 자리로 옮기고 각 개체(알 포함)를 가장 가까운 덤불이 옮긴 만큼 같이 옮긴다(에너지는 안 건드린다).
+  "옮겼음"은 덤불 칸의 자리 자체가 기록이다: 덤불이 이미 제자리에 있으면 아무것도 안 옮기므로 체크포인트를 다시 열어도 또 안 일어난다.
 - 난수는 rng.S_BUSH(자리만, 상태 없이)만 쓴다. 스텝 중에는 난수를 안 부른다(덤불 돌림의 해시는 상태가 없는 함수다).
 
 대조 팔(bush_arm): bush = 본 장치 / scatter = 덤불 칸을 안 놓고 bush_n × bush_regrow를 스텝마다 전부 흩어진 보통 먹이 유입으로 넣는다.
@@ -54,7 +59,7 @@ import numpy as np
 from numba import njit
 
 from .config import ACT_CARRY
-from .kernels import (BP_JAW, BP_ON, BT_EATEN, BT_FIRST_AMT, BT_FIRST_HIT, BT_FIRST_N, BT_IN, BT_LOST, BT_OPEN2, BT_OPENN, BT_OVER, BT_SHARED,
+from .kernels import (BSP_REG_FOOD, BSP_REG_K, BSP_REG_R, region_center, region_point, BP_JAW, BP_ON, BT_EATEN, BT_FIRST_AMT, BT_FIRST_HIT, BT_FIRST_N, BT_IN, BT_LOST, BT_OPEN2, BT_OPENN, BT_OVER, BT_SHARED,
                       BT_SLOTS, BT_SOLO, BT_TK_NEAR, BT_TK_NONE, BT_TK_OPENED, BT_TKSOLO, C_EATEN, C_FOOD_CURSOR,
                       KIND_BUSH, KIND_CORPSE, L_SPAWN, P_E_MAX, P_H, P_TASTE_RATE, P_W, Q_FIELD_CAP, Q_JUV_COUNT, Q_JUV_STEPS, Q_SEED,
                       Q_SOC, Q_TASTE_GENE, Q_TASTE_IN0, TOUCH_HIT, _note_know, _place_food, _poison_slot, _wdiff, C_NFOOD)
@@ -65,7 +70,9 @@ ARM_BUSH, ARM_SCATTER = 0, 1
 
 # 덤불 설정 묶음 bush_p(저장 안 하는 세계 배열) 칸. kernels의 P_* · Q_*, stages의 F_* · I_* 칸 수는 시험이 고정하므로 따로 둔다
 (BP_ENABLED, BP_ARM, BP_N, BP_REGROW, BP_CAP, BP_REACH2, BP_BITE, BP_SINGLE, BP_TEN_T, BP_TEN_LO, BP_COM_KNEE, BP_COM_LO, BP_ROT, BP_ROT_OPEN, BP_TWOKEY,
- BP_TK_OPEN, BP_TK_FIRST, N_BSP) = range(18)
+ BP_TK_OPEN, BP_TK_FIRST) = range(17)
+BP_REG_K, BP_REG_R, BP_REG_FOOD = BSP_REG_K, BSP_REG_R, BSP_REG_FOOD     # 지역 칸(spawn_food도 읽어 kernels에 둔다)
+N_BSP = 20
 
 
 def pack_bush_params(cfg) -> np.ndarray:
@@ -87,7 +94,37 @@ def pack_bush_params(cfg) -> np.ndarray:
     p[BP_ROT_OPEN] = float(cfg.bush_rotate_open) if cfg.bush_rotate > 0 else 0.0
     p[BP_TK_OPEN] = 1.0 if (cfg.bush_twokey_open and cfg.bush_twokey_steps > 0) else 0.0
     p[BP_TK_FIRST] = cfg.bush_twokey_first
+    p[BP_REG_K] = float(cfg.bush_regions)
+    p[BP_REG_R] = cfg.bush_region_r
+    p[BP_REG_FOOD] = 1.0 if (cfg.bush_regions > 0 and cfg.bush_region_food) else 0.0
     return p
+
+
+@njit(cache=True)
+def bush_target(seed, kk, w, hgt, n_reg, rr):
+    """덤불 k의 자리. 지역이 꺼져 있으면(n_reg = 0) 옛 자리(세계 아무 데나) 그대로, 켜져 있으면 지역 k % n_reg의 원 안."""
+    if n_reg <= 0:
+        return u01(seed, S_BUSH, kk, 0) * w, u01(seed, S_BUSH, kk, 1) * hgt
+    cx, cy = region_center(kk % n_reg, n_reg, w, hgt)
+    return region_point(cx, cy, rr, u01(seed, S_BUSH, kk, 2), u01(seed, S_BUSH, kk, 3), w, hgt)
+
+
+def region_centers(cfg) -> np.ndarray:
+    """지역 중심 (K, 2). 지역이 꺼져 있으면 빈 배열."""
+    K = int(cfg.bush_regions)
+    out = np.zeros((K, 2), dtype=np.float64)
+    for r in range(K):
+        out[r] = region_center(r, K, float(cfg.world_w), float(cfg.world_h))
+    return out
+
+
+def region_of(cfg, x: np.ndarray, y: np.ndarray) -> np.ndarray:
+    """자리마다 가장 가까운 지역 중심의 번호(토러스 거리)."""
+    c = region_centers(cfg)
+    w, h = float(cfg.world_w), float(cfg.world_h)
+    dx = (x[:, None] - c[None, :, 0] + 0.5 * w) % w - 0.5 * w
+    dy = (y[:, None] - c[None, :, 1] + 0.5 * h) % h - 0.5 * h
+    return np.argmin(dx * dx + dy * dy, axis=1)
 
 
 def bush_xy(cfg) -> tuple[np.ndarray, np.ndarray]:
@@ -98,9 +135,51 @@ def bush_xy(cfg) -> tuple[np.ndarray, np.ndarray]:
     xs = np.empty(n, dtype=np.float64)
     ys = np.empty(n, dtype=np.float64)
     for k in range(n):
-        xs[k] = u01(seed, S_BUSH, k, 0) * cfg.world_w
-        ys[k] = u01(seed, S_BUSH, k, 1) * cfg.world_h
+        xs[k], ys[k] = bush_target(np.int64(seed), np.int64(k), float(cfg.world_w), float(cfg.world_h),
+                                   np.int64(cfg.bush_regions), float(cfg.bush_region_r))
     return xs, ys
+
+
+def bush_relocate(s, cfg) -> dict:
+    """덤불 칸을 그 설정이 정하는 자리(bush_xy)로 옮긴다 — 지역을 켜거나 끄는 갈래에서 한 번(World.set_config).
+    옮기는 덤불이 있으면 산 개체와 알을 모두 가장 가까운 덤불(옮기기 전 자리, 토러스 거리 · 같으면 낮은 칸)이 옮긴 만큼 같이 옮긴다
+    (덤불 곁 가문이 깨지지 않게). 에너지 · 속도 · 방향은 안 건드리고 난수도 안 쓴다. 덤불이 이미 제자리면 아무것도 안 한다
+    (그래서 같은 설정으로 체크포인트를 다시 열어도 또 안 옮긴다). 돌려주는 값: 옮긴 덤불 수 · 개체(알 포함) 수."""
+    out = {"bushes": 0, "agents": 0}
+    if not cfg.bush_enabled or cfg.bush_arm != "bush":
+        return out
+    js = np.flatnonzero(s.f_alive & (s.f_kind == KIND_BUSH))
+    kk = s.f_owner[js].astype(np.int64)
+    ok = (kk >= 0) & (kk < cfg.bush_n)
+    js, kk = js[ok], kk[ok]
+    if js.size == 0:
+        return out
+    tx, ty = bush_xy(cfg)
+    w, h = float(cfg.world_w), float(cfg.world_h)
+    ox, oy = s.fx[js].copy(), s.fy[js].copy()
+    dx = (tx[kk] - ox + 0.5 * w) % w - 0.5 * w
+    dy = (ty[kk] - oy + 0.5 * h) % h - 0.5 * h
+    moved = (np.abs(dx) > 1e-9) | (np.abs(dy) > 1e-9)
+    if not moved.any():
+        return out
+    am = np.flatnonzero(s.alive | (s.egg_t > 0))
+    near = np.empty(am.size, dtype=np.int64)
+    for a0 in range(0, am.size, 512):          # 가장 가까운 덤불(옮기기 전 자리)
+        ii = am[a0:a0 + 512]
+        ddx = (s.x[ii][:, None] - ox[None, :] + 0.5 * w) % w - 0.5 * w
+        ddy = (s.y[ii][:, None] - oy[None, :] + 0.5 * h) % h - 0.5 * h
+        near[a0:a0 + 512] = np.argmin(ddx * ddx + ddy * ddy, axis=1)
+    go = moved[near]
+    ii = am[go]
+    for arr, d, size in ((s.x, dx, w), (s.y, dy, h)):
+        v = np.mod(arr[ii] + d[near[go]], size)
+        v[v >= size] = 0.0
+        arr[ii] = v
+    s.fx[js[moved]] = tx[kk[moved]]
+    s.fy[js[moved]] = ty[kk[moved]]
+    out["bushes"] = int(moved.sum())
+    out["agents"] = int(ii.size)
+    return out
 
 
 @njit(cache=True)
@@ -149,10 +228,11 @@ def bush_pass(t, s, fp, ip):
             kk = s.f_owner[j]
             if kk >= 0 and kk < n and slot[kk] < 0:
                 slot[kk] = j
+    n_reg = int(bp[BP_REG_K])
+    reg_r = bp[BP_REG_R]
     for kk in range(n):
         if slot[kk] < 0:
-            px = u01(seed, S_BUSH, kk, 0) * w
-            py = u01(seed, S_BUSH, kk, 1) * hgt
+            px, py = bush_target(seed, kk, w, hgt, n_reg, reg_r)
             if _place_food(s, px, py, 0.0, KIND_BUSH, t, field_cap):
                 j = s.counters[C_FOOD_CURSOR] - 1
                 s.f_owner[j] = kk
