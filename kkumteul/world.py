@@ -161,6 +161,7 @@ class World:
             self.clear_body()       # 끈다: 몸 상태와 반사를 지운다(다시 켜면 처음 값에서)
         elif cfg.body_enabled:
             self._switch_senses(self._sense_flags(old), self._sense_flags(cfg))   # 몸 쪽 감각 다섯을 갈라 켜고 끈다
+        self._switch_sex(old, cfg)
         # 뇌 2.0: 설정 묶음 · 배치표(스위치) · 유전자 표를 다시 채운다(저장 안 하는 배열이라 제자리에서)
         L, nb, ng = b2m.brain_layout(cfg)
         self.s.b2_p[:] = b2m.pack_brain_params(cfg)
@@ -196,6 +197,48 @@ class World:
             self.s.syn_off[:] = 0.0
             if old.brain2_enabled and old.brain2_ctx_prune and cfg.brain2_enabled:
                 b2m.ctx_prune_clear(self.s)
+        self._sync_sex_arrays(cfg)
+
+    # ---- 유성생식 · 성선택 · 중립 표지 ----
+    def _switch_sex(self, old, cfg) -> None:
+        """설정을 바꾸는 순간 유성생식 장치를 맞춘다(갈라 켜는 길). 설정 묶음 sex_p를 다시 채우고,
+        꺼짐 → 켜짐이면 산 개체를 반반으로 성 배정(개체 id 키 난수) · 장식 켜짐이면 orn = |N(0, σ)| · 선호 켜짐이면 선호 = N(0, σ),
+        켜짐 → 꺼짐이면 성을 모두 0(무성)으로(유전자는 몸에 남는다). 중립 표지 수가 늘면 새 칸을 산 개체에 N(0, 1)로 뿌린다."""
+        s = self.s
+        s.sex_p[:] = k.pack_sex_params(cfg)
+        fp, ip = k.pack_params(cfg)
+        do_sex = cfg.sex_enabled and not old.sex_enabled
+        do_orn = cfg.sex_enabled and cfg.orn_enabled and not (old.sex_enabled and old.orn_enabled)
+        do_pref = cfg.sex_enabled and cfg.mate_choice == 1 and not (old.sex_enabled and old.mate_choice == 1)
+        if old.sex_enabled and not cfg.sex_enabled:
+            s.sex[:] = 0
+            s.hit_step[:] = -1
+            s.voice_tr[:] = 0.0
+        if do_sex or do_orn or do_pref:
+            k.sex_init_alive(s, ip, bool(do_sex), bool(do_orn), bool(do_pref))
+        nn_old = old.neutral_n
+        if cfg.neutral_n != nn_old:
+            n_cols = max(1, cfg.neutral_n)
+            if s.neu.shape[1] != n_cols:
+                neu = np.zeros((s.neu.shape[0], n_cols), dtype=np.float32)
+                c = min(s.neu.shape[1], n_cols)
+                if nn_old > 0:
+                    neu[:, :c] = s.neu[:, :c]
+                self.s = s = s._replace(neu=neu)
+            if cfg.neutral_n > nn_old:
+                k.neutral_init_alive(s, ip, nn_old)
+
+    def _sync_sex_arrays(self, cfg) -> None:
+        """뇌 2.0 유전자 섞기용 저장 안 하는 배열(마스크 · 블록 경계)을 설정에 맞춘다. 마스크는 유성 + 뇌 2.0 세계만 (max_agents, 유전자 칸 수), 아니면 한 칸짜리."""
+        s = self.s
+        want = (s.alive.shape[0], s.b2g.shape[1]) if (cfg.sex_enabled and cfg.brain2_enabled) else (1, 1)
+        if s.b2_xmask.shape != want:
+            self.s = s = s._replace(b2_xmask=np.zeros(want, dtype=np.uint8))
+        cuts = b2m.gene_cuts(cfg)
+        if s.b2_cuts.shape != cuts.shape:
+            self.s = s = s._replace(b2_cuts=cuts.copy())
+        else:
+            s.b2_cuts[:] = cuts
 
     # ---- 뇌 2.0 ----
     def init_brain2(self, fresh: bool = False) -> None:
@@ -559,6 +602,9 @@ class World:
             st.after_think(s, fs, isp)
         if isp[st.I_NORM_ON]:
             st.norm_mark_events(t, s, fs, isp)     # 규범: sig 원천 표시와 잡음(출력이 정해진 뒤, 공격 앞)
+        if cfg.sex_enabled:
+            # 유성생식: 목소리 · 말 자취 갱신 + 수컷의 장식 유지비(행동이 정해진 뒤 · 이동 앞)
+            k.sex_pass(s, int(s.b2_l[b2m.K_LANG_S] + b2m.LS_SAID) if (brain2 and cfg.brain2_lang) else -1)
         if cfg.huddle_enabled:
             k.huddle(s, fp, ip, self.in_winter(t))
         k.move(s, fp, ip, basal)
@@ -715,6 +761,12 @@ class World:
                 dst[tuple(slice(0, n) for n in src.shape)] = src
                 if name in ("budget", "counters", "bush_tot"):
                     exact = was_exact
+            elif name == "neu" and src.ndim == 2 and src.shape[0] == dst.shape[0]:
+                # 중립 표지 수(neutral_n)가 저장 때와 다르다: 겹치는 칸만 옮기고 나머지는 0(늘어난 칸의 처음 값은 set_config가 뿌린다)
+                dst[...] = 0
+                c = min(src.shape[1], dst.shape[1])
+                dst[:, :c] = src[:, :c]
+                exact = False
             elif name in k.ANIMAL_SAVED and src.ndim == 1 and src.shape[0] < dst.shape[0]:
                 # 동물 배열을 늘려 읽는다(먹이사슬 갈래가 max_animals를 올림): 앞은 그대로, 뒤는 빈 칸. 해시는 산 칸만 보므로 같다
                 dst[...] = k.HASH_DEFAULTS.get(name, 0)
@@ -814,6 +866,8 @@ class World:
             m.update(bt.tobytes())
         if s.egg_tot.any():                 # 알을 안 쓴 세계는 넣지 않는다
             m.update(s.egg_tot.tobytes())
+        if s.sex_tot.any():                 # 유성생식을 안 쓴 세계는 넣지 않는다
+            m.update(s.sex_tot.tobytes())
         return m.hexdigest()
 
     # ---- 졸업표(저장하지 않는다: 이 프로세스가 미숙기 전체를 본 새끼만 쌓인다) ----
@@ -908,6 +962,8 @@ class World:
                 if cfg.attack_team_steps > 0:
                     out["atk_team"] = int(s.atk_tot[k.AT_TEAM])     # 함께 친 맞힘 수 누계(피해가 다 들어간 것 · 이 프로세스가 돈 것만, 저장 안 함)
                     out["atk_solo"] = int(s.atk_tot[k.AT_SOLO])     # 혼자 친 맞힘 수 누계(피해가 줄어든 것 · 이 프로세스가 돈 것만)
+            if cfg.sex_enabled or cfg.neutral_n > 0:
+                out.update(self.sex_stats())
             if cfg.food_cap_replace:
                 out["food_replaced"] = int(c[k.C_FOOD_REPLACED])
             if cfg.food_kinds_enabled:
@@ -1059,6 +1115,36 @@ class World:
         if self.cfg.sync_prey_enabled:
             out["sync_bites"] = int(c[k.C_SYNC_BITES])              # 값을 얻은 울림 수
             out["sync_take"] = float(s.sync_tot[an.ST_TAKE])        # 얻은 한 입의 합(이 프로세스가 본 것만 — 저장 안 함)
+        return out
+
+    def sex_stats(self) -> dict:
+        """유성생식 · 성선택 · 중립 표지 통계(stats.jsonl · 산 개체가 있을 때): 암수 머릿수 · 짝짓기 수 · 후보가 없어 못 낳은 수 · 후보 수 분포 · 번식한 수컷 몫(쏠림) ·
+        선호 · 장식 평균과 표준편차 · 고른 수컷이 점수 1등이었던 몫 · 겨루기 잠금 횟수 · 중립 표지 평균 분산. 누계는 저장하는 sex_tot에서 읽는다."""
+        s, cfg = self.s, self.cfg
+        a = s.alive
+        out: dict = {}
+        if cfg.sex_enabled:
+            t = s.sex_tot
+            nf, nm = int((a & (s.sex == 1)).sum()), int((a & (s.sex == 2)).sum())
+            out.update({"sex_f": nf, "sex_m": nm, "sex_0": int((a & (s.sex == 0)).sum()),
+                        "matings": int(s.counters[k.C_MATINGS]), "mate_nocand": int(t[k.ST_NOCAND]),
+                        "mate_cand": [int(t[k.ST_CAND1 + q]) for q in range(4)],      # 후보가 1 · 2 · 3 · 4마리 이상이었던 낳을 조건 갖춘 암컷 수(누계)
+                        "mate_blocked": int(t[k.ST_BLOCKED]), "mate_locked": int(t[k.ST_LOCKED]),
+                        "contest_hits": int(t[k.ST_CONTEST_HITS]), "mate_multi": int(t[k.ST_MULTI])})
+            if cfg.mate_choice == 1 and t[k.ST_MULTI] > 0:
+                out["mate_top_frac"] = float(t[k.ST_TOP] / t[k.ST_MULTI])        # 후보가 둘 이상일 때 점수 1등을 고른 몫(무작위면 후보 수 분의 1 어림)
+            m = a & (s.sex == 2)
+            if m.any():
+                out["male_sired_frac"] = float((s.n_sire[m] > 0).mean())          # 산 수컷 가운데 한 번이라도 아비가 된 몫(작을수록 쏠림)
+                out["male_sired_max"] = int(s.n_sire[m].max())
+            for name in ("orn", "pref_orn", "pref_voice", "voice_tr"):
+                v = getattr(s, name)[a].astype(np.float64)
+                out[name + "_mean"] = float(v.mean())
+                out[name + "_sd"] = float(v.std())
+        if cfg.neutral_n > 0:
+            v = s.neu[a].astype(np.float64)
+            out["neu_mean"] = float(v.mean())
+            out["neu_var"] = float(v.var(axis=0).mean())                          # 칸마다 개체 사이 분산의 평균(부동으로 줄어드는 양)
         return out
 
     def region_window(self) -> dict:

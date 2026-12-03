@@ -865,6 +865,18 @@ def block_table(cfg, genes: bool = False) -> dict:
     return out
 
 
+def gene_cuts(cfg) -> np.ndarray:
+    """유전자 블록 경계(int64): [블록 0의 시작, 블록 1의 시작, ..., 줄 끝]. 유성생식의 섞기(kernels.cross_b2g)가 블록 하나를 염색체 하나로 본다.
+    길이가 0인 블록은 경계가 겹쳐 아무 일도 안 한다. 뇌 2.0이 꺼져 있으면 [0, 1](한 칸짜리 줄)."""
+    dims = brain_dims(cfg)
+    cuts, col = [], 0
+    for e in GENE_BLOCKS:
+        cuts.append(col)
+        col += _eval_len(e[1], dims)
+    cuts.append(max(col, 1))
+    return np.array(cuts, dtype=np.int64)
+
+
 def brain_layout(cfg) -> tuple:
     """(L, NB, NG). L은 int64: 머리(버전 · dims · NB · NG · 스위치 아홉) 뒤에 상태 블록 시작 칸들, 유전자 블록 시작 칸들.
     블록이 하나도 없어도 NB ≥ 1 · NG ≥ 1이다(배열이 0칸이 되지 않게)."""
@@ -1120,13 +1132,30 @@ def hot_cells(cfg) -> np.ndarray:
     return np.flatnonzero(hot_flags(len(sig), float(cfg.mut_hot_frac)) != 0.0)
 
 
-def mut_scales(dflt: np.ndarray, lo: np.ndarray, hi: np.ndarray) -> np.ndarray:
-    """새 변이 모형의 칸마다 고정 눈금 s_c(float64): 아래 · 위 끝이 유한하고 대칭(±B)인 칸은 B ÷ 3(써 넣은 값 · 기본값 0에 흔들리지 않는다 — 기본값이 0인 해마 · 사회 출력도
-    두려움 출력과 같은 속도로 진화), 그 밖은 max(|설계 기본값|, MUT_FLOOR). "지금 값"이 아니라 고정 눈금이라 값이 0으로 닳거나 커져도 변이 크기가 안 변한다(곱셈 떠돌기가 없다)."""
+MUT_WIDE_BLOCKS = ("am_out", "hp_out", "soc_out")      # 눈금을 범위 ÷ 3으로 잡는 블록: 통로 문턱에 얹는 출력 무게 셋(기본값이 0이어도 서로 같은 속도로 진화). 임시 결정
+
+
+def mut_wide_mask(cfg) -> np.ndarray:
+    """MUT_WIDE_BLOCKS에 드는 유전자 칸의 표지(bool, 길이 NG)."""
+    cuts = gene_cuts(cfg)
+    m = np.zeros(int(cuts[-1]), dtype=bool)
+    for b, e in enumerate(GENE_BLOCKS):
+        if e[0] in MUT_WIDE_BLOCKS:
+            m[cuts[b]:cuts[b + 1]] = True
+    return m
+
+
+def mut_scales(dflt: np.ndarray, lo: np.ndarray, hi: np.ndarray, wide=None) -> np.ndarray:
+    """새 변이 모형의 칸마다 고정 눈금 s_c(float64): 출력 무게 블록(wide 표지 — MUT_WIDE_BLOCKS) 가운데 아래 · 위 끝이 유한하고 대칭(±B)인 칸은 B ÷ 3
+    (써 넣은 값 · 기본값 0에 흔들리지 않는다 — 기본값이 0인 해마 · 사회 출력도 두려움 출력과 같은 속도로 진화), 그 밖은 max(|설계 기본값|, MUT_FLOOR).
+    wide를 안 주면 대칭인 칸 모두에 B ÷ 3(처음 규칙 — 시상 ±10 · 문턱 · 작업 기억 ±5까지 걸려 좁혔다).
+    "지금 값"이 아니라 고정 눈금이라 값이 0으로 닳거나 커져도 변이 크기가 안 변한다(곱셈 떠돌기가 없다)."""
     d = np.abs(np.asarray(dflt, dtype=np.float64))
     lo = np.asarray(lo, dtype=np.float64)
     hi = np.asarray(hi, dtype=np.float64)
     sym = np.isfinite(lo) & np.isfinite(hi) & (hi > 0.0) & (lo == -hi)
+    if wide is not None:
+        sym = sym & np.asarray(wide, dtype=bool)[:len(sym)]
     return np.where(sym, hi / 3.0, np.maximum(d, MUT_FLOOR))
 
 
@@ -1135,7 +1164,12 @@ def brain_tables(cfg) -> tuple:
     감각 묶음 int64 (NS, 3) · 통로 출력 지도 int64 (NC, 2). 갈고리(njit)가 cfg 없이 읽는다."""
     sig, lo, hi = gene_bounds(cfg)
     dflt = gene_defaults(cfg, True)
-    gt = np.stack([dflt, sig, lo, hi, hot_flags(len(sig), float(cfg.mut_hot_frac)), mut_scales(dflt, lo, hi)]).astype(np.float32)
+    sc = mut_scales(dflt, lo, hi, mut_wide_mask(cfg))
+    cuts = gene_cuts(cfg)
+    for b, e in enumerate(GENE_BLOCKS):
+        if e[0] == "ctx_wm_m" and cuts[b + 1] > cuts[b]:      # 기본값 0 · 개체마다 뽑는 블록: 눈금 = 새 개체들 사이에 퍼진 폭(바닥 0.1로 떨어지지 않게). 임시 결정
+            sc[cuts[b]:cuts[b + 1]] = max(float(cfg.brain2_ctx_wm_sigma), MUT_FLOOR)
+    gt = np.stack([dflt, sig, lo, hi, hot_flags(len(sig), float(cfg.mut_hot_frac)), sc]).astype(np.float32)
     return gt, sense_groups(cfg), out_map_of(cfg)
 
 
@@ -1321,14 +1355,15 @@ def _cost_tail(alive, energy, ledger, tot, b2, L, cost):
 
 
 @njit(cache=True)
-def _inherit_par(alive, birth_step, parent, ids, hurt, b2, b2g, L, P, gt, seed, mut, step, page_m, father_age):
+def _inherit_par(alive, birth_step, parent, ids, hurt, b2, b2g, L, P, gt, seed, mut, step, page_m, father_age, xmask):
     """스텝 끝(출생 뒤): 이번 스텝에 태어난 개체를 채우고, 산 개체마다 이번 스텝의 독 아픔을 옮겨 적는다(다음 스텝의 BI_HURT).
     - 부모가 있는 새끼(자연 출생 · 재투입 복제 · 대조): 유전자는 copy_genome이 부모의 것을 베껴 놓았다 → 변이 → 문 처음 값.
     - 부모가 없는 새 개체의 유전자 줄이 비었으면(앞 개체의 것은 _reset_body가 지웠다) 새 개체 기본값 + W 뽑기.
       처음 무리는 World가 만들 때 이미 채웠으므로 줄이 안 비어 건너뛴다."""
     kh = L[K_HURT_LAST]
     n = alive.shape[0]
-    src = np.zeros(b2g.shape[1], dtype=np.uint8)       # 새 변이 모형: 칸마다 준 부모(0 어미 · 무성 부모, 1 아비). 유성생식의 섞기 단계가 새끼마다 이 줄을 채운다(지금은 전부 0)
+    src0 = np.zeros(b2g.shape[1], dtype=np.uint8)      # 새 변이 모형: 칸마다 준 부모(0 어미 · 무성 부모, 1 아비)
+    has_x = xmask.shape[0] == n and xmask.shape[1] == b2g.shape[1]      # 유성 세계만 마스크가 제 크기다(copy_genome의 섞기가 새끼마다 채운다 · 무성 출생은 전부 0)
     for j in range(n):
         if not alive[j]:
             continue
@@ -1337,7 +1372,7 @@ def _inherit_par(alive, birth_step, parent, ids, hurt, b2, b2g, L, P, gt, seed, 
                 if mut:
                     if P[BQ_MUT_MODEL] != 0.0:
                         fa = father_age[j] if father_age.shape[0] == n else -1      # father_age 필드가 없는 세계(유성생식 앞)는 길이 1짜리 빈 배열을 넘겨받는다
-                        mutate_genes_v2(b2g[j], gt, seed, ids[j], P, src, page_m[j], fa)
+                        mutate_genes_v2(b2g[j], gt, seed, ids[j], P, xmask[j] if has_x else src0, page_m[j], fa)
                     else:
                         mutate_genes(b2g[j], gt, seed, ids[j])
                 for q in range(b2.shape[1]):
@@ -1433,9 +1468,8 @@ def fill_ctx_m(s, cfg, ng_old: int) -> None:
 
 def brain2_inherit(step, s, fp, ip) -> None:
     """스텝 끝(body_inherit 뒤): 이번 스텝에 태어난 개체의 유전자 변이와 처음 상태, 독 아픔 옮겨 적기."""
-    fa = getattr(s, "father_age", None)         # 유성생식이 합쳐진 뒤에만 있는 필드(낳은 아비의 나이). 없으면 길이 1짜리 빈 배열
     _inherit_par(s.alive, s.birth_step, s.parent, s.ids, s.hurt, s.b2, s.b2g, s.b2_l, s.b2_p, s.b2_gt, int(ip[_Q_SEED]),
-                 ip[_Q_MUT] != 0, step, s.page_m, fa if fa is not None else np.full(1, -1, dtype=np.int32))
+                 ip[_Q_MUT] != 0, step, s.page_m, s.father_age, s.b2_xmask)
 
 
 def init_brain2_agents(s, gdef: np.ndarray, fresh: bool) -> None:

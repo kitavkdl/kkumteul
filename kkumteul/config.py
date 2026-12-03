@@ -930,6 +930,26 @@ class Config:
     mut_age_slope_f: float = 0.9      # 같은 식의 아비 쪽 기울기(Kong 2012 · Jónsson 2017: 아비 쪽 새 변이가 나이에 비례해 늘어 16 ~ 20년에 두 배 ≈ 0.9). 임시 · 추정
     mut_lof_bias: float = 0.0         # 기능 상실 쪽 쏠림: 변이가 일어났을 때 이 확률로 부호를 "0 쪽"(|v|가 줄어드는 쪽)으로 고정. 0이면 꺼짐(첫 판에서는 끈다 — 지어만 둠)
 
+    # --- 유성생식 · 성선택 · 유전적 부동 (evo-sex 묶음 · 기본은 모두 꺼짐 = 옛 비트. 설계 밑그림 docs/superpowers/specs/2026-11-05-sex-design.md) ---
+    sex_enabled: bool = False      # 암수(출생 때 반반)와 짝짓기: 암컷이 범위 안 수컷과만 낳는다. 수컷은 혼자 못 낳는다. 한 벌 유전체(우성 · 열성 없음 — 한계). brain_repro 필요
+    mate_range: float = 16.0       # 짝 후보를 찾는 거리(시야와 같게). 후보가 모자라 머릿수가 떨어지면 24 · 32로 넓힌다. 임시 결정(설계 문서 셈: 수컷 200마리 · 512x512에서 반경 16 안 기대 0.6마리)
+    mate_n: int = 3                # 후보 수: 범위 안 가까운 수컷 이만큼 가운데서 고른다(지구 2~4마리, Janetos 1980). 임시 결정
+    male_min_energy: float = 1.0   # 수컷이 짝 후보가 되는 최소 에너지. 임시 결정
+    male_cost: float = 0.02        # 수컷이 짝짓기 한 번에 내는 에너지(장부 L_BIRTH) — 암컷 번식 한 번의 0.1~1%(Hayward & Gillooly 2011). 임시 결정
+    cross_rate: float = 0.01       # 섞기: 뇌 2.0 유전자 블록(= 염색체) 안에서 칸 경계마다 부모를 바꿀 확률 — 블록 하나에 교차 약 한 번(사람 염색체 팔 하나에 1~2번). 임시 결정
+    orn_enabled: bool = False      # 장식 유전자 orn(암수 모두 물려받고 수컷만 드러냄 · 유지비 orn_cost x orn^2). sex_enabled 필요
+    orn_condition: bool = False    # 켜면 보이는 장식 = orn x clip(먹이 찾기 실력 / orn_ref, 0, 1)(값비싼 정직한 신호). 꺼짐이 기본 — 조건과 상관없는 장식(피셔식 폭주)이 먼저. 정직해지는지는 관찰거리
+    orn_ref: float = 0.013         # 실력(평생 먹은 양 / max(나이, 200)) 기준 = 맛보기에서 잰 성체(나이 >= repro_min_age) 중앙값 0.0129(PC 끝 체크포인트, 평균 0.0150). 임시 결정
+    orn_cost: float = 0.0003       # 수컷만 스텝당 orn_cost x orn^2(장부 L_BASAL) = 장식 1이면 기초 대사(0.003)의 10%. 임시 결정
+    mate_choice: int = 0           # 0 = 암컷이 후보 가운데 늘 균등 무작위(대조) · 1 = 선호 유전자(pref_orn x 보이는 장식 + pref_voice x 목소리 자취)의 softmax(온도 1). 뇌가 아니라 유전자가 고른다. sex_enabled 필요
+    contest_enabled: bool = False  # 수컷이 수컷에게 맞으면 hit_step에 적고 contest_lockout 스텝 동안 짝 후보에서 빠진다(공격은 conflict_enabled가 켠 것을 그대로 씀). sex_enabled · conflict_enabled 필요
+    contest_lockout: int = 50      # 맞은 수컷이 짝 후보에서 빠지는 스텝 수. 임시 결정
+    sex_gene_sigma: float = 0.05   # orn · pref_orn · pref_voice의 더하기 변이 크기(orn은 0 아래로 자름). 임시 결정
+    sex_init_sigma: float = 0.3    # 켤 때 · 새로 만드는 개체의 처음 값: orn = |N(0, s)| · 선호 = N(0, s)(0에서 시작하면 선호가 생길 수 없다). 임시 결정
+    voice_halflife: float = 100.0  # 목소리 · 말 자취 voice_tr(지수 이동 평균)의 반감 스텝. 임시 결정
+    neutral_n: int = 0             # 중립 표지 유전자 수(0 = 없음 — 배열도 난수도 없다). 아무 형질에도 안 쓰이고 물려받고 섞이고 변이한다: 유전적 부동을 재는 것만(보정 장치 없음)
+    neutral_sigma: float = 0.05    # 중립 표지의 더하기 변이 크기(처음 값은 N(0, 1)). 임시 결정
+
     # ---- 파생 값 ----
     @property
     def n_in(self) -> int:
@@ -1285,10 +1305,41 @@ class Config:
             gap = min(self.world_w / cols if cols > 1 else math.inf, self.world_h / rows if rows > 1 else math.inf) - 2.0 * self.bush_region_r
             if gap <= max(self.vision_range, self.hear_range):
                 raise ValueError(f"지역 가장자리 사이({gap:.1f})가 시야 · 듣기 거리보다 가깝다: bush_regions를 줄이거나 bush_region_r을 줄인다")
+        self._validate_sex()
         if self.egg_steps < 0:
             raise ValueError("egg_steps는 0 이상이어야 한다")
         if self.egg_steps > 0 and not (self.conflict_enabled and self.body_enabled and self.body_sig and self.body_face):
             raise ValueError("egg_steps를 켜려면 conflict_enabled(알은 치기 출력으로 먹는다) · body_enabled · body_sig · body_face(알이 보이는 꼴)가 켜져 있어야 한다")
+
+    def _validate_sex(self) -> None:
+        """유성생식 · 성선택 · 중립 표지 설정 검사."""
+        if self.neutral_n < 0 or self.neutral_n > 4096:
+            raise ValueError("neutral_n은 0 이상 4096 이하여야 한다")
+        if self.neutral_sigma < 0.0 or self.sex_gene_sigma < 0.0 or self.sex_init_sigma < 0.0:
+            raise ValueError("neutral_sigma · sex_gene_sigma · sex_init_sigma는 0 이상이어야 한다")
+        if self.mate_choice not in (0, 1):
+            raise ValueError("mate_choice는 0(균등 무작위) 또는 1(선호)이어야 한다")
+        dep = [name for name in ("orn_enabled", "orn_condition", "contest_enabled") if getattr(self, name)] + (["mate_choice"] if self.mate_choice else [])
+        if dep and not self.sex_enabled:
+            raise ValueError(f"{dep[0]}는 sex_enabled가 켜져 있어야 쓸 수 있다")
+        if self.orn_condition and not self.orn_enabled:
+            raise ValueError("orn_condition은 orn_enabled가 켜져 있어야 쓸 수 있다")
+        if self.contest_enabled and not self.conflict_enabled:
+            raise ValueError("contest_enabled는 개체끼리 공격(conflict_enabled)이 켜져 있어야 쓸 수 있다(수컷 -> 수컷 맞음만 적는다)")
+        if self.sex_enabled:
+            if not self.repro_brain_controlled:
+                raise ValueError("sex_enabled는 repro_brain_controlled가 필요하다")
+            if self.passive:
+                raise ValueError("sex_enabled는 대조 실행(passive)에서 쓸 수 없다(출생을 부모 혼자 다시 일으키는 일정이라 짝짓기와 맞지 않는다)")
+            if self.mate_range <= 0.0 or self.mate_n < 1 or self.mate_n > 16:
+                raise ValueError("mate_range는 0보다 크고 mate_n은 1 이상 16 이하여야 한다")
+            reach = int(math.ceil(self.mate_range / self.cell)) + 1
+            if 2 * reach + 1 > min(self.grid_w, self.grid_h):
+                raise ValueError("세계가 mate_range에 비해 너무 작다")
+            if self.male_cost < 0.0 or self.male_min_energy < 0.0 or self.cross_rate < 0.0 or self.cross_rate > 1.0:
+                raise ValueError("male_cost · male_min_energy는 0 이상, cross_rate는 0~1이어야 한다")
+            if self.orn_cost < 0.0 or self.orn_ref <= 0.0 or self.contest_lockout < 0 or self.voice_halflife <= 0.0:
+                raise ValueError("orn_cost >= 0, orn_ref > 0, contest_lockout >= 0, voice_halflife > 0이어야 한다")
 
     def _validate_norm(self) -> None:
         """규범의 씨앗 설정 검사. 의존 키는 기본값이 아닐 때만 요구한다(기본값은 늘 있으므로 옛 설정이 통과하게)."""
