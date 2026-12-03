@@ -63,6 +63,7 @@ from .kernels import (BSP_REG_FOOD, BSP_REG_K, BSP_REG_R, region_center, region_
                       BT_SLOTS, BT_SOLO, BT_TK_NEAR, BT_TK_NONE, BT_TK_OPENED, BT_TKSOLO, C_EATEN, C_FOOD_CURSOR,
                       KIND_BUSH, KIND_CORPSE, L_SPAWN, P_E_MAX, P_H, P_TASTE_RATE, P_W, Q_FIELD_CAP, Q_JUV_COUNT, Q_JUV_STEPS, Q_SEED,
                       Q_SOC, Q_TASTE_GENE, Q_TASTE_IN0, TOUCH_HIT, _note_know, _place_food, _poison_slot, _wdiff, C_NFOOD)
+from .human_eat import nut_fill as _hum_nut_fill
 from .rng import S_BUSH, S_BUSH_ROT, hash_u64, u01
 
 ARMS = {"bush": 0, "scatter": 1}
@@ -488,6 +489,7 @@ def bush_eat(step, s, fp, ip):
             s.energy[i] += gain
             s.eaten[i] += gain
             s.ate[i] = 1.0
+            _hum_nut_fill(s.hum_p, s.hm_nut, i, gain, KIND_BUSH)       # 인간 재료 환경: 영양소 저장고(꺼져 있으면 바로 돌아온다)
             if nc == 1:
                 s.bush_tot[BT_SOLO] += 1.0
             else:

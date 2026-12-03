@@ -1023,13 +1023,54 @@ class Config:
     hum_cry_ch: int = 0                # 울음이 실리는 옛 신호 채널(0 · 1)
     hum_cry_na: float = 0.3            # 울음을 들으면 노르아드레날린 분비 반사 항(각성) — 임시
     hum_reflex_y: float = 0.46         # 손 쥐기 반사가 사라지는 나이(년) — 약 5 ~ 6개월 AAP [2차](grasp_reflex가 낸다)
-    hum_wean_y: float = 2.5            # 어미 냄새 쪽 돌기 반사가 사라지는 나이(년) — 이 세계 아기는 일찍 움직이므로 젖 떼기까지(임시)
+    # 어미 냄새 쪽 돌기 반사가 사라지는 나이 = 위 번식 묶음의 hum_wean_y(젖 떼기 · 2.5년)를 같이 쓴다 — 이 세계 아기는 일찍 움직이므로 젖 떼기까지(임시)
     hum_reflex_gain: float = 1.0       # 어미 냄새 쪽 돌기가 문 문턱을 미는 크기(r(나이) × 이 값 × 가까움 × 방위 성분) — 임시 · 두려움 방향(brain2_fear_flee 1.0)과 같은 크기
     hum_smell_r: float = 6.0           # 냄새 거리(월드 단위 · 닿는 거리 2 × agent_radius의 3배쯤) — 임시
     hum_smell_tol: float = 0.8         # 각인한 서명과 이만큼 이내로 닮은 서명이면 어미 냄새로 침(서명 거리 · 발생 잡음 0.15 × √8 쯤) — 임시
     # N. 친족 단서
     hum_kin_ref: float = 2.0           # 친족 단서 = clip(1 − 가장 가까운 개체와 서명 거리 ÷ 이 값, 0, 1) — 남남 서명 거리 ≈ 2 · 임시
-    # ---- 인간 재료 — 환경(hum-env가 이 아래에 덧붙인다 · hum_p 칸 100 ~ 139) ----
+    # ---- 인간 재료 — 환경(hum-env · hum_p 칸 100 ~ 124 + 덧구간 140 ~ 159 · rng 75 ~ 79 + 28 · 29) ----
+    # 사람의 몸 · 뇌라는 재료와 환경만 준다 — "아프면 덜 움직이게" 같은 행동 장치는 없다(몸의 값과 뇌 입력 빈칸뿐). 장치마다 스위치(기본 꺼짐 · human_enabled와 함께 켜져야 돈다 · 꺼지면 옛과 비트까지 같다).
+    # 생애 눈금: 1년 = max_age ÷ 85 스텝(human.years). 하루 = 뇌 2.0 잠 주기(brain2_sleep_period). 기온 1눈금 ≈ 2°C(열중립 ±1눈금 ↔ 28 ~ 32°C · 임시 환산).
+    # 값 옆 [V] = 원문에서 확인, [2차] = 인용만 봄, [미확인] = 못 찾음(값은 임시).
+    # -- O. 낮밤 --
+    hum_day: bool = False          # 켜면 빛(밤 몫 hum_night_frac인 주기 함수)이 밤에 시야를 줄이고(hum_night_vis) 뇌 입력 빈칸 BIN_LIGHT · BIN_MELATONIN에 닿고, hum_circadian > 0이면 뇌 2.0 잠의 일주기 몫을 이 빛에 맞춘다(body_enabled 없이도 시야 · 잠은 돈다)
+    hum_night_frac: float = 0.4    # 하루 가운데 밤의 몫(0 ≤ x < 1). 임시 결정 — 사람 잠 5.7 ~ 7.1시간 = 하루의 24 ~ 30%(Yetish 2015 [2차])보다 넉넉히 어둡게
+    hum_night_vis: float = 0.7     # 밤의 보는 거리 배수(0 < x ≤ 1). 임시 결정 · 약하게 — 이 세계의 하루는 생애 눈금으로 0.7년이라 밤이 계절처럼 작동한다(세게 주지 않는다). 동물 감각(먹이사슬)은 같은 거리를 쓴다
+    hum_circadian: float = 0.3     # 뇌 2.0 잠의 일주기 몫 a_c(졸림 Z에 더하는 코사인의 크기 — 지금 기본 0)를 이 값으로 두고 위상을 세계의 빛에 맞춘다(밤에 졸림이 큼). 0이면 안 건드린다. 뇌 2.0 잠이 꺼져 있으면 효과 없음. 임시 결정 — 잠든 몫이 하루의 24 ~ 30%에 오는지 summary의 sleep_frac으로 본다
+    # -- P. 체온 --
+    hum_temp: bool = False         # 켜면 기온 T(x, y, t)에서 열중립 구간 밖의 정도로 기초 대사 곱 hm_met(떨림 · 더위)와 속도 곱 hm_spd를 정하고, 옛 겨울 기초 대사 배수(winter_basal_mult)는 쓰지 않는다(두 번 셈 금지). 이미 있는 추위 감각(temp_ref)에는 새 기온의 추위를 준다. 뭉쳐 자기(huddle_enabled)는 추운 개체가 있을 때만 돈다
+    hum_T_base: float = 0.0        # 바탕 기온(열중립 가운데 = 0 · 눈금). 임시 결정
+    hum_T_season: float = 1.5      # 계절 진폭(season_enabled일 때 · 겨울 한가운데 −이만큼 · 반대쪽 +이만큼). 임시 결정 — 겨울 한가운데 1.5눈금 ≈ 3°C 낮음 → 떨림 곱 1.5로 옛 winter_basal_mult 1.5와 같은 크기
+    hum_T_night: float = 0.5       # 밤의 기온 낙폭(빛 0일 때 −이만큼 · 빛에 비례). 임시 결정 · 미확인
+    hum_T_lat: float = 0.5         # 세로 기울기: y = 0 쪽이 +이만큼 · y = 세계 높이 쪽이 −이만큼. 임시 결정 · 미확인
+    hum_tnz: float = 1.0           # 열중립 구간의 반폭(± 눈금). 사람 28 ~ 32°C [미확인 · 임시] ↔ 1눈금 ≈ 2°C
+    hum_shiver: float = 1.0        # 구간 아래 모자란 눈금당 대사 증가(hm_met *= 1 + 이값 × 모자란 정도 · 상한 5배 — 떨림은 쉬는 대사의 최대 약 5배, Eyolfson 2001 [2차]). 임시 결정
+    hum_heat: float = 0.2          # 구간 위 넘친 눈금당 대사 증가(더위). 임시 결정 · 미확인
+    hum_heat_spd: float = 0.1      # 구간 위 넘친 눈금당 속도 상한 감소(hm_spd *= max(0.2, 1 − 이값 × 넘친 정도)). 임시 결정 · 미확인
+    # -- Q. 질병 --
+    hum_disease: bool = False      # 켜면 병원체 하나: 앓음 hm_sick(0 ~ 1 · 앓는 기간 동안 곧게 줄어 0이 되면 나음) · 면역 hm_imm(나은 뒤 1 → 천천히 내려감). 닿음 · 상한 먹이(spoil_enabled) · 바깥 저장소로 옮고, 앓는 동안 대사 ↑ · 힘 ↓ · 속도 ↓ · 사망 위험 · 뇌 입력 BIN_SICK
+    hum_beta: float = 0.05         # 닿음 전염: 앓는 개체와 닿는 거리 안에 있을 때 스텝당 확률(× (1 − 면역) × 굶주림 약함 · 앓는 개체가 여럿이면 1 − (1 − p)^k). 임시 결정 · [미확인]
+    hum_contact_r: float = 0.0     # 닿는 거리. 0이면 2 × agent_radius + 0.5(뭉쳐 자기와 같은 거리)
+    hum_hunger_weak: float = 0.5   # 굶주림 약함: 에너지가 번식 문턱(e_repro) 아래로 내려가면 전염 확률에 곱하는 (1 + 이값 × 모자란 몫). 호르몬 · 몸 가지의 약함 함수가 합쳐지면 거기서 더 곱한다. 임시 결정 · [미확인]
+    hum_spoil_sick: float = 0.3    # 상한 먹이를 먹으면 앓을 확률 = 이값 × 상한 정도(0 ~ 1) × (1 − 면역). 상한 정도 = 1 − (1 − spoil_rate)^(난 지 spoil_after를 넘긴 스텝). spoil_enabled가 있어야 의미. 임시 결정 · [미확인]
+    hum_reservoir: float = 1e-5    # 바깥 저장소: 스텝당 이 값 × 머릿수의 확률로 아무 개체 하나가 걸린다(작고 옮겨 다니는 집단에서는 접촉 전염병이 안 유지되므로 바깥에서 가끔 들어온다 [2차]). 임시 결정 · [미확인]
+    hum_imm_tau_y: float = 3.0     # 면역이 1에서 내려가는 시간 상수(년). 임시 결정 · [미확인]
+    hum_sick_y: float = 0.1        # 앓는 기간(년 · 0.1년 = 36일). 임시 결정 · [미확인]
+    hum_fever: float = 0.25        # 앓는 동안 기초 대사 곱 1 + 이값 × hm_sick(열 1°C에 대사 +10 ~ 13% · 2°C 어림 [2차])
+    hum_sick_frc: float = 0.3      # 앓는 동안 힘 · 속도 곱 1 − 이값 × hm_sick. 임시 결정 · [미확인]
+    hum_sick_cfr: float = 0.02     # 앓는 동안 죽을 확률(치명률) — 어른 2%. 스텝당 위험 = −ln(1 − 치명률) ÷ 앓는 스텝 수. 임시 결정 · [미확인] — 수렵채집 사망의 70.1%가 병(Gurven & Kaplan 2007 [V])이라 맛보기에서 사망 원인 몫을 보고 맞춘다
+    hum_sick_mult: float = 5.0     # 어린 나이(hum_sick_juv_y 미만)와 늙은 나이(hum_sick_old_y 초과)의 치명률 배수. 임시 결정 · [미확인]
+    hum_sick_juv_y: float = 5.0    # 어린 나이 기준(년)
+    hum_sick_old_y: float = 60.0   # 늙은 나이 기준(년)
+    # -- R. 영양소 --
+    hum_nutri: bool = False        # 켜면 에너지 말고 몸 저장고 둘(hm_nut: 동물성에 많은 것 · 식물성에 많은 것)이 스텝마다 줄고 먹으면(먹이 종류별 함량표 human_eat.CP_* · CC_*) 찬다. 바닥나면 힘 ↓ · 사망 위험 · 뇌 입력 빈칸(BIN_SPARE + 2 · + 3)에 모자람
+    hum_nutC_y: float = 1.0        # 식물성에 많은 것(비타민 C 쪽)이 가득에서 바닥까지 가는 시간(년). 사람 값 84 ~ 97일 = 0.25년(Hodges 1971 [2차])이지만 이 세계는 먹이 간격이 0.5년 안팎(생애 눈금 1년 = 141스텝에 끼니가 70 ~ 100스텝마다)이라 사람 값 그대로는 늘 바닥이다 → 활동 눈금 보정 ×4. 임시 결정 · 판단 필요
+    hum_nutP_y: float = 2.0        # 동물성에 많은 것(단백질 · 지방 쪽)이 가득에서 바닥까지 가는 시간(년). 사람 값 0.5년 임시(미확인) ×4(위와 같은 보정). 임시 결정 · 판단 필요
+    hum_nut_frc: float = 0.7       # 바닥났을 때 힘 곱(둘 중 더 모자란 쪽 정도에 비례해 1 → 이 값). 임시 결정
+    hum_nut_death: float = 5e-5    # 모자람 정도 1(바닥)인 저장고 하나당 스텝당 사망 위험(낮게). 임시 결정 · [미확인]
+    hum_nut_low: float = 0.1       # 저장고가 이 몫(0 ~ 1) 아래로 내려가면 모자람이 시작되고 0에서 가득 모자람. 임시 결정
+    hum_nut_ref: float = 0.3       # 먹이 에너지 이만큼이 함량 1인 저장고를 가득 채운다(먹은 에너지 × 함량 ÷ 이값만큼 참). 임시 결정
 
     # ---- 파생 값 ----
     @property
@@ -1400,6 +1441,7 @@ class Config:
             if not (getattr(self, name) > 0.0):
                 raise ValueError(f"{name}은 0보다 커야 한다")
         self._validate_human_repro()
+        self._validate_human_env()
 
     def _validate_human_repro(self) -> None:
         """인간 재료 번식 묶음 검사."""
@@ -1442,6 +1484,32 @@ class Config:
             raise ValueError("hum_cry_ch는 0 또는 1이어야 한다")
         if self.hum_horm_enabled and not self.human_enabled:
             raise ValueError("hum_horm_enabled는 human_enabled가 켜져 있어야 쓸 수 있다")
+
+
+    def _validate_human_env(self) -> None:
+        """인간 재료 — 환경 설정 검사."""
+        if not (0.0 <= self.hum_night_frac < 1.0):
+            raise ValueError("hum_night_frac는 0 이상 1 미만이어야 한다")
+        if not (0.0 < self.hum_night_vis <= 1.0):
+            raise ValueError("hum_night_vis는 0보다 크고 1 이하여야 한다")
+        for name in ("hum_circadian", "hum_T_season", "hum_T_night", "hum_T_lat", "hum_tnz", "hum_shiver", "hum_heat", "hum_contact_r",
+                     "hum_hunger_weak", "hum_reservoir", "hum_fever", "hum_nut_death"):
+            if getattr(self, name) < 0.0:
+                raise ValueError(f"{name}은 0 이상이어야 한다")
+        if not (0.0 <= self.hum_heat_spd < 1.0):
+            raise ValueError("hum_heat_spd는 0 이상 1 미만이어야 한다")
+        for name in ("hum_beta", "hum_spoil_sick", "hum_sick_frc"):
+            if not (0.0 <= getattr(self, name) <= 1.0):
+                raise ValueError(f"{name}은 0과 1 사이여야 한다")
+        for name in ("hum_imm_tau_y", "hum_sick_y", "hum_nutC_y", "hum_nutP_y", "hum_nut_ref"):
+            if not (getattr(self, name) > 0.0):
+                raise ValueError(f"{name}은 0보다 커야 한다")
+        if not (0.0 <= self.hum_sick_cfr < 1.0) or self.hum_sick_mult < 1.0:
+            raise ValueError("hum_sick_cfr는 0 이상 1 미만, hum_sick_mult는 1 이상이어야 한다")
+        if not (0.0 < self.hum_nut_frc <= 1.0) or not (0.0 < self.hum_nut_low <= 1.0):
+            raise ValueError("hum_nut_frc · hum_nut_low는 0보다 크고 1 이하여야 한다")
+        if self.hum_day and self.brain2_sleep_period <= 0.0:
+            raise ValueError("hum_day는 brain2_sleep_period가 양수여야 한다(하루의 길이)")
 
     def _validate_sex(self) -> None:
         """유성생식 · 성선택 · 중립 표지 설정 검사."""

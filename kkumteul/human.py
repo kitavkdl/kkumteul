@@ -18,13 +18,14 @@ human_enabled가 꺼져 있으면 곱 칸은 늘 1.0이라 옛과 비트까지 �
 import numpy as np
 
 # ---- 설정 묶음 hum_p(저장 안 하는 세계 배열, float64) 칸 구간. 서로 번호가 안 겹치게 미리 나눠 둔다 ----
-#   0 ~ 9 뼈대 · 시험용 | 10 ~ 39 몸 | 40 ~ 69 번식 | 70 ~ 99 호르몬 | 100 ~ 139 환경
+#   0 ~ 9 뼈대 · 시험용 | 10 ~ 39 몸 | 40 ~ 69 번식 | 70 ~ 99 호르몬 | 100 ~ 139 환경 · 세계 | 140 ~ 159 환경 가지 덧구간(hum-env가 100 ~ 124만으로 모자라 더함)
 (HU_ON, HU_TEST_MET, HU_TEST_SPD, HU_TEST_FRC, HU_TEST_BRN, HU_ADULT_AGE) = range(6)      # 6 ~ 9는 뼈대 예비
 HU_BODY0, HU_BODY_END = 10, 40
 HU_REPRO0, HU_REPRO_END = 40, 70
 HU_HORM0, HU_HORM_END = 70, 100
 HU_ENV0, HU_ENV_END = 100, 140
-N_HU = 140
+HU_ENV2_0, HU_ENV2_END = 140, 160       # 환경 가지(human_env)의 덧구간. 100 ~ 124만 환경 가지 몫이고 125 ~ 139는 세계 가지 몫이다
+N_HU = 160
 
 # ---- 생애 눈금: max_age ↔ 85세 (1년 = max_age ÷ 85 스텝) ----
 LIFE_YEARS = 85.0
