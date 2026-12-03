@@ -57,7 +57,7 @@ def test_config_defaults_layout_and_validation():
     on.validate()
     p = b2.pack_brain_params(on)
     assert (p[b2.BQ_LG_THIRD], p[b2.BQ_LG_MTAU], p[b2.BQ_LG_INTENT], p[b2.BQ_LG_BIND]) == (1.0, 8.0, 1.0, 10.0)
-    assert b2.BQ_LG_BIND == len(b2._BQ) - 1 and b2.BQ_LG_THIRD == b2.BQ_LG_VRANGE + 1        # 설정 묶음 맨 끝에 덧붙였다(앞 칸 번호는 그대로)
+    assert b2.BQ_LG_BIND == b2.BQ_FEAR_DIR - 1 and b2.BQ_LG_THIRD == b2.BQ_LG_VRANGE + 1        # 설정 묶음 맨 끝에 덧붙였다(앞 칸 번호는 그대로)
     assert (b2.LS_SB_K, b2.LS_SB_N, b2.N_LS) == (22, 23, 24)                                  # 비어 있던 자리를 썼다
     assert b2.block_table(on)["lang_hr"][1] == b2.HR_L2 + b2.N_L2 and (b2.B2_HR_TAIL, b2.B2_L2_TAIL) == (b2.HR_L2, b2.N_L2)
     assert b2.B2_VERSION == 17 and 15 in b2.B2_READABLE and 17 in b2.B2_READABLE
@@ -209,7 +209,7 @@ def _as_v15(path):
     """저장한 체크포인트를 둘째 묶음 앞 배치(버전 15)로 고쳐 쓴다: b2 줄 끝 N_L2칸을 잘라 내고 기록의 버전 · sha256을 맞춘다."""
     with np.load(path) as z:
         arrays = dict((kk, z[kk]) for kk in z.files)
-    nb15 = arrays["b2"].shape[1] - b2.N_L2
+    nb15 = arrays["b2"].shape[1] - b2.block_table(ckpt.read_config(path))["gate_e"][1] - b2.N_L2      # brain-innate의 gate_e(맨 끝 블록)도 버전 15에는 없었다
     arrays["b2"] = arrays["b2"][:, :nb15]
     with open(path, "wb") as f:
         np.savez(f, **arrays)

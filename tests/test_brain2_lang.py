@@ -96,7 +96,7 @@ def test_layout_appends_only_and_version():
     assert [tab[n][1] for n in names[-8:]] == [b2.N_LS, 24, 24, 24 * H, H, 24 * 24, 24, 2 * 24 * b2.N_HR_A + 3 + b2.N_L2]
     assert [gtab[n][1] for n in gnames[-6:]] == [24, 24, 24 * H, 24 * b2.N_LEMB_H, 24 * b2.N_LEMB_O, 1]
     L, nb, ng = b2.brain_layout(cfg)
-    assert L[b2.L_SW_LANG] == 1 and tab["lang_hr"][0] + 2 * 24 * b2.N_HR_A + 3 + b2.N_L2 == nb and gtab["lang_dir"][0] + 1 == ng
+    assert L[b2.L_SW_LANG] == 1 and tab["lang_hr"][0] + 2 * 24 * b2.N_HR_A + 3 + b2.N_L2 + tab["gate_e"][1] == nb and gtab["lang_dir"][0] + 1 + 1 == ng      # 뒤에 brain-innate의 gate_e · am_flee가 덧붙었다
     assert b2.brain_layout(Config().with_overrides(["preset=stage4", "preset=brain2_ctx"]))[0][b2.L_SW_LANG] == 0       # 기본 꺼짐
     assert (b2.BIN2_LANG_H0, b2.BIN2_LANG_O0, b2.BIN2_LANG_DIR, b2.BIN2_USED) == (26, 32, 36, 38) and b2.BIN2_USED <= 40
 
