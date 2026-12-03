@@ -37,13 +37,16 @@ GENOME = ("n_hidden", "sigma", "Win", "Wrec", "bh", "Wout", "bout", "color", "rw
 # 삶 동안 배운 · 쌓인 신경 상태 — _reset_body가 갓 난 개체에 주는 값(이름 → 처음 값)으로 돌린다. 뇌 2.0 평생 상태 b2는 따로(아래)
 RESET = {"h": 0.0, "horm": 0.0, "mod": 0.0, "exp_r": 0.0, "epost": 0.0, "epre_h": 0.0, "epre_in": 0.0, "Hin": 0.0, "Hrec": 0.0,
          "proto": 0.0, "link": 0.0, "last_proto": 0, "elig_in": 0.0, "elig_rec": 0.0, "taste_m": 0.0, "mark_t": -1, "pun_t": -1,
-         "mem": 0.0, "da_avg": 0.0}
+         "mem": 0.0, "da_avg": 0.0,
+         "hm_imprint": 0.0}      # hm_imprint = 낳아 준 개체의 서명 각인(서명을 새로 정하므로 처음으로)
 # 그대로 두는 것 — 몸 · 자리 · 나이 · 호르몬 · 그 스텝의 감각과 마지막 신호(저장 필드 가운데 위 둘에 안 드는 것)
 KEEP = ("alive", "ids", "parent", "gen", "tag", "birth_step", "x", "y", "vx", "vy", "heading", "energy", "age", "n_off", "eaten",
         "touch", "ate", "e_prev", "fatigue", "asleep", "sig", "a_held", "loot", "loot_t", "musc_a", "musc_f", "nm", "pain", "hurt",
         "temp_ref", "bal", "since", "see_slot", "see_c", "see_sig", "see_face", "face", "lost", "hit_in", "touch_in", "ctc_bear",
         "pain_new", "e_last", "held_last", "own", "hit_tr", "egg_t", "egg_sig", "page_m",
-        "sex", "father", "father_age", "n_sire", "voice_tr", "hit_step")
+        "sex", "father", "father_age", "n_sire", "voice_tr", "hit_step",
+        "hm_musc", "hm_wound", "hm_T", "hm_prl", "hm_sick", "hm_suck", "hm_birth", "hm_inf", "hm_win", "hm_soc",
+        "hm_gest", "hm_mom", "hm_link", "hm_mc", "hm_lact", "hm_lsuck", "hm_hold", "hm_by", "hm_gp", "hm_F", "hm_imm", "hm_nut")      # 인간 재료 신호 칸(몸 · 호르몬 · 환경 · 번식 · 세계 — 몸 상태라 그대로)
 SIGNATURE = ("bsig",)      # 드러난 서명: 팔마다 따로 정한다
 
 
