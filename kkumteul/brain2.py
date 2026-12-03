@@ -892,6 +892,48 @@ def gene_defaults(cfg, fresh: bool) -> np.ndarray:
     return np.concatenate([out, np.zeros(pad)]).astype(np.float32)
 
 
+# ---- 산 개체의 유전자에 값을 써 넣는 길(갈래 때 — run branch --b2g-set) ----
+CH_NAMES = ("fwd", "back", "left", "right", "strike", "grip", "give", "deposit", "jaw", "voice0", "voice1", "repro", "wm0", "wm1", "wm2", "wm3")
+GENE_COL_NAMES = {"am_out": ("fear", "attract"), "hp_out": ("aver", "like", "fam"), "soc_out": ()}     # 통로 × 열 꼴 블록의 열 이름(칸 = 통로 × 열 수 + 열)
+
+
+def resolve_gene_key(cfg, key: str) -> tuple:
+    """"블록.통로.열"(예: am_out.strike.fear · hp_out.fwd.like · soc_out.strike) 또는 "블록.칸번호" · "블록"(블록 전체)을 (블록 이름, 칸 번호 배열(유전자 줄 안), 아래 끝, 위 끝)으로 푼다.
+    통로 이름은 CH_NAMES. 열 이름은 GENE_COL_NAMES(열이 하나뿐인 soc_out은 통로만 쓴다)."""
+    parts = key.strip().split(".")
+    tab = block_table(cfg, genes=True)
+    block = parts[0]
+    if block not in tab:
+        raise ValueError(f"모르는 유전자 블록: {block}(있는 것: {', '.join(tab)})")
+    c0, n = tab[block]
+    cols = GENE_COL_NAMES.get(block)
+    if cols is not None and len(parts) >= 2:
+        if parts[1] not in CH_NAMES:
+            raise ValueError(f"모르는 통로 이름: {parts[1]}(있는 것: {', '.join(CH_NAMES)})")
+        ch = CH_NAMES.index(parts[1])
+        w = max(len(cols), 1)
+        if cols:
+            if len(parts) != 3 or parts[2] not in cols:
+                raise ValueError(f"{block}은 열 이름이 필요하다: {block}.{parts[1]}.<{'|'.join(cols)}>")
+            idx = ch * w + cols.index(parts[2])
+        else:
+            if len(parts) != 2:
+                raise ValueError(f"{block}은 통로 이름만 쓴다: {block}.{parts[1]}")
+            idx = ch
+        sel = np.array([c0 + idx], dtype=np.int64)
+    elif len(parts) == 2 and parts[1].lstrip("-").isdigit():
+        i = int(parts[1])
+        if not 0 <= i < n:
+            raise ValueError(f"{block}의 칸 번호는 0 ~ {n - 1}: {i}")
+        sel = np.array([c0 + i], dtype=np.int64)
+    elif len(parts) == 1:
+        sel = np.arange(c0, c0 + n, dtype=np.int64)
+    else:
+        raise ValueError(f"읽을 수 없는 유전자 이름: {key}")
+    _, lo, hi = gene_bounds(cfg)
+    return block, sel, float(lo[sel].max()), float(hi[sel].min())
+
+
 @njit(cache=True)
 def draw_wm_w(g, L, seed, key_id, sigma):
     """작업 기억 읽기 가중치 W(칸 4 × 은닉)를 개체마다 N(0, σ)로 뽑아 유전자 줄 g에 쓴다(출생 · 시험 틀이 부른다). 난수는 S_B2_GENE: (개체 id, 유전자 칸 번호)."""

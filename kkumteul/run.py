@@ -222,7 +222,7 @@ class Runner:
     @classmethod
     def branch(cls, src: Path, run_dir: Path, at: int | None, overrides: list[str],
                new_stream: bool, passive: bool, scenario=None, calm_attack: bool = False,
-               reseed_attack: bool = False, attack_b0: float = -1.0) -> "Runner":
+               reseed_attack: bool = False, attack_b0: float = -1.0, b2g_set: list[str] | None = None) -> "Runner":
         """scenario(각본 파일 경로나 Scenario)를 주면 갈라낸 스텝부터 그 각본을 적용한다.
 
         calm_attack이거나 이 갈래에서 공격(conflict_enabled)이나 동물 장치(사냥감)가 새로 켜지면(attack_newly_on),
@@ -271,6 +271,8 @@ class Runner:
             edits += world.calm_attack()
         if reseed_attack:
             edits += world.reseed_attack_row(attack_b0)
+        if b2g_set:
+            edits += world.set_b2g(b2g_set)
         if world.region_moves["bushes"]:
             edits.append(f"bush_regions: 덤불 {world.region_moves['bushes']}곳 · 개체 {world.region_moves['agents']}마리를 지역 자리로 옮김")
         diff = {key: [getattr(old, key), val] for key, val in d.items() if getattr(old, key) != val}
@@ -508,6 +510,8 @@ def main(argv=None) -> int:
                            help="공격 출력 편향을 -1로 맞춘다(공격이나 사냥감을 켠 갈래와 견줄 대조 갈래에 준다)")
             p.add_argument("--reseed-attack-row", action="store_true",
                            help="공격 출력 행(편향과 가중치)을 새 개체의 초기 분포로 다시 뽑는다(규범 갈래)")
+            p.add_argument("--b2g-set", action="append", default=[], metavar="블록.통로.열=값",
+                           help="산 개체 전원의 뇌 2.0 유전자 칸에 값을 써 넣는다(여러 번 가능). 예: am_out.strike.fear=2.0 · hp_out.strike.aver=2.0 · soc_out.fwd=0.5 · ctx_gain=default · ctx_wm_m=draw · feed_g=0.3. 내용은 run.json의 genome_edits에 남는다")
             p.add_argument("--attack-b0", type=float, default=None,
                            help="--reseed-attack-row의 공격 편향(기본 -1, 기울기 시작판은 -0.3)")
     args = ap.parse_args(argv)
@@ -522,7 +526,7 @@ def main(argv=None) -> int:
     else:
         runner = Runner.branch(args.src, args.run, args.at, args.set, args.new_stream, args.passive,
                                args.scenario, args.calm_attack, args.reseed_attack_row,
-                               -1.0 if args.attack_b0 is None else args.attack_b0)
+                               -1.0 if args.attack_b0 is None else args.attack_b0, args.b2g_set)
 
     cfg = runner.world.cfg
     if cfg.threads > 0:

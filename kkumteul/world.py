@@ -215,6 +215,48 @@ class World:
             s.b2g[s.alive, ng_old:] = b2m.gene_defaults(self.cfg, False)[ng_old:]
             b2m.fill_ctx_m(s, self.cfg, ng_old)     # 조각 14: 작업 기억 → 겉질 이득의 무게 M(넘어온 개체는 0 — brain2_ctx_mig > 0이면 그 몫만큼 개체마다 뽑는다)
 
+    def set_b2g(self, specs: list[str]) -> list[str]:
+        """갈래를 딸 때 산 개체 전원의 뇌 유전자 칸에 값을 써 넣는다(체크포인트의 유전자는 갈래 때 안 덮이므로 설정 처음 값이 산 개체에 안 먹는다 — 이 길로만 넣는다).
+        spec = "블록.통로.열=값"(예: am_out.strike.fear=2.0 · hp_out.strike.aver=2.0 · soc_out.fwd=0.5) · "블록.칸번호=값" · "블록=값"(블록 전체) ·
+        "블록=default"(새 개체의 처음 값 · 지금 설정의 — 예: ctx_gain=default) · "ctx_wm_m=draw"(작업 기억 → 겉질 이득 M을 brain2_ctx_wm_sigma × brain2_ctx_mig 폭으로 개체마다 다시 뽑는다) · "feed_g=값"(몸 유전자 먹이 대주기 강도 0 ~ 1).
+        값이 그 블록의 [아래 끝, 위 끝] 밖이면 거부한다. 손댄 것(스펙 · 마릿수)을 돌려준다 — 실행 기록 genome_edits에 남는다. 죽은 칸은 0 그대로."""
+        s, cfg = self.s, self.cfg
+        a = np.flatnonzero(s.alive)
+        edits: list[str] = []
+        for spec in specs:
+            if "=" not in spec:
+                raise ValueError(f"b2g-set은 이름=값이다: {spec}")
+            key, val = (x.strip() for x in spec.split("=", 1))
+            if key == "feed_g":
+                v = float(val)
+                if not 0.0 <= v <= 1.0:
+                    raise ValueError(f"feed_g는 0 ~ 1이다: {v}")
+                s.feed_g[a] = v
+                edits.append(f"b2g_set: feed_g={v} (산 개체 {len(a)}마리)")
+                continue
+            if not (cfg.brain2_enabled and s.b2g.shape[1] > 1):
+                raise ValueError("뇌 2.0이 꺼진 세계에는 b2g-set을 쓸 수 없다")
+            if key == "ctx_wm_m" and val == "draw":
+                sig = float(cfg.brain2_ctx_wm_sigma) * float(cfg.brain2_ctx_mig)
+                if sig <= 0.0:
+                    raise ValueError("ctx_wm_m=draw는 brain2_ctx_mig > 0이 필요하다")
+                for j in a:
+                    b2m.draw_ctx_m(s.b2g[j], s.b2_l, int(cfg.seed), int(s.ids[j]), sig)
+                edits.append(f"b2g_set: ctx_wm_m=draw (sigma={sig:g} · 산 개체 {len(a)}마리)")
+                continue
+            block, sel, lo, hi = b2m.resolve_gene_key(cfg, key)
+            if val == "default":                                 # 새 개체의 처음 값(지금 설정의)을 산 개체 전원에게 — 예: ctx_gain=default (겉질 이득은 넘어온 개체의 기본이 0이라 갈래만으로는 안 들어간다)
+                dv = b2m.gene_defaults(cfg, True)[sel].astype(np.float32)
+                s.b2g[np.ix_(a, sel)] = dv[None, :]
+                edits.append(f"b2g_set: {key}=default (새 개체 처음 값 · 산 개체 {len(a)}마리 · 칸 {int(sel[0])} ~ {int(sel[-1])} · 평균 {float(dv.mean()):.4g})")
+                continue
+            v = float(val)
+            if not (lo <= v <= hi):
+                raise ValueError(f"{key}={v}가 {block}의 범위 [{lo}, {hi}] 밖이다")
+            s.b2g[np.ix_(a, sel)] = np.float32(v)
+            edits.append(f"b2g_set: {key}={v:g} (산 개체 {len(a)}마리 · 칸 {int(sel[0])}" + (f" ~ {int(sel[-1])}" if len(sel) > 1 else "") + ")")
+        return edits
+
     def clear_brain2(self) -> None:
         """뇌 2.0 상태와 유전자를 지우고 배열을 한 칸짜리 0으로 돌린다(꺼진 세계의 모양 · 해시)."""
         n = self.cfg.max_agents

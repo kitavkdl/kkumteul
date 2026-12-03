@@ -73,3 +73,49 @@ def test_branch_fills_only_new_gene_tail_when_gene_row_grew(tmp_path):
     d = b2.gene_defaults(w2.cfg, False)
     assert (w2.s.b2g[a, ng:] == d[ng:]).all()
 
+
+# =====================================================================================================================
+# 산 개체의 유전자에 값을 써 넣는 길(--b2g-set)
+# =====================================================================================================================
+def test_set_b2g_writes_named_cells_only():
+    w = _evolved_world()
+    a = np.flatnonzero(w.s.alive)
+    dead = np.flatnonzero(~w.s.alive)
+    before = w.s.b2g.copy()
+    edits = w.set_b2g(["am_out.strike.fear=2.0", "am_out.fwd.attract=0.3", "hp_out.strike.aver=2.0", "hp_out.fwd.fam=0.7", "soc_out.strike=0.4"])
+    gt = b2.block_table(w.cfg, genes=True)
+    N = b2.N_CH
+    cells = {gt["am_out"][0] + 2 * b2.CH_STRIKE: 2.0, gt["am_out"][0] + 2 * b2.CH_FWD + 1: 0.3,
+             gt["hp_out"][0] + 3 * b2.CH_STRIKE: 2.0, gt["hp_out"][0] + 3 * b2.CH_FWD + 2: 0.7,
+             gt["soc_out"][0] + b2.CH_STRIKE: 0.4}
+    assert len(edits) == 5 and all(e.startswith("b2g_set:") for e in edits)
+    for col, v in cells.items():
+        assert (w.s.b2g[a, col] == np.float32(v)).all(), col
+    other = np.ones(w.s.b2g.shape[1], dtype=bool)
+    other[list(cells)] = False
+    assert np.array_equal(w.s.b2g[:, other], before[:, other])               # 다른 칸은 비트까지 그대로
+    if len(dead):
+        assert np.array_equal(w.s.b2g[dead], before[dead])                   # 죽은 칸은 안 건드린다
+    assert gt["am_out"][1] == 2 * N and gt["hp_out"][1] == 3 * N and gt["soc_out"][1] == N
+    for bad in ("am_out.strike.fear=9", "am_out.strike=1", "am_out.nope.fear=1", "nope.x=1", "soc_out.strike.fear=1", "am_out.strike.fear"):
+        with pytest.raises(ValueError):
+            w.set_b2g([bad])
+
+
+def test_set_b2g_ctx_draw_and_feed_g():
+    w = _evolved_world(brain2_ctx_mig=1.0, juv_enabled=True, feed_enabled=True)
+    gt = b2.block_table(w.cfg, genes=True)
+    c0, n = gt["ctx_wm_m"]
+    a = np.flatnonzero(w.s.alive)
+    w.s.b2g[a, c0:c0 + n] = 0.0
+    edits = w.set_b2g(["ctx_wm_m=draw", "feed_g=0.3"])
+    m = w.s.b2g[a, c0:c0 + n]
+    assert m.any() and np.unique(m[0]).size > 1 and not np.array_equal(m[0], m[1])      # 개체마다 다르게 뽑혔다
+    assert (w.s.feed_g[a] == np.float32(0.3)).all() and len(edits) == 2
+    d = w.set_b2g(["ctx_gain=default"])                 # 새 개체의 처음 값(겉질 이득 · 넘어온 개체는 0이었다)
+    g0, gn = gt["ctx_gain"]
+    assert len(d) == 1 and (w.s.b2g[a, g0:g0 + gn] == b2.gene_defaults(w.cfg, True)[g0:g0 + gn]).all() and w.s.b2g[a, g0:g0 + gn].any()
+    w0 = _evolved_world()           # ctx_mig = 0이면 뽑지 않는다
+    with pytest.raises(ValueError):
+        w0.set_b2g(["ctx_wm_m=draw"])
+
