@@ -16,9 +16,9 @@
 - 새 저장 칸(AGENT_FIELDS): hm_imm(면역 0 ~ 1) · hm_nut(float32 × 2 · 저장고 − 1: 0 가득 · −1 바닥). 기본 0 · HASH_DEFAULTS. 앓음은 뼈대 칸 hm_sick을 쓴다.
 - 환경 신호 s.hm_env: [0] HE_LIGHT 빛 0 ~ 1 · [1] HE_TEMP 세계 기온(개체별 위도 기울기 빼고).
 - 설정 칸은 hum_p 100 ~ 124 + 덧구간 140 ~ 159(human_eat._slot). 난수: S_PATHOGEN(28 · 닿아서 옮음) · S_RESERVOIR(29 · 바깥 저장소) · 75(사망) · 76(상한 먹이 · 먹을 때).
-- 이음: 호르몬 가지 human_horm.immune_factor(…)는 `_contact`의 받는 쪽 약함(weak)에 곱해져 있다. 몸 가지 human_body.senescence(age, hum_p)가 생기면 같은 자리에 곱한다.
+- 이음: 호르몬 가지 human_horm.immune_factor(…)는 `_contact`의 받는 쪽 약함(weak)에 곱해져 있다. 몸 가지의 노화(human_body.weaken_by_age — 2 − sen(나이))도 같은 자리에 곱해져 있다.
 - 이음: 번식 가지의 젖은 `fill_nutrients(s, idx, frac)`로 두 저장고를 채운다(번호 idx 개체를 frac만큼).
-- 이음: 몸 가지의 상처 낫기는 `nutri_ok(s, i)`가 False인 동안 멈춘다(영양소가 바닥난 개체).
+- 이음: 몸 가지의 상처 낫기(human_body.tail)는 낫는 속도에 (1 − 모자람 정도 deficiency의 큰 쪽)을 곱한다 — 바닥나면 멈춘다. `nutri_ok(s, i)`는 같은 물음의 한 개체판.
 """
 import math
 
@@ -26,7 +26,7 @@ import numpy as np
 from numba import njit
 
 from .config import BIN_LIGHT, BIN_MELATONIN, BIN_SICK, BIN_SPARE
-from . import human_horm
+from . import human_body, human_horm
 from .human import HE_LIGHT, HE_TEMP, years
 from .human_eat import *     # noqa: F401,F403  — 칸 번호 · DN_* · 먹기 갈고리
 from .human_eat import (DN_ALIVE, DN_CONTACT, DN_NUT_DEATH, DN_RESERVOIR, DN_SICK_DEATH, DN_SICK_STEPS, DN_SLEEP, DN_SPOIL, HU_BETA,
@@ -244,6 +244,8 @@ def _disease_step(t, s, hu, fp, ip) -> None:
     weak = np.ones(sick.shape[0], dtype=np.float64)
     if hu[human_horm.HU_HORM_ON] != 0.0:
         weak = 2.0 - human_horm.immune_factor(s, hu)      # 이음(호르몬 L): 오래 높은 스트레스가 면역을 낮춘다 → 옮을 확률 × (1 + hum_cort_immune × 느린 스트레스)
+    if (int(hu[human_body.HU_SW]) & human_body.SW_SEN) != 0:
+        human_body.weaken_by_age(a, s.age, hu, weak)       # 이음(몸 D): 늙어 쇠한 몸은 옮기 쉽다 → 옮을 확률 × (2 − sen(나이))
     nc = _contact(t, seed, hu, fp, ip, a, s.ids, s.x, s.y, s.energy, sick, imm, s.a_start, s.a_items, new, weak)
     s.hm_dn[DN_CONTACT] += nc
     # 바깥 저장소: 스텝당 hum_reservoir × 머릿수의 확률로 아무 개체 하나(작은 집단에서는 접촉 전염병이 끊기므로 바깥에서 가끔 들어온다)

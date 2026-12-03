@@ -18,6 +18,7 @@
   # 이음: 환경 가지는 면역에 senescence(age, hu)를 쓴다. 번식 가지는 수유 무월경과 fertility()를 곱으로 쓴다(process_births의 번식력 자리).
   # 이음: 번식 가지의 안김이 든 아기가 맞아 hm_wound가 크게 오르면 떨어뜨린다(hm_wound > 임계는 번식 가지 몫).
 """
+import numpy as np
 from numba import njit
 
 from . import human
@@ -127,6 +128,15 @@ def senescence(age, hu):
 
 
 @njit(cache=True)
+def weaken_by_age(alive, age, hu, weak):
+    """이음(환경 가지의 전염): 받는 쪽 약함 weak에 (2 − sen(나이))를 곱한다 — 늙어 몸이 쇠하면 옮기 쉽다(sen 0.75 → × 1.25 · 바닥 0.2 → × 1.8).
+    노화 스위치가 꺼져 있으면 sen = 1이라 아무것도 안 바뀐다."""
+    for i in range(alive.shape[0]):
+        if alive[i]:
+            weak[i] *= 2.0 - senescence(age[i], hu)
+
+
+@njit(cache=True)
 def fertility(age, sex, hu):
     """번식력(0 ~ 1). 암컷(sex 1 · 무성 0): 사춘기 앞 0 → 사춘기 ~ hum_fert_decline_y년 1 → 곧게 줄어 hum_menopause_y년 0. 수컷(sex 2): 사춘기부터 평생 1.
     번식 창 스위치(또는 human_enabled)가 꺼져 있으면 1.0(옛 동작). 확률로 쓴다: 번식 조건이 맞은 스텝에 번식력의 확률로만 임신 · 출생(난수 S_HUM_FERT)."""
@@ -203,7 +213,7 @@ def step(t, s, hu, fp, ip) -> None:
 
 # ---- 스텝 끝 ----
 @njit(cache=True)
-def _tail(t, alive, age, energy, hm_musc, hm_wound, hm_scar, hm_T, hm_sick, hit_t, hit_amt, act, musc_a, ids,
+def _tail(t, alive, age, energy, hm_musc, hm_wound, hm_scar, hm_T, hm_sick, nut_def, hit_t, hit_amt, act, musc_a, ids,
           hu, e_max, use_musc_a, seed, max_age, btot, n_leg_a, n_leg_b, n_strike, a_thrust, a_attack):
     sw = int(hu[HU_SW])
     musc = (sw & SW_MUSC) != 0
@@ -264,6 +274,8 @@ def _tail(t, alive, age, energy, hm_musc, hm_wound, hm_scar, hm_T, hm_sick, hit_
                 rate *= senescence(a, hu)                 # 늙으면 상처가 더디 낫는다
             if hm_sick[i] > 0.5 or energy[i] < starve_e:
                 rate *= 0.5                               # 앓거나 굶는 동안은 낫는 속도 절반
+            if nut_def.shape[0] > 0:
+                rate *= 1.0 - nut_def[i]                  # 이음(환경 I): 영양소가 모자랄수록 더디 낫고 바닥나면 멈춘다(괴혈병에서 상처가 안 아묾)
             wd -= rate
             if wd < sc:
                 wd = sc
@@ -279,6 +291,9 @@ def _tail(t, alive, age, energy, hm_musc, hm_wound, hm_scar, hm_T, hm_sick, hit_
                 btot[BT_SEN_KILL] += 1.0
 
 
+_NO_DEF = np.zeros(0, dtype=np.float64)        # 영양소 장치가 꺼진 세계: 길이 0 = 상처 낫기에 영양을 안 본다
+
+
 def tail(t, s, hu, fp, ip) -> None:
     """스텝 끝(process_deaths 앞): 일어난 일을 저장 칸에 쌓는다. 근육 · 상처 · 직접 사망 스위치가 모두 꺼져 있으면 아무것도 안 한다."""
     sw = int(hu[HU_SW])
@@ -288,7 +303,12 @@ def tail(t, s, hu, fp, ip) -> None:
     from . import kernels as k
     bp = s.body_p
     use_a = bool(bp[k.BP_ON] != 0.0 and bp[bd.BP_MUSCLE] != 0.0)
-    _tail(t, s.alive, s.age, s.energy, s.hm_musc, s.hm_wound, s.hm_scar, s.hm_T, s.hm_sick, s.hit_t, s.hit_amt, s.act, s.musc_a, s.ids,
+    nut_def = _NO_DEF
+    if sw & SW_WOUND:
+        from . import human_env                    # 지연 import(human_env가 kernels · 이 파일을 불러온다)
+        if hu[human_env.HU_NUT_ON] != 0.0:
+            nut_def = human_env.deficiency(s, hu).max(axis=1)      # 이음(환경 I): 저장고 둘 가운데 더 모자란 쪽 0 ~ 1
+    _tail(t, s.alive, s.age, s.energy, s.hm_musc, s.hm_wound, s.hm_scar, s.hm_T, s.hm_sick, nut_def, s.hit_t, s.hit_amt, s.act, s.musc_a, s.ids,
           hu, float(fp[k.P_E_MAX]), use_a, int(ip[k.Q_SEED]), int(ip[k.Q_MAX_AGE]), s.hm_btot,
           M_LEG_FWD, M_LEG_BACK, M_STRIKE, ACT_THRUST, ACT_ATTACK)
 

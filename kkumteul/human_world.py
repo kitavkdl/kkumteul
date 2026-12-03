@@ -25,13 +25,15 @@ W 포식자(hum_pred_group)는 animals.pred_move가 읽는다: 겨눈 개체 둘
   죽은 나이 평균 life_solo · life_group + 사망 원인 몫(summary가 life_stats를 부른다).
 
 이음: 몸 가지의 hum_growth_store(나이에 따른 저장 상한)가 합쳐지면 store_cap이 둘 가운데 작은 쪽을 쓰게 한다(개체마다 상한은 아직 없다 — 지금은 세계 전체 한 값).
-이음: 질병(hm_sick) · 영양 바닥 사망 몫은 환경 가지가 원인 칸을 만들면 life_stats의 dshare_sick · dshare_nutri에 잇는다(지금은 0).
+이음: 질병 · 영양 바닥 사망 몫(dshare_sick · dshare_nutri)은 환경 가지의 누계 hm_dn(DN_SICK_DEATH · DN_NUT_DEATH)에서 창마다 뺀 값이다(굶음 칸에서 덜어 옮김).
 """
 import dataclasses
 import math
 
 import numpy as np
 from numba import njit
+
+from .human_eat import DN_NUT_DEATH, DN_SICK_DEATH
 
 # ---- hum_p 세계 구간 125 ~ 139 ----
 (HW_NEAR_ON, HW_NEAR_R, HW_STAT_ON) = (125, 126, 127)   # 128 ~ 139 예비
@@ -204,7 +206,7 @@ _CAUSES = ("starve", "age", "killed", "predated")
 
 def life_stats(world, window: bool = True) -> dict:
     """창(지난 통계 줄 이후)의 죽음에서: life_solo · life_group(둘레 몫이 낮은 1/3 · 높은 1/3의 죽은 나이 평균 · 죽음이 여섯 미만이면 생략) · hw_deaths_n ·
-    사망 원인 몫 dshare_*(굶음 · 늙음 · 맞음 · 포식 · 병 · 영양 — 병 · 영양은 이음 전까지 0 · 나머지 원인(재난 · 대조 일정)은 other)."""
+    사망 원인 몫 dshare_*(굶음 · 늙음 · 맞음 · 포식 · 병 · 영양 — 병 · 영양은 환경 가지가 센 수 · 나머지 원인(재난 · 대조 일정)은 other)."""
     from . import kernels as k
     c = world.s.counters
     def cnt(i):
@@ -212,9 +214,13 @@ def life_stats(world, window: bool = True) -> dict:
     cur = np.array([cnt(k.C_DEATH_STARVE), cnt(k.C_DEATH_AGE), cnt(k.C_DEATH_KILLED), cnt(k.C_DEATH_PREDATED),
                     cnt(k.C_DEATH_PASSIVE) + cnt(k.C_DEATH_DISASTER)], dtype=np.float64)
     d = cur - world.hw_cprev
+    dn = world.s.hm_dn
+    cur_dn = np.array([dn[DN_SICK_DEATH], dn[DN_NUT_DEATH]], dtype=np.float64)     # 환경 가지가 센 것(이 프로세스가 돈 것만)
+    d_dn = cur_dn - getattr(world, "hw_dnprev", np.zeros(2))
     rec = np.concatenate(world.hw_deaths) if world.hw_deaths else np.empty((0, 2))
     if window:
         world.hw_cprev = cur
+        world.hw_dnprev = cur_dn
         world.hw_deaths = []
     out: dict = {"hw_deaths_n": int(len(rec))}
     if len(rec) >= 6:
@@ -226,8 +232,12 @@ def life_stats(world, window: bool = True) -> dict:
         out["hw_soc_hi"] = float(hi)
     tot = float(d.sum())
     if tot > 0.0:
+        # 이음(환경 가지): 병 · 영양 바닥으로 죽을 개체는 에너지가 0이 되어 process_deaths에서 "굶음"으로 세진다 → 그 수만큼 굶음 칸에서 덜어 제 칸으로
+        sick_n = min(float(d_dn[0]), float(d[0]))
+        nut_n = min(float(d_dn[1]), float(d[0]) - sick_n)
+        d[0] -= sick_n + nut_n
         for nm, v in zip(_CAUSES + ("other",), d):
             out["dshare_" + nm] = float(v / tot)
-        out["dshare_sick"] = 0.0     # 이음: 환경 가지(질병) — 원인 칸이 생기면
-        out["dshare_nutri"] = 0.0    # 이음: 환경 가지(영양 바닥)
+        out["dshare_sick"] = sick_n / tot
+        out["dshare_nutri"] = nut_n / tot
     return out
