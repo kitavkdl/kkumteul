@@ -1,17 +1,23 @@
 # 꿈틀 독립 검토(kkumteul-review) 인수인계
-마지막 갱신: 2026-12-03 12:08 ET · 첫 세션 — 엔진의 진화·뇌 다시 짓기 계획과 가지 셋(brain-innate · evo-mutation · evo-sex) 검토
+마지막 갱신: 2026-12-03 14:12 ET · 첫 세션 — 엔진의 진화·뇌 다시 짓기 계획과 가지 셋(brain-innate · evo-mutation · evo-sex) 검토
 요약: 사용자 지시(12/03 10:05, announcement 전언 "엔진이 짓는 것을 맥락을 최소로 준 review가 따로 독립검토하도록 해. 기본으로 돌아가서 실제 세계에 맞도록 해서")로, kkumteul-engine이 짓는 진화 원리·뇌·몸 장치를 실제 생물학에 비추어 검토한다. 코드는 고치지 않는다(읽기·짧은 실행만). 레포 CLAUDE.md "검토 없음"의 예외는 이 일에 한함.
 
 ## 다음 세션이 이어서 할 것
 0. 사용자 최근 말: 이 세션에 직접 친 메시지 없음(announcement 전언으로만).
-1. **합친 커밋 대조** — 새 엔진 세션이 가지 셋을 engine 가지에 합쳐 시험 중. 해시가 오면 `git -C .claude/worktrees/engine log` 로 읽고, 아래 "엔진이 반영하겠다고 한 것"이 코드에 실제로 있는지 하나씩 대조 → [치명/중요/사소 · 파일:줄 · 생물학 근거 · 고칠 방향]으로 kkumteul-engine에 SendMessage, 같은 요지 3줄을 kkumteul-announcement에.
-   - 반영 약속: 실수 설정 칸 번호 정리(P_FEED_G_INIT 80 · P_MUT_* 81~86 · N_FP 87 + tests/test_evo_merge.py) · 끄면 옛 해시(작은 세계 1,200스텝 출생 > 20 · PC 끝 체크포인트 300/1,000/3,000스텝 옛 대 새, 출생 수 찍음) · `_inherit_par`에 b2_xmask · father_age(아비 배율) · mut_model=1이면 orn · pref · 중립 표지도 μ·라플라스 · 켬 팔 male_cost 0.3(성비가 여전히 수컷 2배 넘으면 0.6) · 눈금 B/3은 am_out · hp_out · soc_out만(`MUT_WIDE_BLOCKS`).
-   - 내가 덧붙였고 답 없음: ctx_wm_m 눈금 = brain2_ctx_wm_sigma(좁히면 바닥 0.1로 떨어짐).
+1. **합친 커밋 대조 — 12:2x 끝남**: d6e16d4 + staged evo-sex 합치기(MERGE_HEAD f4de508 · `git diff --cached | sha256sum` 앞 16자 dd8c319cd29d39d1)에서 반영 약속 7개(칸 80·81~86·87 · 끄면 옛 해시 PC 300/1000/3000 같음 · xmask·father_age · orn/pref/중립 _smut · male_cost 0.3 · MUT_WIDE_BLOCKS · ctx_wm_m 눈금)를 모두 확인 → 치명·중요 없음, 사소 2(plan:32 "핵심 한 줄"이 :44와 어긋남 · evo-sex 커밋 뒤 해시 다시 남기기) engine·announcement에 보냄.
+   - 12:4x: evo-sex 합침 6aebf3c(로컬 engine 가지) diff 지문 = dd8c319… 일치 · 지적 없음.
+   - 성비 [중요·D 막지 않음] 보냄: taste-on1 끝 암 78 · 수 226 — 원인은 암컷 조기 사망(나이 중앙값 580 대 2,917 · 에너지 2.0 대 6.9). 짝짓기당 male_cost로는 못 고침 → 권고는 수컷 상시 비용(성숙 수컷 기초 대사 1.2~1.5배), 부성 투자는 비권고(포유류 드묾·짝짓기 제도가 바뀜). 엔진은 D를 띄우고 성비를 관찰값으로 적을 계획.
+   - 13:1x: 시험 고침 c328072(시험 9파일 한 줄씩) 지적 없음. 방향 바뀜(대표님 12:39~12:53): 수컷 배율 대신 "인간 재료" — 계획 `runs/wk/plan-human.md`(엔진 worktree), 뼈대 가지 hum-base → 가지 셋(body · horm · env). 계획 검토 중요 5(새끼 에너지를 한 번에 줌 · 저장고 약 50배 → 결과값 목표 / T→근육 포화형 / 뇌 값 나이 곡선 · ctx_prune 시냅스 수 / 타고난 젖 찾기 반사 없음 → 새끼 생존 재고 무너지면 결정거리 / 곰페르츠와 병의 사망 이중 셈) · 사소 4 보냄.
+   - 13:1x 엔진 답: 9건 중 반영 8 · 부분 1(밤 시야 ×0.7 — 끄지 않음). 명세 `runs/wk/spec-hum-{body,repro,horm,env}.md`. 대표님 13:06 타고난 새끼 회로 "넣음", 13:07 저장고를 굶어 버티기 1'년'쯤으로 줄임(가지 hum-world). 뇌 곱 곡선 · sat(T) k≈0.045를 셈해 맞음 확인.
+   - 14:1x: origin/main 3b99a10(rng 58·59 예비 이름 · lang_hear 해시 시험 b2g 자름) 지적 없음. 전체 시험 11 실패 → 고침은 엔진 말만 받음(다시 안 돌림).
+   - 14:1x 알림(announcement에): 메인 체크아웃 main이 11/30 11:10부터 origin과 갈라짐(로컬 79 · 원격 467 · 로컬은 sessions/만 · 충돌 5파일). 정리는 대표님 확인 사안 — 이 review 인수인계도 원격에 없음.
+   - 남은 것: hum-* 가지를 합친 해시가 오면 코드에서 9건(child_frac·birth_cost 끄는 길 · 태아 저장고 장부 L_BIRTH/L_LOST · hm_brn · sat · 쇠퇴 곱만 · 폐경 32→47 · F 비례) 대조 · 맛보기의 젖 떼기까지 생존 · reseed · 성비 · 수명 암≥수.
 2. **24시간 판(계획 D) 띄우기 전 확인** — 두 팔이 환경·몸 값(attack_damage 0.2 · feed · juv_follow · 뇌 비용)을 똑같이 쓰는지, ① 판정이 사다리 3 + "누구를 꺼리는지가 배워졌나"인지(사다리 2는 꺼림→치기 억누름 회로가 직접 만듦), 맛보기 성비·머릿수(reseed가 판을 덮지 않는지).
 3. 계획서 `runs/wk/plan-evo-brain.md` · 보고 `runs/wk/report-*.md` · `runs/wk/audit-selection-only.md`(엔진 worktree) — 필요한 절만 grep.
 
 ## 결정 대기 (사용자)
-- [중요-A] 뇌 값이 쉬는 대사의 48.8%(엔진이 잰 값 · 척추동물 2~8%, Mink 1981) → 두 팔 공통으로 5~10%로 낮출지. announcement가 사용자에게 올림 · 미답. 손잡이: brain_cost 0.006 · plast_cost 0.002(--set).
+- (닫힘으로 봄) 뇌 값 48.8% → 대표님이 "사람 실측"을 기준으로 정함 → plan-human A: 어른 뇌 몫 ≈ 20%(Kuzawa 2014).
+- (닫힘) 새끼 쪽 타고난 회로 — 대표님 13:06 넣음. (닫힘) 저장고 줄이기 — 13:07.
 
 ## 막다른 길
 - 없음
