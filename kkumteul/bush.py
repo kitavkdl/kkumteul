@@ -304,15 +304,16 @@ def bush_pass(t, s, fp, ip):
 
 
 @njit(cache=True, inline="always")
-def _can_bite(s, i, xc, yc, reach2, w, hgt, e_max, jaw_gate):
-    if not s.alive[i] or s.asleep[i] > 0.0:
+def _can_bite(alive, asleep, jaw_ok, energy, x, y, i, xc, yc, reach2, w, hgt, e_max, jaw_gate):
+    # 배열을 직접 받는다: 상태 묶음(s.xxx)을 고리 안에서 꺼내면 꺼낼 때마다 참조 셈이 붙어 덤불 × 개체 칸 고리가 스텝 시간의 83%를 먹었다(12/03 측정)
+    if not alive[i] or asleep[i] > 0.0:
         return False
-    if jaw_gate and s.jaw_ok[i] == 0:
+    if jaw_gate and jaw_ok[i] == 0:
         return False                 # 몸 2.0: 턱 문이 닫혀 있으면 못 뜯는다(보통 먹기와 같다)
-    if s.energy[i] >= e_max:
+    if energy[i] >= e_max:
         return False
-    ddx = _wdiff(s.x[i] - xc, w)
-    ddy = _wdiff(s.y[i] - yc, hgt)
+    ddx = _wdiff(x[i] - xc, w)
+    ddy = _wdiff(y[i] - yc, hgt)
     return ddx * ddx + ddy * ddy <= reach2
 
 
@@ -341,6 +342,14 @@ def bush_eat(step, s, fp, ip):
     tk_open = bp[BP_TK_OPEN] != 0.0 and s.bush_tot.shape[0] > BT_FIRST_HIT     # 짝 거절: 자격 = 뜯을 수 있음 + '연다'(쥐기 출력 > 0)
     first_frac = bp[BP_TK_FIRST]
     use_first = tk_open and first_frac != 0.5                                   # 0.5면 옛 나눔 그대로(모두 똑같이)
+    alive = s.alive
+    asleep = s.asleep
+    jaw_ok = s.jaw_ok
+    energy = s.energy
+    ax = s.x
+    ay = s.y
+    ids = s.ids
+    act = s.act
     for j in range(s.fx.shape[0]):
         if not s.f_alive[j] or s.f_kind[j] != KIND_BUSH or s.f_energy[j] <= 0.0 or bite <= 0.0:
             continue
@@ -356,13 +365,13 @@ def bush_eat(step, s, fp, ip):
                 barred = int(s.f_ax[j])
             best = -1.0
             for i in range(n):
-                if not _can_bite(s, i, xc, yc, reach2, w, hgt, e_max, jaw_gate) or s.ids[i] == barred:
+                if not _can_bite(alive, asleep, jaw_ok, energy, ax, ay, i, xc, yc, reach2, w, hgt, e_max, jaw_gate) or ids[i] == barred:
                     continue
-                if s.ids[i] == o:
+                if ids[i] == o:
                     eater = i
                     break
-                ddx = _wdiff(s.x[i] - xc, w)
-                ddy = _wdiff(s.y[i] - yc, hgt)
+                ddx = _wdiff(ax[i] - xc, w)
+                ddy = _wdiff(ay[i] - yc, hgt)
                 d2 = ddx * ddx + ddy * ddy
                 if best < 0.0 or d2 < best:
                     best = d2
@@ -380,10 +389,10 @@ def bush_eat(step, s, fp, ip):
             top = -1                 # 짝 거절: 이번 스텝 쥐기 힘이 가장 센 연 개체(먼저 뜯는 쪽)
             gtop = 0.0
             for i in range(n):
-                if _can_bite(s, i, xc, yc, reach2, w, hgt, e_max, jaw_gate):
+                if _can_bite(alive, asleep, jaw_ok, energy, ax, ay, i, xc, yc, reach2, w, hgt, e_max, jaw_gate):
                     if tk_open:
                         near += 1
-                        gv = s.act[i, ACT_CARRY]
+                        gv = act[i, ACT_CARRY]
                         if gv <= 0.0:
                             continue             # 곁에 있어도 안 열면 열쇠가 아니다(거절)
                         if top < 0 or gv > gtop:
@@ -444,9 +453,9 @@ def bush_eat(step, s, fp, ip):
             if single:
                 if i != eater:
                     continue
-            elif not _can_bite(s, i, xc, yc, reach2, w, hgt, e_max, jaw_gate):
+            elif not _can_bite(alive, asleep, jaw_ok, energy, ax, ay, i, xc, yc, reach2, w, hgt, e_max, jaw_gate):
                 continue
-            elif tk_open and s.act[i, ACT_CARRY] <= 0.0:
+            elif tk_open and act[i, ACT_CARRY] <= 0.0:
                 continue
             gain = share
             if use_first and nc >= 2:
