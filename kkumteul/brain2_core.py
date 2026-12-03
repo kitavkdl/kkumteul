@@ -11,7 +11,7 @@ import math
 import numpy as np
 from numba import njit
 
-from .brain2 import (AX_PAIN, AX_STRESS, BI_ATE, BI_ENERGY, BI_FATIGUE, BI_HURT, BI_NM0, BI_PAIN, BI_TEMP, BI_TOUCH,
+from .brain2 import (AX_PAIN, AX_STRESS, BI_ATE, BI_CARE, BI_ENERGY, BI_FATIGUE, BI_HURT, BI_NM0, BI_PAIN, BI_TEMP, BI_TOUCH,
                      BQ_DRIVE_M, BQ_DRIVE_N, BQ_NM_ACH_AWAKE, BQ_NM_ACH_REM, BQ_NM_ACH_SWS, BQ_NM_DECAY,
                      BQ_NM_DRIVE_GAIN, BQ_NM_NA_PAIN, BQ_NM_OPI_ATE, BQ_NM_OPI_TAU, BQ_NM_OPI_TOUCH, BQ_NM_RBAR_LIFE,
                      BQ_NM_RBAR_TAU, BQ_NM_STRESS_TAU, BQ_WAKE_PAIN, DE_TILDE, DR_NOW, DR_PREV, G_DRIVE_W, G_NM_BIAS,
@@ -270,7 +270,7 @@ def _micro(y, i, nb, width):
 
 
 @njit(cache=True)
-def bg_step(b, g, L, P, h, n_hidden, key_id, step):
+def bg_step(b, g, L, P, h, n_hidden, key_id, step, rfx_c=0.0, rfx_s=0.0):
     """⑦ 기저핵: 입력 x̂ · 작업 기억 칸 · 사건 시계 · 비평가 · Go/NoGo 문(설계 6.0 ~ 6.2).
 
     차례: ㉠ 앞이마 고리(작업 기억 칸 넷 — 통로 CH_WM0 ~ 3)의 문을 셈한다 — 입력은 앞 스텝의 x̂(이번 x̂는 이 칸들의 값을 품어서 아직 없다) · 터짐은
@@ -279,7 +279,8 @@ def bg_step(b, g, L, P, h, n_hidden, key_id, step):
     ㉡ 이번 스텝의 x̂를 짓는다(겉질 활동 양 · 음 몫 · 작업 기억 양 · 음 몫 · A · 두려움 · 사건 시계 72칸, 모두 0 이상 · σ_x + Σx로 나눔) →
     ㉢ δ = r + γV(지금) − V(앞)를 내고 비평가를 배운다(걸음을 앞 입력의 크기로 나눔) → 적격 흔적에 이번 입력을 더한다 →
     ㉣ 문: 앞 입력(K_X_PREV)과 그 입력으로 낸 문으로 G · N을 배운다(이번 스텝의 도파민 터짐) → 나머지 고리 다섯의 문을 이번 x̂로 셈한다.
-    δ는 설계 6.0 끝 줄의 "배운 뒤 셈"과 같은 값이다(V(지금)이 필요해서 x̂를 먼저 짓는다 — 시제품의 차례)."""
+    δ는 설계 6.0 끝 줄의 "배운 뒤 셈"과 같은 값이다(V(지금)이 필요해서 x̂를 먼저 짓는다 — 시제품의 차례).
+    rfx_c · rfx_s = 인간 재료(호르몬 가지)의 어미 냄새 쪽 돌기 반사: 방위(cos · sin) 성분 × 반사 이득이 운동 통로 문턱을 미는 크기 — 두려움 방향과 같은 자리 · 같은 길(문 경쟁에 들어가고 다른 충동이 이길 수 있다). 0이면 옛과 같다."""
     dw0 = b[L[K_AM_OUT] + AO_DW]
     if L[L_SW_HIPP] != 0:
         dw0 += b[L[K_HP_OUT] + HO_DW]                           # 해마가 쓴 크기(개체 칸 값 · 낯익음 · 사건 칸 세기의 바뀐 몫)도 배움 값이다
@@ -306,7 +307,7 @@ def bg_step(b, g, L, P, h, n_hidden, key_id, step):
     if L[L_SW_GATE] != 0:
         if P[BQ_PFC_LEARN] >= 0.5:                              # 앞이마 고리가 Go/NoGo를 쓰는 판에서만(타고난 꼴은 합을 안 읽는다) — 입력은 앞 스텝의 x̂
             _go_nogo(b, L, CH_WM0, L[L_NC], go_a, nogo_a)
-        _gate_loop(b, g, L, P, 5, key_id, step, go_a, nogo_a)
+        _gate_loop(b, g, L, P, 5, key_id, step, go_a, nogo_a, rfx_c, rfx_s)
     else:
         for c in range(L[L_NC]):
             b[kgt + c] = 1.0
@@ -423,7 +424,7 @@ def bg_step(b, g, L, P, h, n_hidden, key_id, step):
         gate_learn(b, g, L, P, _da_signal(b, g, L, P))
         _go_nogo(b, L, 0, CH_WM0, go_a, nogo_a)                 # 나머지 고리 다섯의 통로(0 ~ CH_WM0 − 1): 배운 뒤의 가중치 × 이번 x̂
         for lp in range(N_LOOPS - 1):
-            _gate_loop(b, g, L, P, lp, key_id, step, go_a, nogo_a)
+            _gate_loop(b, g, L, P, lp, key_id, step, go_a, nogo_a, rfx_c, rfx_s)
     else:
         for c in range(nc):
             b[kgt + c] = 1.0
@@ -565,7 +566,8 @@ def nm_step(b, g, L, P, body):
         na = max(na, math.tanh(P[BQ_CB_NA] * max(b[L[K_CB_OUT] + CBO_SURP] - P[BQ_CB_SURP_ON], 0.0)))
     if L[L_SW_SOC] != 0 and P[BQ_SOC_NA] > 0.0:                 # 사회 예측(조각 13): 남이 평소와 달랐다(기대 위반이 문턱을 넘은 만큼)가 노르아드레날린 터짐을 더 세게 터뜨린다
         na = max(na, math.tanh(P[BQ_SOC_NA] * b[L[K_SOC_OUT] + SOO_EXCESS]))
-    opi = max(math.tanh(P[BQ_NM_OPI_ATE] * ate + P[BQ_NM_OPI_TOUCH] * touch), decay * b[kq + NM_OPI])
+    care = min(max(body[BI_CARE], 0.0), _DEV_MAX)               # 인간 재료 — 호르몬: 아기와 닿음 · 젖 물림 × (옥시토신 + 프로락틴)의 보상(꺼져 있으면 0 · 뇌 신호까지만)
+    opi = max(math.tanh(P[BQ_NM_OPI_ATE] * ate + P[BQ_NM_OPI_TOUCH] * touch + care), decay * b[kq + NM_OPI])
     for k in range(7):
         b[kb + k] = 0.0
     b[kb + NM_DA] = _da_burst(b, g, L)                          # 도파민 터짐(δ̃가 바닥 발화가 낮아 내려갈 폭이 좁다 — Bayer & Glimcher 2005)
@@ -722,7 +724,7 @@ def _go_nogo(b, L, c0, c1, go_a, nogo_a):
 
 
 @njit(cache=True)
-def _gate_loop(b, g, L, P, lp, key_id, step, go_a, nogo_a):
+def _gate_loop(b, g, L, P, lp, key_id, step, go_a, nogo_a, rfx_c=0.0, rfx_s=0.0):
     """고리 lp의 통로들의 문(설계 6.2). 입력은 K_X의 지금 값(㉠에서 앞이마 고리를 셈할 때는 앞 스텝의 x̂, 나머지 고리는 이번 x̂).
     a_c = (1 + ρ)·Go − (1 − ρ)·NoGo + 탐색 잡음 → 새는 적분기 A ← A + (a − A)/τ_ch → 제 문 되먹임 A_c' = A + k_h·(2g(앞) − 1) →
     시상밑핵: 같은 고리 1등 · 2등이 가까우면 갈등 = max(0, 1 − 차/폭) · θ_stn = k_stn · 갈등 · s(s는 이번 스텝에 쓰고 나서 지친다) →
@@ -855,6 +857,14 @@ def _gate_loop(b, g, L, P, lp, key_id, step, go_a, nogo_a):
                     for ai in range(N_HR_A):
                         if HR_CH[ai] == c:
                             th -= hr_b * b[kq + hr_k * N_HR_A + ai]
+            if c == CH_FWD:                                     # 인간 재료 — 호르몬: 어미 냄새 쪽 돌기(타고난 충동). 어미가 앞(cos > 0)이면 앞을 열고 뒤를 닫고 · 왼쪽(sin > 0)이면 왼쪽 돌기를 연다. 문 문턱을 밀 뿐이다
+                th -= rfx_c
+            elif c == CH_BACK:
+                th += rfx_c
+            elif c == CH_LEFT:
+                th -= rfx_s
+            elif c == CH_RIGHT:
+                th += rfx_s
             if c == CH_STRIKE:
                 th -= P[BQ_GATE_ATTACK] * aggr
         th -= k_w * ser * vplus * (2.0 * gp - 1.0)             # 버팀: 기대 값이 높을 때 세로토닌이 하던 것을 이어 가게 한다

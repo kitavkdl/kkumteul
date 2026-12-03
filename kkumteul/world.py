@@ -982,6 +982,8 @@ class World:
                     if g.any():
                         out["age_med_" + nm_] = float(np.median(s.age[g]))
                         out["e_med_" + nm_] = float(np.median(s.energy[g]))
+            if s.hum_p[human_horm.HU_HORM_ON] != 0.0:
+                out.update(human_horm.stats(s, s.hum_p, self.fp))      # 인간 재료 — 호르몬: hm_T_f · hm_T_m · hm_prl_mean · oxt_mean · cry_n
             if cfg.food_cap_replace:
                 out["food_replaced"] = int(c[k.C_FOOD_REPLACED])
             if cfg.food_kinds_enabled:

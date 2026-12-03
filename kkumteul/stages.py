@@ -18,6 +18,7 @@ from .config import (COAL_MARKED, NORM_COAL_ONS, ACT_ATTACK, ACT_DEPOSIT, ACT_GI
                      NORM_OBS_MODES, NORM_SAWPUN, NORM_SELF, NORM_SRCS, NORM_VIS,
                      OBS_BLIND, OBS_OUTCOME, SRC_SIG, SRC_TAKE, TASTE_VIS)
 from .human import HT_BASAL_AD, HT_BASAL_JUV, HT_BRAIN_AD, HT_BRAIN_JUV, HU_ADULT_AGE
+from .human_horm import HU_HORM_ON
 from .kernels import (AT_SOLO, AT_TEAM, BT_SLOTS, C_ATTACKS, C_FERTILE, C_GIFTS, C_NFIELD, C_NFOOD, KIND_A, L_BASAL, L_BRAIN, L_DISCARD, L_LOST,
                       L_MOVE, L_SPAWN, NT_ALIVE_STEPS, NT_ATK_COST, NT_ATK_VOL_MARKED, NT_ATK_VOL_PLAIN, NT_EXPO,
                       NT_OPP_MARKED, NT_OPP_OTHER, NT_OPP_OTHER_LINE, NT_OPP_OTHER_SIM0, NT_OPP_PLAIN, NT_OPP_SELF,
@@ -1341,6 +1342,11 @@ def attack(step, s, fs, isp):
             s.loot[i] += got + rob
         note_hit(s, best, step, _wdiff(s.x[i] - s.x[best], fs[F_W]), _wdiff(s.y[i] - s.y[best], fs[F_H]), e_pre - s.energy[best])
         s.touch[best] = TOUCH_HIT
+        if s.hum_p[HU_HORM_ON] != 0.0:
+            # 인간 재료 — 호르몬(테스토스테론 승자 효과): 친 쪽은 이김, 맞은 쪽은 짐을 저장 칸에 적는다. 다음 스텝 머리에 human_horm.step이 읽고 지운다
+            s.hm_win[i] = 1.0
+            if s.hm_win[best] <= 0.0:
+                s.hm_win[best] = -1.0
         if hittr:
             s.hit_tr[i] = 1.0
         s.counters[C_ATTACKS] += 1

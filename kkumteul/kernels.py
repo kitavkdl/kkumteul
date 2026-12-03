@@ -201,11 +201,15 @@ AGENT_FIELDS = [
     ("hm_birth", np.float32, (), True),       # 직전 스텝에 낳았으면 1(번식)
     ("hm_inf", np.float32, (), True),         # 직전 스텝에 아기와 닿아 있던 정도 0 ~ 1(번식)
     ("hm_win", np.float32, (), True),         # 직전 스텝의 이김(+) / 짐(−)(호르몬)
+    ("hm_imprint", np.float32, ("8",), True),   # 낳아 준 개체의 서명 사본(태어난 뒤 몇 스텝 안에 한 번 각인 · 0 = 아직 없음 · 호르몬)
     # 인간 재료 곱 칸 넷(저장 안 함 · 기본 1 · human_enabled이면 human.reset_mults가 매 스텝 머리에서 1로 되돌린다). move · after_move · attack · 뇌 2.0 값이 읽는다
     ("hm_met", np.float64, (), False),        # 기초 대사 곱
     ("hm_spd", np.float64, (), False),        # 속도 상한 곱
     ("hm_frc", np.float64, (), False),        # 힘 곱(추력 · 치기 피해)
     ("hm_brn", np.float64, (), False),        # 뇌 값 곱(옛 뇌 c_brain · 가소성 plast_cost · 뇌 2.0 값)
+    # 호르몬 가지가 스텝 머리에 저장 칸에서 다시 셈해 두는 값(저장 안 함 · 감각 · 뇌 · 분비 단계가 같은 스텝 안에서 읽는다)
+    ("hm_out", np.float64, ("9",), False),    # 분비 반사 가산 항 다섯(도파민 · 세로토닌 · 노르아드레날린 · 옥시토신 · 코르티솔) · 돌봄 보상 · 어미 냄새 충동 cos · sin · 들은 울음
+    ("hm_sns", np.float64, ("3",), False),    # 뇌 입력 빈칸 셋: 친족 단서 · 어미 냄새 방위 cos · sin(× 가까움)
     # 뇌 2.0(brain2_enabled가 꺼져 있으면 (max_agents, 1)의 0 — 기본값이면 해시에 안 들어간다). 칸 자리는 brain2.py의 배치표가 정한다
     ("b2", np.float32, ("B2",), True),        # 개체마다 뇌 2.0 평생 상태 한 줄
     ("b2g", np.float32, ("B2G",), True),      # 개체마다 뇌 2.0 유전자 한 줄
@@ -295,7 +299,7 @@ HASH_DEFAULTS = {"elig_in": 0, "elig_rec": 0, "a_held": -1, "f_holder": -1, "f_d
                  "egg_t": 0, "egg_sig": 0, "egg_tot": 0, "an_tgt": -1, "an_tid": -1, "page_m": 0,
                  "sex": 0, "father": -1, "father_age": 0, "n_sire": 0, "orn": 0, "pref_orn": 0, "pref_voice": 0, "voice_tr": 0, "hit_step": -1,
                  "neu": 0, "sex_tot": 0,
-                 "hm_musc": 0, "hm_wound": 0, "hm_T": 0, "hm_prl": 0, "hm_sick": 0, "hm_suck": 0, "hm_birth": 0, "hm_inf": 0, "hm_win": 0}
+                 "hm_musc": 0, "hm_wound": 0, "hm_T": 0, "hm_prl": 0, "hm_sick": 0, "hm_suck": 0, "hm_birth": 0, "hm_inf": 0, "hm_win": 0, "hm_imprint": 0}
 # 저장하지 않는 필드 가운데 기본값이 0이 아닌 것(alloc_state가 채운다)
 UNSAVED_DEFAULTS = {"mark_vslot": -2, "mark_vid": -2, "pun_role": -1, "hitby_id": -1, "hitby_t": -1, "hitby_own": -1,
                     "own_sig_id": -1, "sync_near": -1, "sync_take_id": -1, "hand_sig": np.nan, "jaw_ok": 1, "hit_t": -1,
@@ -2299,6 +2303,12 @@ def _reset_body(s, j, aid, parent, gen, tag, step, px, py, hd, e):
     s.hm_birth[j] = 0.0
     s.hm_inf[j] = 0.0
     s.hm_win[j] = 0.0
+    for q in range(8):
+        s.hm_imprint[j, q] = 0.0
+    for q in range(9):
+        s.hm_out[j, q] = 0.0
+    for q in range(3):
+        s.hm_sns[j, q] = 0.0
     s.hm_met[j] = 1.0
     s.hm_spd[j] = 1.0
     s.hm_frc[j] = 1.0

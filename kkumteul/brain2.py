@@ -54,7 +54,11 @@ LOOP_OF = np.array([0, 0, 1, 1, 2, 2, 2, 2, 3, 3, 3, 4, 5, 5, 5, 5], dtype=np.in
  BI_LOST,           # 든 것 · 에너지의 까닭 모를 줄어듦(이 단계에서는 0)
  BI_NM0) = range(9)  # 몸의 호르몬 수치 다섯(도파민 · 세로토닌 · 노르아드레날린 · 옥시토신 · 코르티솔) — BI_NM0 ~ BI_NM0 + 4
 BI_AGE = BI_NM0 + 5
-N_BI = BI_AGE + 1
+# 인간 재료 — 호르몬(hum-horm)이 스텝 머리에 저장 칸에서 셈해 두는 몸 신호 셋(꺼져 있으면 0): 어미 냄새 쪽 돌기 충동의 방위 성분 둘(문 문턱을 미는 크기 · agent_post가 bg_step에 넘긴다) · 돌봄 보상(아편계 터짐 항)
+BI_RFX_C = BI_AGE + 1
+BI_RFX_S = BI_AGE + 2
+BI_CARE = BI_AGE + 3
+N_BI = BI_CARE + 1
 
 # ---- 세계 배열 b2_tot(저장하지 않는 누계) 칸: 뇌 값을 갈래별로 ----
 BT2_REST, BT2_ACT, BT2_PLAST, N_BT2 = range(4)
@@ -1086,7 +1090,7 @@ def agent_pre_s(b, g, L, P, obs, body, groups, key_id, step, sens, ex):
 @njit(cache=True)
 def agent_post(b, g, L, P, h, n_hidden, act, out_map, body, key_id, step):
     """겉질 뒤: ⑦ 기저핵 → ⑧ 조절물질 핵 → ⑩ 운동핵(act를 문 지난 명령으로 덮음). 돌려주는 값 = 이번 스텝의 뇌 값(에너지)."""
-    _core.bg_step(b, g, L, P, h, n_hidden, key_id, step)
+    _core.bg_step(b, g, L, P, h, n_hidden, key_id, step, min(max(body[BI_RFX_C], -5.0), 5.0), min(max(body[BI_RFX_S], -5.0), 5.0))   # 인간 재료 — 호르몬: 어미 냄새 쪽 돌기 충동(0이면 옛과 같다)
     _replay.replay_step(b, g, L, P)                    # 되돌려 틀기(조각 11): 느린파 잠이면 사건 칸 하나를 비평가 · 문에 다시 틀어 준다(K_DW에 배움 값을 더한다 — bg_step 뒤)
     _hipp.cortex_key(b, L, h, n_hidden)                # 해마의 사건 칸 열쇠: 이번 스텝 겉질의 가장 센 8칸(다음 스텝의 해마가 읽는다)
     _core.nm_step(b, g, L, P, body)
@@ -1188,7 +1192,7 @@ def refuse_brain2(cfg, who: str = "") -> None:
 
 
 @njit(cache=True)
-def _fill_one(body, energy, musc_f, temp_ref, pain, ate, touch, nm, age, hurt_last, e_repro, max_age, temp_on):
+def _fill_one(body, energy, musc_f, temp_ref, pain, ate, touch, nm, age, hurt_last, e_repro, max_age, temp_on, hmo):
     """한 개체의 몸 신호 묶음(BI_*)을 세계 상태에서 채운다. 추위는 몸의 온도 감각과 같은 차(지금 추위 − 적응 기준)."""
     for q in range(body.shape[0]):
         body[q] = 0.0
@@ -1206,22 +1210,25 @@ def _fill_one(body, energy, musc_f, temp_ref, pain, ate, touch, nm, age, hurt_la
     for g in range(5):
         body[BI_NM0 + g] = nm[g]
     body[BI_AGE] = age / max_age
+    body[BI_CARE] = hmo[5]                                # 인간 재료 — 호르몬(꺼져 있으면 hm_out이 0)
+    body[BI_RFX_C] = hmo[6]
+    body[BI_RFX_S] = hmo[7]
 
 
 @njit(cache=True)
-def _body_all(alive, energy, musc_f, temp_ref, pain, ate, touch, nm, age, b2, L, e_repro, max_age, temp_on, out):
+def _body_all(alive, energy, musc_f, temp_ref, pain, ate, touch, nm, age, b2, L, e_repro, max_age, temp_on, out, hm_out):
     kh = L[K_HURT_LAST]
     for i in range(alive.shape[0]):
         if alive[i]:
             _fill_one(out[i], energy[i], musc_f[i], temp_ref[i], pain[i], ate[i], touch[i], nm[i], age[i], b2[i, kh],
-                      e_repro, max_age, temp_on)
+                      e_repro, max_age, temp_on, hm_out[i])
 
 
 def body_signals(s, fp, ip) -> np.ndarray:
     """세계 상태에서 몸 신호 묶음 (max_agents, N_BI)을 채운다(`_fill_body` — 죽은 칸은 0). 갈고리 둘이 쓰는 것과 같은 식."""
     out = np.zeros((s.alive.shape[0], N_BI), dtype=np.float64)
     _body_all(s.alive, s.energy, s.musc_f, s.temp_ref, s.pain, s.ate, s.touch, s.nm, s.age, s.b2, s.b2_l,
-              fp[_P_E_REPRO], float(ip[_Q_MAX_AGE]), s.body_p[_BP_TEMP] != 0.0, out)
+              fp[_P_E_REPRO], float(ip[_Q_MAX_AGE]), s.body_p[_BP_TEMP] != 0.0, out, s.hm_out)
     return out
 
 
@@ -1311,7 +1318,7 @@ def mutate_genes_v2(g, gt, seed, key_id, P, src, age_m, age_f):
 
 @njit(cache=True, parallel=True)
 def _pre_par(alive, ids, b2, b2g, L, P, obs, groups, step, energy, musc_f, temp_ref, pain, ate, touch, nm, age, hurt_last_col,
-             e_repro, max_age, temp_on, sens, ex):
+             e_repro, max_age, temp_on, sens, ex, hm_out):
     """개체마다 agent_pre. 병렬 커널이라 상태 묶음을 거치지 않고 배열을 직접 받는다(제 줄만 쓴다)."""
     n = alive.shape[0]
     for i in prange(n):
@@ -1319,13 +1326,13 @@ def _pre_par(alive, ids, b2, b2g, L, P, obs, groups, step, energy, musc_f, temp_
             continue
         body = np.zeros(N_BI)
         _fill_one(body, energy[i], musc_f[i], temp_ref[i], pain[i], ate[i], touch[i], nm[i], age[i], b2[i, hurt_last_col],
-                  e_repro, max_age, temp_on)
+                  e_repro, max_age, temp_on, hm_out[i])
         agent_pre_s(b2[i], b2g[i], L, P, obs[i], body, groups, ids[i], step, sens[i], ex)
 
 
 @njit(cache=True, parallel=True)
 def _post_par(alive, ids, b2, b2g, L, P, h, n_hidden, act, out_map, step, energy, musc_f, temp_ref, pain, ate, touch, nm, age,
-              hurt_last_col, e_repro, max_age, temp_on):
+              hurt_last_col, e_repro, max_age, temp_on, hm_out):
     """개체마다 agent_post. 이번 스텝의 뇌 값(에너지)을 개체마다 돌려준다(빼기 · 장부는 순차 꼬리가 한다)."""
     n = alive.shape[0]
     cost = np.zeros(n)
@@ -1334,7 +1341,7 @@ def _post_par(alive, ids, b2, b2g, L, P, h, n_hidden, act, out_map, step, energy
             continue
         body = np.zeros(N_BI)
         _fill_one(body, energy[i], musc_f[i], temp_ref[i], pain[i], ate[i], touch[i], nm[i], age[i], b2[i, hurt_last_col],
-                  e_repro, max_age, temp_on)
+                  e_repro, max_age, temp_on, hm_out[i])
         cost[i] = agent_post(b2[i], b2g[i], L, P, h[i], int(n_hidden[i]), act[i], out_map, body, ids[i], step)
     return cost
 
@@ -1408,7 +1415,7 @@ def brain2_pre(step, s, fp, ip) -> None:
     L = s.b2_l
     _pre_par(s.alive, s.ids, s.b2, s.b2g, L, s.b2_p, s.obs, s.b2_grp, step, s.energy, s.musc_f, s.temp_ref, s.pain, s.ate, s.touch,
              s.nm, s.age, L[K_HURT_LAST], fp[_P_E_REPRO], float(ip[_Q_MAX_AGE]), s.body_p[_BP_TEMP] != 0.0,
-             body_sens(s) if L[L_SW_AMYG] != 0 else np.zeros((s.alive.shape[0], 1), dtype=np.float32), s.b2_ex)
+             body_sens(s) if L[L_SW_AMYG] != 0 else np.zeros((s.alive.shape[0], 1), dtype=np.float32), s.b2_ex, s.hm_out)
     if L[L_SW_NM] != 0:
         a = s.alive
         s.mod[a] = s.b2[a, L[K_NM_BURST] + NM_DA]
@@ -1419,7 +1426,7 @@ def brain2_post(step, s, fp, ip, basal_mult=1.0) -> None:
     L = s.b2_l
     cost = _post_par(s.alive, s.ids, s.b2, s.b2g, L, s.b2_p, s.h, s.n_hidden, s.act, s.b2_om, step, s.energy, s.musc_f, s.temp_ref,
                      s.pain, s.ate, s.touch, s.nm, s.age, L[K_HURT_LAST], fp[_P_E_REPRO], float(ip[_Q_MAX_AGE]),
-                     s.body_p[_BP_TEMP] != 0.0)
+                     s.body_p[_BP_TEMP] != 0.0, s.hm_out)
     _cost_tail(s.alive, s.energy, s.ledger, s.b2_tot, s.b2, L, cost, s.hm_brn, s.age, s.hum_p[_HU_ADULT_AGE], s.hm_tot)
 
 

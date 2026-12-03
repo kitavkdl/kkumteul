@@ -16,6 +16,7 @@ import numpy as np
 from numba import njit, prange
 
 from .config import (ACT_ATTACK, ACT_CARRY, ACT_REPRO, ACT_SIG0, ACT_THRUST, ACT_TURN, BIN_AROUSAL, BIN_ACCEL, BIN_FATIGUE,
+                     BIN_GONAD, BIN_KIN, BIN_MOM_C, BIN_MOM_S,
                      BIN_FORCE, BIN_NM, BIN_PAIN, BIN_SEE_HIT, BIN_SINCE_MEAL, BIN_SINCE_PAIN, BIN_SPIN, BIN_TEMP, BOUT_JAW, BOUT_NM,
                      IN_HEAR, IN_KIN, M_GRIP, M_JAW, M_LEG_BACK, M_LEG_FWD, M_STRIKE, M_TURN_L, M_TURN_R, M_VOICE0,
                      M_VOICE1, N_INTERNAL, N_MUSCLE, N_NM, N_REFLEX_IN, NM_5HT, NM_CORT, NM_DA, NM_NA, NM_OXT, RS_ATE,
@@ -220,6 +221,12 @@ def body_sense(step, s, fp, ip):
             for c in range(4):
                 s.obs[i, stage0 + IN_HEAR + c] *= mult
             s.obs[i, stage0 + IN_KIN] *= mult
+        # 인간 재료 — 호르몬이 스텝 머리에 저장 칸에서 셈해 둔 뇌 입력 빈칸: 생식 수치(테스토스테론) · 친족 단서 · 어미 냄새 방위(cos · sin × 가까움).
+        # 꺼져 있으면 저장 칸 · 셈한 값이 모두 0이라 이 칸들은 늘 0이다(옛과 같다). 시상을 안 거치는 겉질 입력 칸이다
+        s.obs[i, in0 + BIN_GONAD] = s.hm_T[i]
+        s.obs[i, in0 + BIN_KIN] = s.hm_sns[i, 0]
+        s.obs[i, in0 + BIN_MOM_C] = s.hm_sns[i, 1]
+        s.obs[i, in0 + BIN_MOM_S] = s.hm_sns[i, 2]
         # 든 것 · 에너지 변화(body_own): 지난 body_sense와의 차. 처음 감각하는 개체(처음 무리)는 변화 0
         if own_sw:
             held_val = 0.0
@@ -565,6 +572,7 @@ def body_act(step, s, fp, ip, basal_mult):
                 if reflex_sw:
                     for q in range(N_REFLEX_IN):
                         cm += float(s.reflex[i, g, q]) * sens[q]
+                cm += s.hm_out[i, g]          # 인간 재료 — 호르몬: 출산 · 젖 물림 · 아기와 닿음 · 울음 소리 · 돌봄 보상이 분비 반사에 더하는 항(꺼져 있으면 0 · 운동 출력에는 닿지 않는다)
                 rel = math.tanh(cm)
                 if rel < 0.0:
                     rel = 0.0

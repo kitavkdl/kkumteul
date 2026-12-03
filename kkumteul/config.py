@@ -962,6 +962,41 @@ class Config:
     # ---- 인간 재료 — 몸(hum-body가 이 아래에 덧붙인다 · hum_p 칸 10 ~ 39) ----
     # ---- 인간 재료 — 번식(hum-repro가 이 아래에 덧붙인다 · hum_p 칸 40 ~ 69) ----
     # ---- 인간 재료 — 호르몬(hum-horm이 이 아래에 덧붙인다 · hum_p 칸 70 ~ 99) ----
+    # 호르몬은 뇌 신호와 몸의 사실까지만 준다(행동 출력을 고치는 새 길 없음). human_enabled와 hum_horm_enabled 둘 다 켜져야 돈다.
+    # 사람 값은 년 단위로 적고 human.years로 스텝으로 옮긴다(1년 = max_age ÷ 85). 값은 모두 임시 결정(출처 · 확인 수준은 줄마다).
+    hum_horm_enabled: bool = False     # 호르몬 장치 스위치(테스토스테론 · 돌봄 호르몬 · 울음 · 신생아 반사 · 친족 단서 · 면역 함수)
+    # J. 테스토스테론 hm_T(0 ~ 1)
+    hum_puberty_y: float = 14.0        # 사춘기(년): 이 나이부터 바탕 수치가 어른 값으로 — 초경 12 ~ 18세 Walker 2006 [2차]
+    hum_T_pre: float = 0.03            # 사춘기 앞 바탕 수치 — 임시 [미확인]
+    hum_T_male: float = 0.9            # 어른 수컷 바탕 수치 — 1이면 이김 효과가 천장에 걸려 0.9로 둠 · 임시
+    hum_T_female: float = 0.06         # 어른 암컷(무성 포함) 바탕 수치 — 남녀 배율 15배 [미확인 · 임시]
+    hum_T_tau_y: float = 2.0           # 바탕 수치로 다가가는 시간 상수(년) — 오르내림이 이 눈금의 느린 평균이다 · 임시
+    hum_T_win: float = 0.05            # 이김 +1 · 짐 −1 직후 수치 × (1 ± 이 값) — 승자 효과 d ≈ 0.20 Geniole 2017 [2차]
+    hum_T_infant: float = 0.3          # 아기와 오래 닿으면 바탕에서 최대 이만큼 내림 — 새 아비 −26 ~ −34% Gettler 2011 PNAS [V]
+    hum_T_sick: float = 0.1            # 앓으면 내림 — 감염 때 −10% Muehlenbein 2010 [2차]
+    hum_T_cort: float = 0.2            # 느린 스트레스가 높으면 최대 이만큼 내림 — 임시 [미확인]
+    # K. 돌봄 호르몬(옥시토신은 몸 2.0 분비 반사에 계기를 더하고, 프로락틴은 hm_prl 저장 칸)
+    hum_oxt_birth: float = 1.0         # 출산(hm_birth) 때 옥시토신 분비 반사 항 — Bosch & Neumann 2012 [V] · 임시 크기
+    hum_oxt_suck: float = 0.6          # 젖 물림(hm_suck) × 이 값 — 물리는 쪽 · 빠는 쪽 모두 · Uvnas Moberg 2020 [V] · 임시 크기
+    hum_oxt_infant: float = 0.3        # 아기와 닿음(hm_inf) × 이 값 — 암수 모두(아비 쪽 값은 [미확인]이라 같은 닿음 반사) · 임시
+    hum_prl_up: float = 0.2            # 젖 물림 × 이 값만큼 프로락틴이 오름(어른만)
+    hum_prl_tau_y: float = 0.1         # 프로락틴이 내리는 시간 상수(년) — 임시
+    hum_prl_birth: float = 0.5         # 출산 때 프로락틴이 이 값 아래면 이 값으로 — 임시
+    hum_care_reward: float = 0.5       # 보상 신호 = 이 값 × (옥시토신 + 프로락틴) × (아기와 닿음 · 젖 물림 가운데 큰 쪽) → 도파민 분비 반사 항 · 아편계 터짐 항(뇌 신호까지만) · 임시
+    # L. 스트레스(코르티솔)
+    hum_cort_immune: float = 0.3       # immune_factor = 1 − 이 값 × 느린 스트레스(환경 가지의 질병이 읽는다) — Dickerson & Kemeny 2004 [2차] · 임시
+    # M. 울음 · 신생아 반사
+    hum_cry_y: float = 3.0             # 울음이 줄어 0이 되는 나이(년) — 임시
+    hum_cry_hunger: float = 0.4        # 에너지가 e_max의 이 몫 아래면 허기로 운다 — 임시
+    hum_cry_ch: int = 0                # 울음이 실리는 옛 신호 채널(0 · 1)
+    hum_cry_na: float = 0.3            # 울음을 들으면 노르아드레날린 분비 반사 항(각성) — 임시
+    hum_reflex_y: float = 0.46         # 손 쥐기 반사가 사라지는 나이(년) — 약 5 ~ 6개월 AAP [2차](grasp_reflex가 낸다)
+    hum_wean_y: float = 2.5            # 어미 냄새 쪽 돌기 반사가 사라지는 나이(년) — 이 세계 아기는 일찍 움직이므로 젖 떼기까지(임시)
+    hum_reflex_gain: float = 1.0       # 어미 냄새 쪽 돌기가 문 문턱을 미는 크기(r(나이) × 이 값 × 가까움 × 방위 성분) — 임시 · 두려움 방향(brain2_fear_flee 1.0)과 같은 크기
+    hum_smell_r: float = 6.0           # 냄새 거리(월드 단위 · 닿는 거리 2 × agent_radius의 3배쯤) — 임시
+    hum_smell_tol: float = 0.8         # 각인한 서명과 이만큼 이내로 닮은 서명이면 어미 냄새로 침(서명 거리 · 발생 잡음 0.15 × √8 쯤) — 임시
+    # N. 친족 단서
+    hum_kin_ref: float = 2.0           # 친족 단서 = clip(1 − 가장 가까운 개체와 서명 거리 ÷ 이 값, 0, 1) — 남남 서명 거리 ≈ 2 · 임시
     # ---- 인간 재료 — 환경(hum-env가 이 아래에 덧붙인다 · hum_p 칸 100 ~ 139) ----
 
     # ---- 파생 값 ----
@@ -1321,6 +1356,7 @@ class Config:
                 raise ValueError(f"지역 가장자리 사이({gap:.1f})가 시야 · 듣기 거리보다 가깝다: bush_regions를 줄이거나 bush_region_r을 줄인다")
         self._validate_sex()
         self._validate_human()
+        self._validate_human_horm()
         if self.egg_steps < 0:
             raise ValueError("egg_steps는 0 이상이어야 한다")
         if self.egg_steps > 0 and not (self.conflict_enabled and self.body_enabled and self.body_sig and self.body_face):
@@ -1331,6 +1367,28 @@ class Config:
         for name in ("hum_test_met", "hum_test_spd", "hum_test_frc", "hum_test_brn"):
             if not (getattr(self, name) > 0.0):
                 raise ValueError(f"{name}은 0보다 커야 한다")
+
+    def _validate_human_horm(self) -> None:
+        """인간 재료 — 호르몬 설정 검사(hum-horm)."""
+        for name in ("hum_puberty_y", "hum_T_tau_y", "hum_prl_tau_y", "hum_cry_y", "hum_reflex_y", "hum_wean_y", "hum_smell_r",
+                     "hum_smell_tol", "hum_kin_ref"):
+            if not (getattr(self, name) > 0.0):
+                raise ValueError(f"{name}은 0보다 커야 한다")
+        for name in ("hum_T_pre", "hum_T_male", "hum_T_female", "hum_T_win", "hum_T_infant", "hum_T_sick", "hum_T_cort",
+                     "hum_oxt_birth", "hum_oxt_suck", "hum_oxt_infant", "hum_prl_up", "hum_prl_birth", "hum_care_reward",
+                     "hum_cort_immune", "hum_cry_na", "hum_reflex_gain"):
+            if getattr(self, name) < 0.0:
+                raise ValueError(f"{name}은 0 이상이어야 한다")
+        for name in ("hum_T_male", "hum_T_female", "hum_T_pre", "hum_prl_birth", "hum_T_infant", "hum_T_sick", "hum_T_cort",
+                     "hum_cort_immune"):
+            if getattr(self, name) > 1.0:
+                raise ValueError(f"{name}은 1 이하여야 한다")
+        if not (0.0 < self.hum_cry_hunger <= 1.0):
+            raise ValueError("hum_cry_hunger는 0 초과 1 이하여야 한다")
+        if self.hum_cry_ch not in (0, 1):
+            raise ValueError("hum_cry_ch는 0 또는 1이어야 한다")
+        if self.hum_horm_enabled and not self.human_enabled:
+            raise ValueError("hum_horm_enabled는 human_enabled가 켜져 있어야 쓸 수 있다")
 
     def _validate_sex(self) -> None:
         """유성생식 · 성선택 · 중립 표지 설정 검사."""
@@ -1800,7 +1858,10 @@ BIN_GAZE = 36        # 시선 끝 넷(물결 3)
 BIN_CPG = 40         # 걷기 리듬 위상 둘(물결 3)
 BIN_GONAD = 42       # 생식 수치(물결 2)
 BIN_SEE_HIT = 43     # 곁 개체의 최근 침(body_see_hit — 보이는 개체의 침 흔적 × 가까움의 최대. 꺼져 있으면 0)
-BIN_SPARE = 44       # 남김 넷(44~47)
+BIN_SPARE = 44       # 남김 넷(44~47) — 호르몬 가지가 44 · 45 · 46을 아래 이름으로 쓴다
+BIN_KIN = 44         # 친족 단서: 가장 가까운 개체와 서명 닮음(인간 재료 — 호르몬)
+BIN_MOM_C = 45       # 어미 냄새의 방위 cos × 가까움(인간 재료 — 호르몬)
+BIN_MOM_S = 46       # 어미 냄새의 방위 sin × 가까움(인간 재료 — 호르몬)
 BOUT_JAW = 0         # 턱
 BOUT_NM = 1          # 분비 다섯(1~5)
 BOUT_GAZE = 6        # 시선(물결 3)
