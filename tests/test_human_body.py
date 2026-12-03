@@ -275,6 +275,7 @@ def _eligible_world(**kw):
     s = w.s
     s.energy[:] = w.cfg.e_max
     s.birth_step[:] = -1
+    s.act[:, cfgmod.ACT_REPRO] = 1.0                                                     # 뇌가 번식 출력을 낸다
     return w
 
 
@@ -293,17 +294,19 @@ def test_fertile_window_gates_births():
     w = World(cfg_of(repro_min_age=10, init_agents=100, max_agents=400))                 # 꺼짐: 옛 동작
     w.s.energy[:] = w.cfg.e_max
     w.s.birth_step[:] = -1
+    w.s.act[:, cfgmod.ACT_REPRO] = 1.0
     w.s.age[:] = int(5 * spy(w.cfg))
     assert k.process_births(5, w.s, w.fp, w.ip) > 80
 
 
 def test_sex_males_before_puberty_cannot_sire_and_females_by_sex():
     def run(fertile):
-        w = World(cfg_of(sex_enabled=True, human_enabled=fertile, hum_fertile=fertile, repro_min_age=10, init_agents=100, max_agents=400,
-                         mate_range=300.0))
+        w = World(cfg_of("brain2", sex_enabled=True, human_enabled=fertile, hum_fertile=fertile, repro_min_age=10, init_agents=100, max_agents=400,
+                         mate_range=90.0))
         s = w.s
         s.energy[:] = w.cfg.e_max
         s.birth_step[:] = -1
+        s.act[:, cfgmod.ACT_REPRO] = 1.0
         y = spy(w.cfg)
         fem = s.sex == 1
         s.age[fem] = int(20 * y)
@@ -355,7 +358,7 @@ def test_switches_off_equal_plain_and_flags_alone_do_nothing():
 
 
 def test_stats_sex_split():
-    w = World(cfg_of(sex_enabled=True, human_enabled=True, hum_muscle=True, hum_wound=True, hum_senesce=True))
+    w = World(cfg_of("brain2", sex_enabled=True, human_enabled=True, hum_muscle=True, hum_wound=True, hum_senesce=True))
     w.run(30)
     d = w.summary()
     assert "hm_musc_f" in d and "hm_musc_m" in d and "hm_wound_mean" in d and d["hm_sen_deaths"] == 0 and "hm_musc_mean" not in d
@@ -397,7 +400,7 @@ def test_injury_input_filled_in_body_block():
 def test_attack_hit_becomes_wound_at_step_end():
     from test_norm import put, regrid
     from kkumteul import stages as st
-    w = hand_world(human_enabled=True, hum_wound=True)
+    w = hand_world(human_enabled=True, hum_wound=True, hum_wound_gain=20.0)
     put(w, 0, 100.0, 100.0)
     put(w, 4, 101.5, 100.0)
     regrid(w)
@@ -407,7 +410,8 @@ def test_attack_hit_becomes_wound_at_step_end():
     st.attack(1, w.s, w.fs, w.isp)
     lost = 1.0 - float(w.s.energy[4])
     assert lost > 0.0 and w.s.hit_t[4] == 1
+    w.s.energy[:] = 4.0                                                                  # 굶는 몸이 아니게(낫는 속도 절반 규칙을 피한다)
     hb.tail(1, w.s, w.s.hum_p, w.fp, w.ip)
     heal = 1.0 / (0.25 * spy(w.cfg))
-    assert float(w.s.hm_wound[4]) == pytest.approx(min(1.0, 2.0 * lost / w.cfg.e_max) - heal, rel=1e-4)
+    assert float(w.s.hm_wound[4]) == pytest.approx(min(1.0, 20.0 * lost / w.cfg.e_max) - heal, rel=1e-4)
     assert float(w.s.hm_wound[0]) == 0.0
