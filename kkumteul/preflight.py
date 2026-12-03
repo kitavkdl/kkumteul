@@ -129,7 +129,7 @@ CONFIG_ROWS: list[Row] = [
     ROW("사회", "brain2_soc_out_strike"),           # 기대 위반 → 치기 문턱(유전자 soc_out 처음 값 · 켬 팔 1.0)
     ROW("사회", "brain2_soc_out_fwd"),              # → 앞 통로 문턱(켬 팔 0.5)
 
-    # ---- 인간 재료(호르몬 가지 · 신생아 반사 · 돌봄 · 울음 · 친족 단서). 다른 가지(몸 · 번식 · 환경 · 세계)는 합쳐진 뒤 여기 덧붙인다 ----
+    # ---- 인간 재료(호르몬 가지 · 신생아 반사 · 돌봄 · 울음 · 친족 단서 + 몸 · 번식 · 환경 · 세계 가지의 스위치) ----
     ROW("인간 재료", "human_enabled", "on", arms=_ONLY_ON),
     ROW("인간 재료", "hum_horm_enabled", "on", arms=_ONLY_ON),
     # 곱 칸 시험 값: 0이면 기초대사 · 속도 · 뇌 값 · 힘이 0이 된다(human.py:47~50) — 기본 1
@@ -154,6 +154,15 @@ CONFIG_ROWS: list[Row] = [
     ROW("인간 재료", "hum_cry_hunger", arms=_ONLY_ON),
     ROW("인간 재료", "hum_cry_na", arms=_ONLY_ON),
     ROW("인간 재료", "hum_kin_ref", arms=_ONLY_ON),
+    # 몸 가지(human_body.pack의 스위치 비트): 자람 · 번식 창 · 노화 · 근육 · 부상
+    *[ROW("인간 재료", k, "on", arms=_ONLY_ON) for k in ("hum_growth", "hum_fertile", "hum_senesce", "hum_muscle", "hum_wound")],
+    # 번식 가지: 임신 · 안김 · 수유 · 근친의 값(+ 0이면 장치가 헛도는 값: 임신 기간 · 안길 수 있는 나이 · 젖 양)
+    *[ROW("인간 재료", k, "on", arms=_ONLY_ON) for k in ("hum_preg", "hum_carry_infant", "hum_lact", "hum_inbreed")],
+    *[ROW("인간 재료", k, arms=_ONLY_ON) for k in ("hum_gest_y", "hum_carry_y", "hum_milk")],
+    # 환경 가지: 낮밤 · 기온 · 질병 · 영양소
+    *[ROW("인간 재료", k, "on", arms=_ONLY_ON) for k in ("hum_day", "hum_temp", "hum_disease", "hum_nutri")],
+    # 세계 가지: 저장 상한 · 큰 사냥감 · 들쭉날쭉한 먹이 · 평생 통계(hum_pred_group은 근거가 약해 켬 팔에서도 끈다 — 검사 안 함)
+    *[ROW("인간 재료", k, "on", arms=_ONLY_ON) for k in ("hum_store", "hum_biggame", "hum_patchy", "hum_life_stat")],
 
     # ---- 진화(EVO_SETS): 새 변이 모형 · 유성생식 · 성선택 · 중립 표지 ----
     ROW("진화", "mut_model", "eq", 1, arms=_ON_NOHUM),

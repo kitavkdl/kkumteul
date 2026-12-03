@@ -33,9 +33,14 @@ B2G_SETS = ["am_out.strike.fear=2.0", "am_out.fwd.fear=1.0", "am_out.back.fear=1
             "hp_out.strike.aver=2.0", "hp_out.fwd.aver=1.0", "hp_out.strike.fam=0.5", "soc_out.strike=1.0", "soc_out.fwd=0.5",
             "ctx_gain=default", "ctx_prune=default", "ctx_wm_m=draw"]
 EVO_SETS = ["mut_model=1", "sex_enabled=1", "orn_enabled=1", "mate_choice=1", "contest_enabled=1", "neutral_n=16", "male_cost=0.3"]
-HUM_SETS = ["human_enabled=1", "hum_horm_enabled=1"]
+HUM_SETS = ["human_enabled=1", "hum_horm_enabled=1",
+            "hum_growth=1", "hum_fertile=1", "hum_senesce=1", "hum_muscle=1", "hum_wound=1",
+            "hum_preg=1", "hum_carry_infant=1", "hum_lact=1", "hum_inbreed=1",
+            "hum_day=1", "hum_temp=1", "hum_disease=1", "hum_nutri=1",
+            "hum_store=1", "hum_biggame=1", "hum_patchy=1", "hum_life_stat=1"]
 B2G_FIXED = B2G_SETS + ["am_flee=default"]      # arms.sh에는 없다: v17 이상 체크포인트(am_flee 칸이 있고 0)에서 갈라 따면 이것 없이는 산 개체의 물러나기 세기가 0인 채다
-ARM_ON = ENV_SETS + BRAIN_SETS + EVO_SETS + HUM_SETS
+BASE_ON = ["carry_enabled=1", "prey_enabled=1"]      # 바탕 체크포인트(ON-s12)가 이미 켜 둔 것 가운데 인간 재료가 기대는 장치(안김 = 들기 · 큰 사냥감 = 사냥감)
+ARM_ON = BASE_ON + ENV_SETS + BRAIN_SETS + EVO_SETS + HUM_SETS
 
 BASE_PRESETS = ("stage4", "conflict", "brain2_hipp")       # 체크포인트가 이미 켜 둔 몸 · 뇌 틀(편도체 · 해마)
 
