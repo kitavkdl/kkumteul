@@ -54,7 +54,7 @@ python3 -m kkumteul.experiment --from runs/base --scenario scenarios/drought.jso
 | `name` | 각본 이름. 실행 폴더의 `run.json`과 실험 카드에 적힌다 | 파일 이름 |
 | `description` | 설명 | 빈 글 |
 | `update_every` | 서서히 변하는 값(`scale_to`, `amp`)을 몇 스텝마다 다시 계산할지 | 100 |
-| `events` | 사건 목록(아래 다섯 가지). 비어 있어도 된다 | 꼭 있어야 한다 |
+| `events` | 사건 목록(아래 여섯 가지). 비어 있어도 된다 | 꼭 있어야 한다 |
 
 여기에 없는 키나 모르는 설정 이름이 있으면 읽을 때 오류가 난다(오타를 조용히 넘기지 않으려는 것이다).
 사건마다 `"note": "메모"`를 붙일 수 있다. 세계에는 아무 영향이 없다.
@@ -62,7 +62,7 @@ python3 -m kkumteul.experiment --from runs/base --scenario scenarios/drought.jso
 **시간은 모두 각본이 시작된 스텝부터 센 스텝 수다.** 새 세계라면 0스텝부터, 갈라낸 세계라면 갈라낸 스텝부터다.
 시작 스텝은 실행 폴더 `run.json`의 `scenario_start`에 적힌다.
 
-## 사건 다섯 가지
+## 사건 여섯 가지
 
 ### 1. `set` — 값을 바꾼다
 
@@ -88,6 +88,16 @@ python3 -m kkumteul.experiment --from runs/base --scenario scenarios/drought.jso
 ```
 
 배율이 `from`에서 1로 시작해 `to`에서 목표값이 될 때까지 곧은 선으로 변하고, 그 뒤로는 목표값에 머문다.
+
+### 3-2. `set_to` — 값을 곧게 옮긴다
+
+```json
+{"from": 5000, "to": 6000, "set_to": {"hum_T_anom": -3.5}}
+```
+
+`scale_to`가 배율이라 0에서 못 움직이는 값(세계 전체 기온 편차 `hum_T_anom` 같은 것)을 움직이는 길이다. 값이 `from` 때의 값(그때까지 온 `set`이 적용된 값 — 앞 `set_to`가 끝났으면 그 목표 값)에서 시작해
+`to`에서 목표 값이 될 때까지 곧은 선으로 옮겨 가고, 그 뒤로는 목표 값에 머문다. 되돌리려면 `{"from": 9000, "to": 12000, "set_to": {"hum_T_anom": 0.0}}`을 하나 더 적는다. 켜고 끄는 설정(true/false)에는 못 쓴다(`set`을 쓴다).
+`update_every` 스텝마다 계단처럼 바뀐다(`scale_to`와 같다).
 
 ### 4. `amp` — 계절
 
@@ -127,7 +137,8 @@ python3 -m kkumteul.experiment --from runs/base --scenario scenarios/drought.jso
 
 1. 바탕 값에서 시작한다(실행 폴더의 `config.json`. 각본은 이 파일을 바꾸지 않는다).
 2. 그 스텝까지 온 `set`을 시간 순서로 적용한다.
-3. 그 스텝에 걸려 있는 배율(`scale`, `scale_to`, `amp`)을 모두 곱한다. 같은 설정에 여러 사건이 걸리면 배율끼리 곱해진다.
+3. 그 스텝에 걸려 있는 `set_to`를 사건 목록의 차례대로 적용한다(값이 곧게 옮겨 간다).
+3-2. 그 스텝에 걸려 있는 배율(`scale`, `scale_to`, `amp`)을 모두 곱한다. 같은 설정에 여러 사건이 걸리면 배율끼리 곱해진다.
 4. 정수 설정(`max_age` 등)은 곱한 뒤 반올림한다.
 5. 결과가 설정 검사(`Config.validate()`)를 통과해야 한다. 실행을 만들 때 각본 전체를 미리 훑어 보고, 안 맞으면 시작하기 전에 거절한다.
 

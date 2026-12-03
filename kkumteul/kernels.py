@@ -15,6 +15,7 @@ from numba import njit, prange
 from .config import (ACT_ATTACK, ACT_CARRY, ACT_DEPOSIT, ACT_GIVE, ACT_REPRO, ACT_SIG0, ACT_SIG1, ACT_THRUST, ACT_TURN, FIRST_MEALS, N_NORM_IN, N_REWARD,
                      N_TASTE_IN, N_TASTE_VIS, SOC_BLIND, SOC_INERT, SOC_MODES, SOC_WHAT, TASTE_VAL, TASTE_VIS,
                      TEACH_ANY, TEACH_COSTONLY, TEACH_DRIFT, TEACH_KNOWER, TEACH_MODES, TEACH_WHENS, WHEN_MEAL)
+from .human_eat import HU_DIS_ON, HU_NUT_ON, N_DN, eat_hook as _hum_eat_hook      # 인간 재료 — 환경: 먹을 때의 갈고리(kernels를 안 불러온다)
 from .human import HE_DEFAULTS, HT_BASAL_AD, HT_BASAL_JUV, HT_BRAIN_AD, HT_BRAIN_JUV, HU_ADULT_AGE, N_HE, N_HT, pack_human_params   # 인간 재료 뼈대(kernels를 안 불러온다)
 from .rng import (S_MUT_OLD, laplace, S_BIRTH_ORDER, S_BIRTH_POS, S_ENERGY_NOISE, S_FOOD, S_KIND, S_INIT_AGE, S_INIT_GENOME, S_INIT_POS, S_MUT_GENE,
                   S_MUT_W, S_NOISE, S_PASSIVE, S_PATCH, S_RESEED, S_SOC_BLIND, S_CROSS, S_CROSS_B2, S_NEUTRAL, S_ORNAMENT, S_SEX, S_SEX_SPARE,
@@ -201,6 +202,9 @@ AGENT_FIELDS = [
     ("hm_birth", np.float32, (), True),       # 직전 스텝에 낳았으면 1(번식)
     ("hm_inf", np.float32, (), True),         # 직전 스텝에 아기와 닿아 있던 정도 0 ~ 1(번식)
     ("hm_win", np.float32, (), True),         # 직전 스텝의 이김(+) / 짐(−)(호르몬)
+    # 인간 재료 — 환경(hum-env): 저장 칸 둘. 기본 0이라 꺼진 세계에서는 해시에 안 든다 · 새끼에게 물려주지 않는다
+    ("hm_imm", np.float32, (), True),         # 면역 0 ~ 1(나은 뒤 1 → 천천히 내려감 · 환경)
+    ("hm_nut", np.float32, ("2",), True),     # 몸 영양 저장고 둘 − 1(0 = 가득 · −1 = 바닥) [0] 동물성에 많은 것 [1] 식물성에 많은 것(환경)
     # 인간 재료 곱 칸 넷(저장 안 함 · 기본 1 · human_enabled이면 human.reset_mults가 매 스텝 머리에서 1로 되돌린다). move · after_move · attack · 뇌 2.0 값이 읽는다
     ("hm_met", np.float64, (), False),        # 기초 대사 곱
     ("hm_spd", np.float64, (), False),        # 속도 상한 곱
@@ -295,7 +299,8 @@ HASH_DEFAULTS = {"elig_in": 0, "elig_rec": 0, "a_held": -1, "f_holder": -1, "f_d
                  "egg_t": 0, "egg_sig": 0, "egg_tot": 0, "an_tgt": -1, "an_tid": -1, "page_m": 0,
                  "sex": 0, "father": -1, "father_age": 0, "n_sire": 0, "orn": 0, "pref_orn": 0, "pref_voice": 0, "voice_tr": 0, "hit_step": -1,
                  "neu": 0, "sex_tot": 0,
-                 "hm_musc": 0, "hm_wound": 0, "hm_T": 0, "hm_prl": 0, "hm_sick": 0, "hm_suck": 0, "hm_birth": 0, "hm_inf": 0, "hm_win": 0}
+                 "hm_musc": 0, "hm_wound": 0, "hm_T": 0, "hm_prl": 0, "hm_sick": 0, "hm_suck": 0, "hm_birth": 0, "hm_inf": 0, "hm_win": 0,
+                 "hm_imm": 0, "hm_nut": 0}
 # 저장하지 않는 필드 가운데 기본값이 0이 아닌 것(alloc_state가 채운다)
 UNSAVED_DEFAULTS = {"mark_vslot": -2, "mark_vid": -2, "pun_role": -1, "hitby_id": -1, "hitby_t": -1, "hitby_own": -1,
                     "own_sig_id": -1, "sync_near": -1, "sync_take_id": -1, "hand_sig": np.nan, "jaw_ok": 1, "hit_t": -1,
@@ -303,7 +308,7 @@ UNSAVED_DEFAULTS = {"mark_vslot": -2, "mark_vid": -2, "pun_role": -1, "hitby_id"
 OTHER_SCRATCH = ["a_start", "a_items", "f_start", "f_items", "cursor", "bbuf", "dbuf", "dbuf_f", "grad_tab",
                  "norm_tab", "norm_tab_role", "norm_hist", "norm_blind", "sync_tot", "body_p", "body_tot",
                  "b2_p", "b2_l", "b2_tot", "b2_gt", "b2_grp", "b2_om", "b2_ex", "pile_p", "pile_head", "pile_next", "bush_p", "atk_tot",
-                 "sex_p", "b2_xmask", "b2_cuts", "hum_p", "hm_tot", "hm_env"]
+                 "sex_p", "b2_xmask", "b2_cuts", "hum_p", "hm_tot", "hm_env", "hm_dn"]
 
 # ---- 졸업표(grad_tab[TAG_ROWS][N_GT], 저장하지 않는 세계 배열): 행은 태그(범위 밖은 접는다), 칸은 아래 GT_* ----
 TAG_ROWS = 8
@@ -777,6 +782,7 @@ def alloc_state(cfg) -> State:
     d["hum_p"] = pack_human_params(cfg)                    # 인간 재료 설정 묶음(저장 안 함 · 구간표 human.py)
     d["hm_tot"] = np.zeros(N_HT, dtype=np.float64)         # 뇌 몫 재기 누계(저장 안 함 · human_enabled와 무관하게 늘 센다 · 곱 칸을 거친 값)
     d["hm_env"] = np.array(HE_DEFAULTS, dtype=np.float64)  # 인간 재료 환경 신호(저장 안 함 · 빛 · 기온 …)
+    d["hm_dn"] = np.zeros(N_DN, dtype=np.float64)          # 인간 재료 환경 가지가 센 것(저장 안 함 · human_eat.DN_*)
     d["atk_tot"] = np.zeros(N_ATK_T, dtype=np.float64)     # 함께 쳐야 먹히는 치기 누계(저장 안 함 — 저장 필드를 늘리면 옛 해시가 깨진다)
     d["b2_p"] = pack_brain_params(cfg)                   # 뇌 2.0 설정 묶음(저장 안 함)
     d["b2_l"] = b2_l                                     # 뇌 2.0 배치표(저장 안 함)
@@ -1635,6 +1641,8 @@ def eat(step, s, fp, ip):
     bp = s.body_p
     body_on = bp[BP_ON] != 0.0
     jaw_gate = body_on and bp[BP_JAW] != 0.0
+    hum_env = s.hum_p[HU_NUT_ON] != 0.0 or s.hum_p[HU_DIS_ON] != 0.0       # 인간 재료 환경: 영양소 · 상한 먹이 갈고리를 쓰는가(꺼져 있으면 아래 호출이 없다)
+    hum_after = float(ip[Q_SPOIL_AFTER])
     for i in range(n):
         s.ate[i] = 0.0
         s.meal_o[i] = 0.0       # 이번 스텝의 끼니 기록(보고 배우기용). 죽은 칸·배불러 건너뛰는 개체도 비운다
@@ -1744,6 +1752,11 @@ def eat(step, s, fp, ip):
                     s.energy[i] += gain
                     s.eaten[i] += gain
                     s.ledger[L_LOST] += s.f_energy[j] - gain
+                    if hum_env:
+                        # 인간 재료 환경: 영양소 저장고가 차고 상한 먹이면 확률로 앓는다(저장 칸에 바로 쌓는다 — 곱 칸은 다음 스텝 머리에서 다시 센다)
+                        rs = fp[P_SPOIL_RATE] * fp[P_MEAT_SPOIL] if fk == KIND_MEAT else fp[P_SPOIL_RATE]
+                        _hum_eat_hook(step, ip[Q_SEED], s.hum_p, i, s.ids[i], fk, gain, float(step - s.f_born[j]) - hum_after, rs,
+                                      s.hm_nut, s.hm_sick, s.hm_imm, s.hm_dn)
                     if fk == KIND_PILE:
                         # 더미를 먹은 양의 측정(뇌에는 주지 않는다): 주인 꼬리표가 먹었나, 남이 먹었나
                         if s.f_otag[j] == s.ids[i]:
@@ -2299,6 +2312,9 @@ def _reset_body(s, j, aid, parent, gen, tag, step, px, py, hd, e):
     s.hm_birth[j] = 0.0
     s.hm_inf[j] = 0.0
     s.hm_win[j] = 0.0
+    s.hm_imm[j] = 0.0
+    s.hm_nut[j, 0] = 0.0
+    s.hm_nut[j, 1] = 0.0
     s.hm_met[j] = 1.0
     s.hm_spd[j] = 1.0
     s.hm_frc[j] = 1.0

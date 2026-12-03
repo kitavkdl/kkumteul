@@ -522,6 +522,10 @@ class World:
         gw, gh = int(ip[k.Q_GW]), int(ip[k.Q_GH])
         inv_cell = fp[k.P_INV_CELL]
         grass, basal, sn, cs = self.season(t)
+        hum = s.hum_p[human.HU_ON] != 0.0
+        hum_temp = hum and s.hum_p[human_env.HU_TEMP_ON] != 0.0
+        if hum_temp:
+            basal = 1.0     # 인간 재료 — 기온(hum_temp): 겨울 기초 대사 배수 대신 기온에서 셈한 떨림 곱 hm_met가 맡는다(두 번 셈 금지)
         g = grass       # 풀 몫의 배수. 사냥감이 켜지면 유입의 사냥감 몫을 먼저 떼어 낸다
         mix_t = isp[st.I_NORM_MIX_PERIOD]
         if mix_t > 0 and t > 0 and t % mix_t == 0:
@@ -544,7 +548,7 @@ class World:
             an.fc_inject(t, s, self.fa, self.ia)    # 먹이사슬: 마릿수가 0인 종을 들여온다(L_INJECT)
         k.build_grid(s.x, s.y, s.alive, inv_cell, gw, gh, s.a_start, s.a_items, s.cursor)
         k.build_grid(s.fx, s.fy, s.f_alive, inv_cell, gw, gh, s.f_start, s.f_items, s.cursor)
-        if s.hum_p[human.HU_ON] != 0.0:
+        if hum:
             # 인간 재료(human_enabled): 곱 칸 넷 · 환경 신호를 되돌리고 환경 → 호르몬 → 몸 순서로 단계 함수를 부른다(감각 · 뇌 앞). 꺼져 있으면 곱 칸은 늘 1이다
             human.reset_mults(s, s.hum_p)
             human_env.step(t, s, s.hum_p, fp, ip)
@@ -564,12 +568,12 @@ class World:
             k.write_held(s.alive, s.a_held, s.obs, cfg.ext_in0 + EXT_CARRY)
         if cfg.prey_enabled:
             an.sense_animals(s.alive, s.x, s.y, s.heading, s.obs, cfg.ext_in0 + EXT_PREY, s.an_alive, s.an_kind,
-                             s.an_x, s.an_y, an.ANIMAL_PREY, cfg.prey_radius, cfg.vision_range, cfg.vision_fov,
+                             s.an_x, s.an_y, an.ANIMAL_PREY, cfg.prey_radius, fp[k.P_VRANGE], cfg.vision_fov,
                              cfg.world_w, cfg.world_h)
         if cfg.predator_enabled:
             # 먹이사슬: 가장 가까운 포식자(두 종) 방향. 본 개체만 아는 정보(경보 신호의 조건)
             an.sense_animals2(s.alive, s.x, s.y, s.heading, s.obs, cfg.ext_in0 + EXT_PRED, s.an_alive, s.an_kind,
-                              s.an_x, s.an_y, an.ANIMAL_PRED, an.ANIMAL_PACK, cfg.pred_radius, cfg.vision_range,
+                              s.an_x, s.an_y, an.ANIMAL_PRED, an.ANIMAL_PACK, cfg.pred_radius, fp[k.P_VRANGE],
                               cfg.vision_fov, cfg.world_w, cfg.world_h)
         body = cfg.body_enabled
         brain2 = cfg.brain2_enabled
@@ -579,6 +583,8 @@ class World:
                 # 알 단속: 몸 시야(서명 · 표정)가 알을 개체로 보게 알을 넣은 격자를 짓고, 감각 뒤 산 개체만의 격자로 되돌린다(같은 자리라 맨 앞에 지은 것과 같다)
                 k.build_grid(s.x, s.y, s.alive | (s.egg_t > 0), inv_cell, gw, gh, s.a_start, s.a_items, s.cursor)
             bd.body_sense(t, s, fp, ip)             # 몸 2.0: 통증·온도·평형·고유감각·호르몬·시간 감각(감각들이 다 쓴 뒤)
+            if hum:
+                human_env.sense_tail(t, s, s.hum_p, fp, ip)     # 인간 재료 환경: 몸 블록 빈칸(빛 · 멜라토닌 · 앓음 · 영양 모자람) — k.sense가 obs를 비운 뒤에 써야 남는다
             if egg_vis:
                 k.build_grid(s.x, s.y, s.alive, inv_cell, gw, gh, s.a_start, s.a_items, s.cursor)
         if mind:
@@ -616,7 +622,11 @@ class World:
             # 유성생식: 목소리 · 말 자취 갱신 + 수컷의 장식 유지비(행동이 정해진 뒤 · 이동 앞)
             k.sex_pass(s, int(s.b2_l[b2m.K_LANG_S] + b2m.LS_SAID) if (brain2 and cfg.brain2_lang) else -1)
         if cfg.huddle_enabled:
-            k.huddle(s, fp, ip, self.in_winter(t))
+            if hum:
+                k.huddle(s, fp, ip, human_env.huddle_on(t, s, s.hum_p, fp, self.in_winter(t)))   # 인간 재료 환경: 기온 장치가 켜지면 추운 개체가 있을 때만
+                human_env.huddle_fix(t, s, s.hum_p, fp)                                           # 춥지 않은 개체는 뭉쳐도 안 준다
+            else:
+                k.huddle(s, fp, ip, self.in_winter(t))
         k.move(s, fp, ip, basal)
         if mind or niche:
             st.after_move(s, fs, isp, basal)
@@ -668,6 +678,8 @@ class World:
                 an.sync_prey(t, s, self.fa, self.ia)    # 때 맞춤: 물어뜯기의 아무는 채우기 다음에 이 채우기가 돈다
         if cfg.predator_enabled:
             self._take_deaths(an.pred_kill(t, s, self.fa, self.ia))    # 포식자: 붙잡기 끝 · 굶음 · 나뉨(사망 긁개를 process_deaths 앞에 옮긴다)
+        if hum:
+            human_env.reap(t, s, fp, ip, s.hum_p)    # 인간 재료 환경: 병 · 영양 모자람으로 죽을 개체의 에너지를 0으로(process_deaths가 처리)
         nd = k.process_deaths(t, s, fp, ip)
         self._take_deaths(nd)
         nb = k.process_births(t, s, fp, ip)
@@ -679,6 +691,8 @@ class World:
         self._take_births(nb)
         if body:
             bd.body_inherit(t, s, fp, ip, basal)    # 몸 2.0: 새로 태어난 개체의 반사 변이·평형 맞춤, 추위 적어 두기
+            if hum_temp:
+                human_env.cold_tail(t, s, s.hum_p, fp, ip)      # 인간 재료 기온: 이미 있는 추위 감각에 새 기온에서 셈한 추위를 적는다
         if brain2:
             b2m.brain2_inherit(t, s, fp, ip)        # 뇌 2.0: 새로 태어난 개체의 유전자 변이·처음 상태, 독 아픔 옮겨 적기
         if cfg.egg_steps > 0:
@@ -1016,6 +1030,8 @@ class World:
                 })
         # 아래 키는 개체 수와 상관없이 낸다(모두 죽은 순간에도 열이 끊기지 않게)
         out.update(self.brain_frac(window))
+        if s.hum_p[human.HU_ON] != 0.0:
+            out.update(human_env.stats(self, window))     # 인간 재료 환경 통계(sleep_frac · sick_frac · hm_cold_frac …)
         if self.cfg.juv_enabled or self.cfg.juv_measure:
             tot = self.s.grad_tab.sum(axis=0)
             grad, dead = float(tot[k.GT_GRAD]), float(tot[k.GT_DEAD])
