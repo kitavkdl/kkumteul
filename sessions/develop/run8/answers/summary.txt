@@ -1,0 +1,10 @@
+FAILED claude:fable ({"duration_api_ms":0,"stop_reason":"stop_sequence","session_id":"c901d09e-f56b-41d3-9a67-5817696262c4","total_cost_usd":0,"usage":{"output_tokens_details":{"thi)
+codex:gpt-6-luna rc=0 web=0 bad=0 allowed=0 rollout=~/.codex/sessions/2026/12/02/rollout-2026-12-02T19-38-00-01a23956-35bc-7570-b5ee-3e904024fd67.jsonl
+codex:gpt-5.6-terra rc=0 web=0 bad=0 allowed=0 rollout=~/.codex/sessions/2026/12/02/rollout-2026-12-02T19-38-57-01a23957-1205-7bf2-a200-f45871235335.jsonl
+codex:gpt-5.6-luna rc=0 web=0 bad=0 allowed=0 rollout=~/.codex/sessions/2026/12/02/rollout-2026-12-02T19-41-43-01a23959-9b0e-7fb2-b95b-e1cf31d1c63e.jsonl
+done claude:opus 6045자
+done claude:sonnet 4641자
+done claude:haiku 4512자
+done codex:gpt-6-luna 2399자
+done codex:gpt-5.6-terra 3214자
+done codex:gpt-5.6-luna 2579자
