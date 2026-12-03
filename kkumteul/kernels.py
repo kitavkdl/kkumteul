@@ -211,6 +211,7 @@ AGENT_FIELDS = [
     # 인간 재료 — 환경(hum-env): 저장 칸 둘. 기본 0이라 꺼진 세계에서는 해시에 안 든다 · 새끼에게 물려주지 않는다
     ("hm_imm", np.float32, (), True),         # 면역 0 ~ 1(나은 뒤 1 → 천천히 내려감 · 환경)
     ("hm_nut", np.float32, ("2",), True),     # 몸 영양 저장고 둘 − 1(0 = 가득 · −1 = 바닥) [0] 동물성에 많은 것 [1] 식물성에 많은 것(환경)
+    ("hm_soc", np.float32, (), True),         # 평생 평균: 둘레에 다른 깨어 있는 어른이 있던 스텝의 몫(세계 · hum_life_stat일 때만 갱신)
     # 인간 재료 곱 칸 넷(저장 안 함 · 기본 1 · human_enabled이면 human.reset_mults가 매 스텝 머리에서 1로 되돌린다). move · after_move · attack · 뇌 2.0 값이 읽는다
     ("hm_met", np.float64, (), False),        # 기초 대사 곱
     ("hm_spd", np.float64, (), False),        # 속도 상한 곱
@@ -230,6 +231,7 @@ AGENT_FIELDS = [
     ("hm_by", np.int32, (), True),            # 나를 든 개체 칸 + 1(0 = 안 들림)
     ("hm_gp", np.int64, ("4",), True),        # 조부모 id 넷(−1)
     ("hm_F", np.float32, (), True),           # 근친 계수 F(0)
+    ("hw_near", np.float32, (), False),       # 둘레의 깨어 있는 다른 어른 수(저장 안 함 · 세계 가지가 스텝 머리에 셈 · 포식자 규칙 · 평생 통계가 읽는다)
     # 뇌 2.0(brain2_enabled가 꺼져 있으면 (max_agents, 1)의 0 — 기본값이면 해시에 안 들어간다). 칸 자리는 brain2.py의 배치표가 정한다
     ("b2", np.float32, ("B2",), True),        # 개체마다 뇌 2.0 평생 상태 한 줄
     ("b2g", np.float32, ("B2G",), True),      # 개체마다 뇌 2.0 유전자 한 줄
@@ -321,7 +323,7 @@ HASH_DEFAULTS = {"elig_in": 0, "elig_rec": 0, "a_held": -1, "f_holder": -1, "f_d
                  "neu": 0, "sex_tot": 0,
                  "hm_musc": 0, "hm_wound": 0, "hm_T": 0, "hm_prl": 0, "hm_sick": 0, "hm_suck": 0, "hm_birth": 0, "hm_inf": 0, "hm_win": 0, "hm_imprint": 0,
                  "hm_gest": 0, "hm_mom": -1, "hm_link": 0, "hm_mc": 0, "hm_lact": 0, "hm_lsuck": 0, "hm_hold": 0, "hm_by": 0, "hm_gp": -1, "hm_F": 0,
-                 "hm_imm": 0, "hm_nut": 0}
+                 "hm_imm": 0, "hm_nut": 0, "hm_soc": 0}
 # 저장하지 않는 필드 가운데 기본값이 0이 아닌 것(alloc_state가 채운다)
 UNSAVED_DEFAULTS = {"mark_vslot": -2, "mark_vid": -2, "pun_role": -1, "hitby_id": -1, "hitby_t": -1, "hitby_own": -1,
                     "own_sig_id": -1, "sync_near": -1, "sync_take_id": -1, "hand_sig": np.nan, "jaw_ok": 1, "hit_t": -1,
@@ -549,6 +551,8 @@ DEATH_PREDATED = 6       # 포식자에게 붙잡혀 죽음(animals.pred_kill)
 
 
 def pack_params(cfg):
+    from .human_world import eff as _hw_eff     # 지연 import: 인간 재료 세계 가지가 에너지 눈금 · 먹이 자리 설정을 바꿔치는 길(꺼져 있으면 cfg 그대로)
+    cfg = _hw_eff(cfg)
     fp = np.zeros(N_FP, dtype=np.float64)
     ip = np.zeros(N_IP, dtype=np.int64)
     fp[P_W] = cfg.world_w
@@ -2359,6 +2363,8 @@ def _reset_body(s, j, aid, parent, gen, tag, step, px, py, hd, e):
     s.hm_imm[j] = 0.0
     s.hm_nut[j, 0] = 0.0
     s.hm_nut[j, 1] = 0.0
+    s.hm_soc[j] = 0.0
+    s.hw_near[j] = 0.0
     s.hm_met[j] = 1.0
     s.hm_spd[j] = 1.0
     s.hm_frc[j] = 1.0

@@ -91,6 +91,12 @@ S_HUM_MISCARRY = 66   # 임신 바탕 유산: (태아 id, 0 정해짐 동전 · 
 S_HUM_TRAUMA = 67     # 임신 중 외상 유산 동전: (스텝, 태아 id) — 맞은 스텝에만 뽑는다
 S_HUM_INBREED = 68    # 근친 어린 시절 사망 동전: (스텝, 개체 id) — F > 0인 어린 개체만 뽑는다
 S_HUM_LACT = 69       # 수유 중 잉태 문턱 동전: (스텝, 어미 id) — 수유 중인 암컷이 잉태 조건을 채웠을 때만 뽑는다
+# 인간 재료 — 호르몬(hum-horm) 구간 70 ~ 74: 호르몬 장치는 난수를 안 쓴다 — 번호에 빈칸을 두지 않으려고 이름만 잡아 둔다
+S_HUM_HORM_SPARE_0 = 70
+S_HUM_HORM_SPARE_1 = 71
+S_HUM_HORM_SPARE_2 = 72
+S_HUM_HORM_SPARE_3 = 73
+S_HUM_HORM_SPARE_4 = 74
 
 # 인간 재료 — 환경(hum-env) 용도 75 ~ 79(62 ~ 74는 몸 · 번식 · 호르몬 가지 몫이라 이 가지에는 없다 — 합친 뒤 빈 번호가 없어진다). 병원체는 예약된 S_PATHOGEN(28) · S_RESERVOIR(29)도 쓴다
 S_HUM_ENV_DEATH = 75      # 병 · 영양 모자람 사망: (스텝, 개체 id) — 사망 위험을 한 번에 한 번만 뽑는다
@@ -98,6 +104,13 @@ S_HUM_ENV_SPOIL = 76      # 상한 먹이를 먹고 앓음: (스텝, 개체 id)
 S_HUM_ENV_SPARE_1 = 77    # 환경 가지 예비(아직 안 씀 — 번호에 빈칸을 두지 않으려고 이름만 잡아 둔다)
 S_HUM_ENV_SPARE_2 = 78    # 환경 가지 예비(아직 안 씀)
 S_HUM_ENV_SPARE_3 = 79    # 환경 가지 예비(아직 안 씀)
+
+# 인간 재료(plan-human.md): body 62 ~ 65 · repro 66 ~ 69 · horm 70 ~ 74 · env 75 ~ 79 · world 80 ~ 84. 아래는 world 구간(다른 가지의 62 ~ 79는 합칠 때 채워진다)
+S_HUM_WORLD_PRED_GROUP = 80   # 무리 앞의 포식자가 그래도 덤비는 동전(hum_pred_p > 0일 때만): (포식자 칸 j, 스텝 × 4096 + 겨눈 개체 칸). 상태 없는 해시
+S_HUM_WORLD_SPARE_1 = 81      # 세계 가지 예비(아직 안 씀 — 번호에 빈칸을 두지 않으려고 이름만 잡아 둔다)
+S_HUM_WORLD_SPARE_2 = 82
+S_HUM_WORLD_SPARE_3 = 83
+S_HUM_WORLD_SPARE_4 = 84
 
 # 눈가림 동전의 (관찰자, 시연자) 묶음 키 = 관찰자 id × SOC_ID_STRIDE + 시연자 id. id < 2^32를 가정한다(상수는 이 한 곳에만 둔다)
 SOC_ID_STRIDE = 1 << 32

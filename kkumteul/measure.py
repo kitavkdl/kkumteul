@@ -30,6 +30,7 @@ import numpy as np
 from . import checkpoint as ckpt
 from . import kernels as k
 from .brain2 import refuse_brain2
+from .human_world import eff as _hw_eff   # 인간 재료 세계 가지의 설정 바꿔치기(꺼져 있으면 cfg 그대로)
 from .config import ACT_ATTACK, FIRST_MEALS, Config
 from .world import World
 
@@ -126,14 +127,14 @@ def inject_agent(world: World, genomes: dict, row: int, tag: int, x: float, y: f
     s.x[j], s.y[j] = x, y
     s.vx[j] = s.vy[j] = 0.0
     s.heading[j] = heading
-    s.energy[j] = cfg.e_start
-    s.ledger[k.L_INJECT] += cfg.e_start
+    s.energy[j] = _hw_eff(cfg).e_start
+    s.ledger[k.L_INJECT] += _hw_eff(cfg).e_start
     s.age[j] = age
     s.n_off[j] = 0
     s.eaten[j] = s.touch[j] = s.ate[j] = 0.0
     s.h[j] = 0.0
     # 평생 상태는 갓 태어난 개체와 같게 둔다(안 그러면 켠 세계의 생물을 학습이 꺼진 채로 재게 된다)
-    s.e_prev[j] = cfg.e_start
+    s.e_prev[j] = _hw_eff(cfg).e_start
     s.mod[j] = s.exp_r[j] = s.fatigue[j] = s.asleep[j] = 0.0
     s.last_proto[j] = 0
     s.a_held[j] = -1
@@ -178,7 +179,7 @@ def plant_income(world: World, frac: float, tag: int, prev_id: np.ndarray, prev_
     if len(idx) and frac > 0.0:
         same = s.ids[idx] == prev_id[idx]
         d = np.maximum(s.eaten[idx] - np.where(same, prev_eaten[idx], 0.0), 0.0)
-        room = np.maximum(world.cfg.e_max - s.energy[idx], 0.0)
+        room = np.maximum(_hw_eff(world.cfg).e_max - s.energy[idx], 0.0)
         add = np.minimum(frac * d, room).astype(s.energy.dtype)
         s.energy[idx] += add
         added = float(add.sum(dtype=np.float64))
@@ -201,7 +202,7 @@ def compete(cfg: Config, ga: dict, gb: dict, n_each: int, steps: int, seed: int,
     world = World(acfg, populate=False)
     world.reset_grad_table()      # 졸업표는 이 겨루기에서 태어난 새끼만(inject_agent로 들어온 개체는 기록에 안 든다)
     # 빈 세계에 먹이를 절반쯤 미리 깔아 둔다
-    for _ in range(int(0.5 * acfg.food_cap * acfg.food_energy / max(acfg.food_inflow, 1e-9))):
+    for _ in range(int(0.5 * acfg.food_cap * _hw_eff(acfg).food_energy / max(acfg.food_inflow, 1e-9))):
         k.spawn_food(0, world.s, world.fp, world.ip)
     ra = rng.choice(len(ga["n_hidden"]), size=n_each, replace=len(ga["n_hidden"]) < n_each)
     rb = rng.choice(len(gb["n_hidden"]), size=n_each, replace=len(gb["n_hidden"]) < n_each)
@@ -326,7 +327,7 @@ def compete_multi(cfg: Config, groups, steps: int, seed: int, sample_every: int 
     world = World(acfg, populate=False)
     world.reset_grad_table()
     world.reset_norm_tables()
-    for _ in range(int(0.5 * acfg.food_cap * acfg.food_energy / max(acfg.food_inflow, 1e-9))):
+    for _ in range(int(0.5 * acfg.food_cap * _hw_eff(acfg).food_energy / max(acfg.food_inflow, 1e-9))):
         k.spawn_food(0, world.s, world.fp, world.ip)
     # 칸 배치(자리·방향·나이)를 먼저 뽑는다: 태그 구성과 무관하게 씨앗만으로 정해진다
     px = rng.random(n_total) * acfg.world_w

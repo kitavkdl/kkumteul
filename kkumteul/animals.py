@@ -25,7 +25,7 @@ from numba import njit
 
 from . import kernels as k
 from .config import ACT_ATTACK, SYNC_SHAPES
-from .rng import S_ANIMAL_POS, S_FC_MEAT, S_MEAT, S_PRED, S_PREY_BREED, S_WANDER, normal, u01
+from .rng import S_ANIMAL_POS, S_FC_MEAT, S_HUM_WORLD_PRED_GROUP, S_MEAT, S_PRED, S_PREY_BREED, S_WANDER, normal, u01
 
 # ---- 동물 종류 (an_kind) ----
 ANIMAL_PREY = 0
@@ -39,19 +39,26 @@ ANIMAL_PACK = 3      # 먹이사슬의 무리 포식자(ANIMAL_PRED는 혼자 �
  AF_SYNC_RANGE, AF_SYNC_BITE, AF_SYNC_FLOOR,
  AF_INV_CELL, AF_VMAX, AF_PB_E0, AF_PB_SPLIT, AF_PB_BASAL, AF_PB_FULL, AF_PB_REACH, AF_PB_SEEK, AF_PB_FLEE,
  AF_PS_SPEED, AF_PS_HP, AF_AMBUSH, AF_PP_SPEED, AF_PP_HP, AF_PACK_R, AF_SHARE_R, AF_PW_SPEED, AF_PVISION, AF_PRADIUS,
- AF_P_E0, AF_P_SPLIT, AF_P_FULL, AF_P_BASAL, AF_P_EFF, AF_P_STRIKE, AF_P_REGEN, AF_P_REACH, N_FA) = range(49)
+ AF_P_E0, AF_P_SPLIT, AF_P_FULL, AF_P_BASAL, AF_P_EFF, AF_P_STRIKE, AF_P_REGEN, AF_P_REACH,
+ AF_HW_ARMOR, AF_HW_PRED_P,      # 인간 재료 세계: 큰 사냥감 가죽(스텝당 피해 하한) · 무리 앞에서도 덤비는 확률
+ N_FA) = range(51)
 
 # ---- 정수 설정 칸 ----
 (AI_SEED, AI_N_PREY, AI_REST, AI_SAT_N, AI_MEAT, AI_LIFE, AI_STAY, AI_CONFLICT, AI_N_PATCH,
  AI_PATCH_LIFE, AI_SYNC_SHAPE,
  AI_GW, AI_GH, AI_FIELD_CAP, AI_PB_ON, AI_PB_INIT, AI_PB_MAX, AI_PRED_ON, AI_PS_N, AI_PS_MAX, AI_PS_CHASE,
- AI_PP_N, AI_PP_MAX, AI_PP_CHASE, AI_P_GRAB, AI_P_EAT, AI_P_RETREAT, AI_P_GIVEUP, AI_P_MEAT, AI_P_LIFE, N_IA) = range(31)
+ AI_PP_N, AI_PP_MAX, AI_PP_CHASE, AI_P_GRAB, AI_P_EAT, AI_P_RETREAT, AI_P_GIVEUP, AI_P_MEAT, AI_P_LIFE,
+ AI_HW_PRED_N, AI_HW_ADULT,      # 인간 재료 세계: 무리 앞에서 물러나는 최소 어른 수(0 = 꺼짐) · 어른 나이
+ N_IA) = range(33)
 
 # ---- 때 맞춤의 누적 칸 (sync_tot) ----
 (ST_WANT, ST_ROOM_CUT, ST_BODY_CUT, ST_TAKE) = range(4)
 
 
 def pack_animal_params(cfg):
+    from . import human_world as hw     # 인간 재료 세계 가지: 설정 바꿔치기(꺼져 있으면 cfg 그대로) · 큰 사냥감 가죽 · 무리 앞의 포식자
+    cfg0 = cfg
+    cfg = hw.eff(cfg)
     fa = np.zeros(N_FA, dtype=np.float64)
     ia = np.zeros(N_IA, dtype=np.int64)
     fa[AF_W] = cfg.world_w
@@ -133,6 +140,14 @@ def pack_animal_params(cfg):
     ia[AI_P_GIVEUP] = cfg.pred_giveup
     ia[AI_P_MEAT] = cfg.pred_meat
     ia[AI_P_LIFE] = cfg.pred_life
+    fa[AF_HW_ARMOR] = hw.game_armor(cfg0)
+    me = hw.game_meat_energy(cfg0)
+    if me > 0.0:
+        fa[AF_MEAT_E] = me
+    if hw.pred_group_on(cfg0):
+        ia[AI_HW_PRED_N] = cfg0.hum_pred_n
+        ia[AI_HW_ADULT] = cfg0.repro_min_age
+        fa[AF_HW_PRED_P] = cfg0.hum_pred_p
     return fa, ia
 
 
@@ -396,10 +411,16 @@ def attack_animals(step, s, fa, ia):
             s.an_natt[best] += 1
             s.an_dmg[best] += dmg1 * act
     cap = ia[AI_SAT_N] * dmg1
+    armor = fa[AF_HW_ARMOR]
     for j in range(n_an):
         if s.an_alive[j] and s.an_kind[j] == ANIMAL_PREY and s.an_natt[j] > 0:
             d = s.an_dmg[j]
-            wound(s, j, cap if d > cap else d)
+            d = cap if d > cap else d
+            if armor > 0.0:
+                d -= armor              # 인간 재료 세계: 큰 사냥감의 가죽 — 한 스텝에 쌓인 피해가 가죽보다 작으면 체력이 안 깎인다(맞은 것으로는 센다)
+                if d < 0.0:
+                    d = 0.0
+            wound(s, j, d)
     bite = fa[AF_BITE]
     per_hp = fa[AF_MEAT_E] / fa[AF_HP]
     if bite > 0.0:
@@ -410,6 +431,8 @@ def attack_animals(step, s, fa, ia):
                 continue
             d = s.an_dmg[j]
             applied = cap if d > cap else d
+            if armor > 0.0:
+                applied = applied - armor if applied > armor else 0.0
             share = applied * (dmg1 * float(s.act[i, ACT_ATTACK])) / d
             take = bite * share * per_hp
             room = e_max - s.energy[i]
@@ -911,6 +934,9 @@ def pred_move(step, s, fa, ia):
     wv = fa[AF_PW_SPEED]
     pack_r = fa[AF_PACK_R]
     grab = ia[AI_P_GRAB]
+    hw_n = ia[AI_HW_PRED_N]
+    hw_adult = ia[AI_HW_ADULT]
+    hw_p = fa[AF_HW_PRED_P]
     for j in range(n_an):
         if not s.an_alive[j] or not _is_pred(s.an_kind[j]):
             continue
@@ -995,6 +1021,13 @@ def pred_move(step, s, fa, ia):
                 continue
             d = math.hypot(k._wdiff(s.x[i] - x, w), k._wdiff(s.y[i] - y, h))
             if d < bd:
+                if hw_n > 0:
+                    # 인간 재료 세계: 둘레(자신 포함)에 깨어 있는 어른이 hw_n 이상이면 겨누지 않는다(hw_p의 확률로만 덤빈다). 자는 개체 · 혼자 · 아기는 그대로 겨눠진다
+                    grp = s.hw_near[i]
+                    if s.asleep[i] <= 0.0 and s.age[i] >= hw_adult:
+                        grp += 1.0
+                    if grp >= hw_n and (hw_p <= 0.0 or u01(seed, S_HUM_WORLD_PRED_GROUP, j, step * 4096 + i) >= hw_p):
+                        continue
                 bd = d
                 best = i
                 btid = s.ids[i]

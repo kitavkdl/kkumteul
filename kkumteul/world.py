@@ -13,7 +13,7 @@ from . import brain2_lang as lg
 from . import bush as bl
 from . import egg as eg
 from . import human
-from . import human_body, human_env, human_horm, human_repro
+from . import human_body, human_env, human_horm, human_repro, human_world
 from . import pile as pl
 from . import kernels as k
 from . import stages as st
@@ -66,6 +66,9 @@ class World:
         self.region_moves = {"bushes": 0, "agents": 0}   # 지역(bush_regions)을 켜거나 끌 때 bush_relocate가 옮긴 덤불 · 개체 수(이 프로세스가 한 것만)
         self.hm_rprev = np.zeros(human_repro.N_HRT, dtype=np.float64)    # 번식 통계 창 기준: 지난 통계 줄 때의 hm_rtot(저장 안 함)
         self.hm_prev = np.zeros(human.N_HT, dtype=np.float64)    # 뇌 몫 창 계수: 지난 통계 줄 때의 hm_tot(저장 안 함)
+        self.hw_deaths: list = []            # 세계 가지(hum_life_stat): 창 안에 죽은 개체의 (죽은 나이, 평생 둘레 몫) — 저장 안 함
+        self.hw_cprev = np.zeros(5, dtype=np.float64)    # 사망 원인 몫 창 기준(저장 안 함)
+        self.hw_alive0 = None                # 이번 스텝 시작 때 산 칸(죽음 줍기용 · 저장 안 함)
         self.reg_prev = None                 # 지역 이주 계수: 지난 창 끝의 (id 정렬 배열, 지역) — 저장 안 함(이어 읽은 첫 창은 0)
         if cfg.field_cap:
             self.recount_field()
@@ -560,6 +563,9 @@ class World:
             human_horm.step(t, s, s.hum_p, fp, ip)
             human_body.step(t, s, s.hum_p, fp, ip)
             human_repro.step(t, s, s.hum_p, fp, ip)     # 번식: 갓난이 속도 상한 · 임신 후기 속도(저장된 상태에서 다시 셈해 hm_spd에 곱한다 — 곱 칸은 스텝 머리에서만 효과가 있다)
+            human_world.step(t, s, s.hum_p, fp, ip)      # 세계: 둘레의 어른 수 · 평생 둘레 몫(켜진 때만)
+            if s.hum_p[human_world.HW_STAT_ON] != 0.0:
+                human_world.begin_step(self)
         k.sense(t, s, fp, ip)
         if social:
             st.social_sense(s, fs, isp)
@@ -692,6 +698,8 @@ class World:
             human_env.reap(t, s, fp, ip, s.hum_p)    # 인간 재료 환경: 병 · 영양 모자람으로 죽을 개체의 에너지를 0으로(process_deaths가 처리)
         nd = k.process_deaths(t, s, fp, ip)
         self._take_deaths(nd)
+        if s.hum_p[human_world.HW_STAT_ON] != 0.0:
+            human_world.collect_deaths(self)        # 세계: 이번 스텝에 죽은 칸의 나이 · 둘레 몫을 줍는다(칸이 새 개체로 덮이기 전)
         nb = k.process_births(t, s, fp, ip)
         if self.cfg.passive:
             nb, nd = k.passive_events(t, s, fp, ip, self._passive_count(self.passive_births, t),
@@ -1045,6 +1053,8 @@ class World:
         out.update(self.repro_stats(window))
         if s.hum_p[human.HU_ON] != 0.0:
             out.update(human_env.stats(self, window))     # 인간 재료 환경 통계(sleep_frac · sick_frac · hm_cold_frac …)
+        if human_world.stat_on(self.cfg):
+            out.update(human_world.life_stats(self, window))      # 세계: 혼자 대 무리 속 수명 · 사망 원인 몫(창을 여기서 끊는다)
         if self.cfg.juv_enabled or self.cfg.juv_measure:
             tot = self.s.grad_tab.sum(axis=0)
             grad, dead = float(tot[k.GT_GRAD]), float(tot[k.GT_DEAD])
