@@ -15,6 +15,7 @@ from numba import njit, prange
 from .config import (ACT_ATTACK, ACT_CARRY, ACT_DEPOSIT, ACT_GIVE, ACT_REPRO, ACT_SIG0, ACT_SIG1, ACT_THRUST, ACT_TURN, FIRST_MEALS, N_NORM_IN, N_REWARD,
                      N_TASTE_IN, N_TASTE_VIS, SOC_BLIND, SOC_INERT, SOC_MODES, SOC_WHAT, TASTE_VAL, TASTE_VIS,
                      TEACH_ANY, TEACH_COSTONLY, TEACH_DRIFT, TEACH_KNOWER, TEACH_MODES, TEACH_WHENS, WHEN_MEAL)
+from .human import HE_DEFAULTS, HT_BASAL_AD, HT_BASAL_JUV, HT_BRAIN_AD, HT_BRAIN_JUV, HU_ADULT_AGE, N_HE, N_HT, pack_human_params   # 인간 재료 뼈대(kernels를 안 불러온다)
 from .rng import (S_MUT_OLD, laplace, S_BIRTH_ORDER, S_BIRTH_POS, S_ENERGY_NOISE, S_FOOD, S_KIND, S_INIT_AGE, S_INIT_GENOME, S_INIT_POS, S_MUT_GENE,
                   S_MUT_W, S_NOISE, S_PASSIVE, S_PATCH, S_RESEED, S_SOC_BLIND, S_CROSS, S_CROSS_B2, S_NEUTRAL, S_ORNAMENT, S_SEX, S_SEX_SPARE,
                   S_SOC_GENE, S_TASTE_GENE, S_TEACH_GENE, S_FEED_GENE, normal,
@@ -189,6 +190,22 @@ AGENT_FIELDS = [
     ("voice_tr", np.float32, (), True),       # 목소리 · 말 자취: 요 근래 낸 소리와 말의 지수 이동 평균(유전자가 아니라 행동)
     ("hit_step", np.int64, (), True),         # 수컷에게 마지막으로 맞은 스텝(수컷끼리 겨루기. −1이면 없음)
     ("neu", np.float32, ("NU",), True),       # 중립 표지 유전자(neutral_n칸, 0이면 한 칸짜리 0)
+    # 인간 재료 신호 칸 아홉(hum-base가 선언 · 모두 float32 · 기본 0이라 꺼진 세계에서는 해시에 안 든다 · 새끼에게 물려주지 않는다). 스텝을 넘어 전달되는 신호라 저장한다.
+    # 읽고 쓰는 장치는 괄호. 설계 runs/wk/plan-human.md, 구현 human*.py
+    ("hm_musc", np.float32, (), True),        # 근육량(0 = 아직 안 정함 · 몸)
+    ("hm_wound", np.float32, (), True),       # 상처 0 ~ 1(몸)
+    ("hm_T", np.float32, (), True),           # 테스토스테론 0 ~ 1(호르몬)
+    ("hm_prl", np.float32, (), True),         # 프로락틴 0 ~ 1(호르몬)
+    ("hm_sick", np.float32, (), True),        # 앓음 0 ~ 1(환경)
+    ("hm_suck", np.float32, (), True),        # 직전 스텝에 젖을 물린 / 빤 양(번식)
+    ("hm_birth", np.float32, (), True),       # 직전 스텝에 낳았으면 1(번식)
+    ("hm_inf", np.float32, (), True),         # 직전 스텝에 아기와 닿아 있던 정도 0 ~ 1(번식)
+    ("hm_win", np.float32, (), True),         # 직전 스텝의 이김(+) / 짐(−)(호르몬)
+    # 인간 재료 곱 칸 넷(저장 안 함 · 기본 1 · human_enabled이면 human.reset_mults가 매 스텝 머리에서 1로 되돌린다). move · after_move · attack · 뇌 2.0 값이 읽는다
+    ("hm_met", np.float64, (), False),        # 기초 대사 곱
+    ("hm_spd", np.float64, (), False),        # 속도 상한 곱
+    ("hm_frc", np.float64, (), False),        # 힘 곱(추력 · 치기 피해)
+    ("hm_brn", np.float64, (), False),        # 뇌 값 곱(옛 뇌 c_brain · 가소성 plast_cost · 뇌 2.0 값)
     # 뇌 2.0(brain2_enabled가 꺼져 있으면 (max_agents, 1)의 0 — 기본값이면 해시에 안 들어간다). 칸 자리는 brain2.py의 배치표가 정한다
     ("b2", np.float32, ("B2",), True),        # 개체마다 뇌 2.0 평생 상태 한 줄
     ("b2g", np.float32, ("B2G",), True),      # 개체마다 뇌 2.0 유전자 한 줄
@@ -277,14 +294,16 @@ HASH_DEFAULTS = {"elig_in": 0, "elig_rec": 0, "a_held": -1, "f_holder": -1, "f_d
                  "f_owner": -1, "f_otag": -1, "f_ax": 0, "f_ay": 0, "pile_tot": 0, "bush_tot": 0,
                  "egg_t": 0, "egg_sig": 0, "egg_tot": 0, "an_tgt": -1, "an_tid": -1, "page_m": 0,
                  "sex": 0, "father": -1, "father_age": 0, "n_sire": 0, "orn": 0, "pref_orn": 0, "pref_voice": 0, "voice_tr": 0, "hit_step": -1,
-                 "neu": 0, "sex_tot": 0}
+                 "neu": 0, "sex_tot": 0,
+                 "hm_musc": 0, "hm_wound": 0, "hm_T": 0, "hm_prl": 0, "hm_sick": 0, "hm_suck": 0, "hm_birth": 0, "hm_inf": 0, "hm_win": 0}
 # 저장하지 않는 필드 가운데 기본값이 0이 아닌 것(alloc_state가 채운다)
 UNSAVED_DEFAULTS = {"mark_vslot": -2, "mark_vid": -2, "pun_role": -1, "hitby_id": -1, "hitby_t": -1, "hitby_own": -1,
-                    "own_sig_id": -1, "sync_near": -1, "sync_take_id": -1, "hand_sig": np.nan, "jaw_ok": 1, "hit_t": -1}
+                    "own_sig_id": -1, "sync_near": -1, "sync_take_id": -1, "hand_sig": np.nan, "jaw_ok": 1, "hit_t": -1,
+                    "hm_met": 1.0, "hm_spd": 1.0, "hm_frc": 1.0, "hm_brn": 1.0}
 OTHER_SCRATCH = ["a_start", "a_items", "f_start", "f_items", "cursor", "bbuf", "dbuf", "dbuf_f", "grad_tab",
                  "norm_tab", "norm_tab_role", "norm_hist", "norm_blind", "sync_tot", "body_p", "body_tot",
                  "b2_p", "b2_l", "b2_tot", "b2_gt", "b2_grp", "b2_om", "b2_ex", "pile_p", "pile_head", "pile_next", "bush_p", "atk_tot",
-                 "sex_p", "b2_xmask", "b2_cuts"]
+                 "sex_p", "b2_xmask", "b2_cuts", "hum_p", "hm_tot", "hm_env"]
 
 # ---- 졸업표(grad_tab[TAG_ROWS][N_GT], 저장하지 않는 세계 배열): 행은 태그(범위 밖은 접는다), 칸은 아래 GT_* ----
 TAG_ROWS = 8
@@ -755,6 +774,9 @@ def alloc_state(cfg) -> State:
     d["egg_tot"] = np.zeros(N_EGG_T, dtype=np.float64)  # 알 단속 누계(저장한다)
     d["sex_tot"] = np.zeros(N_SX_T, dtype=np.float64)      # 유성생식 누계(저장한다 — 안 쓴 세계는 모두 0이라 해시에 안 든다)
     d["sex_p"] = pack_sex_params(cfg)                      # 유성생식 설정 묶음(저장 안 함)
+    d["hum_p"] = pack_human_params(cfg)                    # 인간 재료 설정 묶음(저장 안 함 · 구간표 human.py)
+    d["hm_tot"] = np.zeros(N_HT, dtype=np.float64)         # 뇌 몫 재기 누계(저장 안 함 · human_enabled와 무관하게 늘 센다 · 곱 칸을 거친 값)
+    d["hm_env"] = np.array(HE_DEFAULTS, dtype=np.float64)  # 인간 재료 환경 신호(저장 안 함 · 빛 · 기온 …)
     d["atk_tot"] = np.zeros(N_ATK_T, dtype=np.float64)     # 함께 쳐야 먹히는 치기 누계(저장 안 함 — 저장 필드를 늘리면 옛 해시가 깨진다)
     d["b2_p"] = pack_brain_params(cfg)                   # 뇌 2.0 설정 묶음(저장 안 함)
     d["b2_l"] = b2_l                                     # 뇌 2.0 배치표(저장 안 함)
@@ -1358,6 +1380,7 @@ def move(s, fp, ip, basal_mult=1.0):
     juv_steps = ip[Q_JUV_STEPS]
     follow = fp[P_JUV_FOLLOW]
     follow_r = fp[P_JUV_FOLLOW_R]
+    adult_age = s.hum_p[HU_ADULT_AGE]
     for i in range(n):
         if not s.alive[i]:
             continue
@@ -1365,12 +1388,13 @@ def move(s, fp, ip, basal_mult=1.0):
         vm = vmax
         if juv and s.age[i] < juv_steps:
             vm = vmax * juv_ramp(s.age[i], fp[P_JUV_MOVE_FLOOR], juv_steps)
+        vm = vm * s.hm_spd[i]       # 인간 재료: 속도 상한 곱(꺼져 있으면 1.0이라 값이 안 바뀐다)
         thrust = float(s.act[i, ACT_THRUST])
         turn = float(s.act[i, ACT_TURN])
         hd = s.heading[i] + turn * fp[P_MAX_TURN]
         hd = hd - 6.283185307179586 * math.floor(hd / 6.283185307179586)
         s.heading[i] = hd
-        f = thrust * fp[P_THRUST]
+        f = thrust * fp[P_THRUST] * s.hm_frc[i]     # 인간 재료: 힘 곱
         if thrust < 0.0:
             f *= fp[P_BACK]
         vx = (s.vx[i] + f * math.cos(hd)) * keep
@@ -1410,11 +1434,19 @@ def move(s, fp, ip, basal_mult=1.0):
             for k in range(nh):
                 a += abs(s.h[i, k])
             c_brain += fp[P_BRAIN_ACT] * a / h_max
-        basal = fp[P_BASAL] * basal_mult * (1.0 - s.huddle_cut[i])
+        basal = fp[P_BASAL] * basal_mult * (1.0 - s.huddle_cut[i]) * s.hm_met[i]    # 인간 재료: 기초 대사 곱
+        c_brain = c_brain * s.hm_brn[i]                                              # 인간 재료: 뇌 값 곱
         s.energy[i] -= basal + c_brain + c_move
         s.ledger[L_BASAL] += basal
         s.ledger[L_BRAIN] += c_brain
         s.ledger[L_MOVE] += c_move
+        # 뇌 몫 재기(저장 안 함 · 늘 센다): 어른 / 미숙 × 기초 / 뇌. 나이는 아직 안 올렸다
+        if s.age[i] >= adult_age:
+            s.hm_tot[HT_BASAL_AD] += basal
+            s.hm_tot[HT_BRAIN_AD] += c_brain
+        else:
+            s.hm_tot[HT_BASAL_JUV] += basal
+            s.hm_tot[HT_BRAIN_JUV] += c_brain
         s.age[i] += 1
 
 
@@ -2257,6 +2289,20 @@ def _reset_body(s, j, aid, parent, gen, tag, step, px, py, hd, e):
     s.hurt[j] = 0.0
     s.da_avg[j] = 0.0
     s.jaw_ok[j] = 1
+    # 인간 재료: 신호 칸은 물려받지 않는다(0), 곱 칸은 1(꺼진 세계에서도 같은 값이라 해시가 같다)
+    s.hm_musc[j] = 0.0
+    s.hm_wound[j] = 0.0
+    s.hm_T[j] = 0.0
+    s.hm_prl[j] = 0.0
+    s.hm_sick[j] = 0.0
+    s.hm_suck[j] = 0.0
+    s.hm_birth[j] = 0.0
+    s.hm_inf[j] = 0.0
+    s.hm_win[j] = 0.0
+    s.hm_met[j] = 1.0
+    s.hm_spd[j] = 1.0
+    s.hm_frc[j] = 1.0
+    s.hm_brn[j] = 1.0
     # 몸 쪽 감각 다섯: 평생 상태와 서명 유전자를 비운다(서명은 copy_genome이 부모 것을 베끼고, 처음 무리 · 재주입은 body_inherit가 새로 뽑는다)
     for m in range(s.sig_g.shape[1]):
         s.sig_g[j, m] = 0.0

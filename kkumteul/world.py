@@ -12,6 +12,8 @@ from . import brain2 as b2m
 from . import brain2_lang as lg
 from . import bush as bl
 from . import egg as eg
+from . import human
+from . import human_body, human_env, human_horm
 from . import pile as pl
 from . import kernels as k
 from . import stages as st
@@ -62,6 +64,7 @@ class World:
         self.eggs: list[np.ndarray] = []     # 알 단속: 아직 파일에 안 쓴 알 먹힘 사건(EGG_DTYPE)
         self.egg_buf = np.zeros((2 * cfg.max_agents + 8, eg.N_EV), dtype=np.float64)    # 알 먹힘 사건 긁개(egg.egg_eat이 쓴다)
         self.region_moves = {"bushes": 0, "agents": 0}   # 지역(bush_regions)을 켜거나 끌 때 bush_relocate가 옮긴 덤불 · 개체 수(이 프로세스가 한 것만)
+        self.hm_prev = np.zeros(human.N_HT, dtype=np.float64)    # 뇌 몫 창 계수: 지난 통계 줄 때의 hm_tot(저장 안 함)
         self.reg_prev = None                 # 지역 이주 계수: 지난 창 끝의 (id 정렬 배열, 지역) — 저장 안 함(이어 읽은 첫 창은 0)
         if cfg.field_cap:
             self.recount_field()
@@ -198,6 +201,7 @@ class World:
             if old.brain2_enabled and old.brain2_ctx_prune and cfg.brain2_enabled:
                 b2m.ctx_prune_clear(self.s)
         self._sync_sex_arrays(cfg)
+        self.s.hum_p[:] = human.pack_human_params(cfg)    # 인간 재료: 설정 묶음을 새 설정으로(켜고 끄는 갈래)
 
     # ---- 유성생식 · 성선택 · 중립 표지 ----
     def _switch_sex(self, old, cfg) -> None:
@@ -540,6 +544,12 @@ class World:
             an.fc_inject(t, s, self.fa, self.ia)    # 먹이사슬: 마릿수가 0인 종을 들여온다(L_INJECT)
         k.build_grid(s.x, s.y, s.alive, inv_cell, gw, gh, s.a_start, s.a_items, s.cursor)
         k.build_grid(s.fx, s.fy, s.f_alive, inv_cell, gw, gh, s.f_start, s.f_items, s.cursor)
+        if s.hum_p[human.HU_ON] != 0.0:
+            # 인간 재료(human_enabled): 곱 칸 넷 · 환경 신호를 되돌리고 환경 → 호르몬 → 몸 순서로 단계 함수를 부른다(감각 · 뇌 앞). 꺼져 있으면 곱 칸은 늘 1이다
+            human.reset_mults(s, s.hum_p)
+            human_env.step(t, s, s.hum_p, fp, ip)
+            human_horm.step(t, s, s.hum_p, fp, ip)
+            human_body.step(t, s, s.hum_p, fp, ip)
         k.sense(t, s, fp, ip)
         if social:
             st.social_sense(s, fs, isp)
@@ -913,7 +923,8 @@ class World:
         self.s.norm_hist[:] = 0.0
 
     # ---- 요약 ----
-    def summary(self) -> dict:
+    def summary(self, window: bool = True) -> dict:
+        """산 개체 요약. window=True면 뇌 몫(brain_frac_*)의 창을 여기서 끊는다(통계 줄마다 한 번). 체크포인트 메타 같은 곁다리 호출은 window=False."""
         s = self.s
         a = s.alive
         n = int(a.sum())
@@ -964,6 +975,13 @@ class World:
                     out["atk_solo"] = int(s.atk_tot[k.AT_SOLO])     # 혼자 친 맞힘 수 누계(피해가 줄어든 것 · 이 프로세스가 돈 것만)
             if cfg.sex_enabled or cfg.neutral_n > 0:
                 out.update(self.sex_stats())
+            if cfg.sex_enabled:
+                # 암수 나이 · 에너지의 중앙값(산 개체 · 그 성이 없으면 안 낸다)
+                for nm_, code in (("f", 1), ("m", 2)):
+                    g = a & (s.sex == code)
+                    if g.any():
+                        out["age_med_" + nm_] = float(np.median(s.age[g]))
+                        out["e_med_" + nm_] = float(np.median(s.energy[g]))
             if cfg.food_cap_replace:
                 out["food_replaced"] = int(c[k.C_FOOD_REPLACED])
             if cfg.food_kinds_enabled:
@@ -997,6 +1015,7 @@ class World:
                     "fertile_food": int(c[k.C_FERTILE]),
                 })
         # 아래 키는 개체 수와 상관없이 낸다(모두 죽은 순간에도 열이 끊기지 않게)
+        out.update(self.brain_frac(window))
         if self.cfg.juv_enabled or self.cfg.juv_measure:
             tot = self.s.grad_tab.sum(axis=0)
             grad, dead = float(tot[k.GT_GRAD]), float(tot[k.GT_DEAD])
@@ -1115,6 +1134,22 @@ class World:
         if self.cfg.sync_prey_enabled:
             out["sync_bites"] = int(c[k.C_SYNC_BITES])              # 값을 얻은 울림 수
             out["sync_take"] = float(s.sync_tot[an.ST_TAKE])        # 얻은 한 입의 합(이 프로세스가 본 것만 — 저장 안 함)
+        return out
+
+    def brain_frac(self, window: bool = True) -> dict:
+        """뇌 몫(창 = 지난 통계 줄 이후): brain_frac_adult = Δ뇌 ÷ (Δ기초 + Δ뇌) — 어른(age >= repro_min_age)만, brain_frac_juv — 미숙 개체만.
+        누계 hm_tot는 human_enabled와 무관하게 늘 센다(저장 안 함 · 이 프로세스가 돈 것만). 창에 센 것이 없으면 그 키는 안 낸다."""
+        cur = self.s.hm_tot.copy()
+        d = cur - self.hm_prev
+        if window:
+            self.hm_prev = cur
+        out: dict = {}
+        den = d[human.HT_BASAL_AD] + d[human.HT_BRAIN_AD]
+        if den > 0.0:
+            out["brain_frac_adult"] = float(d[human.HT_BRAIN_AD] / den)
+        den = d[human.HT_BASAL_JUV] + d[human.HT_BRAIN_JUV]
+        if den > 0.0:
+            out["brain_frac_juv"] = float(d[human.HT_BRAIN_JUV] / den)
         return out
 
     def sex_stats(self) -> dict:

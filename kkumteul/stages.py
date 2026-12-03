@@ -17,6 +17,7 @@ from .config import (COAL_MARKED, NORM_COAL_ONS, ACT_ATTACK, ACT_DEPOSIT, ACT_GI
                      N_NORM_VIS, N_TASTE_IN, N_TASTE_VIS, NORM_AIMS, NORM_FULL, NORM_INERT_SYM, NORM_LOCAL, NORM_MEM, NORM_MODES,
                      NORM_OBS_MODES, NORM_SAWPUN, NORM_SELF, NORM_SRCS, NORM_VIS,
                      OBS_BLIND, OBS_OUTCOME, SRC_SIG, SRC_TAKE, TASTE_VIS)
+from .human import HT_BASAL_AD, HT_BASAL_JUV, HT_BRAIN_AD, HT_BRAIN_JUV, HU_ADULT_AGE
 from .kernels import (AT_SOLO, AT_TEAM, BT_SLOTS, C_ATTACKS, C_FERTILE, C_GIFTS, C_NFIELD, C_NFOOD, KIND_A, L_BASAL, L_BRAIN, L_DISCARD, L_LOST,
                       L_MOVE, L_SPAWN, NT_ALIVE_STEPS, NT_ATK_COST, NT_ATK_VOL_MARKED, NT_ATK_VOL_PLAIN, NT_EXPO,
                       NT_OPP_MARKED, NT_OPP_OTHER, NT_OPP_OTHER_LINE, NT_OPP_OTHER_SIM0, NT_OPP_PLAIN, NT_OPP_SELF,
@@ -568,17 +569,21 @@ def after_move(s, fs, isp, basal_mult=1.0):
     gw = isp[I_GW]
     gh = isp[I_GH]
     h_max = isp[I_H_MAX]
+    adult_age = s.hum_p[HU_ADULT_AGE]
     for i in range(n):
         if not s.alive[i]:
             continue
         if mind:
+            adult = s.age[i] >= adult_age       # 뇌 몫 재기(저장 안 함 · 늘 센다). 이 스텝 move가 이미 나이를 올렸다
             if s.asleep[i] > 0.0:
-                back = fs[F_BASAL] * basal_mult * (1.0 - s.huddle_cut[i]) * (1.0 - fs[F_SLEEP_BASAL])
+                back = fs[F_BASAL] * basal_mult * (1.0 - s.huddle_cut[i]) * (1.0 - fs[F_SLEEP_BASAL]) * s.hm_met[i]   # 인간 재료: move가 곱한 기초 대사 기준
                 s.energy[i] += back
                 s.ledger[L_BASAL] -= back
-            c = fs[F_PLAST_COST] * (s.eta[i] / fs[F_ETA_MAX]) * s.n_hidden[i] / h_max
+                s.hm_tot[HT_BASAL_AD if adult else HT_BASAL_JUV] -= back
+            c = fs[F_PLAST_COST] * (s.eta[i] / fs[F_ETA_MAX]) * s.n_hidden[i] / h_max * s.hm_brn[i]    # 인간 재료: 뇌 값 곱
             s.energy[i] -= c
             s.ledger[L_BRAIN] += c
+            s.hm_tot[HT_BRAIN_AD if adult else HT_BRAIN_JUV] += c
         if niche:
             cell = _cell_of(s.x[i], s.y[i], fs[F_INV_CELL], gw, gh)
             tn = s.trail[cell] / fs[F_TRAIL_SAT]
@@ -1290,7 +1295,7 @@ def attack(step, s, fs, isp):
             # 위축: 가로채기(충동 포함)의 피해·얻는 몫에만 (1 − norm_inhibit × mem)을 곱한다. 비용은 위에서 위축 전 a로
             # 냈고, 벌(벌주는 쪽은 삼가지 않는다)과 inert에는 곱하지 않는다
             a_hit = a * (1.0 - fs[F_NORM_INHIBIT] * s.mem[i])
-        dmg = fs[F_ATK_DMG] * a_hit
+        dmg = fs[F_ATK_DMG] * a_hit * s.hm_frc[i]       # 인간 재료: 친 개체의 힘 곱(꺼져 있으면 1.0)
         team_hit = True
         if team_n > 0:
             team_hit = False

@@ -1101,6 +1101,7 @@ def agent_post(b, g, L, P, h, n_hidden, act, out_map, body, key_id, step):
 # 조각 7: 세계에 끼우기 — 몸 신호 채우기 · 출생(init_agent) · 변이 · 갈고리 셋(brain2_pre · brain2_post · brain2_inherit)
 # =====================================================================================================================
 from .body import BP_TEMP as _BP_TEMP                                                      # noqa: E402
+from .human import HT_BRAIN_AD as _HT_BRAIN_AD, HT_BRAIN_JUV as _HT_BRAIN_JUV, HU_ADULT_AGE as _HU_ADULT_AGE   # noqa: E402
 from .kernels import L_BRAIN as _L_BRAIN, P_E_REPRO as _P_E_REPRO, Q_MAX_AGE as _Q_MAX_AGE  # noqa: E402
 from .kernels import Q_MUT as _Q_MUT, Q_SEED as _Q_SEED                                    # noqa: E402
 
@@ -1339,19 +1340,23 @@ def _post_par(alive, ids, b2, b2g, L, P, h, n_hidden, act, out_map, step, energy
 
 
 @njit(cache=True)
-def _cost_tail(alive, energy, ledger, tot, b2, L, cost):
-    """순차 꼬리: 뇌 값을 몸의 에너지에서 빼는 동시에 장부의 뇌 칸에 더하고 갈래별 누계(BT2_*)에 쌓는다. 뇌 값은 빼기만 한다."""
+def _cost_tail(alive, energy, ledger, tot, b2, L, cost, hm_brn, age, adult_age, hm_tot):
+    """순차 꼬리: 뇌 값을 몸의 에너지에서 빼는 동시에 장부의 뇌 칸에 더하고 갈래별 누계(BT2_*)에 쌓는다. 뇌 값은 빼기만 한다.
+    인간 재료: 뇌 값 곱 hm_brn(꺼져 있으면 1.0이라 값이 안 바뀐다)을 곱하고, 곱한 뒤의 값을 뇌 몫 누계 hm_tot(어른 · 미숙 칸)에도 더한다."""
     kc = L[K_COST]
     for i in range(alive.shape[0]):
         if not alive[i]:
             continue
         c = cost[i]
         if c > 0.0:
+            m = hm_brn[i]
+            c = c * m
             energy[i] -= c
             ledger[_L_BRAIN] += c
-            tot[BT2_REST] += b2[i, kc]
-            tot[BT2_ACT] += b2[i, kc + 1]
-            tot[BT2_PLAST] += b2[i, kc + 2]
+            tot[BT2_REST] += b2[i, kc] * m
+            tot[BT2_ACT] += b2[i, kc + 1] * m
+            tot[BT2_PLAST] += b2[i, kc + 2] * m
+            hm_tot[_HT_BRAIN_AD if age[i] >= adult_age else _HT_BRAIN_JUV] += c
 
 
 @njit(cache=True)
@@ -1415,7 +1420,7 @@ def brain2_post(step, s, fp, ip, basal_mult=1.0) -> None:
     cost = _post_par(s.alive, s.ids, s.b2, s.b2g, L, s.b2_p, s.h, s.n_hidden, s.act, s.b2_om, step, s.energy, s.musc_f, s.temp_ref,
                      s.pain, s.ate, s.touch, s.nm, s.age, L[K_HURT_LAST], fp[_P_E_REPRO], float(ip[_Q_MAX_AGE]),
                      s.body_p[_BP_TEMP] != 0.0)
-    _cost_tail(s.alive, s.energy, s.ledger, s.b2_tot, s.b2, L, cost)
+    _cost_tail(s.alive, s.energy, s.ledger, s.b2_tot, s.b2, L, cost, s.hm_brn, s.age, s.hum_p[_HU_ADULT_AGE], s.hm_tot)
 
 
 def ctx_active(L) -> bool:

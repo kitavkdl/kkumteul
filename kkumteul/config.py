@@ -950,6 +950,20 @@ class Config:
     neutral_n: int = 0             # 중립 표지 유전자 수(0 = 없음 — 배열도 난수도 없다). 아무 형질에도 안 쓰이고 물려받고 섞이고 변이한다: 유전적 부동을 재는 것만(보정 장치 없음)
     neutral_sigma: float = 0.05    # 중립 표지의 더하기 변이 크기(처음 값은 N(0, 1)). 임시 결정
 
+    # ---- 인간 재료 — 뼈대(hum-base) ----
+    # 사람의 몸 · 뇌라는 재료와 환경만 준다(특정 행동을 끌어내는 장치는 넣지 않는다). 설계 runs/wk/plan-human.md.
+    # 꺼져 있으면 옛과 비트까지 같다. 켜져도 아래 시험 칸이 모두 1이고 단계 함수가 비어 있으면 꺼진 세계와 같다.
+    # 설정은 P_*를 늘리지 않고 따로 둔 묶음 hum_p(kernels.HU_* · pack_human_params)에 싣는다. 뒤 장치는 아래 묶음에 제 칸을 덧붙인다.
+    human_enabled: bool = False    # 켜면 스텝 머리에서 곱 칸 셋(hm_met · hm_spd · hm_frc)을 1로 되돌리고 human_env → human_horm → human_body 단계 함수를 차례로 부른다
+    hum_test_met: float = 1.0      # 시험용: 기초대사 곱 칸에 곱한다(human_enabled일 때만). 기본 1 = 영향 없음. 시험 전용
+    hum_test_spd: float = 1.0      # 시험용: 속도 상한 곱 칸에 곱한다(human_enabled일 때만). 시험 전용
+    hum_test_brn: float = 1.0      # 시험용: 뇌 값 곱 칸에 곱한다(human_enabled일 때만). 시험 전용
+    hum_test_frc: float = 1.0      # 시험용: 힘(추력 · 치기 피해) 곱 칸에 곱한다(human_enabled일 때만). 시험 전용
+    # ---- 인간 재료 — 몸(hum-body가 이 아래에 덧붙인다 · hum_p 칸 10 ~ 39) ----
+    # ---- 인간 재료 — 번식(hum-repro가 이 아래에 덧붙인다 · hum_p 칸 40 ~ 69) ----
+    # ---- 인간 재료 — 호르몬(hum-horm이 이 아래에 덧붙인다 · hum_p 칸 70 ~ 99) ----
+    # ---- 인간 재료 — 환경(hum-env가 이 아래에 덧붙인다 · hum_p 칸 100 ~ 139) ----
+
     # ---- 파생 값 ----
     @property
     def n_in(self) -> int:
@@ -1306,10 +1320,17 @@ class Config:
             if gap <= max(self.vision_range, self.hear_range):
                 raise ValueError(f"지역 가장자리 사이({gap:.1f})가 시야 · 듣기 거리보다 가깝다: bush_regions를 줄이거나 bush_region_r을 줄인다")
         self._validate_sex()
+        self._validate_human()
         if self.egg_steps < 0:
             raise ValueError("egg_steps는 0 이상이어야 한다")
         if self.egg_steps > 0 and not (self.conflict_enabled and self.body_enabled and self.body_sig and self.body_face):
             raise ValueError("egg_steps를 켜려면 conflict_enabled(알은 치기 출력으로 먹는다) · body_enabled · body_sig · body_face(알이 보이는 꼴)가 켜져 있어야 한다")
+
+    def _validate_human(self) -> None:
+        """인간 재료 설정 검사(뼈대). 뒤 장치는 이 안에 제 검사를 덧붙인다."""
+        for name in ("hum_test_met", "hum_test_spd", "hum_test_frc", "hum_test_brn"):
+            if not (getattr(self, name) > 0.0):
+                raise ValueError(f"{name}은 0보다 커야 한다")
 
     def _validate_sex(self) -> None:
         """유성생식 · 성선택 · 중립 표지 설정 검사."""

@@ -63,7 +63,7 @@ def save(world: World, ckpt_dir: Path, extra: dict | None = None) -> Path:
         "config": world.cfg.to_dict(),
         "state_hash": world.state_hash(),
         "npz_sha256": file_sha256(path),
-        "summary": world.summary(),
+        "summary": world.summary(window=False),
     }
     if world.cfg.brain2_enabled:
         meta["b2_version"] = B2_VERSION        # 뇌 2.0 배치(블록 차례 · 길이)의 버전 — 다르면 읽기를 거부한다

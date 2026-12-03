@@ -84,7 +84,7 @@ def _run_arm(src: Path, run_dir: Path, steps: int, scenario, quiet: bool, stop: 
     else:
         r = Runner.branch(src, run_dir, None, [], False, False, scenario)
         made = {"steps": steps, "scenario_sha256": scenario.sha256() if scenario else None,
-                "start_summary": r.world.summary()}
+                "start_summary": r.world.summary(window=False)}
         ckpt.atomic_write_bytes(side, json.dumps(made, indent=1).encode())
     stop["runner"] = r
     try:
