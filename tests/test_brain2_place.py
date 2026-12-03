@@ -829,7 +829,7 @@ def _hash300(**kw) -> str:
     for name, arr in sorted(w.state_arrays().items()):
         if name == "counters" and arr.shape[0] > 40 and not arr[40:].any():
             arr = arr[:40]     # 먹이사슬 계수기 꼬리(40~) — 꺼진 세계에서는 늘 0
-        if name == "page_m" or (name in ("hit_tr", "egg_t", "egg_sig", "egg_tot", "sex", "father_age", "n_sire", "orn", "pref_orn", "pref_voice", "voice_tr", "neu", "sex_tot", "hm_musc", "hm_wound", "hm_T", "hm_prl", "hm_sick", "hm_suck", "hm_birth", "hm_inf", "hm_win") and not np.any(arr)) or (name in ("an_tgt", "an_tid", "father", "hit_step") and (arr == -1).all()):
+        if name == "page_m" or (name in ("hit_tr", "egg_t", "egg_sig", "egg_tot", "sex", "father_age", "n_sire", "orn", "pref_orn", "pref_voice", "voice_tr", "neu", "sex_tot", "hm_musc", "hm_wound", "hm_T", "hm_prl", "hm_sick", "hm_suck", "hm_birth", "hm_inf", "hm_win", "hm_imprint") and not np.any(arr)) or (name in ("an_tgt", "an_tid", "father", "hit_step") and (arr == -1).all()):
             continue    # 고정값 뒤에 생긴 칸(짝 거절 · 알 단속) — 꺼진 세계에서는 늘 0이라 건너뛴다
         a = np.ascontiguousarray(arr[:, :nb] if name == "b2" else (arr[:, :ng] if name == "b2g" else arr))
         h.update(name.encode())
