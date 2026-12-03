@@ -22,7 +22,7 @@ import numpy as np
 from numba import njit
 
 from .config import NM_CORT, NM_OXT
-from .human import HU_ADULT_AGE, HU_HORM0, years
+from .human import HU_ADULT_AGE, HU_GRASP_K, HU_HORM0, years
 from .kernels import P_E_MAX, P_H, P_INV_CELL, P_W, Q_GH, Q_GW, _wdiff
 
 # ---- hum_p 칸(호르몬 구간 70 ~ 99) ----
@@ -31,6 +31,7 @@ HU_HORM_ON = HU_HORM0
  HU_OXT_BIRTH, HU_OXT_SUCK, HU_OXT_INF, HU_PRL_UP, HU_PRL_TAU, HU_PRL_BIRTH, HU_REWARD, HU_CORT_IMM,
  HU_CRY_STEPS, HU_CRY_HUNGER, HU_CRY_CH, HU_CRY_NA, HU_GRASP_STEPS, HU_WEAN_STEPS, HU_RFX_GAIN, HU_SMELL_R,
  HU_SMELL_TOL, HU_KIN_REF, HU_HEAR_R) = range(HU_HORM0 + 1, HU_HORM0 + 29)
+assert HU_GRASP_STEPS == HU_GRASP_K        # kernels의 안김(쥐기 반사 이음)이 human.HU_GRASP_K로 이 칸을 읽는다
 
 IMPRINT_WINDOW = 3          # 태어난 뒤 이 스텝 안에 낳아 준 개체의 서명을 한 번 각인한다(부모가 곁에 없으면 못 한다)
 # hm_out 칸 번호
@@ -94,7 +95,7 @@ def reflex_gain(age, steps) -> np.ndarray:
 
 def grasp_reflex(age, hu):
     """손 쥐기 반사의 이득 r(나이)(0 ~ 1) — 쥐기가 떨어짐을 늦추는 정도. 번식 가지의 안김(든 쪽이 놓아도 아기가 붙어 있는 몫)이 합칠 때 이 값을 읽는다.
-    # 이음: 번식 가지의 "놓으면 떨어짐" 판정에서 떨어질 확률 · 몫에 (1 − grasp_reflex(age, hu))를 곱한다(엔진 세션이 잇는다)."""
+    이음(합침 때 이음): kernels._grasp_holds가 같은 식 r = 1 − 나이 ÷ 반사 스텝으로 "놓여도 이번 스텝은 붙어 있을 확률"을 낸다(든 쪽이 놓을 때 · 든 쪽이 크게 다쳤을 때)."""
     return reflex_gain(age, hu[HU_GRASP_STEPS])
 
 

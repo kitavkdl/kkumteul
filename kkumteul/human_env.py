@@ -16,7 +16,7 @@
 - 새 저장 칸(AGENT_FIELDS): hm_imm(면역 0 ~ 1) · hm_nut(float32 × 2 · 저장고 − 1: 0 가득 · −1 바닥). 기본 0 · HASH_DEFAULTS. 앓음은 뼈대 칸 hm_sick을 쓴다.
 - 환경 신호 s.hm_env: [0] HE_LIGHT 빛 0 ~ 1 · [1] HE_TEMP 세계 기온(개체별 위도 기울기 빼고).
 - 설정 칸은 hum_p 100 ~ 124 + 덧구간 140 ~ 159(human_eat._slot). 난수: S_PATHOGEN(28 · 닿아서 옮음) · S_RESERVOIR(29 · 바깥 저장소) · 75(사망) · 76(상한 먹이 · 먹을 때).
-- 이음: 호르몬 가지 human_horm.immune_factor(…) · 몸 가지 human_body.senescence(age, hum_p)가 생기면 `_contact`의 받는 쪽 약함에 곱한다(지금은 굶주림만).
+- 이음: 호르몬 가지 human_horm.immune_factor(…)는 `_contact`의 받는 쪽 약함(weak)에 곱해져 있다. 몸 가지 human_body.senescence(age, hum_p)가 생기면 같은 자리에 곱한다.
 - 이음: 번식 가지의 젖은 `fill_nutrients(s, idx, frac)`로 두 저장고를 채운다(번호 idx 개체를 frac만큼).
 - 이음: 몸 가지의 상처 낫기는 `nutri_ok(s, i)`가 False인 동안 멈춘다(영양소가 바닥난 개체).
 """
@@ -26,6 +26,7 @@ import numpy as np
 from numba import njit
 
 from .config import BIN_LIGHT, BIN_MELATONIN, BIN_SICK, BIN_SPARE
+from . import human_horm
 from .human import HE_LIGHT, HE_TEMP, years
 from .human_eat import *     # noqa: F401,F403  — 칸 번호 · DN_* · 먹기 갈고리
 from .human_eat import (DN_ALIVE, DN_CONTACT, DN_NUT_DEATH, DN_RESERVOIR, DN_SICK_DEATH, DN_SICK_STEPS, DN_SLEEP, DN_SPOIL, HU_BETA,
@@ -166,7 +167,7 @@ def temp_state(t, s, hu, fp):
 
 # ======================= Q. 질병 =======================
 @njit(cache=True)
-def _contact(step, seed, hu, fp, ip, alive, ids, x, y, energy, hm_sick, hm_imm, a_start, a_items, new):
+def _contact(step, seed, hu, fp, ip, alive, ids, x, y, energy, hm_sick, hm_imm, a_start, a_items, new, weak):
     """닿음 전염: 앓지 않는 개체 j마다 닿는 거리(hum_contact_r) 안의 앓는 개체 수 k를 세어
     확률 1 − (1 − β × (1 − 면역) × 약함)^k로 한 번 뽑는다(스텝 · 받는 쪽 id로 난수 — 칸 순서와 무관). new[j]에 표시만 하고 상태는 안 바꾼다. 감염 수를 돌려준다."""
     n = x.shape[0]
@@ -214,7 +215,7 @@ def _contact(step, seed, hu, fp, ip, alive, ids, x, y, energy, hm_sick, hm_imm, 
             hunger = 0.0
         elif hunger > 1.0:
             hunger = 1.0
-        p1 = beta * (1.0 - hm_imm[j]) * (1.0 + weak_k * hunger)      # 약함 = 굶주릴수록 큼 (이음: 호르몬 · 몸 가지의 약함 함수가 생기면 여기서 곱한다)
+        p1 = beta * (1.0 - hm_imm[j]) * (1.0 + weak_k * hunger) * weak[j]      # 약함 = 굶주릴수록 큼 × 받는 쪽 약함(weak — 호르몬 가지의 느린 스트레스 · 1이 온전)
         if p1 > 1.0:
             p1 = 1.0
         p = 1.0 - (1.0 - p1) ** k
@@ -240,7 +241,10 @@ def _disease_step(t, s, hu, fp, ip) -> None:
     # 닿음 전염
     seed = int(ip[Q_SEED])
     new = np.zeros(sick.shape[0], dtype=np.bool_)
-    nc = _contact(t, seed, hu, fp, ip, a, s.ids, s.x, s.y, s.energy, sick, imm, s.a_start, s.a_items, new)
+    weak = np.ones(sick.shape[0], dtype=np.float64)
+    if hu[human_horm.HU_HORM_ON] != 0.0:
+        weak = 2.0 - human_horm.immune_factor(s, hu)      # 이음(호르몬 L): 오래 높은 스트레스가 면역을 낮춘다 → 옮을 확률 × (1 + hum_cort_immune × 느린 스트레스)
+    nc = _contact(t, seed, hu, fp, ip, a, s.ids, s.x, s.y, s.energy, sick, imm, s.a_start, s.a_items, new, weak)
     s.hm_dn[DN_CONTACT] += nc
     # 바깥 저장소: 스텝당 hum_reservoir × 머릿수의 확률로 아무 개체 하나(작은 집단에서는 접촉 전염병이 끊기므로 바깥에서 가끔 들어온다)
     if hu[HU_RESERVOIR] > 0.0:

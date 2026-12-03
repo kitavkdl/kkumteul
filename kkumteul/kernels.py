@@ -16,7 +16,7 @@ from .config import (ACT_ATTACK, ACT_CARRY, ACT_DEPOSIT, ACT_GIVE, ACT_REPRO, AC
                      N_TASTE_IN, N_TASTE_VIS, SOC_BLIND, SOC_INERT, SOC_MODES, SOC_WHAT, TASTE_VAL, TASTE_VIS,
                      TEACH_ANY, TEACH_COSTONLY, TEACH_DRIFT, TEACH_KNOWER, TEACH_MODES, TEACH_WHENS, WHEN_MEAL)
 from .human_eat import HU_DIS_ON, HU_NUT_ON, N_DN, eat_hook as _hum_eat_hook      # 인간 재료 — 환경: 먹을 때의 갈고리(kernels를 안 불러온다)
-from .human import HE_DEFAULTS, HT_BASAL_AD, HT_BASAL_JUV, HT_BRAIN_AD, HT_BRAIN_JUV, HU_ADULT_AGE, HU_ON, N_HE, N_HT, pack_human_params   # 인간 재료 뼈대(kernels를 안 불러온다)
+from .human import HE_DEFAULTS, HT_BASAL_AD, HT_BASAL_JUV, HT_BRAIN_AD, HT_BRAIN_JUV, HU_ADULT_AGE, HU_GRASP_K, HU_HORM0, HU_ON, N_HE, N_HT, pack_human_params   # 인간 재료 뼈대(kernels를 안 불러온다)
 from .human_repro import (HU_CARRY_AGE, HU_CARRY_ON, HU_CARRY_REACH, HU_DROP_WOUND, HU_DRY, HU_GEST, HU_INBREED_AGE, HU_INBREED_K, HU_INBREED_ON, HU_INFANT_LOAD,   # 인간 재료 번식(kernels를 안 불러온다)
                           HU_LACT_AMEN, HU_LACT_ON, HU_LACT_PRL, HU_MILK1, HU_MILK2, HU_MILK_LOSS, HU_MILK_SWITCH, HU_MISC_HIT, HU_MISCARRY, HU_PREG_LOSS,
                           HU_PREG_ON, HU_PREG_STARVE, HU_RMR_BRAIN, HU_TRI1, HU_TRI2, HU_TRI3, HU_WEAN, N_HRT, HRT_BIRTH, HRT_CONCEIVE, HRT_FATE_MISC,
@@ -24,7 +24,7 @@ from .human_repro import (HU_CARRY_AGE, HU_CARRY_ON, HU_CARRY_REACH, HU_DROP_WOU
 from .rng import (S_MUT_OLD, laplace, S_BIRTH_ORDER, S_BIRTH_POS, S_ENERGY_NOISE, S_FOOD, S_KIND, S_INIT_AGE, S_INIT_GENOME, S_INIT_POS, S_MUT_GENE,
                   S_MUT_W, S_NOISE, S_PASSIVE, S_PATCH, S_RESEED, S_SOC_BLIND, S_CROSS, S_CROSS_B2, S_NEUTRAL, S_ORNAMENT, S_SEX, S_SEX_SPARE,
                   S_SOC_GENE, S_TASTE_GENE, S_TEACH_GENE, S_FEED_GENE, normal,
-                  S_HUM_INBREED, S_HUM_LACT, S_HUM_MISCARRY, S_HUM_TRAUMA,
+                  S_HUM_GRASP, S_HUM_INBREED, S_HUM_LACT, S_HUM_MISCARRY, S_HUM_TRAUMA,
                   soc_pair_key, u01)
 
 # ---- 상태 묶음 ----
@@ -1578,7 +1578,7 @@ def carry(step, s, fp, ip):
             s.fx[j] = s.x[i]
             s.fy[j] = s.y[i]
     if cinf:
-        _infant_follow(s, hu)
+        _infant_follow(s, hu, step, ip[Q_SEED])
     gw = ip[Q_GW]
     gh = ip[Q_GH]
     w = fp[P_W]
@@ -1601,9 +1601,10 @@ def carry(step, s, fp, ip):
                 s.a_held[i] = -1
             if cinf and s.hm_hold[i] > 0:
                 q = s.hm_hold[i] - 1
-                if s.hm_by[q] == i + 1:
-                    s.hm_by[q] = 0
-                s.hm_hold[i] = 0
+                if not _grasp_holds(s, q, hu, step, ip[Q_SEED]):     # 손 쥐기 반사: 갓난이는 놓여도 붙어 있을 수 있다
+                    if s.hm_by[q] == i + 1:
+                        s.hm_by[q] = 0
+                    s.hm_hold[i] = 0
             continue
         if s.a_held[i] >= 0:
             continue
@@ -1709,9 +1710,10 @@ def eat(step, s, fp, ip):
                     rate = 0.0
                 elif rate > 1.0:
                     rate = 1.0
-                c_learn = cost * rate
+                c_learn = cost * rate * s.hm_brn[i]            # 인간 재료: 뇌 값 곱(배움도 뇌의 값)
                 s.energy[i] -= c_learn
                 s.ledger[L_BRAIN] += c_learn
+                s.hm_tot[HT_BRAIN_AD if s.age[i] >= s.hum_p[HU_ADULT_AGE] else HT_BRAIN_JUV] += c_learn     # 뇌 몫 재기(저장 안 함)
             if soc:
                 # 보고 배우는 속도의 값: 실제 속도 clamp(soc_rate + soc_g, 0, 1)에 비례해 스텝마다 치른다(뇌의 값).
                 # 배불러 아래에서 continue하는 개체도 낸다. inert 모드도 낸다(비용은 watch_meals에 두지 않는다)
@@ -1720,9 +1722,10 @@ def eat(step, s, fp, ip):
                     rate_s = 0.0
                 elif rate_s > 1.0:
                     rate_s = 1.0
-                c_soc = soc_cost * rate_s
+                c_soc = soc_cost * rate_s * s.hm_brn[i]        # 인간 재료: 뇌 값 곱
                 s.energy[i] -= c_soc
                 s.ledger[L_BRAIN] += c_soc
+                s.hm_tot[HT_BRAIN_AD if s.age[i] >= s.hum_p[HU_ADULT_AGE] else HT_BRAIN_JUV] += c_soc       # 뇌 몫 재기(저장 안 함)
         if jaw_gate and s.jaw_ok[i] == 0:
             continue        # 몸 2.0: 턱 문이 닫혀 있으면 닿아도 못 먹는다(삼킬 수 없다)
         if s.energy[i] >= e_max:
@@ -3491,7 +3494,22 @@ def _inbred_dies(step, s, i, ip):
 
 
 @njit(cache=True)
-def _infant_follow(s, hu):
+def _grasp_holds(s, q, hu, step, seed):
+    """손 쥐기 반사(호르몬 가지 M · 번식 가지 안김과의 이음): 든 쪽이 놓거나 떨어뜨려도 아기 q가 이번 스텝은 붙어 있으면 True.
+    확률 r = 1 − 나이 ÷ 반사가 사라지는 스텝(hum_reflex_y) — 자라며 곧게 줄어 0. 호르몬 장치가 꺼져 있거나 반사 나이를 넘었으면 난수를 안 뽑고 False."""
+    if hu[HU_HORM0] == 0.0:
+        return False
+    g = hu[HU_GRASP_K]
+    if g <= 0.0:
+        return False
+    r = 1.0 - s.age[q] / g
+    if r <= 0.0:
+        return False
+    return u01(seed, S_HUM_GRASP, step, s.ids[q]) < r
+
+
+@njit(cache=True)
+def _infant_follow(s, hu, step, seed):
     """carry 머리(안김): 든 아기를 든 개체의 자리로 옮기고, 놓아야 하는 경우(든 개체나 아기가 죽음 · 아기가 들 나이를 넘음 · 든 개체의 상처가 큼)는 내려놓는다."""
     n = s.x.shape[0]
     carry_age = hu[HU_CARRY_AGE]
@@ -3500,7 +3518,10 @@ def _infant_follow(s, hu):
         if h <= 0:
             continue
         q = h - 1
-        if (not s.alive[i]) or (not s.alive[q]) or s.hm_by[q] != i + 1 or s.age[q] >= carry_age or s.hm_wound[i] > hu[HU_DROP_WOUND]:
+        gone = (not s.alive[i]) or (not s.alive[q]) or s.hm_by[q] != i + 1 or s.age[q] >= carry_age
+        if (not gone) and s.hm_wound[i] > hu[HU_DROP_WOUND]:
+            gone = not _grasp_holds(s, q, hu, step, seed)       # 든 쪽이 크게 다쳐 떨어뜨림 — 갓난이는 쥐기 반사로 붙어 있을 수 있다
+        if gone:
             if s.hm_by[q] == i + 1:
                 s.hm_by[q] = 0
             s.hm_hold[i] = 0

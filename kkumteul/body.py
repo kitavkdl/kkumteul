@@ -587,7 +587,7 @@ def body_act(step, s, fp, ip, basal_mult):
                     v = 1.0
                 s.nm[i, g] = v
                 c_hor += bp[BP_C_GLAND] * rel
-            c_aro = (bp[BP_A_NA] * float(s.nm[i, NM_NA]) + bp[BP_A_CORT] * float(s.nm[i, NM_CORT])) * basal
+            c_aro = (bp[BP_A_NA] * float(s.nm[i, NM_NA]) + bp[BP_A_CORT] * float(s.nm[i, NM_CORT])) * basal * s.hm_met[i]    # 인간 재료: 각성 비용은 기초 대사의 몫이라 기초 대사 곱을 따른다
             s.energy[i] -= c_hor + c_aro
             s.ledger[L_BRAIN] += c_hor
             s.ledger[L_BASAL] += c_aro

@@ -23,6 +23,7 @@ import numpy as np
 HU_BODY0, HU_BODY_END = 10, 40
 HU_REPRO0, HU_REPRO_END = 40, 70
 HU_HORM0, HU_HORM_END = 70, 100
+HU_GRASP_K = HU_HORM0 + 22            # 호르몬 가지의 손 쥐기 반사가 사라지는 스텝 수 칸(= human_horm.HU_GRASP_STEPS — kernels는 human_horm을 못 불러와 번호를 여기에도 둔다 · human_horm이 같은지 확인한다)
 HU_ENV0, HU_ENV_END = 100, 140
 HU_ENV2_0, HU_ENV2_END = 140, 160       # 환경 가지(human_env)의 덧구간. 100 ~ 124만 환경 가지 몫이고 125 ~ 139는 세계 가지 몫이다
 N_HU = 160
