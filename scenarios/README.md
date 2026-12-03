@@ -32,6 +32,7 @@ python3 -m kkumteul.experiment --from runs/base --scenario scenarios/drought.jso
 | `warming.json` | 기후 변화: 먹이가 서서히 줄고(30만 스텝에 0.6배) 계절이 중간부터 거세진다 |
 | `meteor.json` | 운석: 2만 스텝째에 큰 것 하나(반지름 180) |
 | `meteor-shower.json` | 운석 소나기: 4천 스텝마다 작은 것(반지름 45), 12만 스텝째까지 |
+| `bottleneck.json` | 병목: 덤불 지역이 넷인 세계에서 지역 하나(좌표를 직접 적었다 — 지역 r의 중심 = ((r % cols + 0.5) x W / cols, (r // cols + 0.5) x H / rows))를 2만 스텝째에 한 번 친다(반지름 48 · 열에 아홉). 중립 표지 부동을 `scripts/driftwatch.py`로 본다 |
 
 숫자는 기본 설정(512 x 512 세계, 먹이 유입 9)에 맞춰 잡은 임시 값이다. 파일의 `description`에 무엇을 볼지 적혀 있다.
 
