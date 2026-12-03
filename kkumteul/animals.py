@@ -435,7 +435,7 @@ def attack_animals(step, s, fa, ia):
                 applied = applied - armor if applied > armor else 0.0
             share = applied * (dmg1 * float(s.act[i, ACT_ATTACK])) / d
             take = bite * share * per_hp
-            room = e_max - s.energy[i]
+            room = e_max * s.hm_cap[i] - s.energy[i]
             if room < 0.0:
                 room = 0.0
             if take > room:
@@ -563,7 +563,7 @@ def sync_prey(step, s, fa, ia):
         want = bite * v
         if want <= 0.0:
             continue
-        room = e_max - s.energy[i]
+        room = e_max * s.hm_cap[i] - s.energy[i]
         if room < 0.0:
             room = 0.0
         d = want if want < room else room

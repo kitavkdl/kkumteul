@@ -21,8 +21,9 @@ from .human_repro import (HU_CARRY_AGE, HU_CARRY_ON, HU_CARRY_REACH, HU_DROP_WOU
                           HU_LACT_AMEN, HU_LACT_ON, HU_LACT_PRL, HU_MILK1, HU_MILK2, HU_MILK_LOSS, HU_MILK_SWITCH, HU_MISC_HIT, HU_MISCARRY, HU_PREG_LOSS,
                           HU_PREG_ON, HU_PREG_STARVE, HU_RMR_BRAIN, HU_TRI1, HU_TRI2, HU_TRI3, HU_WEAN, N_HRT, HRT_BIRTH, HRT_CONCEIVE, HRT_FATE_MISC,
                           HRT_GEST_LOSS, HRT_INBRED_DEATH, HRT_MILK, HRT_MILK_LOSS, HRT_MISC_BASE, HRT_MISC_HIT, HRT_MISC_STARVE, HRT_MOM_DIED)
+from .human_body import HU_SW, SW_FERT, fertility   # 인간 재료 — 몸의 번식 창(human_body는 kernels를 안 불러온다)
 from .rng import (S_MUT_OLD, laplace, S_BIRTH_ORDER, S_BIRTH_POS, S_ENERGY_NOISE, S_FOOD, S_KIND, S_INIT_AGE, S_INIT_GENOME, S_INIT_POS, S_MUT_GENE,
-                  S_MUT_W, S_NOISE, S_PASSIVE, S_PATCH, S_RESEED, S_SOC_BLIND, S_CROSS, S_CROSS_B2, S_NEUTRAL, S_ORNAMENT, S_SEX, S_SEX_SPARE,
+                  S_MUT_W, S_NOISE, S_PASSIVE, S_PATCH, S_RESEED, S_SOC_BLIND, S_CROSS, S_CROSS_B2, S_NEUTRAL, S_ORNAMENT, S_SEX, S_SEX_SPARE, S_HUM_FERT,
                   S_SOC_GENE, S_TASTE_GENE, S_TEACH_GENE, S_FEED_GENE, normal,
                   S_HUM_GRASP, S_HUM_INBREED, S_HUM_LACT, S_HUM_MISCARRY, S_HUM_TRAUMA,
                   soc_pair_key, u01)
@@ -212,6 +213,7 @@ AGENT_FIELDS = [
     ("hm_imm", np.float32, (), True),         # 면역 0 ~ 1(나은 뒤 1 → 천천히 내려감 · 환경)
     ("hm_nut", np.float32, ("2",), True),     # 몸 영양 저장고 둘 − 1(0 = 가득 · −1 = 바닥) [0] 동물성에 많은 것 [1] 식물성에 많은 것(환경)
     ("hm_soc", np.float32, (), True),         # 평생 평균: 둘레에 다른 깨어 있는 어른이 있던 스텝의 몫(세계 · hum_life_stat일 때만 갱신)
+    ("hm_scar", np.float32, (), True),        # 낫지 않는 상처 몫 0 ~ 1(몸 · hm_wound의 바닥값)
     # 인간 재료 곱 칸 넷(저장 안 함 · 기본 1 · human_enabled이면 human.reset_mults가 매 스텝 머리에서 1로 되돌린다). move · after_move · attack · 뇌 2.0 값이 읽는다
     ("hm_met", np.float64, (), False),        # 기초 대사 곱
     ("hm_spd", np.float64, (), False),        # 속도 상한 곱
@@ -232,6 +234,7 @@ AGENT_FIELDS = [
     ("hm_gp", np.int64, ("4",), True),        # 조부모 id 넷(−1)
     ("hm_F", np.float32, (), True),           # 근친 계수 F(0)
     ("hw_near", np.float32, (), False),       # 둘레의 깨어 있는 다른 어른 수(저장 안 함 · 세계 가지가 스텝 머리에 셈 · 포식자 규칙 · 평생 통계가 읽는다)
+    ("hm_cap", np.float64, (), False),        # 에너지 저장 상한 곱(몸 · hum_growth_store · 기본 1 → e_max × 1)
     # 뇌 2.0(brain2_enabled가 꺼져 있으면 (max_agents, 1)의 0 — 기본값이면 해시에 안 들어간다). 칸 자리는 brain2.py의 배치표가 정한다
     ("b2", np.float32, ("B2",), True),        # 개체마다 뇌 2.0 평생 상태 한 줄
     ("b2g", np.float32, ("B2G",), True),      # 개체마다 뇌 2.0 유전자 한 줄
@@ -323,15 +326,15 @@ HASH_DEFAULTS = {"elig_in": 0, "elig_rec": 0, "a_held": -1, "f_holder": -1, "f_d
                  "neu": 0, "sex_tot": 0,
                  "hm_musc": 0, "hm_wound": 0, "hm_T": 0, "hm_prl": 0, "hm_sick": 0, "hm_suck": 0, "hm_birth": 0, "hm_inf": 0, "hm_win": 0, "hm_imprint": 0,
                  "hm_gest": 0, "hm_mom": -1, "hm_link": 0, "hm_mc": 0, "hm_lact": 0, "hm_lsuck": 0, "hm_hold": 0, "hm_by": 0, "hm_gp": -1, "hm_F": 0,
-                 "hm_imm": 0, "hm_nut": 0, "hm_soc": 0}
+                 "hm_imm": 0, "hm_nut": 0, "hm_soc": 0, "hm_scar": 0}
 # 저장하지 않는 필드 가운데 기본값이 0이 아닌 것(alloc_state가 채운다)
 UNSAVED_DEFAULTS = {"mark_vslot": -2, "mark_vid": -2, "pun_role": -1, "hitby_id": -1, "hitby_t": -1, "hitby_own": -1,
                     "own_sig_id": -1, "sync_near": -1, "sync_take_id": -1, "hand_sig": np.nan, "jaw_ok": 1, "hit_t": -1,
-                    "hm_met": 1.0, "hm_spd": 1.0, "hm_frc": 1.0, "hm_brn": 1.0}
+                    "hm_met": 1.0, "hm_spd": 1.0, "hm_frc": 1.0, "hm_brn": 1.0, "hm_cap": 1.0}
 OTHER_SCRATCH = ["a_start", "a_items", "f_start", "f_items", "cursor", "bbuf", "dbuf", "dbuf_f", "grad_tab",
                  "norm_tab", "norm_tab_role", "norm_hist", "norm_blind", "sync_tot", "body_p", "body_tot",
                  "b2_p", "b2_l", "b2_tot", "b2_gt", "b2_grp", "b2_om", "b2_ex", "pile_p", "pile_head", "pile_next", "bush_p", "atk_tot",
-                 "sex_p", "b2_xmask", "b2_cuts", "hum_p", "hm_tot", "hm_env", "hm_rtot", "hm_dn"]
+                 "sex_p", "b2_xmask", "b2_cuts", "hum_p", "hm_tot", "hm_env", "hm_rtot", "hm_dn", "hm_btot"]
 
 # ---- 졸업표(grad_tab[TAG_ROWS][N_GT], 저장하지 않는 세계 배열): 행은 태그(범위 밖은 접는다), 칸은 아래 GT_* ----
 TAG_ROWS = 8
@@ -809,6 +812,7 @@ def alloc_state(cfg) -> State:
     d["hm_env"] = np.array(HE_DEFAULTS, dtype=np.float64)  # 인간 재료 환경 신호(저장 안 함 · 빛 · 기온 …)
     d["hm_rtot"] = np.zeros(N_HRT, dtype=np.float64)        # 인간 재료 번식 통계 누계(저장 안 함 · human_repro.HRT_*)
     d["hm_dn"] = np.zeros(N_DN, dtype=np.float64)          # 인간 재료 환경 가지가 센 것(저장 안 함 · human_eat.DN_*)
+    d["hm_btot"] = np.zeros(4, dtype=np.float64)           # 인간 재료 몸 통계 누계(저장 안 함 · human_body.BT_*)
     d["atk_tot"] = np.zeros(N_ATK_T, dtype=np.float64)     # 함께 쳐야 먹히는 치기 누계(저장 안 함 — 저장 필드를 늘리면 옛 해시가 깨진다)
     d["b2_p"] = pack_brain_params(cfg)                   # 뇌 2.0 설정 묶음(저장 안 함)
     d["b2_l"] = b2_l                                     # 뇌 2.0 배치표(저장 안 함)
@@ -1728,7 +1732,7 @@ def eat(step, s, fp, ip):
                 s.hm_tot[HT_BRAIN_AD if s.age[i] >= s.hum_p[HU_ADULT_AGE] else HT_BRAIN_JUV] += c_soc       # 뇌 몫 재기(저장 안 함)
         if jaw_gate and s.jaw_ok[i] == 0:
             continue        # 몸 2.0: 턱 문이 닫혀 있으면 닿아도 못 먹는다(삼킬 수 없다)
-        if s.energy[i] >= e_max:
+        if s.energy[i] >= e_max * s.hm_cap[i]:      # 인간 재료: 저장 상한 곱(꺼져 있으면 1.0이라 값이 안 바뀐다)
             continue
         xi = s.x[i]
         yi = s.y[i]
@@ -1809,7 +1813,7 @@ def eat(step, s, fp, ip):
                         else:
                             s.pile_tot[PT_OTHER_ATE] += gain
                     s.ate[i] = 1.0
-                    if s.energy[i] >= e_max:
+                    if s.energy[i] >= e_max * s.hm_cap[i]:
                         full = True
                         break
 
@@ -2368,6 +2372,7 @@ def _reset_body(s, j, aid, parent, gen, tag, step, px, py, hd, e):
     s.hm_nut[j, 1] = 0.0
     s.hm_soc[j] = 0.0
     s.hw_near[j] = 0.0
+    s.hm_scar[j] = 0.0
     s.hm_met[j] = 1.0
     s.hm_spd[j] = 1.0
     s.hm_frc[j] = 1.0
@@ -2384,6 +2389,7 @@ def _reset_body(s, j, aid, parent, gen, tag, step, px, py, hd, e):
     for m in range(4):
         s.hm_gp[j, m] = -1
     s.hm_F[j] = 0.0
+    s.hm_cap[j] = 1.0
     # 몸 쪽 감각 다섯: 평생 상태와 서명 유전자를 비운다(서명은 copy_genome이 부모 것을 베끼고, 처음 무리 · 재주입은 body_inherit가 새로 뽑는다)
     for m in range(s.sig_g.shape[1]):
         s.sig_g[j, m] = 0.0
@@ -3070,6 +3076,7 @@ def _find_mates(s, i, step, fp, ip, mated, cand, cd):
     lock = int(sx[SX_LOCKOUT])
     contest = sx[SX_CONTEST] != 0.0
     min_age = ip[Q_REPRO_MIN_AGE]
+    hum_fert = s.hum_p[HU_ON] != 0.0 and (int(s.hum_p[HU_SW]) & SW_FERT) != 0     # 인간 재료 — 몸의 번식 창
     xi = s.x[i]
     yi = s.y[i]
     cx = int(xi * inv)
@@ -3090,6 +3097,8 @@ def _find_mates(s, i, step, fp, ip, mated, cand, cd):
                     continue
                 if s.age[q] < min_age or s.energy[q] < sx[SX_MALE_MIN_E]:
                     continue
+                if hum_fert and fertility(s.age[q], 2, s.hum_p) <= 0.0:
+                    continue                # 인간 재료: 사춘기 앞 수컷은 아비가 못 된다
                 ddx = _wdiff(s.x[q] - xi, w)
                 ddy = _wdiff(s.y[q] - yi, hgt)
                 d2 = ddx * ddx + ddy * ddy
@@ -3610,6 +3619,8 @@ def process_births(step, s, fp, ip):
     # 훑는 시작 칸을 스텝마다 바꾼다. 늘 0번 칸부터 훑으면 빈 칸이 모자랄 때(상한 포화)
     # 낮은 칸의 부모만 번식해서 칸 번호가 혈통처럼 이어진다(독립 검토 2026-11-04).
     start = int(u01(ip[Q_SEED], S_BIRTH_ORDER, step, 0) * n)
+    hu = s.hum_p
+    hum_fert = hu[HU_ON] != 0.0 and (int(hu[HU_SW]) & SW_FERT) != 0     # 인간 재료 — 몸의 번식 창(hum_fertile)
     for q in range(n):
         i = start + q
         if i >= n:
@@ -3624,9 +3635,16 @@ def process_births(step, s, fp, ip):
             continue
         if brain and s.act[i, ACT_REPRO] <= 0.0:
             continue
+        if hum_fert:
+            # 번식 창: 사춘기 앞 · 폐경 뒤는 0, 사이에서 번식력의 확률로만(0 < f < 1일 때만 난수 S_HUM_FERT를 뽑는다). 이음: 번식 가지의 수유 무월경은 이 번식력과 곱으로
+            fert = fertility(s.age[i], s.sex[i] if sex_on else 0, hu)
+            if fert <= 0.0:
+                continue
+            if fert < 1.0 and u01(ip[Q_SEED], S_HUM_FERT, step, s.ids[i]) >= fert:
+                continue
         if lact_on and s.hm_lsuck[i] > 0 and hu[HU_LACT_AMEN] > 0.0:
             # 수유 중 번식력↓(수유 무월경): 지난 hum_dry_y 안에 젖을 물렸으면 잉태 확률 × (1 − hum_lact_amen). 난수 rng 69
-            # 이음: 몸 가지의 fertility()(번식 창 곱)와 곱 — 지금은 이 문턱만
+            # 이음: 몸 가지의 번식 창(위)과 곱 — 따로 뽑은 난수 둘이라 잉태 확률 = 번식력 × (1 − hum_lact_amen)
             if u01(ip[Q_SEED], S_HUM_LACT, step, s.ids[i]) >= 1.0 - hu[HU_LACT_AMEN]:
                 continue
         mate = -1

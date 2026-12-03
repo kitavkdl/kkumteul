@@ -960,6 +960,42 @@ class Config:
     hum_test_brn: float = 1.0      # 시험용: 뇌 값 곱 칸에 곱한다(human_enabled일 때만). 시험 전용
     hum_test_frc: float = 1.0      # 시험용: 힘(추력 · 치기 피해) 곱 칸에 곱한다(human_enabled일 때만). 시험 전용
     # ---- 인간 재료 — 몸(hum-body가 이 아래에 덧붙인다 · hum_p 칸 10 ~ 39) ----
+    # 몸 묶음(hum-body · human_body.py). 장치마다 하위 스위치(기본 꺼짐) · human_enabled도 켜져야 돈다. 나이는 모두 "사람 나이(년)" — human.years로 스텝에 옮긴다(1년 = max_age ÷ 85 스텝).
+    # 값의 출처는 plan-human.md 표 · 확인 수준은 [V] 원문 직접 · [2차] 인용만 · [미확인 · 임시]. 숫자는 임시 결정(사용자가 뒤집으면 여기만 고친다).
+    hum_growth: bool = False       # B. 몸 자람: 몸 크기 m(나이) → 기초대사 곱 · 힘 곱 · 뇌 값 나이 곡선(hm_brn)
+    hum_m0: float = 0.06           # 갓난 몸 크기(어른 = 1) = 3.4 kg ÷ 60 kg. 임시
+    hum_adult_y: float = 18.0      # 몸 크기가 어른 1.0에 닿는 나이(년). 임시
+    hum_met_exp: float = 1.0       # 기초대사 ∝ m^exp. 1.0 = 4세(몸무게 어른의 27%)에 뇌 뺀 쉬는 대사가 어른의 약 24%(Kuzawa 2014에서 셈 · [V] 값에서 유도). 임시
+    hum_brn_newborn: float = 0.3   # 뇌 값 곱(어른 = 1): 갓난. 신생아 뇌 몫 52 ~ 60% — Kuzawa 2014 PNAS [V]. 임시 맞춤
+    hum_brn_peak_y: float = 4.5    # 뇌 값 봉우리 나이(년): 4.2 ~ 4.4세 뇌 몫 봉우리 66% — Kuzawa 2014 [V]
+    hum_brn_peak: float = 1.87     # 봉우리의 뇌 값 곱(이때 뇌가 쓰는 절대량이 어른의 약 1.9배 — Kuzawa 2014 [V])
+    hum_growth_store: bool = False  # B(하위): 에너지 저장 상한 = e_max × max(m, hum_store_floor). 먹기 · 덤불 뜯기 · 사냥감 먹기의 "배부름" 문턱에 걸린다(상한을 넘으면 더 안 먹음 · 이미 가진 에너지는 안 깎는다)
+    hum_store_floor: float = 0.15  # 저장 상한 바닥(어른 대비). 임시
+    hum_fertile: bool = False      # C. 번식 창: 사춘기 앞 · 폐경 뒤 번식력 0(암컷), 사이에서 확률. 수컷은 사춘기부터 평생. 낳는 쪽 문턱(process_births)과 짝 후보(_find_mates)가 읽는다
+    hum_puberty_y: float = 14.0    # 사춘기(년). 초경 12 ~ 18세 — Walker 2006 [2차] · 첫 번식 19.7세 — Kaplan 2000 [V]. 임시(가운데쯤). repro_min_age도 이 값 근처(≈ 1,976스텝)로 맞춰 쓴다
+    hum_fert_decline_y: float = 32.0  # 번식력이 줄기 시작하는 나이(년). 임시
+    hum_menopause_y: float = 47.0  # 번식력 0이 되는 나이(년). 마지막 번식 평균 39.0세 — Kaplan 2000 [V]와 맞게 서서히 · 폐경 나이 자체는 [미확인 · 임시]
+    hum_senesce: bool = False      # D. 노화: 몸의 쇠퇴만(힘 · 상처 낫는 속도). 사망은 hum_sen_h0 > 0일 때만 직접
+    hum_sen_start_y: float = 40.0  # 쇠퇴가 시작되는 나이(년). 40세부터 사망률 지수 — Gurven & Kaplan 2007 [V]
+    hum_sen_rate: float = 0.125    # 시작 뒤 10년마다 줄어드는 몫. 근 파워 10년마다 10 ~ 15% — Mitchell 2012 [2차]
+    hum_sen_late_y: float = 70.0   # 이 나이 뒤는 더 빨리 줄어든다(년). 임시
+    hum_sen_rate_late: float = 0.3  # 그 뒤 10년마다 줄어드는 몫. 임시
+    hum_sen_floor: float = 0.2     # 쇠퇴 곱의 바닥. 임시
+    hum_sen_h0: float = 0.0        # 직접 사망 위험: h = h0 × 2^((나이년 − 40) ÷ doubling)을 스텝마다. 0 = 안 씀(기본). 맛보기에서 나이별 사망이 수렵채집 곡선과 크게 어긋날 때만
+    hum_sen_doubling_y: float = 8.1  # 사망률이 두 배 되는 햇수 — Gurven & Kaplan 2007 [V]
+    hum_muscle: bool = False       # E. 근육량(암수 공통 · 성차는 hm_T뿐)
+    hum_musc_lo: float = 0.8       # 안 쓸 때 목표 근육(어른 평균 = 1). 임시
+    hum_musc_use: float = 0.5      # 쓰임 u(0 ~ 1)에 따른 목표 증가. 임시
+    hum_musc_T: float = 0.7        # 테스토스테론의 근육 효과 계수 a. 목표 × (1 + a × sat(hm_T)) · 어른 수컷 hm_T ≈ 1 · 암컷 ≈ 0.07 기준 평형 근육 남/여 비 ≈ 1.56(Janssen 2000 [V] 1.57배). 임시 맞춤
+    hum_musc_T_half: float = 1.0   # sat(T) = T(1 + k) ÷ (T + k)의 k. 크면 거의 선형. (명세 값 a = 0.57 · k = 0.045로는 비가 1.15뿐이라 a · k를 다시 맞췄다 — 보고 참고)
+    hum_musc_tau_y: float = 0.5    # 근육이 목표를 따라가는 시상수(년). 임시
+    hum_musc_starve: float = 0.15  # 에너지가 e_max의 이 몫 아래이면 목표 × 0.7(굶으면 근육이 빠짐) · 상처 낫는 속도도 절반. 임시
+    hum_musc_cost: float = 0.25    # 유지비: hm_met × (1 + cost × (근육 − 1)). 근육은 쉬는 대사의 20 ~ 25% — Elia 1992 [2차] · Wang 2010 [V]
+    hum_wound: bool = False        # H. 부상 · 회복: hm_wound(0 ~ 1) · 뇌 입력 BIN_INJURY
+    hum_wound_gain: float = 2.0    # 맞아 잃은 에너지 ÷ e_max × 이 값만큼 쌓인다(상한 1). 임시
+    hum_wound_heal_y: float = 0.25  # 한 번에 1이 쌓였다 다 낫는 데 걸리는 시간(년 · 곧게). 회복 시간 [미확인 · 임시]
+    hum_wound_spd: float = 0.5     # 속도 상한 · 힘이 줄어드는 몫(× hm_wound). 임시 · 미확인
+    hum_wound_met: float = 0.2     # 상처로 늘어나는 대사(× hm_wound). 임시 · 미확인
     # ---- 인간 재료 — 번식(hum-repro가 이 아래에 덧붙인다 · hum_p 칸 40 ~ 69) ----
     # 번식 묶음(임신 · 안김 · 수유 · 근친의 값). 모두 human_enabled가 켜져야 돌고, 하위 스위치 넷은 기본 꺼짐(꺼지면 난수를 안 뽑고 옛과 비트까지 같다).
     # 시간은 사람 나이(년)로 적고 human.years가 스텝으로 옮긴다(1년 = max_age ÷ 85). 숫자는 모두 임시 결정(출처 · 확인 수준은 줄마다). 설계 runs/wk/spec-hum-repro.md
@@ -998,7 +1034,7 @@ class Config:
     # 사람 값은 년 단위로 적고 human.years로 스텝으로 옮긴다(1년 = max_age ÷ 85). 값은 모두 임시 결정(출처 · 확인 수준은 줄마다).
     hum_horm_enabled: bool = False     # 호르몬 장치 스위치(테스토스테론 · 돌봄 호르몬 · 울음 · 신생아 반사 · 친족 단서 · 면역 함수)
     # J. 테스토스테론 hm_T(0 ~ 1)
-    hum_puberty_y: float = 14.0        # 사춘기(년): 이 나이부터 바탕 수치가 어른 값으로 — 초경 12 ~ 18세 Walker 2006 [2차]
+    # hum_puberty_y(사춘기 · 년): 몸 묶음(번식 창)의 설정을 같이 쓴다 — 이 나이부터 테스토스테론 바탕 수치가 어른 값으로
     hum_T_pre: float = 0.03            # 사춘기 앞 바탕 수치 — 임시 [미확인]
     hum_T_male: float = 0.9            # 어른 수컷 바탕 수치 — 1이면 이김 효과가 천장에 걸려 0.9로 둠 · 임시
     hum_T_female: float = 0.06         # 어른 암컷(무성 포함) 바탕 수치 — 남녀 배율 15배 [미확인 · 임시]
@@ -1467,6 +1503,7 @@ class Config:
         for name in ("hum_test_met", "hum_test_spd", "hum_test_frc", "hum_test_brn"):
             if not (getattr(self, name) > 0.0):
                 raise ValueError(f"{name}은 0보다 커야 한다")
+        self._validate_human_body()
         self._validate_human_repro()
         self._validate_human_env()
         self._validate_human_world()
@@ -1558,6 +1595,32 @@ class Config:
                 raise ValueError("hum_game_n은 prey_sat_n 이하여야 한다(한 스텝 피해가 prey_sat_n마리 몫에서 포화한다 — 그보다 많이 모여야 하면 쓰러뜨릴 수 없다)")
         if self.hum_pred_group and self.human_enabled and not self.predator_enabled:
             raise ValueError("hum_pred_group은 포식자(predator_enabled)가 켜져 있어야 쓸 수 있다")
+
+    def _validate_human_body(self) -> None:
+        """인간 재료 — 몸 설정 검사(hum-body)."""
+        for name in ("hum_m0", "hum_adult_y", "hum_met_exp", "hum_brn_newborn", "hum_brn_peak_y", "hum_brn_peak", "hum_store_floor",
+                     "hum_puberty_y", "hum_fert_decline_y", "hum_menopause_y", "hum_sen_start_y", "hum_sen_late_y", "hum_sen_floor",
+                     "hum_sen_doubling_y", "hum_musc_lo", "hum_musc_tau_y", "hum_wound_heal_y"):
+            if not (getattr(self, name) > 0.0):
+                raise ValueError(f"{name}은 0보다 커야 한다")
+        if not (0.0 < self.hum_m0 <= 1.0 and 0.0 < self.hum_store_floor <= 1.0 and 0.0 < self.hum_sen_floor <= 1.0):
+            raise ValueError("hum_m0 · hum_store_floor · hum_sen_floor는 (0, 1]이어야 한다")
+        if not (self.hum_brn_peak_y < self.hum_adult_y):
+            raise ValueError("hum_brn_peak_y는 hum_adult_y보다 작아야 한다")
+        if not (self.hum_puberty_y <= self.hum_fert_decline_y < self.hum_menopause_y):
+            raise ValueError("번식 창은 hum_puberty_y <= hum_fert_decline_y < hum_menopause_y여야 한다")
+        if not (self.hum_sen_start_y < self.hum_sen_late_y):
+            raise ValueError("hum_sen_start_y는 hum_sen_late_y보다 작아야 한다")
+        for name in ("hum_sen_rate", "hum_sen_rate_late", "hum_sen_h0", "hum_musc_use", "hum_musc_T", "hum_musc_starve", "hum_musc_cost",
+                     "hum_wound_gain", "hum_wound_spd", "hum_wound_met"):
+            if getattr(self, name) < 0.0:
+                raise ValueError(f"{name}은 0 이상이어야 한다")
+        if self.hum_musc_T_half <= 0.0:
+            raise ValueError("hum_musc_T_half는 0보다 커야 한다")
+        if self.hum_wound_spd > 1.0:
+            raise ValueError("hum_wound_spd는 1 이하여야 한다(속도 · 힘이 음수가 되지 않게)")
+        if self.hum_growth_store and not self.hum_growth:
+            raise ValueError("hum_growth_store는 hum_growth가 켜져 있어야 쓸 수 있다")
 
     def _validate_sex(self) -> None:
         """유성생식 · 성선택 · 중립 표지 설정 검사."""

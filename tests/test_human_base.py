@@ -65,7 +65,7 @@ def test_config_defaults_and_pack():
     assert c.human_enabled is False and (c.hum_test_met, c.hum_test_spd, c.hum_test_frc, c.hum_test_brn) == (1.0, 1.0, 1.0, 1.0)
     p = human.pack_human_params(cfg_of(human_enabled=True, hum_test_met=2.0, hum_test_brn=0.5))
     assert p[human.HU_ON] == 1.0 and p[human.HU_TEST_MET] == 2.0 and p[human.HU_TEST_BRN] == 0.5 and p[human.HU_ADULT_AGE] == c.repro_min_age
-    assert not p[human.HU_BODY0:human.HU_ENV0].any()                                       # 뼈대는 몸 · 번식 · 호르몬 칸을 안 채운다(환경 칸은 환경 가지가 설정값으로 채운다)
+    assert not p[human.HU_REPRO0:human.HU_ENV0].any()                                       # 뼈대는 번식 · 호르몬 칸을 안 채운다(몸 구간은 hum-body가, 환경 칸은 환경 가지가 설정값으로 채운다)
     assert human.pack_human_params(cfg_of())[human.HU_ON] == 0.0
     with pytest.raises(ValueError):
         cfg_of(hum_test_frc=0.0)

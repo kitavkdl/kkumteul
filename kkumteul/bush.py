@@ -305,13 +305,13 @@ def bush_pass(t, s, fp, ip):
 
 
 @njit(cache=True, inline="always")
-def _can_bite(alive, asleep, jaw_ok, energy, x, y, i, xc, yc, reach2, w, hgt, e_max, jaw_gate):
+def _can_bite(alive, asleep, jaw_ok, energy, x, y, i, xc, yc, reach2, w, hgt, e_max, jaw_gate, hm_cap):
     # 배열을 직접 받는다: 상태 묶음(s.xxx)을 고리 안에서 꺼내면 꺼낼 때마다 참조 셈이 붙어 덤불 × 개체 칸 고리가 스텝 시간의 83%를 먹었다(12/03 측정)
     if not alive[i] or asleep[i] > 0.0:
         return False
     if jaw_gate and jaw_ok[i] == 0:
         return False                 # 몸 2.0: 턱 문이 닫혀 있으면 못 뜯는다(보통 먹기와 같다)
-    if energy[i] >= e_max:
+    if energy[i] >= e_max * hm_cap[i]:      # 인간 재료: 저장 상한 곱(꺼져 있으면 1.0)
         return False
     ddx = _wdiff(x[i] - xc, w)
     ddy = _wdiff(y[i] - yc, hgt)
@@ -347,6 +347,7 @@ def bush_eat(step, s, fp, ip):
     asleep = s.asleep
     jaw_ok = s.jaw_ok
     energy = s.energy
+    hm_cap = s.hm_cap
     ax = s.x
     ay = s.y
     ids = s.ids
@@ -366,7 +367,7 @@ def bush_eat(step, s, fp, ip):
                 barred = int(s.f_ax[j])
             best = -1.0
             for i in range(n):
-                if not _can_bite(alive, asleep, jaw_ok, energy, ax, ay, i, xc, yc, reach2, w, hgt, e_max, jaw_gate) or ids[i] == barred:
+                if not _can_bite(alive, asleep, jaw_ok, energy, ax, ay, i, xc, yc, reach2, w, hgt, e_max, jaw_gate, hm_cap) or ids[i] == barred:
                     continue
                 if ids[i] == o:
                     eater = i
@@ -390,7 +391,7 @@ def bush_eat(step, s, fp, ip):
             top = -1                 # 짝 거절: 이번 스텝 쥐기 힘이 가장 센 연 개체(먼저 뜯는 쪽)
             gtop = 0.0
             for i in range(n):
-                if _can_bite(alive, asleep, jaw_ok, energy, ax, ay, i, xc, yc, reach2, w, hgt, e_max, jaw_gate):
+                if _can_bite(alive, asleep, jaw_ok, energy, ax, ay, i, xc, yc, reach2, w, hgt, e_max, jaw_gate, hm_cap):
                     if tk_open:
                         near += 1
                         gv = act[i, ACT_CARRY]
@@ -454,14 +455,14 @@ def bush_eat(step, s, fp, ip):
             if single:
                 if i != eater:
                     continue
-            elif not _can_bite(alive, asleep, jaw_ok, energy, ax, ay, i, xc, yc, reach2, w, hgt, e_max, jaw_gate):
+            elif not _can_bite(alive, asleep, jaw_ok, energy, ax, ay, i, xc, yc, reach2, w, hgt, e_max, jaw_gate, hm_cap):
                 continue
             elif tk_open and act[i, ACT_CARRY] <= 0.0:
                 continue
             gain = share
             if use_first and nc >= 2:
                 gain = avail * first_frac if i == top else avail * (1.0 - first_frac) / (nc - 1)
-            room = e_max - s.energy[i]
+            room = e_max * hm_cap[i] - s.energy[i]
             if room < gain:
                 gain = room
             if gain <= 0.0:

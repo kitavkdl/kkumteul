@@ -112,6 +112,12 @@ S_HUM_WORLD_SPARE_2 = 82
 S_HUM_WORLD_SPARE_3 = 83
 S_HUM_WORLD_SPARE_4 = 84
 
+# 인간 재료 — 몸(hum-body · 62 ~ 65). 번식 62 ~ 69 · 호르몬 70 ~ 74 등 다른 가지의 번호는 계획서의 구간표를 따른다
+S_HUM_FERT = 62            # 번식 창의 확률: (스텝, 개체 id) — 번식력 0 < f < 1일 때만 뽑는다
+S_HUM_SEN = 63             # 노화의 직접 사망(hum_sen_h0 > 0일 때만): (스텝, 개체 id)
+S_HUM_BODY_SPARE_1 = 64    # 몸 예비(아직 안 씀 — 번호에 빈칸을 두지 않으려고 이름만 잡아 둔다)
+S_HUM_BODY_SPARE_2 = 65    # 몸 예비(아직 안 씀)
+
 # 눈가림 동전의 (관찰자, 시연자) 묶음 키 = 관찰자 id × SOC_ID_STRIDE + 시연자 id. id < 2^32를 가정한다(상수는 이 한 곳에만 둔다)
 SOC_ID_STRIDE = 1 << 32
 

@@ -210,6 +210,7 @@ class World:
                 b2m.ctx_prune_clear(self.s)
         self._sync_sex_arrays(cfg)
         self.s.hum_p[:] = human.pack_human_params(cfg)    # 인간 재료: 설정 묶음을 새 설정으로(켜고 끄는 갈래)
+        self.s.hm_cap[:] = 1.0                            # 인간 재료 — 몸: 저장 상한 곱은 켜져 있으면 다음 스텝 머리가 다시 채운다
 
     # ---- 유성생식 · 성선택 · 중립 표지 ----
     def _switch_sex(self, old, cfg) -> None:
@@ -595,6 +596,8 @@ class World:
                 # 알 단속: 몸 시야(서명 · 표정)가 알을 개체로 보게 알을 넣은 격자를 짓고, 감각 뒤 산 개체만의 격자로 되돌린다(같은 자리라 맨 앞에 지은 것과 같다)
                 k.build_grid(s.x, s.y, s.alive | (s.egg_t > 0), inv_cell, gw, gh, s.a_start, s.a_items, s.cursor)
             bd.body_sense(t, s, fp, ip)             # 몸 2.0: 통증·온도·평형·고유감각·호르몬·시간 감각(감각들이 다 쓴 뒤)
+            if s.hum_p[human.HU_ON] != 0.0:
+                human_body.sense(s)                 # 인간 재료 — 몸: 빈칸 BIN_INJURY에 상처를 싣는다
             if hum:
                 human_env.sense_tail(t, s, s.hum_p, fp, ip)     # 인간 재료 환경: 몸 블록 빈칸(빛 · 멜라토닌 · 앓음 · 영양 모자람) — k.sense가 obs를 비운 뒤에 써야 남는다
             if egg_vis:
@@ -694,6 +697,8 @@ class World:
                 an.sync_prey(t, s, self.fa, self.ia)    # 때 맞춤: 물어뜯기의 아무는 채우기 다음에 이 채우기가 돈다
         if cfg.predator_enabled:
             self._take_deaths(an.pred_kill(t, s, self.fa, self.ia))    # 포식자: 붙잡기 끝 · 굶음 · 나뉨(사망 긁개를 process_deaths 앞에 옮긴다)
+        if s.hum_p[human.HU_ON] != 0.0:
+            human_body.tail(t, s, s.hum_p, fp, ip)  # 인간 재료 — 몸: 이번 스텝의 맞음 · 근육 쓰임을 저장 칸에 쌓는다 · 직접 사망(기본 꺼짐)
         if hum:
             human_env.reap(t, s, fp, ip, s.hum_p)    # 인간 재료 환경: 병 · 영양 모자람으로 죽을 개체의 에너지를 0으로(process_deaths가 처리)
         nd = k.process_deaths(t, s, fp, ip)
@@ -1050,6 +1055,7 @@ class World:
                 })
         # 아래 키는 개체 수와 상관없이 낸다(모두 죽은 순간에도 열이 끊기지 않게)
         out.update(self.brain_frac(window))
+        out.update(human_body.stats(self.s, self.s.hum_p))
         out.update(self.repro_stats(window))
         if s.hum_p[human.HU_ON] != 0.0:
             out.update(human_env.stats(self, window))     # 인간 재료 환경 통계(sleep_frac · sick_frac · hm_cold_frac …)
