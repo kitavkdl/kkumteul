@@ -310,3 +310,42 @@ def test_config_validation():
         sex_cfg(contest_enabled=True, conflict_enabled=False).validate()
     with pytest.raises(ValueError):
         sex_cfg(orn_condition=True).validate()
+
+
+def test_reseed_in_sex_world_clones_with_random_sex():
+    """머릿수가 min_agents 아래면 지금처럼 산 개체의 변이 복제본을 넣되 성은 무작위(아비 없음). 횟수는 reseeds 계수에 센다."""
+    w = World(sex_cfg())
+    w.run(3)
+    s = w.s
+    n0 = int(s.alive.sum())
+    r0 = int(s.counters[k.C_RESEED])
+    w.ip[k.Q_MIN_AGENTS] = n0 + 30
+    added = k.reseed(w.step_no, s, w.fp, w.ip, 0)
+    assert added == 30 and int(s.counters[k.C_RESEED]) - r0 == 30
+    new = np.flatnonzero(s.alive & (s.birth_step == w.step_no) & (s.parent >= 0))
+    assert len(new) >= 30
+    assert np.all(s.father[new] == -1) and set(np.unique(s.sex[new])) == {1, 2}
+
+
+# ======================= driftwatch (npz만 읽는 도구) =======================
+def test_driftwatch_fst_and_ne():
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+    import driftwatch as dw
+    cfg = Config.from_dict({**Config().to_dict(), "bush_regions": 4, "bush_enabled": True})
+    rng = np.random.default_rng(1)
+    n = 800
+    cx = np.array([128.0, 384.0, 128.0, 384.0])
+    cy = np.array([128.0, 128.0, 384.0, 384.0])
+    r = rng.integers(0, 4, n)
+    x = cx[r] + rng.normal(0, 20, n)
+    y = cy[r] + rng.normal(0, 20, n)
+    age = np.full(n, 500)
+    mixed = rng.normal(0, 1, (n, 8))
+    split = mixed * 0.1 + np.array([-2.0, -0.7, 0.7, 2.0])[r][:, None]
+    a = dw.one({"path": "a", "step": 0, "cfg": cfg, "x": x, "y": y, "age": age, "neu": mixed})
+    b = dw.one({"path": "b", "step": 0, "cfg": cfg, "x": x, "y": y, "age": age, "neu": split})
+    assert len(a["regions"]) == 4 and a["fst"] < 0.03 and b["fst"] > 0.9
+    c = dw.one({"path": "c", "step": 5000, "cfg": cfg, "x": x, "y": y, "age": age, "neu": mixed * np.sqrt(0.9)})
+    p = dw.pair(a, c)
+    assert 0.85 < p["var_ratio"] < 0.95 and p["ne"] is not None and p["ne"] > 0
+    assert dw.pair(c, a)["ne"] is None            # 분산이 늘었으면 어림하지 않는다

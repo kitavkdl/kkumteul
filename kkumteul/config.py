@@ -915,7 +915,7 @@ class Config:
     cross_rate: float = 0.01       # 섞기: 뇌 2.0 유전자 블록(= 염색체) 안에서 칸 경계마다 부모를 바꿀 확률 — 블록 하나에 교차 약 한 번(사람 염색체 팔 하나에 1~2번). 임시 결정
     orn_enabled: bool = False      # 장식 유전자 orn(암수 모두 물려받고 수컷만 드러냄 · 유지비 orn_cost x orn^2). sex_enabled 필요
     orn_condition: bool = False    # 켜면 보이는 장식 = orn x clip(먹이 찾기 실력 / orn_ref, 0, 1)(값비싼 정직한 신호). 꺼짐이 기본 — 조건과 상관없는 장식(피셔식 폭주)이 먼저. 정직해지는지는 관찰거리
-    orn_ref: float = 0.01          # 실력(평생 먹은 양 / max(나이, 200)) 기준. 맛보기에서 성체 중앙값으로 맞춘다. 임시 결정
+    orn_ref: float = 0.013         # 실력(평생 먹은 양 / max(나이, 200)) 기준 = 맛보기에서 잰 성체(나이 >= repro_min_age) 중앙값 0.0129(PC 끝 체크포인트, 평균 0.0150). 임시 결정
     orn_cost: float = 0.0003       # 수컷만 스텝당 orn_cost x orn^2(장부 L_BASAL) = 장식 1이면 기초 대사(0.003)의 10%. 임시 결정
     mate_choice: int = 0           # 0 = 암컷이 후보 가운데 늘 균등 무작위(대조) · 1 = 선호 유전자(pref_orn x 보이는 장식 + pref_voice x 목소리 자취)의 softmax(온도 1). 뇌가 아니라 유전자가 고른다. sex_enabled 필요
     contest_enabled: bool = False  # 수컷이 수컷에게 맞으면 hit_step에 적고 contest_lockout 스텝 동안 짝 후보에서 빠진다(공격은 conflict_enabled가 켠 것을 그대로 씀). sex_enabled · conflict_enabled 필요
