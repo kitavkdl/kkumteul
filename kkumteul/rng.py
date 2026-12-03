@@ -76,6 +76,8 @@ S_EGG = 52          # 알 단속(egg_steps): 알 먹기 차례의 시작 칸 (st
 S_PRED = 53         # 먹이사슬 포식자: 떠돎 (칸, 4 × 스텝 + 용도) · 들여온 자리 (스텝, 8 × 칸 + 용도)
 S_PREY_BREED = 54   # 먹이사슬 초식 동물: 들여온 자리 (스텝, 8 × 칸 + 용도) · 나뉜 새끼 자리 (스텝, 8 × 칸 + 용도)
 S_FC_MEAT = 55      # 쓰러진 포식자의 고기 자리 (일련번호 = 늘리기 전 C_FC_SOLO_KILLED + C_FC_PACK_KILLED, 2q · 2q+1)
+S_MUT_B2 = 56       # 새 변이 모형(mut_model = 1) 뇌 2.0 유전자: (새 개체 id, 4 × 칸 번호 + 용도) — 0 일어남 · 1 크기(라플라스) · 2 기능 상실 쪽 쏠림 동전. 뜨거운 자리 해시는 (고정 열쇠, 이 용도, 2^40, 칸 번호)
+S_MUT_OLD = 57      # 새 변이 모형 옛 유전체 가중치: (새 개체 id, 2 × 줄 번호 q + 용도) — 0 일어남 · 1 크기(라플라스). q는 copy_genome의 가중치 줄 번호
 
 # 눈가림 동전의 (관찰자, 시연자) 묶음 키 = 관찰자 id × SOC_ID_STRIDE + 시연자 id. id < 2^32를 가정한다(상수는 이 한 곳에만 둔다)
 SOC_ID_STRIDE = 1 << 32
@@ -123,3 +125,18 @@ def normal(seed, stream, a, b):
 def randint(seed, stream, a, b, n):
     """[0, n) 정수."""
     return int(u01(seed, stream, a, b) * n)
+
+
+@njit(cache=True, inline="always")
+def laplace(seed, stream, a, b):
+    """표준 라플라스(양쪽 지수 분포 · 평균 0 · 척도 1 · 분산 2). 역변환: u < 1/2이면 ln(2u), 아니면 −ln(2(1−u))."""
+    u = u01(seed, stream, a, b)
+    if u < 0.5:
+        t = 2.0 * u
+        if t < 1e-300:
+            t = 1e-300
+        return math.log(t)
+    t = 2.0 * (1.0 - u)
+    if t < 1e-300:
+        t = 1e-300
+    return -math.log(t)

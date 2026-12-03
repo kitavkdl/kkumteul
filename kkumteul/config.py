@@ -915,6 +915,21 @@ class Config:
     bush_region_r: float = 48.0    # 지역 반지름. 지역 가장자리 사이(중심 간격 − 2 × 이 값)가 시야 · 듣기 거리보다 멀어야 한다(검사한다). 임시 결정
     bush_region_food: bool = True  # 켜면(지역이 켜져 있을 때만) 흩어진 보통 먹이도 지역 안에서만 난다 — 빈 땅을 건너는 길에 먹이가 거의 없다. 임시 결정
 
+    # ---- 새 변이 모형(mut_model) ----
+    # 켜면(1) 뇌 2.0 유전자는 "칸마다 확률 μ로 일어나고 크기는 칸의 고정 눈금 × 라플라스"인 더하기 꼴 변이를 받는다(옛 식 v ← v + σ·max(|v|, 0.1)·N은 로그 값이
+    # 세대마다 −σ²/2씩 내려가는 곱셈 떠돌기라 선택이 안 붙잡는 칸이 0으로 닳는다). 옛 유전체 가중치도 칸마다 확률 μ로만 변이한다. 0이면 옛 코드 길 그대로(비트까지 같음).
+    mut_model: int = 0                # 0 옛 식 · 1 새 식
+    mut_rate: float = 0.05            # 칸 하나가 출생마다 변이할 확률 μ(뜨거운 자리 · 부모 배율을 곱하기 전). 임시 결정
+    mut_size: float = 0.03            # 변이 크기 = mut_size × 블록 σ 비율(옛 σ ÷ 0.1) × 칸의 눈금 s_c × 라플라스(0, 1). 임시 결정: 형질 표현형 표준편차를 눈금의 10%쯤으로 보면 환경 분산 ≈ 0.01·눈금²,
+                                      # 변이 분산은 그 10⁻³ ~ 10⁻²(Lynch 1988) → 10⁻⁵ ~ 10⁻⁴·눈금². 세대당 변이 분산 μ·2·mut_size² = 0.05·2·0.03² ≈ 10⁻⁴(위 끝). 효과 크기 분포는 두꺼운 꼬리(추정)
+    mut_hot_frac: float = 0.02        # 뜨거운 자리: 칸의 이 몫은 변이율 × mut_hot_mult. 어느 칸인지는 칸 번호의 해시로 고정(세계 씨앗과 무관 — 같은 자리가 늘 뜨거움). 0이면 꺼짐. 임시 결정(사람 CpG: 게놈 약 2%가 새 점 변이의 약 17%)
+    mut_hot_mult: float = 10.0        # 뜨거운 칸의 변이율 배율. 임시 결정
+    mut_base_m: float = 1.0           # 어미(또는 무성 부모) 쪽 변이율의 바탕 배율. 임시 결정
+    mut_base_f: float = 3.0           # 아비 쪽 바탕 배율(유성생식이 합쳐진 뒤에만 쓰임 — 사람의 새 변이는 아비 쪽이 3 ~ 4배). 임시 결정
+    mut_age_slope: float = 0.6        # 부모 나이 배율 1 + 기울기 × max(0, 나이 − repro_min_age)/repro_min_age — 어미(무성 부모). 임시 · 추정(Jónsson 2017의 상대 기울기 ≈ 0.6)
+    mut_age_slope_f: float = 0.9      # 같은 식의 아비 쪽 기울기(Kong 2012 · Jónsson 2017: 아비 쪽 새 변이가 나이에 비례해 늘어 16 ~ 20년에 두 배 ≈ 0.9). 임시 · 추정
+    mut_lof_bias: float = 0.0         # 기능 상실 쪽 쏠림: 변이가 일어났을 때 이 확률로 부호를 "0 쪽"(|v|가 줄어드는 쪽)으로 고정. 0이면 꺼짐(첫 판에서는 끈다 — 지어만 둠)
+
     # ---- 파생 값 ----
     @property
     def n_in(self) -> int:
@@ -1008,6 +1023,15 @@ class Config:
             raise ValueError("birth_bud_steps는 0 이상이고, 0보다 크면 birth_patch가 켜져 있어야 한다")
         if self.birth_patch and (self.n_patches <= 0 or self.birth_scatter > 0.0):
             raise ValueError("birth_patch는 먹이 자리(n_patches > 0)가 있어야 하고 birth_scatter와 함께 쓰지 않는다")
+        if self.mut_model not in (0, 1):
+            raise ValueError("mut_model은 0(옛 식) 또는 1(새 식)이어야 한다")
+        if not (0.0 <= self.mut_rate <= 1.0) or not (0.0 <= self.mut_hot_frac <= 1.0) or not (0.0 <= self.mut_lof_bias <= 1.0):
+            raise ValueError("mut_rate · mut_hot_frac · mut_lof_bias는 0 ~ 1이어야 한다")
+        if self.mut_model == 1 and self.mut_rate <= 0.0:
+            raise ValueError("mut_model = 1이면 mut_rate는 0보다 커야 한다(옛 유전체 변이의 크기가 σ ÷ sqrt(2 · mut_rate)다)")
+        for name in ("mut_size", "mut_hot_mult", "mut_base_m", "mut_base_f", "mut_age_slope", "mut_age_slope_f"):
+            if getattr(self, name) < 0.0:
+                raise ValueError(f"{name}은 0 이상이어야 한다")
         if not (0.0 <= self.birth_patch_p <= 1.0) or (self.birth_patch_p < 1.0 and not self.birth_patch):
             raise ValueError("birth_patch_p는 0과 1 사이이고, 1보다 작으면 birth_patch가 켜져 있어야 한다")
         if not (0.0 < self.child_frac < 1.0) or self.birth_cost < 0 or self.e_repro <= 0:

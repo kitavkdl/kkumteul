@@ -15,7 +15,7 @@ from numba import njit, prange
 from .config import (ACT_ATTACK, ACT_CARRY, ACT_DEPOSIT, ACT_GIVE, ACT_REPRO, ACT_THRUST, ACT_TURN, FIRST_MEALS, N_NORM_IN, N_REWARD,
                      N_TASTE_IN, N_TASTE_VIS, SOC_BLIND, SOC_INERT, SOC_MODES, SOC_WHAT, TASTE_VAL, TASTE_VIS,
                      TEACH_ANY, TEACH_COSTONLY, TEACH_DRIFT, TEACH_KNOWER, TEACH_MODES, TEACH_WHENS, WHEN_MEAL)
-from .rng import (S_BIRTH_ORDER, S_BIRTH_POS, S_ENERGY_NOISE, S_FOOD, S_KIND, S_INIT_AGE, S_INIT_GENOME, S_INIT_POS, S_MUT_GENE,
+from .rng import (S_MUT_OLD, laplace, S_BIRTH_ORDER, S_BIRTH_POS, S_ENERGY_NOISE, S_FOOD, S_KIND, S_INIT_AGE, S_INIT_GENOME, S_INIT_POS, S_MUT_GENE,
                   S_MUT_W, S_NOISE, S_PASSIVE, S_PATCH, S_RESEED, S_SOC_BLIND, S_SOC_GENE, S_TASTE_GENE, S_TEACH_GENE, S_FEED_GENE, normal,
                   soc_pair_key, u01)
 
@@ -174,6 +174,9 @@ AGENT_FIELDS = [
     ("hit_amt", np.float64, (), False),       # 그 스텝에 맞아 잃은 에너지 합
     ("hit_dx", np.float64, (), False),        # 맞은 쪽(맞은 개체에서 본 친 것의 자리) 벡터의 에너지 가중 합
     ("hit_dy", np.float64, (), False),
+    # 새 변이 모형(mut_model): 낳은 부모의 출생 시점 나이(처음 개체 · 옛 체크포인트는 0). 부모 나이 배율이 변이 자리(brain2_inherit · body_inherit)까지 가져간다.
+    # 저장하지만 mut_model = 0이면 해시에 안 넣는다(world.state_hash — 옛 해시와 같게)
+    ("page_m", np.int32, (), True),
     # 뇌 2.0(brain2_enabled가 꺼져 있으면 (max_agents, 1)의 0 — 기본값이면 해시에 안 들어간다). 칸 자리는 brain2.py의 배치표가 정한다
     ("b2", np.float32, ("B2",), True),        # 개체마다 뇌 2.0 평생 상태 한 줄
     ("b2g", np.float32, ("B2G",), True),      # 개체마다 뇌 2.0 유전자 한 줄
@@ -260,7 +263,7 @@ HASH_DEFAULTS = {"elig_in": 0, "elig_rec": 0, "a_held": -1, "f_holder": -1, "f_d
                  "sig_g": 0, "sig_ng": 0, "bsig": 0, "see_slot": -1, "see_c": 0, "see_sig": 0, "see_face": 0, "face": 0,
                  "lost": 0, "hit_in": 0, "touch_in": 0, "ctc_bear": 0, "pain_new": 0, "e_last": 0, "held_last": 0, "own": 0, "hit_tr": 0,
                  "f_owner": -1, "f_otag": -1, "f_ax": 0, "f_ay": 0, "pile_tot": 0, "bush_tot": 0,
-                 "egg_t": 0, "egg_sig": 0, "egg_tot": 0, "an_tgt": -1, "an_tid": -1}
+                 "egg_t": 0, "egg_sig": 0, "egg_tot": 0, "an_tgt": -1, "an_tid": -1, "page_m": 0}
 # 저장하지 않는 필드 가운데 기본값이 0이 아닌 것(alloc_state가 채운다)
 UNSAVED_DEFAULTS = {"mark_vslot": -2, "mark_vid": -2, "pun_role": -1, "hitby_id": -1, "hitby_t": -1, "hitby_own": -1,
                     "own_sig_id": -1, "sync_near": -1, "sync_take_id": -1, "hand_sig": np.nan, "jaw_ok": 1, "hit_t": -1}
@@ -473,7 +476,8 @@ DEATH_PREDATED = 6       # 포식자에게 붙잡혀 죽음(animals.pred_kill)
  # 뒤에만 덧붙인다
  P_E_NOISE, P_BIRTH_SCATTER, P_BIRTH_BUD, P_BIRTH_P,
  P_FEED_G_INIT,         # brain-innate: 새 개체의 feed_g 처음 값(feed_enabled일 때만)
- N_FP) = range(82)
+ # 새 변이 모형(mut_model — 옛 유전체 변이와 부모 나이 배율이 읽는다)
+ P_MUT_MODEL, P_MUT_RATE, P_MUT_BASE_M, P_MUT_AGE_M, N_FP) = range(86)
 
 # ---- 정수 설정 칸 ----
 (Q_SEED, Q_GW, Q_GH, Q_FOOD_CAP, Q_N_PATCH, Q_PATCH_LIFE, Q_MAX_AGE, Q_MIN_AGENTS,
@@ -615,6 +619,10 @@ def pack_params(cfg):
     fp[P_BIRTH_BUD] = float(cfg.birth_bud_steps) if cfg.birth_patch else -1.0   # −1 꺼짐 · 0 하나씩 · T 무리째
     fp[P_BIRTH_P] = cfg.birth_patch_p
     fp[P_FEED_G_INIT] = cfg.feed_g_init if cfg.feed_enabled else 0.0
+    fp[P_MUT_MODEL] = float(cfg.mut_model)
+    fp[P_MUT_RATE] = cfg.mut_rate
+    fp[P_MUT_BASE_M] = cfg.mut_base_m
+    fp[P_MUT_AGE_M] = cfg.mut_age_slope
     return fp, ip
 
 
@@ -2298,6 +2306,32 @@ def random_genome(s, j, aid, fp, ip):
 
 
 @njit(cache=True)
+def mut_age_mult(fp, ip, age):
+    """새 변이 모형(mut_model = 1)의 어미(무성 부모) 쪽 변이율 배율 = mut_base_m × (1 + mut_age_slope × max(0, 나이 − repro_min_age) ÷ repro_min_age).
+    mut_model = 0이면 1(옛 코드 길 그대로). 옛 유전체의 칸 확률 μ에는 그대로, 변이 표준편차에는 sqrt(이 값)을 곱한다(변이율이 r배 = 분산이 r배).
+    뜨거운 자리는 뇌 2.0 유전자에만 있다(옛 유전체는 칸이 뉴런 수에 따라 움직여 고정 자리가 없다). 아비 쪽 배율은 유성생식이 합쳐진 뒤 같은 식에 mut_base_f · mut_age_slope_f로 낸다."""
+    if fp[P_MUT_MODEL] == 0.0:
+        return 1.0
+    rmin = float(ip[Q_REPRO_MIN_AGE])
+    if rmin < 1.0:
+        rmin = 1.0
+    f = (float(age) - rmin) / rmin
+    if f < 0.0:
+        f = 0.0
+    return fp[P_MUT_BASE_M] * (1.0 + fp[P_MUT_AGE_M] * f)
+
+
+@njit(cache=True)
+def _wmut(v, seed, cid, q, amp, newm, mu, lb):
+    """옛 유전체 가중치 한 칸의 변이. 옛 식(newm가 거짓): v + amp × N(0, 1)(난수는 S_MUT_W). 새 식: 확률 mu로만 일어나고 크기는 라플라스 척도 lb(난수는 S_MUT_OLD — 옛 호출 순서를 안 건드린다)."""
+    if newm:
+        if u01(seed, S_MUT_OLD, cid, 2 * q) < mu:
+            return v + lb * laplace(seed, S_MUT_OLD, cid, 2 * q + 1)
+        return v
+    return v + amp * normal(seed, S_MUT_W, cid, q)
+
+
+@njit(cache=True)
 def copy_genome(s, i, j, cid, fp, ip):
     """부모 칸 i의 유전체를 자식 칸 j로 복사하면서 변이시킨다."""
     seed = ip[Q_SEED]
@@ -2308,8 +2342,21 @@ def copy_genome(s, i, j, cid, fp, ip):
     sig = float(s.sigma[i])
     nh_p = s.n_hidden[i]
     nh = nh_p
+    # 새 변이 모형(mut_model = 1): 가중치 칸마다 확률 μ = mut_rate × 부모 나이 배율로만 변이하고, 크기는 라플라스 척도 b = sig ÷ sqrt(2 · mut_rate)
+    # (세대당 변이 분산 μ · 2b² = 나이 배율 × sig² — 옛 "모든 칸 N(0, sig)"와 같다). 색 · eta · 맛 · 보기 · 보여 주기 · 대주기 유전자는 σ × sqrt(나이 배율)만.
+    # 꺼져 있으면 mult = am = 1이라 옛 식과 비트까지 같다
+    newm = fp[P_MUT_MODEL] != 0.0
+    mult = mut_age_mult(fp, ip, s.age[i])
+    am = math.sqrt(mult)
+    mu = 0.0
+    lb = 0.0
+    if newm:
+        mu = fp[P_MUT_RATE] * mult
+        if mu > 1.0:
+            mu = 1.0
     if mut:
-        sig = sig * math.exp(fp[P_SIGMA_TAU] * normal(seed, S_MUT_GENE, cid, 0))
+        if not newm:        # 변이 크기 sigma 자체가 진화하는 길(sigma_tau)은 새 식에서 끈다(실제의 변이율 진화와 다른 장치)
+            sig = sig * math.exp(fp[P_SIGMA_TAU] * normal(seed, S_MUT_GENE, cid, 0))
         if sig < fp[P_SIGMA_MIN]:
             sig = fp[P_SIGMA_MIN]
         if sig > fp[P_SIGMA_MAX]:
@@ -2325,45 +2372,47 @@ def copy_genome(s, i, j, cid, fp, ip):
                 nh = hm
     s.sigma[j] = sig
     s.n_hidden[j] = nh
+    if newm:
+        lb = sig / math.sqrt(2.0 * fp[P_MUT_RATE])      # 클램프한 sig 기준
     amp = sig if mut else 0.0
     q = 0
     for a in range(n_in):
         for k in range(hm):
             v = s.Win[i, a, k]
             if mut:
-                v += amp * normal(seed, S_MUT_W, cid, q)
+                v = _wmut(v, seed, cid, q, amp, newm, mu, lb)
             s.Win[j, a, k] = v
             q += 1
     for a in range(hm):
         for k in range(hm):
             v = s.Wrec[i, a, k]
             if mut:
-                v += amp * normal(seed, S_MUT_W, cid, q)
+                v = _wmut(v, seed, cid, q, amp, newm, mu, lb)
             s.Wrec[j, a, k] = v
             q += 1
     for o in range(n_out):
         for k in range(hm):
             v = s.Wout[i, o, k]
             if mut:
-                v += amp * normal(seed, S_MUT_W, cid, q)
+                v = _wmut(v, seed, cid, q, amp, newm, mu, lb)
             s.Wout[j, o, k] = v
             q += 1
     for k in range(hm):
         v = s.bh[i, k]
         if mut:
-            v += amp * normal(seed, S_MUT_W, cid, q)
+            v = _wmut(v, seed, cid, q, amp, newm, mu, lb)
         s.bh[j, k] = v
         q += 1
     for o in range(n_out):
         v = s.bout[i, o]
         if mut:
-            v += amp * normal(seed, S_MUT_W, cid, q)
+            v = _wmut(v, seed, cid, q, amp, newm, mu, lb)
         s.bout[j, o] = v
         q += 1
     for c in range(3):
         v = s.color[i, c]
         if mut:
-            v += fp[P_COLOR_SIGMA] * normal(seed, S_MUT_W, cid, q)
+            v += fp[P_COLOR_SIGMA] * am * normal(seed, S_MUT_W, cid, q)
             if v < 0.0:
                 v = 0.0
             if v > 1.0:
@@ -2374,12 +2423,12 @@ def copy_genome(s, i, j, cid, fp, ip):
     for f in range(N_REWARD):
         v = s.rw[i, f]
         if mut:
-            v += amp * normal(seed, S_MUT_W, cid, q)
+            v = _wmut(v, seed, cid, q, amp, newm, mu, lb)
         s.rw[j, f] = v
         q += 1
     v = float(s.eta[i])
     if mut:
-        v = v * math.exp(0.1 * normal(seed, S_MUT_W, cid, q))
+        v = v * math.exp(0.1 * am * normal(seed, S_MUT_W, cid, q))
         if v > fp[P_ETA_MAX]:
             v = fp[P_ETA_MAX]
     s.eta[j] = v
@@ -2387,7 +2436,7 @@ def copy_genome(s, i, j, cid, fp, ip):
     for k in range(hm):
         v = s.alpha[i, k]
         if mut:
-            v += amp * normal(seed, S_MUT_W, cid, q)
+            v = _wmut(v, seed, cid, q, amp, newm, mu, lb)
         s.alpha[j, k] = v
         q += 1
     if nh > nh_p:
@@ -2401,7 +2450,7 @@ def copy_genome(s, i, j, cid, fp, ip):
     # 선형 변이(0 근처가 덫이 되지 않게), 실제 속도가 [0, 1] 안에 들게 [−taste_rate, 1 − taste_rate]로 자른다
     g = float(s.taste_g[i])
     if mut and ip[Q_TASTE_GENE] != 0:
-        g += fp[P_TASTE_GENE_SIGMA] * normal(seed, S_TASTE_GENE, cid, 0)
+        g += fp[P_TASTE_GENE_SIGMA] * am * normal(seed, S_TASTE_GENE, cid, 0)
         lo = -fp[P_TASTE_RATE]
         hi = 1.0 - fp[P_TASTE_RATE]
         if g < lo:
@@ -2413,7 +2462,7 @@ def copy_genome(s, i, j, cid, fp, ip):
     # 실제 속도 = clamp(soc_rate + soc_g, 0, 1)이라 soc_g를 [−soc_rate, 1 − soc_rate]로 자른다
     g2 = float(s.soc_g[i])
     if mut and ip[Q_SOC] != 0:
-        g2 += fp[P_SOC_GENE_SIGMA] * normal(seed, S_SOC_GENE, cid, 0)
+        g2 += fp[P_SOC_GENE_SIGMA] * am * normal(seed, S_SOC_GENE, cid, 0)
         lo2 = -fp[P_SOC_RATE]
         hi2 = 1.0 - fp[P_SOC_RATE]
         if g2 < lo2:
@@ -2425,7 +2474,7 @@ def copy_genome(s, i, j, cid, fp, ip):
     # 강도는 [0, 1]이라 그 안으로 자른다. (cross_genome이 생기면 show_g·feed_g는 낱값 유전자로 변이 목록과 섞기 목록 둘 다에 넣는다)
     g3 = float(s.show_g[i])
     if mut and ip[Q_TEACH] != 0:
-        g3 += fp[P_TEACH_GENE_SIGMA] * normal(seed, S_TEACH_GENE, cid, 0)
+        g3 += fp[P_TEACH_GENE_SIGMA] * am * normal(seed, S_TEACH_GENE, cid, 0)
         if g3 < 0.0:
             g3 = 0.0
         elif g3 > 1.0:
@@ -2433,7 +2482,7 @@ def copy_genome(s, i, j, cid, fp, ip):
     s.show_g[j] = g3
     g4 = float(s.feed_g[i])
     if mut and ip[Q_FEED] != 0:
-        g4 += fp[P_FEED_GENE_SIGMA] * normal(seed, S_FEED_GENE, cid, 0)
+        g4 += fp[P_FEED_GENE_SIGMA] * am * normal(seed, S_FEED_GENE, cid, 0)
         if g4 < 0.0:
             g4 = 0.0
         elif g4 > 1.0:
@@ -2592,6 +2641,7 @@ def _child(s, i, j, step, fp, ip, e_child, kind, nb):
         py = _wrap(cy + rr * math.sin(ang), fp[P_H])
     hd = 6.283185307179586 * u01(seed, S_BIRTH_POS, cid, 1)
     _reset_body(s, j, cid, s.ids[i], s.gen[i] + 1, s.tag[i], step, px, py, hd, e_child)
+    s.page_m[j] = s.age[i]      # 새 변이 모형: 낳은 부모의 나이(변이 단계가 부모 나이 배율에 읽는다)
     copy_genome(s, i, j, cid, fp, ip)
     if kind == BIRTH_NATURAL and ip[Q_TASTE_IN0] >= 0:
         # 자연 출생만 부모의 맛 기억을 물려받는다(재주입·대조 새끼는 _reset_body가 지운 0 그대로)

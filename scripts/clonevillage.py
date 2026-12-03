@@ -42,7 +42,7 @@ RESET = {"h": 0.0, "horm": 0.0, "mod": 0.0, "exp_r": 0.0, "epost": 0.0, "epre_h"
 KEEP = ("alive", "ids", "parent", "gen", "tag", "birth_step", "x", "y", "vx", "vy", "heading", "energy", "age", "n_off", "eaten",
         "touch", "ate", "e_prev", "fatigue", "asleep", "sig", "a_held", "loot", "loot_t", "musc_a", "musc_f", "nm", "pain", "hurt",
         "temp_ref", "bal", "since", "see_slot", "see_c", "see_sig", "see_face", "face", "lost", "hit_in", "touch_in", "ctc_bear",
-        "pain_new", "e_last", "held_last", "own", "hit_tr", "egg_t", "egg_sig")
+        "pain_new", "e_last", "held_last", "own", "hit_tr", "egg_t", "egg_sig", "page_m")
 SIGNATURE = ("bsig",)      # 드러난 서명: 팔마다 따로 정한다
 
 
