@@ -716,6 +716,8 @@ class World:
         for name, _, _, saved in k.AGENT_FIELDS:
             if saved:
                 # 죽은 칸에 남은 값은 뜻이 없으므로 살아 있는 칸만 본다
+                if name == "page_m" and not self.cfg.mut_model:
+                    continue        # 새 변이 모형이 꺼져 있으면 낳은 부모 나이 칸은 해시에 안 넣는다(옛 해시와 같게)
                 v = getattr(s, name)[alive]
                 if name == "b2" and v.ndim == 2 and v.shape[1] > b2m.B2_L2_TAIL and not v[:, -b2m.B2_L2_TAIL:].any():
                     v = v[:, :-b2m.B2_L2_TAIL]      # 말 부위 둘째 묶음(3인칭 · 지난 일 · 의도) 꼬리가 모두 0이면 넣지 않는다(버전 15의 해시와 같게)

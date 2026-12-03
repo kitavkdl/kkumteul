@@ -20,7 +20,7 @@ from .config import (ACT_ATTACK, ACT_CARRY, ACT_REPRO, ACT_SIG0, ACT_THRUST, ACT
                      IN_HEAR, IN_KIN, M_GRIP, M_JAW, M_LEG_BACK, M_LEG_FWD, M_STRIKE, M_TURN_L, M_TURN_R, M_VOICE0,
                      M_VOICE1, N_INTERNAL, N_MUSCLE, N_NM, N_REFLEX_IN, NM_5HT, NM_CORT, NM_DA, NM_NA, NM_OXT, RS_ATE,
                      RS_COLD, RS_FATIGUE, RS_HUNGER, RS_PAIN, RS_TOUCH, FACE_ANGER, FACE_FEAR, FACE_PAIN, N_FACE, N_SIG)
-from .kernels import (BP_JAW, BP_JAW_BIAS, BP_JAW_OUT, BP_ON, BP_REFLEX0, L_BASAL, L_BRAIN, L_MOVE, N_BP_HEAD, P_A_RAD,
+from .kernels import (mut_age_mult, BP_JAW, BP_JAW_BIAS, BP_JAW_OUT, BP_ON, BP_REFLEX0, L_BASAL, L_BRAIN, L_MOVE, N_BP_HEAD, P_A_RAD,
                       P_BASAL, P_E_REPRO, P_FOV, P_INV_CELL, P_H, P_MAX_TURN, P_VMAX, P_VRANGE, P_W, Q_GH, Q_GW, Q_MUT,
                       Q_SECTORS, Q_SEED, TOUCH_HIT, _wdiff)
 from .rng import S_BODY_BLUR, S_BODY_GENE, S_BODY_SIG, normal
@@ -653,6 +653,8 @@ def body_inherit(step, s, fp, ip, basal_mult):
         if not s.alive[i]:
             continue
         born = s.birth_step[i] == step
+        # 새 변이 모형(mut_model = 1): 부모 나이 배율의 sqrt를 변이 표준편차에 곱한다(변이율이 r배 = 분산이 r배). 꺼져 있으면 1.0이라 옛 식과 비트까지 같다
+        am = math.sqrt(mut_age_mult(fp, ip, s.page_m[i])) if born else 1.0
         if born and sig_sw:
             # 서명: 부모에게서 받은 것(유전자가 0이 아님)은 변이, 처음 무리 · 재주입(전부 0)은 새로 뽑는다. 그다음 발생 잡음으로 드러낸다
             fresh = s.sig_ng[i] == 0.0
@@ -663,13 +665,13 @@ def body_inherit(step, s, fp, ip, basal_mult):
                 _draw_sig(s, i, seed, bp)
             elif mut:
                 for d in range(N_SIG):
-                    v = float(s.sig_g[i, d]) + bp[BP_SIG_SIGMA] * normal(seed, S_BODY_SIG, s.ids[i], d)
+                    v = float(s.sig_g[i, d]) + bp[BP_SIG_SIGMA] * am * normal(seed, S_BODY_SIG, s.ids[i], d)
                     if v > 1.0:
                         v = 1.0
                     elif v < -1.0:
                         v = -1.0
                     s.sig_g[i, d] = v
-                v = float(s.sig_ng[i]) + bp[BP_SIG_NOISE_SIGMA] * normal(seed, S_BODY_SIG, s.ids[i], N_SIG)
+                v = float(s.sig_ng[i]) + bp[BP_SIG_NOISE_SIGMA] * am * normal(seed, S_BODY_SIG, s.ids[i], N_SIG)
                 if v < 0.0:
                     v = 0.0
                 elif v > bp[BP_SIG_NOISE_MAX]:
@@ -730,7 +732,7 @@ def body_inherit(step, s, fp, ip, basal_mult):
             if mut:
                 for g in range(N_NM):
                     for q in range(N_REFLEX_IN):
-                        v = float(s.reflex[i, g, q]) + sigma * normal(seed, S_BODY_GENE, s.ids[i], g * N_REFLEX_IN + q)
+                        v = float(s.reflex[i, g, q]) + sigma * am * normal(seed, S_BODY_GENE, s.ids[i], g * N_REFLEX_IN + q)
                         if v > clip:
                             v = clip
                         elif v < -clip:

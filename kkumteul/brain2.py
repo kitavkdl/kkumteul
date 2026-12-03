@@ -19,7 +19,7 @@ import ast
 import numpy as np
 from numba import njit, prange
 
-from .rng import S_B2_GENE as _S_B2_GENE, normal as _rng_normal
+from .rng import S_B2_GENE as _S_B2_GENE, S_MUT_B2 as _S_MUT_B2, laplace as _rng_laplace, normal as _rng_normal, u01 as _rng_u01
 
 from .config import (ACT_ATTACK, ACT_CARRY, ACT_DEPOSIT, ACT_GIVE, ACT_REPRO, ACT_SIG0, ACT_THRUST, ACT_TURN, BIN_PAIN,
                      BIN_SPIN, BIN_FATIGUE, BIN_TEMP, BOUT_JAW, IN_HEAR, N_INTERNAL, N_TASTE_IN,
@@ -272,6 +272,17 @@ BQ_LG_THIRD = _bq("lang_third")               # 0/1: hit · give · eat · pain�
 BQ_LG_MTAU = _bq("lang_m_tau")                # 0 = 끔. 사건 낱말 hit · give · eat · pain의 m을 지난 tau스텝 지수 이동평균으로("아까 쳤다")
 BQ_LG_INTENT = _bq("lang_intent")             # 0/1: eat · hit · go · stop · give의 m을 문을 지나기 전 겉질의 제안(K_CH_U)으로(예고 · 위협 · 약속)
 BQ_LG_BIND = _bq("lang_self_bind")            # 0 = 끔. 제가 낸 낱말을 N스텝 동안 제 떠올림에도 얹는다(말이 제 몸을 묶는 약한 약속)
+# 새 변이 모형(mut_model — mutate_genes_v2가 읽는다). 뜨거운 자리 · 칸의 눈금은 유전자 표 gt의 4 · 5행
+BQ_MUT_MODEL = _bq("mut_model")               # 0 = 옛 식(mutate_genes) · 1 = 새 식(mutate_genes_v2)
+BQ_MUT_RATE = _bq("mut_rate")                 # 칸 하나가 출생마다 변이할 확률 μ
+BQ_MUT_SIZE = _bq("mut_size")                 # 변이 크기의 바탕(× 블록 σ 비율 × 칸의 눈금 × 라플라스)
+BQ_MUT_HOT_MULT = _bq("mut_hot_mult")         # 뜨거운 칸의 변이율 배율
+BQ_MUT_BASE_M = _bq("mut_base_m")             # 어미(무성 부모) 쪽 바탕 배율
+BQ_MUT_BASE_F = _bq("mut_base_f")             # 아비 쪽 바탕 배율
+BQ_MUT_AGE_M = _bq("mut_age_slope")           # 어미 쪽 부모 나이 기울기
+BQ_MUT_AGE_F = _bq("mut_age_slope_f")         # 아비 쪽 부모 나이 기울기
+BQ_MUT_LOF = _bq("mut_lof_bias")              # 기능 상실 쪽 쏠림 확률
+BQ_MUT_RMIN = _bq("repro_min_age")            # 부모 나이 배율의 기준(번식 시작 나이)
 
 # ---- 상태 · 유전자 블록 목록(조각마다 제 블록을 뒤에 덧붙인다) ----
 STATE_BLOCKS: list[tuple[str, str]] = []
@@ -1032,11 +1043,47 @@ from .kernels import Q_MUT as _Q_MUT, Q_SEED as _Q_SEED                         
 MUT_FLOOR = 0.1          # 상대 변이의 바닥: 변이 폭 = σ × max(|값|, MUT_FLOOR) × 정규 난수. 0인 칸도 σ × 0.1씩은 움직인다
 
 
+MUT_SIGMA_REF = 0.1      # 새 변이 모형의 "블록 σ 비율" = 옛 표의 블록 σ ÷ 이 값(블록마다 변이 세기의 상대 크기를 지킨다)
+MUT_HOT_KEY = 0x6B756D74        # 뜨거운 자리 해시의 고정 열쇠(세계 씨앗과 무관 — 같은 칸이 어느 세계에서나 뜨겁다)
+MUT_HOT_ID = 1 << 40            # 뜨거운 자리 해시의 a 인자(진짜 개체 id와 안 겹치는 큰 수)
+
+
+@njit(cache=True)
+def _hot_flags(n, frac, key):
+    out = np.zeros(n)
+    for c in range(n):
+        if _rng_u01(key, _S_MUT_B2, MUT_HOT_ID, c) < frac:
+            out[c] = 1.0
+    return out
+
+
+def hot_flags(n: int, frac: float) -> np.ndarray:
+    """칸 번호의 해시로 고정된 뜨거운 자리 표지(float64 0/1, 길이 n): 칸 c가 뜨거운 것은 u01(고정 열쇠, S_MUT_B2, 2^40, c) < frac. frac이 같으면 앞 칸들의 표지는 n과 무관하다."""
+    return _hot_flags(int(n), float(frac), MUT_HOT_KEY) if frac > 0.0 else np.zeros(int(n))
+
+
+def hot_cells(cfg) -> np.ndarray:
+    """뜨거운 유전자 칸 번호 목록(읽기 도구용 — 세계를 안 만들고 설정에서 바로)."""
+    sig, _, _ = gene_bounds(cfg)
+    return np.flatnonzero(hot_flags(len(sig), float(cfg.mut_hot_frac)) != 0.0)
+
+
+def mut_scales(dflt: np.ndarray, lo: np.ndarray, hi: np.ndarray) -> np.ndarray:
+    """새 변이 모형의 칸마다 고정 눈금 s_c(float64): 아래 · 위 끝이 유한하고 대칭(±B)인 칸은 B ÷ 3(써 넣은 값 · 기본값 0에 흔들리지 않는다 — 기본값이 0인 해마 · 사회 출력도
+    두려움 출력과 같은 속도로 진화), 그 밖은 max(|설계 기본값|, MUT_FLOOR). "지금 값"이 아니라 고정 눈금이라 값이 0으로 닳거나 커져도 변이 크기가 안 변한다(곱셈 떠돌기가 없다)."""
+    d = np.abs(np.asarray(dflt, dtype=np.float64))
+    lo = np.asarray(lo, dtype=np.float64)
+    hi = np.asarray(hi, dtype=np.float64)
+    sym = np.isfinite(lo) & np.isfinite(hi) & (hi > 0.0) & (lo == -hi)
+    return np.where(sym, hi / 3.0, np.maximum(d, MUT_FLOOR))
+
+
 def brain_tables(cfg) -> tuple:
-    """세계가 들고 있는 저장 안 하는 표 셋: 유전자 표 (4, NG)(새 개체 처음 값 · σ · 아래 끝 · 위 끝, float32) ·
+    """세계가 들고 있는 저장 안 하는 표 셋: 유전자 표 (6, NG)(새 개체 처음 값 · σ · 아래 끝 · 위 끝 · 뜨거운 자리 표지 · 새 변이 모형의 칸 눈금, float32) ·
     감각 묶음 int64 (NS, 3) · 통로 출력 지도 int64 (NC, 2). 갈고리(njit)가 cfg 없이 읽는다."""
     sig, lo, hi = gene_bounds(cfg)
-    gt = np.stack([gene_defaults(cfg, True), sig, lo, hi]).astype(np.float32)
+    dflt = gene_defaults(cfg, True)
+    gt = np.stack([dflt, sig, lo, hi, hot_flags(len(sig), float(cfg.mut_hot_frac)), mut_scales(dflt, lo, hi)]).astype(np.float32)
     return gt, sense_groups(cfg), out_map_of(cfg)
 
 
@@ -1126,6 +1173,55 @@ def mutate_genes(g, gt, seed, key_id):
             g[c] = v
 
 
+@njit(cache=True)
+def mutate_genes_v2(g, gt, seed, key_id, P, src, age_m, age_f):
+    """새 변이 모형(mut_model = 1): 유전자 한 줄 g에 칸마다 확률 μ_c로 더하기 꼴 변이, 이어서 [아래, 위]로 자른다(경계에서만 잘림).
+    - 일어날지: μ_c = mut_rate × (뜨거운 칸이면 mut_hot_mult) × 그 칸을 준 부모의 배율(1 넘으면 1). 부모 배율 = 바탕 × (1 + 기울기 × max(0, 나이 − repro_min_age) ÷ repro_min_age):
+      src[c] = 0이면 어미(또는 무성 부모 — mut_base_m · mut_age_slope · age_m), 1이면 아비(mut_base_f · mut_age_slope_f · age_f. age_f < 0이면 아비 나이 0으로 본다).
+    - 크기: v += mut_size × (블록 σ ÷ MUT_SIGMA_REF) × s_c × 라플라스(0, 1). s_c는 gt[5, c]의 고정 눈금(지금 값이 아니다 — 값에 비례하는 곱셈 떠돌기가 없다 = 쏠림 없음).
+      세대당 변이 분산 = μ · 2 · (mut_size · s_c)² ≈ 눈금²의 10⁻⁴ (mut_size 0.03 · μ 0.05).
+    - mut_lof_bias p: 변이가 일어났을 때 확률 p로 부호를 |v|가 줄어드는 쪽으로 고정(v = 0이면 줄일 것이 없어 변이 없음).
+    σ = 0인 칸은 그대로. 난수는 (씨앗, S_MUT_B2, 새 개체 id, 4 × 칸 번호 + 용도 0 일어남 · 1 크기 · 2 기능 상실 동전)."""
+    rmin = P[BQ_MUT_RMIN]
+    if rmin < 1.0:
+        rmin = 1.0
+    fm = (float(age_m) - rmin) / rmin
+    if fm < 0.0:
+        fm = 0.0
+    ff = (float(age_f) - rmin) / rmin
+    if ff < 0.0:
+        ff = 0.0
+    rate_m = P[BQ_MUT_RATE] * P[BQ_MUT_BASE_M] * (1.0 + P[BQ_MUT_AGE_M] * fm)
+    rate_f = P[BQ_MUT_RATE] * P[BQ_MUT_BASE_F] * (1.0 + P[BQ_MUT_AGE_F] * ff)
+    size = P[BQ_MUT_SIZE]
+    lof = P[BQ_MUT_LOF]
+    for c in range(g.shape[0]):
+        sg = gt[1, c]
+        if sg > 0.0:
+            mu = rate_f if src[c] != 0 else rate_m
+            if gt[4, c] != 0.0:
+                mu *= P[BQ_MUT_HOT_MULT]
+            if mu > 1.0:
+                mu = 1.0
+            if _rng_u01(seed, _S_MUT_B2, key_id, 4 * c) < mu:
+                v = float(g[c])
+                step = size * (sg / MUT_SIGMA_REF) * gt[5, c] * _rng_laplace(seed, _S_MUT_B2, key_id, 4 * c + 1)
+                if lof > 0.0 and _rng_u01(seed, _S_MUT_B2, key_id, 4 * c + 2) < lof:
+                    if v > 0.0:
+                        step = -abs(step)
+                    elif v < 0.0:
+                        step = abs(step)
+                    else:
+                        step = 0.0
+                v += step
+                lo, hi = gt[2, c], gt[3, c]
+                if v < lo:
+                    v = lo
+                elif v > hi:
+                    v = hi
+                g[c] = v
+
+
 @njit(cache=True, parallel=True)
 def _pre_par(alive, ids, b2, b2g, L, P, obs, groups, step, energy, musc_f, temp_ref, pain, ate, touch, nm, age, hurt_last_col,
              e_repro, max_age, temp_on, sens, ex):
@@ -1173,20 +1269,25 @@ def _cost_tail(alive, energy, ledger, tot, b2, L, cost):
 
 
 @njit(cache=True)
-def _inherit_par(alive, birth_step, parent, ids, hurt, b2, b2g, L, P, gt, seed, mut, step):
+def _inherit_par(alive, birth_step, parent, ids, hurt, b2, b2g, L, P, gt, seed, mut, step, page_m, father_age):
     """스텝 끝(출생 뒤): 이번 스텝에 태어난 개체를 채우고, 산 개체마다 이번 스텝의 독 아픔을 옮겨 적는다(다음 스텝의 BI_HURT).
     - 부모가 있는 새끼(자연 출생 · 재투입 복제 · 대조): 유전자는 copy_genome이 부모의 것을 베껴 놓았다 → 변이 → 문 처음 값.
     - 부모가 없는 새 개체의 유전자 줄이 비었으면(앞 개체의 것은 _reset_body가 지웠다) 새 개체 기본값 + W 뽑기.
       처음 무리는 World가 만들 때 이미 채웠으므로 줄이 안 비어 건너뛴다."""
     kh = L[K_HURT_LAST]
     n = alive.shape[0]
+    src = np.zeros(b2g.shape[1], dtype=np.uint8)       # 새 변이 모형: 칸마다 준 부모(0 어미 · 무성 부모, 1 아비). 유성생식의 섞기 단계가 새끼마다 이 줄을 채운다(지금은 전부 0)
     for j in range(n):
         if not alive[j]:
             continue
         if birth_step[j] == step:
             if parent[j] >= 0:
                 if mut:
-                    mutate_genes(b2g[j], gt, seed, ids[j])
+                    if P[BQ_MUT_MODEL] != 0.0:
+                        fa = father_age[j] if father_age.shape[0] == n else -1      # father_age 필드가 없는 세계(유성생식 앞)는 길이 1짜리 빈 배열을 넘겨받는다
+                        mutate_genes_v2(b2g[j], gt, seed, ids[j], P, src, page_m[j], fa)
+                    else:
+                        mutate_genes(b2g[j], gt, seed, ids[j])
                 for q in range(b2.shape[1]):
                     b2[j, q] = 0.0
                 init_gate(b2[j], b2g[j], L)
@@ -1280,8 +1381,9 @@ def fill_ctx_m(s, cfg, ng_old: int) -> None:
 
 def brain2_inherit(step, s, fp, ip) -> None:
     """스텝 끝(body_inherit 뒤): 이번 스텝에 태어난 개체의 유전자 변이와 처음 상태, 독 아픔 옮겨 적기."""
+    fa = getattr(s, "father_age", None)         # 유성생식이 합쳐진 뒤에만 있는 필드(낳은 아비의 나이). 없으면 길이 1짜리 빈 배열
     _inherit_par(s.alive, s.birth_step, s.parent, s.ids, s.hurt, s.b2, s.b2g, s.b2_l, s.b2_p, s.b2_gt, int(ip[_Q_SEED]),
-                 ip[_Q_MUT] != 0, step)
+                 ip[_Q_MUT] != 0, step, s.page_m, fa if fa is not None else np.full(1, -1, dtype=np.int32))
 
 
 def init_brain2_agents(s, gdef: np.ndarray, fresh: bool) -> None:
