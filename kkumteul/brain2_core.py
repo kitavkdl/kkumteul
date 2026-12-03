@@ -36,6 +36,7 @@ from .brain2 import (BQ_COST_ACT, BQ_COST_PLAST, BQ_COST_REST, BQ_EXPLORE, BQ_EX
                      K_STN, LOOP_OF, N_CH, N_LOOPS)
 from .brain2 import BQ_GATE_DA_CLIP, BQ_GATE_ELIG, BQ_GATE_ELIG_ACT, BQ_PFC_LEARN, CH_VOICE0, CH_VOICE1, K_CH_U, L_NC
 from .brain2 import BQ_DA_BASE_CLIP, BQ_DA_BASE_TAU, K_DA_BASE
+from .brain2 import AO_ATT_C, AO_ATT_S, BQ_FEAR_DIR, BQ_GATE_ELIG_LAMBDA, G_AM_FLEE, K_GATE_E      # brain-innate: 두려움 방향 · 문 자격 흔적
 from .brain2 import AO_ATTR, AO_DW, AO_RISE, BQ_AM_NA, G_AM_OUT, K_AM_OUT, L_SW_AMYG
 from .brain2 import BQ_HP_ACH, G_HP_OUT, HO_DW, HO_FAM, HO_NOV, HO_NOV_SLOW, HO_VAL, K_HP_OUT, L_SW_HIPP, W_NOV
 from .brain2 import G_SC_ORIENT, K_SC_OUT, L_SW_SC, SCO_PRE, SCO_SIN, SCO_TURN, SCO_WIN
@@ -614,6 +615,9 @@ def gate_learn(b, g, L, P, da):
     """문의 3인자 배움(설계 6.2 · OpAL): G_c ← max(하한, G_c + α_G · da · e_c ⊙ G_c) · N_c ← max(하한, N_c − α_N · da · e_c ⊙ N_c).
     da = 도파민 터짐(δ > 0이면 한 것을 더 하게 G↑ N↓ · δ < 0이면 삼가게). 적격 흔적은 한 스텝짜리다: e_c = g_c · m_c · x̂ ÷ ‖x̂‖²(m_c = (1 − k) + k × 앞 스텝의 제안 크기 K_CH_U · k = brain2_gate_elig_act · 0이면 m_c = 1) — 이 입력으로 낸 문 g_c(K_GATE)와
     그때의 입력 x̂(K_X_PREV) — 닫힌 문도 바닥(brain2_gate_elig_floor)만큼은 배운다. 곱셈 항을 안 빼므로 G · N은 [GATE_MIN, GATE_MAX]에서 멈추고 부호가 거꾸로 오면 다시 움직인다. 바뀐 크기 Σ|ΔG| + |ΔN|을 K_DW에 더한다."""
+    if P[BQ_GATE_ELIG_LAMBDA] > 0.0:
+        _gate_learn_trace(b, g, L, P, da)       # 자격 흔적을 여러 스텝으로(brain-innate) — 꺼져 있으면(0) 아래 옛 꼴 그대로
+        return
     nc, nx = L[L_NC], L[L_NX]
     kxp, kgt, kg, kn, gg = L[K_X_PREV], L[K_GATE], L[K_GO], L[K_NOGO], L[G_GATE]
     n2 = 0.0
@@ -650,6 +654,52 @@ def gate_learn(b, g, L, P, da):
             dw += abs(g2 - gv) + abs(n2v - nv)
             b[kg + base + i] = g2
             b[kn + base + i] = n2v
+    b[L[K_DW]] += dw
+
+
+@njit(cache=True)
+def _gate_learn_trace(b, g, L, P, da):
+    """문 배움의 자격 흔적을 여러 스텝으로(brain2_gate_elig_lambda = λ > 0): 흔적 e[c, i] ← λ·e[c, i] + (gate_learn의 한 스텝 값 gc · x̂ᵢ ÷ (1e-3 + ‖x̂‖²)) 를 **스텝마다** 쌓고
+    (도파민이 0인 스텝에도 — 쌓지 않으면 "내가 친 뒤 몇 스텝 뒤에 되맞음"을 못 잇는다), 도파민 터짐 da ≠ 0이면 G ← G + α_G · da · e · G · N ← N − α_N · da · e · N을 **흔적 전체**로 한다
+    (한 스텝 값 대신). 닫힌 문 바닥 · 제안 크기 곱 · 앞이마 통로 건너뛰기는 gate_learn과 같다. 같은 입력이 이어지면 흔적의 합이 1/(1 − λ)배까지 커진다. 바뀐 크기는 K_DW에 더한다."""
+    nc, nx = L[L_NC], L[L_NX]
+    kxp, kgt, kg, kn, gg, ke = L[K_X_PREV], L[K_GATE], L[K_GO], L[K_NOGO], L[G_GATE], L[K_GATE_E]
+    lam = min(max(P[BQ_GATE_ELIG_LAMBDA], 0.0), 0.999)
+    n2 = 0.0
+    for i in range(nx):
+        n2 += b[kxp + i] * b[kxp + i]
+    inv = 1.0 / (1e-3 + n2)
+    floor = min(max(P[BQ_GATE_ELIG], 0.0), 1.0)
+    ka = min(max(P[BQ_GATE_ELIG_ACT], 0.0), 1.0)
+    ku = L[K_CH_U]
+    ag = min(max(g[gg + GT_ALPHA_G], 0.0), 1.0) * da
+    an = min(max(g[gg + GT_ALPHA_N], 0.0), 1.0) * da
+    dw = 0.0
+    pfc_learn = P[BQ_PFC_LEARN] > 0.5
+    for c in range(nc):
+        if c >= CH_WM0 and not pfc_learn:
+            continue
+        gc = max(b[kgt + c], floor)
+        if ka > 0.0:
+            gc *= (1.0 - ka) + ka * b[ku + c]
+        if n2 <= 0.0 or gc < 0.0:
+            gc = 0.0
+        base = c * nx
+        for i in range(nx):
+            e = lam * b[ke + base + i]
+            if gc > 0.0:
+                xi = b[kxp + i]
+                if xi != 0.0:
+                    e += gc * xi * inv
+            b[ke + base + i] = e
+            if da != 0.0 and e != 0.0:
+                gv = b[kg + base + i]
+                nv = b[kn + base + i]
+                g2 = min(max(gv + ag * e * gv, GATE_MIN), GATE_MAX)
+                n2v = min(max(nv - an * e * nv, GATE_MIN), GATE_MAX)
+                dw += abs(g2 - gv) + abs(n2v - nv)
+                b[kg + base + i] = g2
+                b[kn + base + i] = n2v
     b[L[K_DW]] += dw
 
 
@@ -702,6 +752,10 @@ def _gate_loop(b, g, L, P, lp, key_id, step, go_a, nogo_a):
     h_like = max(hv, 0.0)
     h_fam = b[L[K_HP_OUT] + HO_FAM]
     ghp = L[G_HP_OUT]
+    fdir = amyg and P[BQ_FEAR_DIR] > 0.5                        # brain-innate 두려움 방향: 위협의 방위(주목 칸의 cos · sin × 가까움)로 위협 쪽 통로는 닫고(문턱 +) 반대쪽은 연다(문턱 −)
+    f_att_c = b[L[K_AM_OUT] + AO_ATT_C]
+    f_att_s = b[L[K_AM_OUT] + AO_ATT_S]
+    f_flee = g[L[G_AM_FLEE]] * fear
     soc = L[L_SW_SOC] != 0                                      # 사회 예측(조각 13): 기대 위반 → 통로 문턱(유전자 G_SOC_OUT · 처음 값 0 — 0이면 남이 평소와 달라도 무심)
     soc_v = b[L[K_SOC_OUT] + SOO_GATE]
     gso = L[G_SOC_OUT]
@@ -780,6 +834,15 @@ def _gate_loop(b, g, L, P, lp, key_id, step, go_a, nogo_a):
         else:
             if amyg:
                 th += g[gao + 2 * c] * fear + g[gao + 2 * c + 1] * attract
+                if fdir:
+                    if c == CH_FWD:                             # 위협이 앞(cos > 0)이면 앞을 더 닫고 · 뒤(cos < 0)면 앞으로 달아나게 연다
+                        th += f_flee * f_att_c
+                    elif c == CH_BACK:
+                        th -= f_flee * f_att_c                  # 위협이 앞이면 뒤를 연다(물러나기)
+                    elif c == CH_LEFT:                          # 위협이 왼쪽(sin > 0 · 방위각은 반시계 = 왼쪽)이면 왼쪽 돌기를 닫고
+                        th += f_flee * f_att_s
+                    elif c == CH_RIGHT:
+                        th -= f_flee * f_att_s                  # 오른쪽 돌기를 연다
             elif c == CH_FWD or c == CH_BACK or c == CH_LEFT or c == CH_RIGHT:
                 th += P[BQ_GATE_FEAR] * fear
             if hipp:

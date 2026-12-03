@@ -471,7 +471,9 @@ DEATH_PREDATED = 6       # 포식자에게 붙잡혀 죽음(animals.pred_kill)
  P_TEACH_GENE_SIGMA, P_FEED_RATE, P_FEED_GENE_SIGMA, P_FEED_LOSS, P_FEED_MIN,
  P_JUV_FOLLOW, P_JUV_FOLLOW_R,
  # 뒤에만 덧붙인다
- P_E_NOISE, P_BIRTH_SCATTER, P_BIRTH_BUD, P_BIRTH_P, N_FP) = range(81)
+ P_E_NOISE, P_BIRTH_SCATTER, P_BIRTH_BUD, P_BIRTH_P,
+ P_FEED_G_INIT,         # brain-innate: 새 개체의 feed_g 처음 값(feed_enabled일 때만)
+ N_FP) = range(82)
 
 # ---- 정수 설정 칸 ----
 (Q_SEED, Q_GW, Q_GH, Q_FOOD_CAP, Q_N_PATCH, Q_PATCH_LIFE, Q_MAX_AGE, Q_MIN_AGENTS,
@@ -612,6 +614,7 @@ def pack_params(cfg):
     fp[P_BIRTH_SCATTER] = cfg.birth_scatter
     fp[P_BIRTH_BUD] = float(cfg.birth_bud_steps) if cfg.birth_patch else -1.0   # −1 꺼짐 · 0 하나씩 · T 무리째
     fp[P_BIRTH_P] = cfg.birth_patch_p
+    fp[P_FEED_G_INIT] = cfg.feed_g_init if cfg.feed_enabled else 0.0
     return fp, ip
 
 
@@ -2290,6 +2293,8 @@ def random_genome(s, j, aid, fp, ip):
     for k in range(hm):
         s.alpha[j, k] = fp[P_ALPHA_INIT] * normal(seed, S_INIT_GENOME, aid, q)
         q += 1
+    if fp[P_FEED_G_INIT] > 0.0:
+        s.feed_g[j] = fp[P_FEED_G_INIT]      # 새끼 먹이기 유전자의 처음 값(난수를 안 쓴다 · 0이면 아무것도 안 한다)
 
 
 @njit(cache=True)

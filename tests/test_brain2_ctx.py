@@ -87,12 +87,12 @@ def put_to_sleep(lab, steps: int = 55) -> int:
 # 틀: 배치 · 버전 · 설정 · 끄기
 # =====================================================================================================================
 def test_layout_appends_only_and_version():
-    assert b2.B2_VERSION == 16 and b2.B2_READABLE == (3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16) and b2.MAX_BLOCKS == 96
+    assert b2.B2_VERSION == 17 and b2.B2_READABLE == (3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17) and b2.MAX_BLOCKS == 112
     assert b2.SWITCHES[-6:-1] == ("ctx_w3", "ctx_inh", "ctx_nm", "ctx_wmg", "ctx_prune") and b2.SWITCHES[-7] == "sr" and len(b2.SWITCHES) == 24
     assert b2.L_SW_CTX_W3 == b2.L_SW0 + 18 and b2.L_SW_CTX_PRUNE == b2.L_SW0 + 22 and b2.L_K0 == b2.L_SW0 + 24
-    names = [n for n, _ in b2.STATE_BLOCKS]
+    names = [n for n, _ in b2.STATE_BLOCKS if n != "gate_e"]      # brain-innate가 맨 뒤에 덧붙인 블록은 뺀다
     assert names[-12:-8] == list(CTX_BLOCKS) and names[-13] == "sr_out" and len(names) == 96               # 새 상태 블록은 끝에만
-    gnames = [e[0] for e in b2.GENE_BLOCKS]
+    gnames = [e[0] for e in b2.GENE_BLOCKS if e[0] != "am_flee"]
     assert gnames[-10:-6] == ["ctx_gain", "ctx_wm_m", "ctx_plast", "ctx_prune"] and gnames[-11] == "sr_gain" and len(gnames) == 43
     assert rngmod.S_B2_PLACE == 50 and not hasattr(rngmod, "S_B2_CTX")                                  # 난수는 새 용도 없이(M 뽑기는 S_B2_GENE의 제 유전자 칸 번호)
     cfg = Lab(n=1, **W3).cfg
@@ -1058,7 +1058,7 @@ def test_checkpoint_still_refuses_other_versions(tmp_path):
     w = World(small("stage4", "conflict", "brain2_ctx"))
     w.run(5)
     path = ckpt.save(w, tmp_path / "ck")
-    for bad in (2, 17):
+    for bad in (2, 18):
         meta = json.loads(path.with_suffix(".json").read_text())
         meta["b2_version"] = bad
         path.with_suffix(".json").write_text(json.dumps(meta))

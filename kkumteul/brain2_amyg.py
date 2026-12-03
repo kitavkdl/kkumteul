@@ -23,6 +23,7 @@ from .brain2 import (AO_ATT_C, AO_ATT_S, AO_ATTR, AO_DW, AO_F0, AO_FC, AO_FEAR, 
                      K_AM_CLIFE, K_AM_CSLOW, K_AM_E, K_AM_FPAIN, K_AM_OUT, K_AM_REFR, K_AM_W, K_AM_ZBAR, K_AM_ZCTX, K_AM_ZLAST,
                      K_AM_ZS, K_PERSIST, K_SC_OUT, L_SW_AMYG, L_SW_SC, N_CTX, N_SIG, N_US, N_Z, N_ZS, PS_FEAR, SENS_PER, US_FOOD, US_OTHER,
                      US_PAIN, US_TOUCH, SCO_WIN)
+from .brain2 import BQ_AM_PH_NOW      # brain-innate: 놀람이 연합 가능성을 바로 되살리는 몫
 from .brain2 import CBO_LOST, CBO_PAIN_EFF, CBO_TOUCH_SHARE, K_CB_OUT, L_SW_CB, US_LOST
 from .brain2 import G_SOC_ASSOC, K_SOC_OUT, L_SW_PLACE, L_SW_SOC, SOO_GATE
 from .brain2_place import place_ctx_bias
@@ -462,11 +463,16 @@ def amyg_step(b, g, L, P, body, groups, sens, ex, memo):
                         dw += abs(new - old)
                         b[ke + i] = new
                 step = alpha_u * eps / zsum
+                ph_now = P[BQ_AM_PH_NOW]
+                eps_c = min(eps, 1.0)
                 for q in range(n_za):
                     i = ix[xa0 + q]
                     if zp[i] > 0.0:
                         old = b[kw + i]
-                        new = min(wmax, old + step * (1.0 - b[ka + i]) * zp[i])
+                        a_use = 1.0 - b[ka + i]
+                        if ph_now > 0.0 and ph_now * eps_c > a_use:
+                            a_use = ph_now * eps_c                   # brain-innate: 예상 밖 US는 아는 단서의 연합 가능성도 이 스텝에 바로 되살린다(Pearce-Hall의 한 스텝 지연을 줄임)
+                        new = min(wmax, old + step * a_use * zp[i])
                         dw += abs(new - old)
                         b[kw + i] = new
             for q in range(n_za):                                   # 연합 가능성: 놀라게 한 단서에 주의가 붙고 잘 맞히는 단서에서는 빠진다(바닥이 있다)

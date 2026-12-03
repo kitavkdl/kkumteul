@@ -70,7 +70,7 @@ def test_config_defaults_validation_and_slots():
             small("stage4", "conflict", "brain2_lang", **{"lang_hear_reward": 1.0, **bad}).validate()
     with pytest.raises(ValueError):                                       # 말 부위 없이
         small("stage4", "conflict", "brain2", lang_hear_reward=1.0).validate()
-    assert b2.B2_VERSION == 16 and 14 in b2.B2_READABLE and 15 in b2.B2_READABLE and 16 in b2.B2_READABLE
+    assert b2.B2_VERSION == 17 and 14 in b2.B2_READABLE and 16 in b2.B2_READABLE and 17 in b2.B2_READABLE
     assert sorted(b2.HR_NAMES) == sorted(("fwd", "back", "left", "right", "strike", "grip", "give", "jaw")) and NA == 8
 
 

@@ -26,8 +26,8 @@ from .config import (ACT_ATTACK, ACT_CARRY, ACT_DEPOSIT, ACT_GIVE, ACT_REPRO, AC
                      TASTE_VAL, TASTE_VIS, N_TASTE_VIS, N_BRAIN_IN, NM_5HT, NM_CORT, NM_DA, NM_NA, NM_OXT)
 from .lexicon import LEX_GAIN as _LEX_GAIN, N_WORDS
 
-B2_VERSION = 16     # 배치가 바뀌면 올린다. L[0]에 실리고, 체크포인트의 것과 다르면 읽기를 거부한다(세계에 끼울 때 정한다)
-B2_READABLE = (3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16)    # 읽을 수 있는 체크포인트 버전: 3 → 4 → … → 16은 블록을 끝에만 덧붙였으므로 뒤를 채워 읽는다(World.load_arrays · checkpoint.load)
+B2_VERSION = 17     # 배치가 바뀌면 올린다. L[0]에 실리고, 체크포인트의 것과 다르면 읽기를 거부한다(세계에 끼울 때 정한다)
+B2_READABLE = (3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17)    # 읽을 수 있는 체크포인트 버전: 3 → 4 → … → 17은 블록을 끝에만 덧붙였으므로 뒤를 채워 읽는다(World.load_arrays · checkpoint.load)
 
 # ---- 크기 상수 ----
 N_CH = 16           # 통로 수
@@ -69,7 +69,7 @@ SWITCHES = ("stem", "nm", "thal", "critic", "gate", "stn", "clock", "wm", "sleep
  L_SW_CB, L_SW_SOC, L_SW_PLACE, L_SW_SR, L_SW_CTX_W3, L_SW_CTX_INH, L_SW_CTX_NM, L_SW_CTX_WMG, L_SW_CTX_PRUNE, L_SW_LANG) = range(35)
 L_SW0 = L_SW_STEM
 L_DIMS = ("H", "NC", "NWM", "NM", "NK", "NS", "NCLK", "NX")      # L_H부터 이 차례로 실린다
-MAX_BLOCKS = 96                    # 상태 블록 · 유전자 블록이 각각 가질 수 있는 수(L 안에 자리를 미리 잡아 둔다). 조각 12가에서 상태 블록이 64를 채워 64 → 80, 조각 12나에서 84개가 되어 80 → 96(L은 저장 안 한다)
+MAX_BLOCKS = 112                   # 상태 블록 · 유전자 블록이 각각 가질 수 있는 수(L 안에 자리를 미리 잡아 둔다). 조각 12가에서 상태 블록이 64를 채워 64 → 80, 조각 12나에서 84개가 되어 80 → 96, brain-innate(gate_e)에서 96개가 꽉 차 96 → 112(L은 저장 안 한다)
 L_K0 = 35                          # 상태 블록 시작 칸들이 L_K0 + 블록 순서에 실린다
 L_G0 = L_K0 + MAX_BLOCKS           # 유전자 블록 시작 칸들
 N_L = L_G0 + MAX_BLOCKS
@@ -272,6 +272,10 @@ BQ_LG_THIRD = _bq("lang_third")               # 0/1: hit · give · eat · pain�
 BQ_LG_MTAU = _bq("lang_m_tau")                # 0 = 끔. 사건 낱말 hit · give · eat · pain의 m을 지난 tau스텝 지수 이동평균으로("아까 쳤다")
 BQ_LG_INTENT = _bq("lang_intent")             # 0/1: eat · hit · go · stop · give의 m을 문을 지나기 전 겉질의 제안(K_CH_U)으로(예고 · 위협 · 약속)
 BQ_LG_BIND = _bq("lang_self_bind")            # 0 = 끔. 제가 낸 낱말을 N스텝 동안 제 떠올림에도 얹는다(말이 제 몸을 묶는 약한 약속)
+# brain-innate(설정 묶음의 맨 끝에 덧붙인다): 두려움 방향 · 문 자격 흔적 · 놀람 되살림 — 모두 기본 꺼짐
+BQ_FEAR_DIR = _bq("brain2_fear_dir")                  # 0/1: 두려움이 위협의 방위를 따라 통로를 닫고 여는가(물러나기)
+BQ_GATE_ELIG_LAMBDA = _bq("brain2_gate_elig_lambda")  # 문 배움의 자격 흔적이 스텝마다 남는 몫(0 = 옛 한 스텝짜리)
+BQ_AM_PH_NOW = _bq("brain2_amyg_ph_now")              # 놀람이 연합 가능성을 바로 되살리는 몫(0 = 옛 동작)
 
 # ---- 상태 · 유전자 블록 목록(조각마다 제 블록을 뒤에 덧붙인다) ----
 STATE_BLOCKS: list[tuple[str, str]] = []
@@ -730,6 +734,12 @@ G_LANG_SAY = _gene_block("lang_say", f"{N_WORDS}*H", 0.0, 0.0, _lang_sigma, -3.0
 G_LANG_IN = _gene_block("lang_in", f"{N_WORDS * N_LEMB_H}", 0.0, 0.0, _lang_sigma, -3.0, 3.0)                    # 들은 낱말 → 뇌 블록 입력 6칸(처음 값 0)
 G_LANG_OWN = _gene_block("lang_own", f"{N_WORDS * N_LEMB_O}", 0.0, 0.0, _lang_sigma, -3.0, 3.0)                  # 제 직전 낱말 → 뇌 블록 입력 4칸(처음 값 0)
 G_LANG_DIR = _gene_block("lang_dir", "1", "lang_dir_gain", "lang_dir_gain", _lang_sigma, -3.0, 3.0)              # 말한 쪽 방향(cos · sin × 가까움) → 뇌 블록 입력 2칸의 이득(처음 값 0)
+
+# ---- brain-innate(버전 17): 문 자격 흔적(상태 블록) · 물러나기 세기(유전자 블록). 둘 다 줄 맨 뒤에 덧붙인다 — 꺼져 있으면 0이라 상태 해시가 빼고 센다(World.state_hash) ----
+K_GATE_E = _state_block("gate_e", "NC*NX")     # 문 배움의 자격 흔적 e[통로 c × 입력 i = c * NX + i](brain2_gate_elig_lambda > 0일 때만 쓴다. 평생 상태 · 유전 아님)
+_flee_default = lambda c: float(c.brain2_fear_flee) if c.brain2_fear_dir else 0.0      # noqa: E731 — 꺼진 세계에서는 0(해시 꼬리 · 옛 비트)
+_flee_sigma = lambda c: 0.05 if c.brain2_fear_dir else 0.0                             # noqa: E731
+G_AM_FLEE = _gene_block("am_flee", "1", _flee_default, _flee_default, _flee_sigma, 0.0, 5.0)   # 물러나기 세기(두려움 × 위협 방위 → 통로 문턱의 열고 닫는 크기)
 
 GATE_MIN, GATE_MAX = 0.05, 10.0               # G · N의 아래 · 위 끝(설계 6.2: 위 끝에서 멈추고 보상이 돌아오면 다시 열린다)
 

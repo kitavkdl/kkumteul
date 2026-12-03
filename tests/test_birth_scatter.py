@@ -149,7 +149,7 @@ def test_a_patch_birth_world_lives_and_conserves_energy(bud):
 # ---- 흩는 몫(birth_patch_p): 새끼마다 확률 p로만 먹이 자리로 간다 ----
 def test_patch_share_is_one_by_default_appended_and_checked():
     assert Config().birth_patch_p == 1.0
-    assert k.P_BIRTH_P == k.N_FP - 1 == 79
+    assert k.P_BIRTH_P == 79 and k.N_FP > 79
     assert k.pack_params(small("stage3", birth_patch=True, birth_patch_p=0.2))[0][k.P_BIRTH_P] == 0.2
     for bad in (dict(birth_patch_p=0.5), dict(birth_patch=True, birth_patch_p=-0.1), dict(birth_patch=True, birth_patch_p=1.5)):
         with pytest.raises(ValueError):

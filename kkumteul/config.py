@@ -884,6 +884,16 @@ class Config:
     brain2_ctx_prune_ratio: float = 0.3   # 다음 번에 자르는 몫 ÷ 앞 번에 자른 몫(1보다 작으면 줄어드는 빠르기 — 생쥐 겉질 40% → 11%는 약 0.28, Navlakha 2015)
     brain2_ctx_use_tau: float = 100.0     # 시냅스 쓰임(|앞 × 뒤|)의 느린 평균의 시간 상수(스텝 · 가지치기가 끝나면 더 안 잰다)
 
+    # ---- 뇌 타고난 회로(brain-innate): 두려움 방향 · 문 자격 흔적 · 놀람 되살림 · 새끼 먹이기 처음 값. 모두 기본 꺼짐 = 옛 비트 ----
+    brain2_fear_dir: bool = False         # 두려움에 방향(물러나기): 편도체가 켜져 있어야 한다. 위협의 방위(주목 칸의 cos · sin × 가까움)로 위협 쪽 통로는 문턱을 올리고(닫음) 반대쪽은 내린다(엶):
+                                          # 앞 위협 → 앞 닫고 뒤 열기 · 왼 위협 → 왼쪽 돌기 닫고 오른쪽 돌기 열기. 문턱 += 유전자(am_flee) × 두려움 × 방위 성분. 꺼짐 = 두려움이 앞뒤 · 돌기를 한꺼번에 닫기만(얼어붙기)
+    brain2_fear_flee: float = 1.0         # 물러나기 세기 유전자(am_flee)의 처음 값(brain2_fear_dir가 켜져 있을 때만 들어간다 · 꺼지면 0). 임시 결정 · 두려움 → 앞뒤 · 돌기 기본(brain2_gate_fear 1.0)과 같은 크기 — 실제 동물의 타고난 도피 반응
+    brain2_gate_elig_lambda: float = 0.0  # 문(기저핵) 배움의 자격 흔적을 여러 스텝으로: e ← λ·e + (지금 꼴의 한 스텝 값). 0 = 옛 동작(한 스텝짜리) · 켬 팔 0.8 임시 결정(선조체 도파민 시간 창 0.3 ~ 2초 — Yagishita 2014).
+                                          # 주의: 합이 1/(1 − λ)배까지 커지므로(같은 입력이 이어질 때 λ = 0.8이면 5배) 배움 빠르기 유전자(GT_ALPHA_G · N)의 실효 크기가 같이 오른다. 0 ~ 0.99
+    brain2_amyg_ph_now: float = 0.0       # 놀람이 연합 가능성을 바로 되살림(Pearce-Hall의 한 스텝 지연을 줄임): 예상 밖 US(오차 ε > 0)를 배울 때 그 단서의 연합 가능성을 max(옛 값, 이 몫 × min(ε, 1))로 쓴다.
+                                          # 0 = 옛 동작(연합 가능성은 배운 뒤에야 갱신 — 아는 이웃의 첫 침은 바닥 brain2_amyg_floor 몫만 배운다). 0 ~ 1. 임시 결정 0.5
+    feed_g_init: float = 0.0              # 새로 만드는 개체(처음 무리 · 빈 세계 채우기)의 먹이 대주기 유전자(feed_g) 처음 값. 0 = 옛 동작(아무도 안 건넴). feed_enabled가 켜져 있을 때만 들어간다. 0 ~ 1. 임시 결정 · 산 개체는 갈래 때 --b2g-set feed_g=값
+
     # --- 기록 ---
     stats_every: int = 5000
     frame_every: int = 500        # 드문 프레임(전체 흐름용)
@@ -1516,6 +1526,10 @@ class Config:
             raise ValueError("lang_third · lang_m_tau · lang_intent · lang_self_bind는 말 부위 brain2_lang이 켜져 있어야 쓸 수 있다")
         if self.lang_third and not (self.body_enabled and (self.body_sig or self.body_face)):
             raise ValueError("lang_third는 시야 안 개체(몸의 see_slot)를 읽으므로 body_sig 또는 body_face가 켜져 있어야 한다")
+        if not (0.0 <= self.brain2_gate_elig_lambda < 1.0) or not (0.0 <= self.brain2_amyg_ph_now <= 1.0) or not (0.0 <= self.feed_g_init <= 1.0) or not (0.0 <= self.brain2_fear_flee <= 5.0):
+            raise ValueError("brain2_gate_elig_lambda는 0 이상 1 미만 · brain2_amyg_ph_now · feed_g_init는 0 ~ 1 · brain2_fear_flee는 0 ~ 5여야 한다")
+        if self.brain2_enabled and self.brain2_fear_dir and not self.brain2_amyg:
+            raise ValueError("brain2_fear_dir은 편도체 brain2_amyg가 켜져 있어야 쓸 수 있다(위협의 방위와 두려움이 편도체 출력이다)")
         if self.lang_log_every < 0 or self.lang_log_len < 0 or abs(self.lang_dir_gain) > 3.0:
             raise ValueError("lang_log_every · lang_log_len은 0 이상, lang_dir_gain은 ±3 안이어야 한다")
         if self.brain2_enabled and self.brain2_sc and not self.brain2_amyg:

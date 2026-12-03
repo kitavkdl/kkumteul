@@ -119,3 +119,106 @@ def test_set_b2g_ctx_draw_and_feed_g():
     with pytest.raises(ValueError):
         w0.set_b2g(["ctx_wm_m=draw"])
 
+
+# =====================================================================================================================
+# 두려움 방향(물러나기) · 문 자격 흔적 · 놀람 되살림 · 새끼 먹이기 처음 값
+# =====================================================================================================================
+from test_brain2_amyg import ctx_vec, mk, probe, set_ctx, sig, trial  # noqa: E402
+from kkumteul import brain2_core as core  # noqa: E402
+
+
+def _gates(lab, flee: float, att_c: float, att_s: float, fear: float = 1.0) -> np.ndarray:
+    """같은 뇌 상태(부르기 전에 lab.step()으로 한 번 데운다)에서 위협 방위 · 두려움을 정해 놓고 기저핵 한 스텝(bg_step)만 돌린 문 값. 부른 뒤 상태는 되돌린다."""
+    saved = lab.b.copy()
+    lab.gene("am_flee")[:] = flee
+    lab.block("persist")[0, b2.PS_FEAR] = fear
+    lab.block("am_out")[0, b2.AO_ATT_C] = att_c
+    lab.block("am_out")[0, b2.AO_ATT_S] = att_s
+    core.bg_step(lab.b[0], lab.g[0], lab.L, lab.P, lab.h[0], int(lab.n_hidden[0]), 0, 5)
+    out = lab.block("gate")[0].copy()
+    lab.b[...] = saved
+    return out
+
+
+def test_fear_dir_closes_threat_side_and_opens_the_other():
+    lab = mk(0, brain2_fear_dir=True)
+    lab.step()
+    off = _gates(lab, 0.0, 1.0, 0.0)
+    ahead = _gates(lab, 1.0, 1.0, 0.0)           # 위협이 앞
+    assert ahead[b2.CH_FWD] < off[b2.CH_FWD] and ahead[b2.CH_BACK] > off[b2.CH_BACK]
+    assert ahead[b2.CH_LEFT] == off[b2.CH_LEFT] and ahead[b2.CH_RIGHT] == off[b2.CH_RIGHT]
+    left = _gates(lab, 1.0, 0.0, 1.0)            # 위협이 왼쪽
+    assert left[b2.CH_LEFT] < off[b2.CH_LEFT] and left[b2.CH_RIGHT] > off[b2.CH_RIGHT]
+    assert left[b2.CH_FWD] == off[b2.CH_FWD] and left[b2.CH_BACK] == off[b2.CH_BACK]
+    behind = _gates(lab, 1.0, -1.0, 0.0)         # 위협이 뒤: 앞으로 달아나게 열고 뒤를 닫는다
+    assert behind[b2.CH_FWD] > off[b2.CH_FWD] and behind[b2.CH_BACK] < off[b2.CH_BACK]
+    quiet = _gates(lab, 1.0, 1.0, 0.0, fear=0.0)  # 두렵지 않으면 방향 항도 없다
+    assert np.array_equal(quiet, _gates(lab, 0.0, 1.0, 0.0, fear=0.0))
+
+
+def test_fear_dir_off_has_no_gene_and_no_effect():
+    lab = mk(0)                                   # 꺼짐: 유전자 처음 값 0 · 문 값은 유전자가 얼마든 같다
+    lab.step()
+    assert (lab.gene("am_flee") == 0.0).all()
+    assert np.array_equal(_gates(lab, 0.0, 1.0, 0.0), _gates(lab, 1.0, 1.0, 0.0))
+    on = mk(0, brain2_fear_dir=True, brain2_fear_flee=1.5)
+    assert (on.gene("am_flee") == 1.5).all()
+
+
+def test_gate_elig_trace_credits_earlier_input():
+    """λ > 0: 한 스텝 전에 낸 입력(칸 A)도 지금의 도파민 터짐을 받는다. λ = 0(옛 꼴)은 지금 입력(칸 B)만."""
+    def run(lam: float):
+        lab = mk(0, brain2_gate_elig_lambda=lam)
+        nx = int(lab.L[b2.L_NX])
+        lab.block("gate")[0, :] = 1.0
+        go = lab.block("go")
+        go[0, :] = 1.0
+        a_cells, b_cells = np.arange(0, 4), np.arange(10, 14)
+        lab.block("x_prev")[0, :] = 0.0
+        lab.block("x_prev")[0, a_cells] = 1.0
+        core.gate_learn(lab.b[0], lab.g[0], lab.L, lab.P, 0.0)       # 도파민 0: 흔적만 쌓는다
+        lab.block("x_prev")[0, :] = 0.0
+        lab.block("x_prev")[0, b_cells] = 1.0
+        core.gate_learn(lab.b[0], lab.g[0], lab.L, lab.P, 1.0)       # 터짐
+        g = lab.block("go")[0].reshape(b2.N_CH, nx)
+        return g[b2.CH_STRIKE, a_cells], g[b2.CH_STRIKE, b_cells]
+    a0, b0 = run(0.0)
+    a8, b8 = run(0.8)
+    assert (a0 == 1.0).all() and (b0 > 1.0).all()                     # 옛 꼴: 지금 입력만
+    assert (a8 > 1.0).all() and (b8 > 1.0).all()                      # 흔적: 앞 입력도
+    assert (a8 < b8).all()                                            # 오래된 입력일수록 몫이 작다
+
+
+def test_gate_elig_off_is_old_path():
+    """λ = 0이면 gate_learn이 옛 꼴: 흔적 블록을 안 건드린다."""
+    lab = mk(0)
+    lab.block("gate")[0, :] = 1.0
+    lab.block("x_prev")[0, 3:9] = 1.0
+    core.gate_learn(lab.b[0], lab.g[0], lab.L, lab.P, 0.7)
+    assert not lab.block("gate_e").any()
+    assert lab.block("go")[0].max() > 1.0
+
+
+def test_amyg_ph_now_lets_a_familiar_cue_be_learned_on_first_surprise():
+    def li(ph: float, n_pre: int) -> float:
+        rng = np.random.default_rng(1)
+        d = sig(rng)
+        lab = mk(0, brain2_amyg_ph_now=ph)
+        set_ctx(lab, ctx_vec(0))
+        for _ in range(n_pre):
+            trial(lab, d)
+        trial(lab, d, us=1.0)
+        return probe(lab, d)
+    l0_pre, l0_new = li(0.0, 20), li(0.0, 0)
+    assert l0_pre < 0.6 * l0_new                           # 옛 꼴: 잠재 억제(미리 본 단서는 첫 침을 덜 배운다)
+    assert li(0.5, 20) > 1.3 * l0_pre                      # 놀람 되살림: 첫 침이 더 크게 배워진다
+    assert li(0.5, 0) == l0_new                            # 처음 보는 단서는 그대로(연합 가능성 1이 이미 최대)
+
+
+def test_feed_g_init_only_when_feed_enabled():
+    on = World(small("stage3", juv_enabled=True, feed_enabled=True, feed_g_init=0.3))
+    assert (on.s.feed_g[on.s.alive] == np.float32(0.3)).all()
+    off = World(small("stage3", juv_enabled=True, feed_enabled=True))
+    assert (off.s.feed_g[off.s.alive] == 0.0).all()
+    nofeed = World(small("stage3", feed_g_init=0.3))               # 장치가 꺼져 있으면 안 들어간다
+    assert (nofeed.s.feed_g[nofeed.s.alive] == 0.0).all()
