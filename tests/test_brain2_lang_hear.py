@@ -43,7 +43,9 @@ def _hash300(**kw) -> tuple:
     nb = tab["lang_hs"][0] + tab["lang_hs"][1]
     h = hashlib.sha256()
     for name, arr in sorted(w.state_arrays().items()):
-        if name in ("hit_tr", "egg_t", "egg_sig", "egg_tot") and not np.any(arr):
+        if name == "counters" and arr.shape[0] > 40 and not arr[40:].any():
+            arr = arr[:40]     # 먹이사슬 계수기 꼬리(40~) — 꺼진 세계에서는 늘 0
+        if (name in ("hit_tr", "egg_t", "egg_sig", "egg_tot") and not np.any(arr)) or (name in ("an_tgt", "an_tid") and (arr == -1).all()):
             continue    # 고정값 뒤에 생긴 칸(짝 거절 · 알 단속) — 꺼진 세계에서는 늘 0이라 건너뛴다
         a = np.ascontiguousarray(arr[:, :nb] if name == "b2" else arr)
         h.update(name.encode())
@@ -313,7 +315,9 @@ def test_contrast_zero_is_bit_identical_and_never_touches_mbar():
         nb = tab["lang_v"][0] + tab["lang_v"][1]
         h = hashlib.sha256()
         for name, arr in sorted(w.state_arrays().items()):
-            if name in ("hit_tr", "egg_t", "egg_sig", "egg_tot") and not np.any(arr):
+            if name == "counters" and arr.shape[0] > 40 and not arr[40:].any():
+                arr = arr[:40]     # 먹이사슬 계수기 꼬리(40~) — 꺼진 세계에서는 늘 0
+            if (name in ("hit_tr", "egg_t", "egg_sig", "egg_tot") and not np.any(arr)) or (name in ("an_tgt", "an_tid") and (arr == -1).all()):
                 continue    # 고정값 뒤에 생긴 칸(짝 거절 · 알 단속) — 꺼진 세계에서는 늘 0이라 건너뛴다
             a = np.ascontiguousarray(arr[:, :nb] if name == "b2" else arr)
             h.update(name.encode())

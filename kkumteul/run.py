@@ -346,7 +346,8 @@ class Runner:
             "w_steps": int(steps),
             "w_births": int(dc[k.C_BIRTHS]),
             "w_deaths": int(dc[k.C_DEATH_STARVE] + dc[k.C_DEATH_AGE] + dc[k.C_DEATH_PASSIVE]
-                            + dc[k.C_DEATH_DISASTER] + dc[k.C_DEATH_KILLED]),
+                            + dc[k.C_DEATH_DISASTER] + dc[k.C_DEATH_KILLED]
+                            + (dc[k.C_DEATH_PREDATED] if len(dc) > k.C_DEATH_PREDATED else 0)),
             "w_starve": int(dc[k.C_DEATH_STARVE]),
             "w_age": int(dc[k.C_DEATH_AGE]),
             "w_disaster": int(dc[k.C_DEATH_DISASTER]),
@@ -360,6 +361,8 @@ class Runner:
         })
         if w.cfg.conflict_enabled or w.cfg.prey_enabled:
             row["w_killed"] = int(dc[k.C_DEATH_KILLED])     # 맞아 죽은 수(사냥감의 반격 포함, w_starve에는 들어 있지 않다)
+        if w.cfg.predator_enabled:
+            row["w_predated"] = int(dc[k.C_DEATH_PREDATED])   # 포식자에게 죽은 수(w_deaths에 든다)
         if self.scenario is not None:
             # 각본이 건드리는 설정의 지금 값
             row["scn"] = {name: getattr(w.cfg, name) for name in self.scenario.touched}

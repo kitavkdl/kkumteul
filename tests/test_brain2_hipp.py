@@ -417,7 +417,9 @@ def test_hipp_off_is_bit_identical_to_amyg_only_code():
     assert nb == tab["hp_ca"][0] and ng == gtab["hp_par"][0]
     h = hashlib.sha256()
     for name, arr in sorted(w.state_arrays().items()):
-        if name in ("hit_tr", "egg_t", "egg_sig", "egg_tot") and not np.any(arr):
+        if name == "counters" and arr.shape[0] > 40 and not arr[40:].any():
+            arr = arr[:40]     # 먹이사슬 계수기 꼬리(40~) — 꺼진 세계에서는 늘 0
+        if (name in ("hit_tr", "egg_t", "egg_sig", "egg_tot") and not np.any(arr)) or (name in ("an_tgt", "an_tid") and (arr == -1).all()):
             continue    # 고정값 뒤에 생긴 칸(짝 거절 · 알 단속) — 꺼진 세계에서는 늘 0이라 건너뛴다
         a = np.ascontiguousarray(arr[:, :nb] if name == "b2" else (arr[:, :ng] if name == "b2g" else arr))
         h.update(name.encode())

@@ -4,6 +4,19 @@
 먹이 자리(목초지) 둘레를 천천히 맴돌다 다른 먹이 자리로 옮겨 간다. 개체와 부딪치지 않는다.
 개체가 치면 다치고(한 스텝 피해는 공격자 prey_sat_n 몫에서 포화) 친 개체들에게 반격을 나눠 주며, 쉬면 아물고, 쓰러지면 고기가 된다.
 난수 주소는 (칸, 스텝)으로만 정해 다른 동물·개체의 상태에 기대지 않는다.
+
+먹이사슬(사용자 12/02 19:13 · 19:16 — 우리 생물은 가운데의 잡식). 모두 기본 꺼짐이고 끄면 옛 동작 · 해시 그대로다.
+- 초식 동물(prey_breed): 사냥감(ANIMAL_PREY)이 유입 몫에서 생기지 않는다(그 몫은 풀로). 몸 에너지로 대사를 치르고(L_BASAL),
+  곁의 들판 먹이 알을 뜯어 먹고(먹이 → 몸, 장부 줄 없음), 문턱을 넘으면 반씩 나뉘고, 바닥나면 굶어 죽는다(음수 잔액 L_LOST).
+  포식자가 가까우면 달아난다. 산 것이 0이면 prey_breed_init마리를 들여온다(L_INJECT). 우리 생물이 치고 쓰러뜨리는 길은 그대로다.
+- 포식자(predator_enabled) 두 종 — 육식만(먹이 알 · 덤불 · 고기는 안 먹는다). 우리 생물과 초식 동물을 사냥해 몸 에너지의 pred_eff 몫을
+  얻고(나머지 L_LOST) 대사 · 나뉨 · 굶어 죽음은 초식 동물과 같은 꼴. 산 것이 0이면 들여온다.
+  · 혼자 다니는 빠른 종(ANIMAL_PRED): 시야 안이라도 pred_ambush_r 밖이면 숨어 기다리고, 안에 들면 빠르게 덮친다(짧게).
+  · 무리 종(ANIMAL_PACK): 조금 느리고, 쉴 때 같은 종 쪽으로 모이고, 곁의 같은 종이 쫓는 대상을 함께 쫓고, 잡은 몫을 나눠 먹는다.
+  · 붙잡기(설계 ⑤): 닿으면 pred_grab스텝 붙잡고(붙잡힌 것은 그 자리에 묶인다) 끝나면 죽인다(DEATH_PREDATED). 그동안 붙잡힌 개체 아닌
+    남에게 한 번이라도 맞으면 놓치고 물러난다(C_RESCUES). 우리 생물의 치기는 포식자 체력을 깎고 반격 pred_strike를 친 수로 나눠 받는다.
+    체력 0이면 쓰러져 고기가 된다. 혼자서는 당하고, 모여 맞서면 버틴다.
+- 상태: an_tgt · an_tid(대상과 신원), an_timer(> 0이고 대상이 있으면 붙잡는 중 · < 0이면 쫓은 스텝 수 · > 0이고 대상이 없으면 쉬는 중).
 """
 import math
 
@@ -12,21 +25,27 @@ from numba import njit
 
 from . import kernels as k
 from .config import ACT_ATTACK, SYNC_SHAPES
-from .rng import S_ANIMAL_POS, S_MEAT, S_WANDER, normal, u01
+from .rng import S_ANIMAL_POS, S_FC_MEAT, S_MEAT, S_PRED, S_PREY_BREED, S_WANDER, normal, u01
 
 # ---- 동물 종류 (an_kind) ----
 ANIMAL_PREY = 0
 ANIMAL_PRED = 1
 ANIMAL_SCAV = 2
+ANIMAL_PACK = 3      # 먹이사슬의 무리 포식자(ANIMAL_PRED는 혼자 다니는 포식자)
 
 # ---- 실수 설정 칸 ----
 (AF_W, AF_H, AF_INFLOW, AF_PREY_FRAC, AF_MEAT_E, AF_HP, AF_REGEN, AF_STRIKE, AF_RADIUS, AF_REACH,
  AF_GRAZE_V, AF_TRAVEL_V, AF_GRAZE_R, AF_ATK_DMG, AF_ATK_COST, AF_WANDER_TURN, AF_BITE, AF_E_MAX,
- AF_SYNC_RANGE, AF_SYNC_BITE, AF_SYNC_FLOOR, N_FA) = range(22)
+ AF_SYNC_RANGE, AF_SYNC_BITE, AF_SYNC_FLOOR,
+ AF_INV_CELL, AF_VMAX, AF_PB_E0, AF_PB_SPLIT, AF_PB_BASAL, AF_PB_FULL, AF_PB_REACH, AF_PB_SEEK, AF_PB_FLEE,
+ AF_PS_SPEED, AF_PS_HP, AF_AMBUSH, AF_PP_SPEED, AF_PP_HP, AF_PACK_R, AF_SHARE_R, AF_PW_SPEED, AF_PVISION, AF_PRADIUS,
+ AF_P_E0, AF_P_SPLIT, AF_P_FULL, AF_P_BASAL, AF_P_EFF, AF_P_STRIKE, AF_P_REGEN, AF_P_REACH, N_FA) = range(49)
 
 # ---- 정수 설정 칸 ----
 (AI_SEED, AI_N_PREY, AI_REST, AI_SAT_N, AI_MEAT, AI_LIFE, AI_STAY, AI_CONFLICT, AI_N_PATCH,
- AI_PATCH_LIFE, AI_SYNC_SHAPE, N_IA) = range(12)
+ AI_PATCH_LIFE, AI_SYNC_SHAPE,
+ AI_GW, AI_GH, AI_FIELD_CAP, AI_PB_ON, AI_PB_INIT, AI_PB_MAX, AI_PRED_ON, AI_PS_N, AI_PS_MAX, AI_PS_CHASE,
+ AI_PP_N, AI_PP_MAX, AI_PP_CHASE, AI_P_GRAB, AI_P_EAT, AI_P_RETREAT, AI_P_GIVEUP, AI_P_MEAT, AI_P_LIFE, N_IA) = range(31)
 
 # ---- 때 맞춤의 누적 칸 (sync_tot) ----
 (ST_WANT, ST_ROOM_CUT, ST_BODY_CUT, ST_TAKE) = range(4)
@@ -67,6 +86,53 @@ def pack_animal_params(cfg):
     fa[AF_SYNC_BITE] = cfg.sync_bite
     fa[AF_SYNC_FLOOR] = cfg.sync_floor
     ia[AI_SYNC_SHAPE] = SYNC_SHAPES[cfg.sync_shape]
+    # 먹이사슬
+    fa[AF_INV_CELL] = 1.0 / cfg.cell
+    fa[AF_VMAX] = cfg.v_max
+    fa[AF_PB_E0] = cfg.prey_breed_e0
+    fa[AF_PB_SPLIT] = cfg.prey_breed_split
+    fa[AF_PB_BASAL] = cfg.prey_breed_basal
+    fa[AF_PB_FULL] = cfg.prey_breed_full
+    fa[AF_PB_REACH] = cfg.prey_breed_reach
+    fa[AF_PB_SEEK] = cfg.prey_breed_seek
+    fa[AF_PB_FLEE] = cfg.prey_breed_flee
+    fa[AF_PS_SPEED] = cfg.pred_solo_speed * cfg.v_max
+    fa[AF_PS_HP] = cfg.pred_solo_hp
+    fa[AF_AMBUSH] = cfg.pred_ambush_r
+    fa[AF_PP_SPEED] = cfg.pred_pack_speed * cfg.v_max
+    fa[AF_PP_HP] = cfg.pred_pack_hp
+    fa[AF_PACK_R] = cfg.pred_pack_r
+    fa[AF_SHARE_R] = cfg.pred_share_r
+    fa[AF_PW_SPEED] = cfg.pred_wander_speed * cfg.v_max
+    fa[AF_PVISION] = cfg.pred_vision
+    fa[AF_PRADIUS] = cfg.pred_radius
+    fa[AF_P_E0] = cfg.pred_e0
+    fa[AF_P_SPLIT] = cfg.pred_split
+    fa[AF_P_FULL] = cfg.pred_full
+    fa[AF_P_BASAL] = cfg.pred_basal
+    fa[AF_P_EFF] = cfg.pred_eff
+    fa[AF_P_STRIKE] = cfg.pred_strike
+    fa[AF_P_REGEN] = cfg.pred_regen
+    fa[AF_P_REACH] = cfg.pred_radius + cfg.agent_radius + 0.5     # 붙잡기 · 치기가 닿는 중심 거리
+    ia[AI_GW] = cfg.grid_w
+    ia[AI_GH] = cfg.grid_h
+    ia[AI_FIELD_CAP] = int(cfg.field_cap)
+    ia[AI_PB_ON] = int(cfg.prey_enabled and cfg.prey_breed)
+    ia[AI_PB_INIT] = cfg.prey_breed_init
+    ia[AI_PB_MAX] = cfg.prey_breed_max
+    ia[AI_PRED_ON] = int(cfg.predator_enabled)
+    ia[AI_PS_N] = cfg.pred_solo_n
+    ia[AI_PS_MAX] = cfg.pred_solo_max
+    ia[AI_PS_CHASE] = cfg.pred_solo_chase
+    ia[AI_PP_N] = cfg.pred_pack_n
+    ia[AI_PP_MAX] = cfg.pred_pack_max
+    ia[AI_PP_CHASE] = cfg.pred_pack_chase
+    ia[AI_P_GRAB] = cfg.pred_grab
+    ia[AI_P_EAT] = cfg.pred_eat
+    ia[AI_P_RETREAT] = cfg.pred_retreat
+    ia[AI_P_GIVEUP] = cfg.pred_giveup
+    ia[AI_P_MEAT] = cfg.pred_meat
+    ia[AI_P_LIFE] = cfg.pred_life
     return fa, ia
 
 
@@ -298,6 +364,7 @@ def attack_animals(step, s, fa, ia):
     w = fa[AF_W]
     h = fa[AF_H]
     reach2 = fa[AF_REACH] * fa[AF_REACH]
+    preach2 = fa[AF_P_REACH] * fa[AF_P_REACH]
     dmg1 = fa[AF_ATK_DMG]
     pay = ia[AI_CONFLICT] == 0
     n = s.x.shape[0]
@@ -313,14 +380,15 @@ def attack_animals(step, s, fa, ia):
             s.energy[i] -= cost
             s.ledger[k.L_MOVE] += cost
         best = -1
-        bd = reach2
+        bd = math.inf
         for j in range(n_an):
             if not s.an_alive[j]:
                 continue
             dx = k._wdiff(s.an_x[j] - s.x[i], w)
             dy = k._wdiff(s.an_y[j] - s.y[i], h)
             d2 = dx * dx + dy * dy
-            if d2 < bd:
+            lim = reach2 if s.an_kind[j] == ANIMAL_PREY else preach2     # 종류마다 닿는 거리(사냥감만이면 옛 규칙과 같다)
+            if d2 < lim and d2 < bd:
                 bd = d2
                 best = j
         if best >= 0:
@@ -390,6 +458,8 @@ def attack_animals(step, s, fa, ia):
                     s.an_energy[j] += add
                     s.budget[2] -= add
                     s.ledger[k.L_SPAWN] += add
+    if ia[AI_PRED_ON]:
+        _hit_predators(step, s, fa, ia, cap)
     return killed
 
 
@@ -530,3 +600,679 @@ def animal_energy(s):
         if s.an_alive[j]:
             e += s.an_energy[j]
     return e
+
+
+# ================= 먹이사슬: 초식 동물(prey_breed) · 포식자 두 종(predator_enabled) =================
+@njit(cache=True)
+def _is_pred(kind):
+    return kind == ANIMAL_PRED or kind == ANIMAL_PACK
+
+
+@njit(cache=True)
+def count_kind(s, kind):
+    n = 0
+    for j in range(s.an_alive.shape[0]):
+        if s.an_alive[j] and s.an_kind[j] == kind:
+            n += 1
+    return n
+
+
+@njit(cache=True)
+def _free_slot(s):
+    for j in range(s.an_alive.shape[0]):
+        if not s.an_alive[j]:
+            return j
+    return -1
+
+
+@njit(cache=True)
+def _kill_slot(s, j):
+    """동물 칸 j를 비운다(몸 에너지는 부르는 쪽이 장부에 옮긴 뒤). 먹이사슬 상태도 기본값으로 되돌린다(칸을 다시 쓸 때 해시에 안 남게)."""
+    s.an_alive[j] = False
+    s.an_energy[j] = 0.0
+    s.an_tgt[j] = -1
+    s.an_tid[j] = -1
+    s.an_timer[j] = 0
+
+
+@njit(cache=True)
+def _new_animal(s, j, kind, x, y, heading, hp, e, step, rest):
+    s.an_alive[j] = True
+    s.an_kind[j] = kind
+    s.an_x[j] = x
+    s.an_y[j] = y
+    s.an_heading[j] = heading
+    s.an_hp[j] = hp
+    s.an_energy[j] = e
+    s.an_tx[j] = x
+    s.an_ty[j] = y
+    s.an_timer[j] = 0
+    s.an_rest[j] = rest
+    s.an_born[j] = step
+    s.an_natt[j] = 0
+    s.an_dmg[j] = 0.0
+    s.an_tgt[j] = -1
+    s.an_tid[j] = -1
+
+
+@njit(cache=True)
+def fc_inject(step, s, fa, ia):
+    """종마다 산 것이 0이면 들여온다(몸 에너지는 장부의 L_INJECT). 들여온 종 수를 돌려준다. 순차 커널이다.
+    초식 동물: prey_breed_init마리를 세계 안 균등한 자리에(S_PREY_BREED, a = 스텝, b = 8 × 칸 + 0·1, 목적지 b0 = 8 × 칸 + 2).
+    혼자 다니는 포식자: pred_solo_n마리를 균등한 자리에(S_PRED, b = 8 × 칸 + 0·1, 머리 + 4).
+    무리 포식자: 한 점(S_PRED, b = 8 × 칸 수 + 0·1) 둘레 4 × 정규(b = 8 × 칸 + 2·3)에 pred_pack_n마리. 칸이 모자라면 들어가는 만큼."""
+    seed = ia[AI_SEED]
+    w = fa[AF_W]
+    h = fa[AF_H]
+    n_slots = s.an_alive.shape[0]
+    done = 0
+    if ia[AI_PB_ON] and ia[AI_PB_INIT] > 0 and count_kind(s, ANIMAL_PREY) == 0:
+        e = fa[AF_PB_E0]
+        for q in range(ia[AI_PB_INIT]):
+            j = _free_slot(s)
+            if j < 0:
+                break
+            x = u01(seed, S_PREY_BREED, step, 8 * j) * w
+            y = u01(seed, S_PREY_BREED, step, 8 * j + 1) * h
+            tx, ty = _pick_target(seed, S_PREY_BREED, step, 8 * j + 2, x, y, step, fa, ia)
+            _new_animal(s, j, ANIMAL_PREY, x, y, math.atan2(k._wdiff(ty - y, h), k._wdiff(tx - x, w)),
+                        fa[AF_HP], e, step, ia[AI_REST])
+            s.an_tx[j] = tx
+            s.an_ty[j] = ty
+            s.ledger[k.L_INJECT] += e
+        done += 1
+    if ia[AI_PRED_ON]:
+        e = fa[AF_P_E0]
+        if ia[AI_PS_N] > 0 and count_kind(s, ANIMAL_PRED) == 0:
+            for q in range(ia[AI_PS_N]):
+                j = _free_slot(s)
+                if j < 0:
+                    break
+                x = u01(seed, S_PRED, step, 8 * j) * w
+                y = u01(seed, S_PRED, step, 8 * j + 1) * h
+                hd = (2.0 * u01(seed, S_PRED, step, 8 * j + 4) - 1.0) * math.pi
+                _new_animal(s, j, ANIMAL_PRED, x, y, hd, fa[AF_PS_HP], e, step, ia[AI_REST])
+                s.ledger[k.L_INJECT] += e
+            done += 1
+        if ia[AI_PP_N] > 0 and count_kind(s, ANIMAL_PACK) == 0:
+            cx = u01(seed, S_PRED, step, 8 * n_slots) * w
+            cy = u01(seed, S_PRED, step, 8 * n_slots + 1) * h
+            for q in range(ia[AI_PP_N]):
+                j = _free_slot(s)
+                if j < 0:
+                    break
+                x = k._wrap(cx + 4.0 * normal(seed, S_PRED, step, 8 * j + 2), w)
+                y = k._wrap(cy + 4.0 * normal(seed, S_PRED, step, 8 * j + 3), h)
+                hd = (2.0 * u01(seed, S_PRED, step, 8 * j + 4) - 1.0) * math.pi
+                _new_animal(s, j, ANIMAL_PACK, x, y, hd, fa[AF_PP_HP], e, step, ia[AI_REST])
+                s.ledger[k.L_INJECT] += e
+            done += 1
+    s.counters[k.C_FC_INJECT] += done
+    return done
+
+
+@njit(cache=True)
+def _nearest_pred(s, x, y, r, w, h):
+    """(x, y)에서 감긴 거리 r 안의 가장 가까운 산 포식자 칸(없으면 -1)과 그 거리."""
+    best = -1
+    bd = r
+    for j in range(s.an_alive.shape[0]):
+        if not s.an_alive[j] or not _is_pred(s.an_kind[j]):
+            continue
+        d = math.hypot(k._wdiff(s.an_x[j] - x, w), k._wdiff(s.an_y[j] - y, h))
+        if d < bd:
+            bd = d
+            best = j
+    return best, bd
+
+
+@njit(cache=True)
+def prey_breed_pass(step, s, fa, ia):
+    """초식 동물 한 스텝(move_animals 뒤 · 개체 먹기 앞). 순차 커널이다. 칸 번호 순서로:
+    1. 대사: 몸에서 prey_breed_basal을 뺀다(L_BASAL).
+    2. 달아나기: prey_breed_flee 안에 포식자가 있으면 반대쪽으로 travel 속도만큼 더 옮기고 머리를 그쪽으로.
+    3. 뜯기: 몸이 prey_breed_full 아래면 prey_breed_seek(없으면 reach) 안의 가장 가까운 들판 먹이 알(덤불 · 사체 · 고기 · 더미 · 든 알 제외)을
+       찾아, reach 안이면 그 알을 통째로 먹고(먹이 → 몸, 장부 줄 없음) 아니면 머리를 그쪽으로 돌린다(다음 스텝 맴돌기가 그쪽으로).
+    4. 굶음: 몸이 0 이하면 죽는다(음수 잔액은 L_LOST — 개체와 같은 꼴, 고기 없음, C_FC_PREY_STARVED).
+    5. 나뉨: 몸이 prey_breed_split 이상이고 산 초식 동물이 prey_breed_max 아래고 빈 칸이 있으면 반씩 나눈다.
+       새끼는 어미 자리 + 1.5 × 정규(S_PREY_BREED, a = 스텝, b = 8 × 새끼 칸 + 5·6), 목적지 · 맴돌기 상태는 어미를 잇는다(C_FC_PREY_BORN)."""
+    w = fa[AF_W]
+    h = fa[AF_H]
+    seed = ia[AI_SEED]
+    inv_cell = fa[AF_INV_CELL]
+    gw = ia[AI_GW]
+    gh = ia[AI_GH]
+    fcap = ia[AI_FIELD_CAP]
+    reach = fa[AF_PB_REACH]
+    seek = fa[AF_PB_SEEK] if fa[AF_PB_SEEK] > reach else reach
+    span = int(math.ceil(seek * inv_cell))
+    if 2 * span + 1 > gw:
+        span = (gw - 1) // 2
+    full = fa[AF_PB_FULL]
+    basal = fa[AF_PB_BASAL]
+    flee = fa[AF_PB_FLEE]
+    tv = fa[AF_TRAVEL_V]
+    n_an = s.an_alive.shape[0]
+    for j in range(n_an):
+        if not s.an_alive[j] or s.an_kind[j] != ANIMAL_PREY:
+            continue
+        s.an_energy[j] -= basal
+        s.ledger[k.L_BASAL] += basal
+        x = s.an_x[j]
+        y = s.an_y[j]
+        if flee > 0.0:
+            p, d = _nearest_pred(s, x, y, flee, w, h)
+            if p >= 0:
+                hd = math.atan2(-k._wdiff(s.an_y[p] - y, h), -k._wdiff(s.an_x[p] - x, w))
+                x = k._wrap(x + tv * math.cos(hd), w)
+                y = k._wrap(y + tv * math.sin(hd), h)
+                s.an_x[j] = x
+                s.an_y[j] = y
+                s.an_heading[j] = hd
+        if s.an_energy[j] < full:
+            cx = int(x * inv_cell)
+            cy = int(y * inv_cell)
+            if cx >= gw:
+                cx = gw - 1
+            if cy >= gh:
+                cy = gh - 1
+            best = -1
+            bd = seek
+            bdx = 0.0
+            bdy = 0.0
+            for oy in range(-span, span + 1):
+                yy = (cy + oy) % gh
+                for ox in range(-span, span + 1):
+                    xx = (cx + ox) % gw
+                    c = yy * gw + xx
+                    for q in range(s.f_start[c], s.f_start[c + 1]):
+                        f = s.f_items[q]
+                        if not s.f_alive[f] or s.f_holder[f] >= 0 or k.always_edible(s.f_kind[f]):
+                            continue
+                        dx = k._wdiff(s.fx[f] - x, w)
+                        dy = k._wdiff(s.fy[f] - y, h)
+                        d = math.hypot(dx, dy)
+                        if d < bd:
+                            bd = d
+                            best = f
+                            bdx = dx
+                            bdy = dy
+            if best >= 0:
+                if bd <= reach:
+                    s.an_energy[j] += s.f_energy[best]
+                    k._drop_food_slot(s, best, fcap)
+                else:
+                    s.an_heading[j] = math.atan2(bdy, bdx)
+        if s.an_energy[j] <= 0.0:
+            s.ledger[k.L_LOST] += s.an_energy[j]
+            _kill_slot(s, j)
+            s.counters[k.C_FC_PREY_STARVED] += 1
+    n_alive = count_kind(s, ANIMAL_PREY)
+    split = fa[AF_PB_SPLIT]
+    for j in range(n_an):
+        if n_alive >= ia[AI_PB_MAX]:
+            break
+        if not s.an_alive[j] or s.an_kind[j] != ANIMAL_PREY or s.an_born[j] == step or s.an_energy[j] < split:
+            continue
+        c = _free_slot(s)
+        if c < 0:
+            break
+        half = 0.5 * s.an_energy[j]
+        s.an_energy[j] = half
+        x = k._wrap(s.an_x[j] + 1.5 * normal(seed, S_PREY_BREED, step, 8 * c + 5), w)
+        y = k._wrap(s.an_y[j] + 1.5 * normal(seed, S_PREY_BREED, step, 8 * c + 6), h)
+        _new_animal(s, c, ANIMAL_PREY, x, y, s.an_heading[j], fa[AF_HP], half, step, ia[AI_REST])
+        s.an_tx[c] = s.an_tx[j]
+        s.an_ty[c] = s.an_ty[j]
+        s.an_timer[c] = s.an_timer[j]
+        s.counters[k.C_FC_PREY_BORN] += 1
+        n_alive += 1
+
+
+@njit(cache=True)
+def _tgt_xy(s, tgt, tid):
+    """대상이 아직 그 신원으로 살아 있으면 (True, x, y), 아니면 (False, 0, 0)."""
+    if tgt >= 0:
+        if tgt < s.alive.shape[0] and s.alive[tgt] and s.ids[tgt] == tid:
+            return True, s.x[tgt], s.y[tgt]
+        return False, 0.0, 0.0
+    if tgt <= -2:
+        a = -(tgt + 2)
+        if a < s.an_alive.shape[0] and s.an_alive[a] and s.an_kind[a] == ANIMAL_PREY and s.an_born[a] == tid:
+            return True, s.an_x[a], s.an_y[a]
+    return False, 0.0, 0.0
+
+
+@njit(cache=True)
+def _step_toward(s, j, dx, dy, d, v, w, h):
+    """동물 j를 (dx, dy) 쪽으로 v만큼(남은 거리 d보다 멀리는 안) 옮기고 머리를 그쪽으로."""
+    hyp = math.hypot(dx, dy)
+    if hyp <= 0.0:
+        return
+    s.an_heading[j] = math.atan2(dy, dx)
+    if d <= 0.0:
+        return
+    m = v if v < d else d
+    s.an_x[j] = k._wrap(s.an_x[j] + m * dx / hyp, w)
+    s.an_y[j] = k._wrap(s.an_y[j] + m * dy / hyp, h)
+
+
+@njit(cache=True)
+def _wander(step, s, j, v, w, h, seed):
+    hd = s.an_heading[j] + (2.0 * u01(seed, S_PRED, j, 4 * step) - 1.0) * 0.3
+    hd = math.atan2(math.sin(hd), math.cos(hd))
+    s.an_heading[j] = hd
+    s.an_x[j] = k._wrap(s.an_x[j] + v * math.cos(hd), w)
+    s.an_y[j] = k._wrap(s.an_y[j] + v * math.sin(hd), h)
+
+
+@njit(cache=True)
+def _release(s, j, rest, w, h):
+    """포식자 j가 대상을 놓고 rest스텝 물러나 쉰다(머리는 대상 반대쪽)."""
+    ok, vx, vy = _tgt_xy(s, s.an_tgt[j], s.an_tid[j])
+    if ok:
+        s.an_heading[j] = math.atan2(-k._wdiff(vy - s.an_y[j], h), -k._wdiff(vx - s.an_x[j], w))
+    s.an_tgt[j] = -1
+    s.an_tid[j] = -1
+    s.an_timer[j] = rest
+
+
+@njit(cache=True)
+def _try_grab(s, j, vx, vy, reach, grab, w, h):
+    """쫓는 포식자 j가 대상 자리 (vx, vy)에 닿았으면 붙잡는다(대상을 묶어 둘 자리를 적고 남은 스텝 = grab)."""
+    d = math.hypot(k._wdiff(vx - s.an_x[j], w), k._wdiff(vy - s.an_y[j], h))
+    if d <= reach:
+        s.an_timer[j] = grab
+        s.an_tx[j] = vx
+        s.an_ty[j] = vy
+        s.counters[k.C_FC_GRABS] += 1
+
+
+@njit(cache=True)
+def pred_move(step, s, fa, ia):
+    """포식자 한 스텝의 움직임(개체 move · move_animals 뒤, 격자 다시 짓기 · 부딪침 앞). 순차 커널이다. 칸 번호 순서로:
+    대사(pred_basal, L_BASAL), 수명(pred_life, 몸은 L_LOST, 붙잡던 것은 풀림, C_FC_AGED).
+    - 붙잡는 중(대상 있음, an_timer > 0): 대상이 사라졌으면 놓는다. 아니면 대상을 붙잡은 자리(an_tx, an_ty)에 묶는다(개체는 속도도 0).
+    - 쉬는 중(대상 없음, an_timer > 0): 하나 줄이고 천천히 걷는다.
+    - 쫓는 중(대상 있음, an_timer ≤ 0): 대상이 사라졌거나 시야 1.25배 밖이거나 최대 쫓기 스텝을 넘었으면 그만두고 pred_giveup 쉰다.
+      아니면 종의 속도로 다가가고, 닿으면(pred_radius + agent_radius + 0.5) 붙잡는다(an_timer = pred_grab, C_FC_GRABS).
+    - 쉬지도 쫓지도 않음: 배부르면(pred_full) 걷는다. 아니면 무리 종은 pred_pack_r 안의 같은 종이 쫓거나 붙잡은 대상을 함께 쫓고,
+      없으면 시야(pred_vision, 사방) 안의 가장 가까운 산 개체 · 초식 동물을 고른다(무리 종은 초식 동물이 보이면 그쪽 먼저). 혼자 다니는 종은 그것이 pred_ambush_r 안일 때만 덮치고
+      밖이면 걷는 속도로 살금살금 다가간다(쫓기 스텝을 안 센다). 대상이 없으면 무리 종은 2 × pred_pack_r 안의 같은 종 무게중심 쪽으로(4보다 멀 때) 가고, 가까우면 그들의 평균 머리 쪽으로 함께 걷는다.
+      쫓기 시작은 C_CHASES에 센다. 난수: 걷기 S_PRED (칸, 4 × 스텝)."""
+    w = fa[AF_W]
+    h = fa[AF_H]
+    seed = ia[AI_SEED]
+    n_an = s.an_alive.shape[0]
+    n = s.alive.shape[0]
+    basal = fa[AF_P_BASAL]
+    reach = fa[AF_P_REACH]
+    vision = fa[AF_PVISION]
+    wv = fa[AF_PW_SPEED]
+    pack_r = fa[AF_PACK_R]
+    grab = ia[AI_P_GRAB]
+    for j in range(n_an):
+        if not s.an_alive[j] or not _is_pred(s.an_kind[j]):
+            continue
+        pack = s.an_kind[j] == ANIMAL_PACK
+        s.an_energy[j] -= basal
+        s.ledger[k.L_BASAL] += basal
+        if step - s.an_born[j] >= ia[AI_P_LIFE]:
+            s.ledger[k.L_LOST] += s.an_energy[j]
+            _kill_slot(s, j)
+            s.counters[k.C_FC_AGED] += 1
+            continue
+        speed = fa[AF_PP_SPEED] if pack else fa[AF_PS_SPEED]
+        chase_max = ia[AI_PP_CHASE] if pack else ia[AI_PS_CHASE]
+        tgt = s.an_tgt[j]
+        x = s.an_x[j]
+        y = s.an_y[j]
+        if tgt != -1 and s.an_timer[j] > 0:
+            ok, vx, vy = _tgt_xy(s, tgt, s.an_tid[j])
+            if not ok:
+                s.an_tgt[j] = -1
+                s.an_tid[j] = -1
+                s.an_timer[j] = 0
+                continue
+            if tgt >= 0:
+                s.x[tgt] = s.an_tx[j]
+                s.y[tgt] = s.an_ty[j]
+                s.vx[tgt] = 0.0
+                s.vy[tgt] = 0.0
+            else:
+                s.an_x[-(tgt + 2)] = s.an_tx[j]
+                s.an_y[-(tgt + 2)] = s.an_ty[j]
+            continue
+        if tgt == -1 and s.an_timer[j] > 0:
+            s.an_timer[j] -= 1
+            _wander(step, s, j, 0.5 * wv, w, h, seed)
+            continue
+        if tgt != -1:
+            ok, vx, vy = _tgt_xy(s, tgt, s.an_tid[j])
+            dx = k._wdiff(vx - x, w)
+            dy = k._wdiff(vy - y, h)
+            d = math.hypot(dx, dy)
+            if not ok or d > 1.25 * vision or -s.an_timer[j] >= chase_max:
+                s.an_tgt[j] = -1
+                s.an_tid[j] = -1
+                s.an_timer[j] = ia[AI_P_GIVEUP]
+                continue
+            _step_toward(s, j, dx, dy, d - 0.5 * reach, speed, w, h)
+            s.an_timer[j] -= 1
+            _try_grab(s, j, vx, vy, reach, grab, w, h)
+            continue
+        # 쉬지도 쫓지도 않는다
+        if s.an_energy[j] >= fa[AF_P_FULL]:
+            _wander(step, s, j, wv, w, h, seed)
+            continue
+        if pack:
+            jt = -1
+            jd = pack_r
+            for m in range(n_an):
+                if m == j or not s.an_alive[m] or s.an_kind[m] != ANIMAL_PACK or s.an_tgt[m] == -1:
+                    continue
+                d = math.hypot(k._wdiff(s.an_x[m] - x, w), k._wdiff(s.an_y[m] - y, h))
+                if d < jd:
+                    jd = d
+                    jt = m
+            if jt >= 0:
+                ok, vx, vy = _tgt_xy(s, s.an_tgt[jt], s.an_tid[jt])
+                if ok:
+                    s.an_tgt[j] = s.an_tgt[jt]
+                    s.an_tid[j] = s.an_tid[jt]
+                    s.an_timer[j] = -1
+                    s.counters[k.C_CHASES] += 1
+                    dx = k._wdiff(vx - x, w)
+                    dy = k._wdiff(vy - y, h)
+                    _step_toward(s, j, dx, dy, math.hypot(dx, dy) - 0.5 * reach, speed, w, h)
+                    _try_grab(s, j, vx, vy, reach, grab, w, h)
+                    continue
+        best = -2
+        bd = vision
+        btid = -1
+        for i in range(n):
+            if not s.alive[i]:
+                continue
+            d = math.hypot(k._wdiff(s.x[i] - x, w), k._wdiff(s.y[i] - y, h))
+            if d < bd:
+                bd = d
+                best = i
+                btid = s.ids[i]
+        hb = -2
+        hd_ = vision
+        htid = -1
+        for a in range(n_an):
+            if not s.an_alive[a] or s.an_kind[a] != ANIMAL_PREY:
+                continue
+            d = math.hypot(k._wdiff(s.an_x[a] - x, w), k._wdiff(s.an_y[a] - y, h))
+            if d < hd_:
+                hd_ = d
+                hb = -(a + 2)
+                htid = s.an_born[a]
+        if hb != -2 and (pack or hd_ < bd):
+            # 무리 종은 시야 안에 초식 동물이 있으면 그쪽을 고른다(큰 먹이 — 나눠 먹어도 남는다). 혼자 다니는 종은 가까운 쪽
+            best = hb
+            bd = hd_
+            btid = htid
+        if best != -2:
+            if pack or bd <= fa[AF_AMBUSH]:
+                s.an_tgt[j] = best
+                s.an_tid[j] = btid
+                s.an_timer[j] = -1
+                s.counters[k.C_CHASES] += 1
+                ok, vx, vy = _tgt_xy(s, best, btid)
+                dx = k._wdiff(vx - x, w)
+                dy = k._wdiff(vy - y, h)
+                _step_toward(s, j, dx, dy, math.hypot(dx, dy) - 0.5 * reach, speed, w, h)
+                _try_grab(s, j, vx, vy, reach, grab, w, h)
+            else:
+                # 혼자 다니는 종은 매복 거리 밖이면 걷는 속도로 살금살금 다가간다(쫓기 스텝을 안 센다)
+                ok, vx, vy = _tgt_xy(s, best, btid)
+                dx = k._wdiff(vx - x, w)
+                dy = k._wdiff(vy - y, h)
+                _step_toward(s, j, dx, dy, math.hypot(dx, dy) - fa[AF_AMBUSH] + 1.0, wv, w, h)
+            continue
+        if pack:
+            sx = 0.0
+            sy = 0.0
+            hc = 0.0
+            hs = 0.0
+            nm = 0
+            for m in range(n_an):
+                if m == j or not s.an_alive[m] or s.an_kind[m] != ANIMAL_PACK:
+                    continue
+                dx = k._wdiff(s.an_x[m] - x, w)
+                dy = k._wdiff(s.an_y[m] - y, h)
+                if math.hypot(dx, dy) < 2.0 * pack_r:
+                    sx += dx
+                    sy += dy
+                    hc += math.cos(s.an_heading[m])
+                    hs += math.sin(s.an_heading[m])
+                    nm += 1
+            if nm > 0:
+                sx /= nm
+                sy /= nm
+                d = math.hypot(sx, sy)
+                if d > 4.0:
+                    _step_toward(s, j, sx, sy, d, wv, w, h)
+                    continue
+                if hc * hc + hs * hs > 0.0:
+                    s.an_heading[j] = math.atan2(hs, hc)    # 모여 있으면 같은 쪽으로 함께 걷는다(무리가 한 덩이로 돌아다닌다)
+        _wander(step, s, j, wv, w, h, seed)
+
+
+@njit(cache=True)
+def _scatter_e(step, s, fa, x, y, e_tot, n, r, stream, serial, seed):
+    """에너지 e_tot을 n알 고기로 (x, y) 둘레 r × 정규에 뿌린다(stream, a = serial, b = 2q · 2q+1). 못 놓은 알은 L_LOST."""
+    if e_tot <= 0.0:
+        return
+    e = e_tot / n
+    for q in range(n):
+        px = k._wrap(x + r * normal(seed, stream, serial, 2 * q), fa[AF_W])
+        py = k._wrap(y + r * normal(seed, stream, serial, 2 * q + 1), fa[AF_H])
+        if not (k.store_room(s, 1) and k._place_food(s, px, py, e, k.KIND_MEAT, step, 1)):
+            s.ledger[k.L_LOST] += e
+
+
+@njit(cache=True)
+def _hit_predators(step, s, fa, ia, cap):
+    """attack_animals 끝(사냥감 처리 뒤): 개체의 치기가 닿은 포식자들.
+    1. 피해: 그 스텝 피해 합을 prey_sat_n × attack_damage까지(사냥감과 같은 포화).
+    2. 놓침: 붙잡힌 개체가 아닌 남이 하나라도 쳤으면 붙잡던 대상을 놓고 pred_retreat 물러난다(C_RESCUES).
+    3. 반격: 친 개체마다 pred_strike / 친 수를 잃는다(L_LOST, 닿음 TOUCH_HIT, 맞은 쪽 기록, C_FC_PRED_HITS).
+    4. 쓰러짐: 체력 0 이하면 몸을 pred_meat알 고기로 뿌리고(S_FC_MEAT) 죽는다(C_FC_SOLO_KILLED · C_FC_PACK_KILLED). 붙잡던 것은 풀린다(C_RESCUES).
+    5. 안 맞은 산 포식자는 쉬며 아문다(prey_rest, pred_regen)."""
+    n_an = s.an_alive.shape[0]
+    n = s.x.shape[0]
+    w = fa[AF_W]
+    h = fa[AF_H]
+    seed = ia[AI_SEED]
+    other = np.zeros(n_an, dtype=np.bool_)
+    for i in range(n):
+        j = s.a_hit[i]
+        if j < 0 or not _is_pred(s.an_kind[j]):
+            continue
+        if s.an_tgt[j] != i:
+            other[j] = True
+    for j in range(n_an):
+        if not s.an_alive[j] or not _is_pred(s.an_kind[j]) or s.an_natt[j] == 0:
+            continue
+        d = s.an_dmg[j]
+        wound(s, j, cap if d > cap else d)
+        if other[j] and s.an_tgt[j] != -1 and s.an_timer[j] > 0:
+            _release(s, j, ia[AI_P_RETREAT], w, h)
+            s.counters[k.C_RESCUES] += 1
+    strike = fa[AF_P_STRIKE]
+    for i in range(n):
+        j = s.a_hit[i]
+        if j < 0 or not _is_pred(s.an_kind[j]):
+            continue
+        loss = strike / s.an_natt[j]
+        s.energy[i] -= loss
+        s.ledger[k.L_LOST] += loss
+        k.note_hit(s, i, step, k._wdiff(s.an_x[j] - s.x[i], w), k._wdiff(s.an_y[j] - s.y[i], h), loss)
+        s.touch[i] = k.TOUCH_HIT
+        s.counters[k.C_FC_PRED_HITS] += 1
+    for j in range(n_an):
+        if not s.an_alive[j] or not _is_pred(s.an_kind[j]):
+            continue
+        pack = s.an_kind[j] == ANIMAL_PACK
+        if s.an_hp[j] <= 0.0:
+            if s.an_tgt[j] != -1 and s.an_timer[j] > 0:
+                s.counters[k.C_RESCUES] += 1
+            serial = s.counters[k.C_FC_SOLO_KILLED] + s.counters[k.C_FC_PACK_KILLED]
+            _scatter_e(step, s, fa, s.an_x[j], s.an_y[j], s.an_energy[j], ia[AI_P_MEAT], fa[AF_PRADIUS],
+                       S_FC_MEAT, serial, seed)
+            if s.an_energy[j] < 0.0:
+                s.ledger[k.L_LOST] += s.an_energy[j]
+            if pack:
+                s.counters[k.C_FC_PACK_KILLED] += 1
+            else:
+                s.counters[k.C_FC_SOLO_KILLED] += 1
+            _kill_slot(s, j)
+        elif s.an_natt[j] == 0:
+            heal(s, j, fa[AF_PP_HP] if pack else fa[AF_PS_HP], fa[AF_P_REGEN], ia[AI_REST])
+
+
+@njit(cache=True)
+def pred_kill(step, s, fa, ia):
+    """포식자 한 스텝의 끝(attack_animals 뒤 · process_deaths 앞). 순차 커널이다. 죽인 개체 수 nd(사망 긁개 dbuf[0:nd])를 돌려준다.
+    1. 붙잡는 중인 포식자마다(칸 번호 순서): 대상이 사라졌으면 놓는다. 아니면 개체 대상의 닿음을 TOUCH_HIT로 두고 남은 스텝을 하나 줄여
+       0이 되면 죽인다. 얻는 몫 = pred_eff × max(몸, 0). 개체는 그 몫을 뺀 뒤 사체 없이 지운다(나머지는 L_LOST, DEATH_PREDATED,
+       C_DEATH_PREDATED — 무리 종이면 C_FC_PACK_PREDATED도). 초식 동물은 나머지를 L_LOST로(C_FC_PREY_EATEN).
+       몫은 혼자 다니는 종이면 혼자, 무리 종이면 잡은 자리 pred_share_r 안의 산 같은 종이 똑같이 나눈다. 잡은 포식자와 같은 대상을 쫓던 같은 종은
+       pred_eat스텝 먹으며 쉰다.
+    2. 굶음: 몸이 0 이하면 죽는다(음수 잔액 L_LOST, C_FC_SOLO_STARVED · C_FC_PACK_STARVED).
+    3. 나뉨: 몸이 pred_split 이상이고 그 종이 최대 마릿수 아래고 빈 칸이 있으면 반씩. 새끼 자리 = 어미 + 2 × 정규(S_PRED, a = 스텝,
+       b = 8 × 새끼 칸 + 5·6), 머리 + 7(C_FC_SOLO_BORN · C_FC_PACK_BORN)."""
+    w = fa[AF_W]
+    h = fa[AF_H]
+    seed = ia[AI_SEED]
+    n_an = s.an_alive.shape[0]
+    eff = fa[AF_P_EFF]
+    share_r = fa[AF_SHARE_R]
+    nd = 0
+    for j in range(n_an):
+        if not s.an_alive[j] or not _is_pred(s.an_kind[j]):
+            continue
+        tgt = s.an_tgt[j]
+        if tgt == -1 or s.an_timer[j] <= 0:
+            continue
+        ok, vx, vy = _tgt_xy(s, tgt, s.an_tid[j])
+        if not ok:
+            s.an_tgt[j] = -1
+            s.an_tid[j] = -1
+            s.an_timer[j] = 0
+            continue
+        if tgt >= 0:
+            s.touch[tgt] = k.TOUCH_HIT
+        s.an_timer[j] -= 1
+        if s.an_timer[j] > 0:
+            continue
+        pack = s.an_kind[j] == ANIMAL_PACK
+        old_tid = s.an_tid[j]
+        if tgt >= 0:
+            e = s.energy[tgt]
+            take = eff * e if e > 0.0 else 0.0
+            s.energy[tgt] -= take
+            k._remove(s, tgt, k.DEATH_PREDATED, step, False, nd, ia[AI_FIELD_CAP])
+            nd += 1
+            s.counters[k.C_DEATH_PREDATED] += 1
+            if pack:
+                s.counters[k.C_FC_PACK_PREDATED] += 1
+        else:
+            a = -(tgt + 2)
+            e = s.an_energy[a]
+            take = eff * e if e > 0.0 else 0.0
+            s.ledger[k.L_LOST] += e - take
+            _kill_slot(s, a)
+            s.counters[k.C_FC_PREY_EATEN] += 1
+        if pack:
+            nm = 0
+            for m in range(n_an):
+                if s.an_alive[m] and s.an_kind[m] == ANIMAL_PACK and \
+                        math.hypot(k._wdiff(s.an_x[m] - s.an_x[j], w), k._wdiff(s.an_y[m] - s.an_y[j], h)) <= share_r:
+                    nm += 1
+            part = take / nm
+            for m in range(n_an):
+                if s.an_alive[m] and s.an_kind[m] == ANIMAL_PACK and \
+                        math.hypot(k._wdiff(s.an_x[m] - s.an_x[j], w), k._wdiff(s.an_y[m] - s.an_y[j], h)) <= share_r:
+                    s.an_energy[m] += part
+                    if s.an_tgt[m] == tgt and s.an_tid[m] == old_tid:
+                        s.an_tgt[m] = -1
+                        s.an_tid[m] = -1
+                        s.an_timer[m] = ia[AI_P_EAT]
+        else:
+            s.an_energy[j] += take
+        s.an_tgt[j] = -1
+        s.an_tid[j] = -1
+        s.an_timer[j] = ia[AI_P_EAT]
+    for j in range(n_an):
+        if s.an_alive[j] and _is_pred(s.an_kind[j]) and s.an_energy[j] <= 0.0:
+            s.ledger[k.L_LOST] += s.an_energy[j]
+            if s.an_kind[j] == ANIMAL_PACK:
+                s.counters[k.C_FC_PACK_STARVED] += 1
+            else:
+                s.counters[k.C_FC_SOLO_STARVED] += 1
+            _kill_slot(s, j)
+    n_solo = count_kind(s, ANIMAL_PRED)
+    n_pack = count_kind(s, ANIMAL_PACK)
+    split = fa[AF_P_SPLIT]
+    for j in range(n_an):
+        if not s.an_alive[j] or not _is_pred(s.an_kind[j]) or s.an_born[j] == step or s.an_energy[j] < split:
+            continue
+        pack = s.an_kind[j] == ANIMAL_PACK
+        if (pack and n_pack >= ia[AI_PP_MAX]) or (not pack and n_solo >= ia[AI_PS_MAX]):
+            continue
+        c = _free_slot(s)
+        if c < 0:
+            break
+        half = 0.5 * s.an_energy[j]
+        s.an_energy[j] = half
+        x = k._wrap(s.an_x[j] + 2.0 * normal(seed, S_PRED, step, 8 * c + 5), w)
+        y = k._wrap(s.an_y[j] + 2.0 * normal(seed, S_PRED, step, 8 * c + 6), h)
+        hd = (2.0 * u01(seed, S_PRED, step, 8 * c + 7) - 1.0) * math.pi
+        _new_animal(s, c, s.an_kind[j], x, y, hd, fa[AF_PP_HP] if pack else fa[AF_PS_HP], half, step, ia[AI_REST])
+        if pack:
+            s.counters[k.C_FC_PACK_BORN] += 1
+            n_pack += 1
+        else:
+            s.counters[k.C_FC_SOLO_BORN] += 1
+            n_solo += 1
+    return nd
+
+
+@njit(cache=True)
+def sense_animals2(alive, x, y, heading, obs, col, an_alive, an_kind, an_x, an_y, kind, kind2, radius, vrange, fov, w, h):
+    """sense_animals와 같되 kind나 kind2 종류 가운데 보이는 가장 가까운 것 하나(포식자 두 종을 한 입력 두 칸으로 본다)."""
+    half = 0.5 * fov
+    for i in range(alive.shape[0]):
+        if not alive[i]:
+            continue
+        best_d = -1.0
+        best_a = 0.0
+        for j in range(an_alive.shape[0]):
+            if not an_alive[j] or (an_kind[j] != kind and an_kind[j] != kind2):
+                continue
+            dx = k._wdiff(an_x[j] - x[i], w)
+            dy = k._wdiff(an_y[j] - y[i], h)
+            d = math.hypot(dx, dy)
+            if d - radius >= vrange:
+                continue
+            ang = math.atan2(dy, dx) - heading[i]
+            ang = ang - 2.0 * math.pi * math.floor((ang + math.pi) / (2.0 * math.pi))
+            if d > radius and abs(ang) - math.asin(radius / d) > half:
+                continue
+            if best_d < 0.0 or d < best_d:
+                best_d = d
+                best_a = ang
+        if best_d < 0.0:
+            obs[i, col] = 0.0
+            obs[i, col + 1] = 0.0
+        else:
+            gap = best_d - radius
+            if gap < 0.0:
+                gap = 0.0
+            c = 1.0 - gap / vrange
+            obs[i, col] = c * math.cos(best_a)
+            obs[i, col + 1] = c * math.sin(best_a)

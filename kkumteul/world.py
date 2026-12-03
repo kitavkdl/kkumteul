@@ -15,7 +15,7 @@ from . import egg as eg
 from . import pile as pl
 from . import kernels as k
 from . import stages as st
-from .config import (ACT_ATTACK, ACT_CARRY, BOUT_JAW, EXT_CARRY, EXT_PREY, EXT_SEASON, N_NM, N_REFLEX_IN, WHEN_NEAR, Config,
+from .config import (ACT_ATTACK, ACT_CARRY, BOUT_JAW, EXT_CARRY, EXT_PRED, EXT_PREY, EXT_SEASON, N_NM, N_REFLEX_IN, WHEN_NEAR, Config,
                      N_REWARD)
 
 # 2~4단계에서 새로 생긴 저장 필드. 옛 체크포인트에는 없어도 된다(그 밖의 필드가 없으면 깨진 것이다)
@@ -35,8 +35,11 @@ EGG_DTYPE = np.dtype([("step", "<i8"), ("eater", "<i8"), ("egg", "<i8"), ("mom",
 
 def attack_newly_on(old: Config, new: Config) -> bool:
     """old에서 new로 바꾸며 공격 출력이 처음으로 쓰이게 되는가: 공격(conflict_enabled)이나 동물 장치가 새로 켜진다.
-    꺼진 세계에서는 그 출력이 변이로 떠돌았으므로, 이때 편향을 새 개체와 같게 맞춘다(World.calm_attack)."""
-    return (new.conflict_enabled and not old.conflict_enabled) or (new.animals_on and not old.animals_on)
+    꺼진 세계에서는 그 출력이 변이로 떠돌았으므로, 이때 편향을 새 개체와 같게 맞춘다(World.calm_attack).
+    이미 공격이나 동물 장치가 켜져 있던 세계(출력이 쓰이고 있었다)에서 다른 쪽을 켜는 것은 처음이 아니다(먹이사슬 갈래가 진화한 공격을 지우지 않게)."""
+    def used(c: Config) -> bool:
+        return c.conflict_enabled or c.animals_on
+    return used(new) and not used(old)
 
 
 class World:
@@ -115,6 +118,14 @@ class World:
             self.clear_animals(an.ANIMAL_PREY)
             self.s.budget[0] += self.s.budget[2]
             self.s.budget[2] = 0.0
+        if cfg.prey_enabled and cfg.prey_breed and not (old.prey_enabled and old.prey_breed) and self.s.budget.shape[0] > 2:
+            # 초식 동물은 유입 몫을 안 쓴다: 쌓여 있던 사냥감 몫은 풀 몫으로 돌아간다
+            self.s.budget[0] += self.s.budget[2]
+            self.s.budget[2] = 0.0
+        if old.predator_enabled and not cfg.predator_enabled:
+            # 산 포식자는 사라진다(에너지는 L_LOST). 붙잡혀 있던 개체는 다음 스텝부터 그냥 움직인다
+            self.clear_animals(an.ANIMAL_PRED)
+            self.clear_animals(an.ANIMAL_PACK)
         if cfg.field_cap and not old.field_cap:
             self.recount_field()    # 꺼져 있던 동안 들판 알 수를 맞추지 않았다
         if old.field_cap and not cfg.field_cap:
@@ -289,6 +300,10 @@ class World:
         s.ledger[k.L_LOST] += e
         s.an_energy[gone] = 0.0
         s.an_alive[gone] = False
+        s.an_tgt[gone] = -1
+        s.an_tid[gone] = -1
+        if kind in (an.ANIMAL_PRED, an.ANIMAL_PACK):
+            s.an_timer[gone] = 0
         return e
 
     def release_all(self) -> None:
@@ -422,7 +437,7 @@ class World:
         mix_t = isp[st.I_NORM_MIX_PERIOD]
         if mix_t > 0 and t > 0 and t % mix_t == 0:
             st.norm_mix(t, s, fs, isp)       # 섞기: 스텝 맨 앞(첫 build_grid 앞)이라 낡은 격자를 보는 커널이 없다
-        if cfg.prey_enabled:
+        if cfg.prey_enabled and not cfg.prey_breed:
             an.prey_inflow(s, self.fa, self.ia, grass)
             g = grass * (1.0 - cfg.prey_inflow_frac)
         if niche:
@@ -434,8 +449,10 @@ class World:
             k.spoil_food(t, s, fp, ip, self.spoil_mult(t))
         if cfg.pile_enabled:
             pl.pile_pass(s, fp, ip)                 # 더미: 썩히고 보태는 목록을 다시 짓는다(격자 짓기 앞)
-        if cfg.prey_enabled:
+        if cfg.prey_enabled and not cfg.prey_breed:
             an.spawn_prey(t, s, self.fa, self.ia)
+        if (cfg.prey_enabled and cfg.prey_breed) or cfg.predator_enabled:
+            an.fc_inject(t, s, self.fa, self.ia)    # 먹이사슬: 마릿수가 0인 종을 들여온다(L_INJECT)
         k.build_grid(s.x, s.y, s.alive, inv_cell, gw, gh, s.a_start, s.a_items, s.cursor)
         k.build_grid(s.fx, s.fy, s.f_alive, inv_cell, gw, gh, s.f_start, s.f_items, s.cursor)
         k.sense(t, s, fp, ip)
@@ -454,6 +471,11 @@ class World:
             an.sense_animals(s.alive, s.x, s.y, s.heading, s.obs, cfg.ext_in0 + EXT_PREY, s.an_alive, s.an_kind,
                              s.an_x, s.an_y, an.ANIMAL_PREY, cfg.prey_radius, cfg.vision_range, cfg.vision_fov,
                              cfg.world_w, cfg.world_h)
+        if cfg.predator_enabled:
+            # 먹이사슬: 가장 가까운 포식자(두 종) 방향. 본 개체만 아는 정보(경보 신호의 조건)
+            an.sense_animals2(s.alive, s.x, s.y, s.heading, s.obs, cfg.ext_in0 + EXT_PRED, s.an_alive, s.an_kind,
+                              s.an_x, s.an_y, an.ANIMAL_PRED, an.ANIMAL_PACK, cfg.pred_radius, cfg.vision_range,
+                              cfg.vision_fov, cfg.world_w, cfg.world_h)
         body = cfg.body_enabled
         brain2 = cfg.brain2_enabled
         if body:
@@ -504,6 +526,10 @@ class World:
             pl.pile_deposit(t, s, fp, ip)           # 더미: 쌓기 출력을 내놓는다(켜져 있으면 after_move의 거름 쌓기는 쉰다)
         if cfg.animals_on:
             an.move_animals(t, s, self.fa, self.ia)
+        if cfg.prey_enabled and cfg.prey_breed:
+            an.prey_breed_pass(t, s, self.fa, self.ia)     # 초식 동물: 대사 · 달아나기 · 뜯기 · 굶음 · 나뉨
+        if cfg.predator_enabled:
+            an.pred_move(t, s, self.fa, self.ia)           # 포식자: 대사 · 쫓기 · 붙잡은 대상 묶기
         k.build_grid(s.x, s.y, s.alive, inv_cell, gw, gh, s.a_start, s.a_items, s.cursor)
         k.collide(s, fp, ip)
         if cfg.carry_enabled:
@@ -538,10 +564,12 @@ class World:
             ne = eg.egg_eat(t, s, fp, ip, self.egg_buf)     # 알 단속: 치기 출력을 낸 개체가 곁의 알을 먹는다(사망 긁개를 process_deaths 앞에 옮긴다)
             self._take_deaths(ne)
             self._take_eggs(ne)
-        if cfg.prey_enabled:
+        if cfg.prey_enabled or cfg.predator_enabled:
             an.attack_animals(t, s, self.fa, self.ia)
             if cfg.sync_prey_enabled:
                 an.sync_prey(t, s, self.fa, self.ia)    # 때 맞춤: 물어뜯기의 아무는 채우기 다음에 이 채우기가 돈다
+        if cfg.predator_enabled:
+            self._take_deaths(an.pred_kill(t, s, self.fa, self.ia))    # 포식자: 붙잡기 끝 · 굶음 · 나뉨(사망 긁개를 process_deaths 앞에 옮긴다)
         nd = k.process_deaths(t, s, fp, ip)
         self._take_deaths(nd)
         nb = k.process_births(t, s, fp, ip)
@@ -643,6 +671,11 @@ class World:
                 dst[tuple(slice(0, n) for n in src.shape)] = src
                 if name in ("budget", "counters", "bush_tot"):
                     exact = was_exact
+            elif name in k.ANIMAL_SAVED and src.ndim == 1 and src.shape[0] < dst.shape[0]:
+                # 동물 배열을 늘려 읽는다(먹이사슬 갈래가 max_animals를 올림): 앞은 그대로, 뒤는 빈 칸. 해시는 산 칸만 보므로 같다
+                dst[...] = k.HASH_DEFAULTS.get(name, 0)
+                dst[:src.shape[0]] = src
+                exact = was_exact
             elif name == "bush_tot" and src.ndim == 1 and src.shape[0] > dst.shape[0]:
                 dst[...] = src[:dst.shape[0]]       # 두 열쇠를 끄고 이어 읽는다: 꼬리 계수는 버린다(해시에서도 빠진 칸)   # 늘어난 꼬리는 0이고 해시가 0 꼬리를 넣지 않으므로 저장 때와 같다
             else:
@@ -707,7 +740,11 @@ class World:
                 m.update(np.ascontiguousarray(v).tobytes())
         # 늘어난 꼬리가 모두 0이면 넣지 않는다(기본 길이 세계·옛 체크포인트의 해시와 같게)
         c = s.counters
-        m.update((c[:k.N_COUNTERS_BASE] if not c[k.N_COUNTERS_BASE:].any() else c).tobytes())
+        if not c[k.N_COUNTERS_BASE:].any():
+            c = c[:k.N_COUNTERS_BASE]
+        elif not c[k.N_COUNTERS_HARSH:].any():
+            c = c[:k.N_COUNTERS_HARSH]      # 먹이사슬 꼬리가 모두 0이면 넣지 않는다(먹이사슬 앞 해시와 같게)
+        m.update(c.tobytes())
         m.update(s.ledger.tobytes())
         b = s.budget
         m.update((b[:k.N_BUDGET_BASE] if not b[k.N_BUDGET_BASE:].any() else b).tobytes())
@@ -951,6 +988,22 @@ class World:
             pm = s.an_alive & (s.an_kind == an.ANIMAL_PREY)
             out["prey_body_mean"] = float(s.an_energy[pm].mean()) if pm.any() else 0.0   # 산 사냥감 몸 평균(뜯기면 준다)
             out["deaths_killed"] = int(c[k.C_DEATH_KILLED])
+        if (self.cfg.prey_enabled and self.cfg.prey_breed) or self.cfg.predator_enabled:
+            # 먹이사슬: 종별 마릿수 · 누계(animals.py 머리말 "먹이사슬")
+            kinds = s.an_kind
+            for name, kd in (("prey", an.ANIMAL_PREY), ("solo", an.ANIMAL_PRED), ("pack", an.ANIMAL_PACK)):
+                msk = s.an_alive & (kinds == kd)
+                out[f"fc_{name}_alive"] = int(msk.sum())
+                out[f"fc_{name}_e_mean"] = float(s.an_energy[msk].mean()) if msk.any() else 0.0
+            for key, ci in (("prey_born", k.C_FC_PREY_BORN), ("prey_starved", k.C_FC_PREY_STARVED),
+                            ("prey_eaten", k.C_FC_PREY_EATEN), ("solo_born", k.C_FC_SOLO_BORN),
+                            ("solo_starved", k.C_FC_SOLO_STARVED), ("solo_killed", k.C_FC_SOLO_KILLED),
+                            ("pack_born", k.C_FC_PACK_BORN), ("pack_starved", k.C_FC_PACK_STARVED),
+                            ("pack_killed", k.C_FC_PACK_KILLED), ("inject", k.C_FC_INJECT), ("grabs", k.C_FC_GRABS),
+                            ("pred_hits", k.C_FC_PRED_HITS), ("pack_predated", k.C_FC_PACK_PREDATED),
+                            ("aged", k.C_FC_AGED), ("rescues", k.C_RESCUES), ("chases", k.C_CHASES),
+                            ("predated", k.C_DEATH_PREDATED)):
+                out[f"fc_{key}"] = int(c[ci])
         if self.cfg.sync_prey_enabled:
             out["sync_bites"] = int(c[k.C_SYNC_BITES])              # 값을 얻은 울림 수
             out["sync_take"] = float(s.sync_tot[an.ST_TAKE])        # 얻은 한 입의 합(이 프로세스가 본 것만 — 저장 안 함)

@@ -230,6 +230,49 @@ class Config:
     sync_bite: float = 0.15           # 값이 1인 울림 하나가 사냥감 몸에서 얻는 에너지(개체의 빈 자리와 사냥감 몸을 넘지 않는다)
     sync_shape: str = "lin"           # 값의 꼴(곁 n명 가운데 k명 울림): lin (k−1)/(n−1) · f75 k ≥ max(2, ⌈0.75n⌉)이면 1 · s50 max(0, 2k/n − 1)
     sync_floor: float = 0.0           # 바닥 값 σ: 값을 σ + (1 − σ) × 값으로 바꾼다(곁에서 혼자 울려도 σ 몫은 얻는다)
+    # 먹이사슬(사용자 12/02 19:13 · 19:16): 생산자(먹이 · 덤불) → 초식(사냥감 번식) → 우리 생물(잡식, 가운데) → 육식 포식자 두 종.
+    # 모두 기본 꺼짐. 각 종은 자기 에너지(an_energy)로 먹고 · 대사를 치르고 · 문턱을 넘으면 둘로 나뉘고 · 바닥나면 굶어 죽는다(장부).
+    # 숫자는 모두 임시 결정(짧은 판으로 맞춤 — animals.py 머리말 "먹이사슬")
+    prey_breed: bool = False          # 초식 동물: 사냥감이 유입 몫에서 생기지 않고(그 몫은 풀로) 들판 먹이를 뜯어 먹고 번식한다. prey_enabled가 켜져 있어야 한다
+    prey_breed_init: int = 24         # 산 초식 동물이 0이면 이만큼 들여온다(명시적 주입 L_INJECT — 처음과 사라졌을 때). 임시 결정
+    prey_breed_e0: float = 8.0        # 들여온 한 마리의 몸 에너지. 임시 결정
+    prey_breed_split: float = 16.0    # 몸이 이만큼이면 둘로 나뉜다(반씩). 임시 결정
+    prey_breed_max: int = 60          # 산 초식 동물이 이만큼이면 더 나뉘지 않는다(배열 칸 지키기). 임시 결정
+    prey_breed_basal: float = 0.004   # 스텝당 기초 대사(L_BASAL). 우리 생물 한 마리 쓰임(약 0.01)의 절반 아래. 임시 결정
+    prey_breed_full: float = 24.0     # 몸이 이만큼이면 더 뜯지 않는다. 임시 결정
+    prey_breed_reach: float = 3.5     # 중심 거리 이 안의 들판 먹이 한 알을 스텝마다 하나 뜯는다(덤불 · 사체 · 고기 · 더미 · 든 알은 안 먹는다). 임시 결정
+    prey_breed_seek: float = 8.0      # 배가 덜 찼으면 이 안의 가장 가까운 들판 먹이 쪽으로 머리를 돌린다(0이면 안 찾는다). 임시 결정
+    prey_breed_flee: float = 10.0     # 이 안에 포식자가 있으면 떠도는 걸음에 더해 옮겨 가는 속도로 달아난다(0이면 안 달아난다). 임시 결정
+    predator_enabled: bool = False    # 육식 포식자(먹이 알 · 덤불은 못 먹고 우리 생물과 초식 동물만 사냥). 두 종은 마릿수 0이면 꺼진 것과 같다
+    pred_solo_n: int = 4              # 혼자 다니는 빠른 종: 산 것이 0이면 이만큼 들여온다(L_INJECT). 0이면 이 종 없음. 임시 결정
+    pred_solo_max: int = 14           # 이만큼이면 더 나뉘지 않는다. 10이면 포식이 사망의 약 10%, 14면 약 16%(짧은 판 t3 · t4). 임시 결정
+    pred_solo_speed: float = 1.0      # 덮칠 때 속도(v_max 배수) — 우리 생물 최고 속도와 같다. 임시 결정
+    pred_solo_hp: float = 10.0        # 체력. 붙잡힌 개체 혼자 붙잡힌 동안(8스텝) 다 치면 8 — 혼자로는 못 쓰러뜨린다. 임시 결정
+    pred_solo_chase: int = 30         # 덮쳐 쫓는 최대 스텝(짧고 빠르다). 임시 결정
+    pred_ambush_r: float = 6.0        # 혼자 다니는 종은 이 안에 들어온 것만 덮친다(그 밖은 숨어 기다린다). 임시 결정
+    pred_pack_n: int = 6              # 무리로 다니는 종: 산 것이 0이면 한 무리로 이만큼 들여온다. 0이면 이 종 없음. 임시 결정
+    pred_pack_max: int = 18           # 이만큼이면 더 나뉘지 않는다. 임시 결정
+    pred_pack_speed: float = 0.75     # 쫓을 때 속도(v_max 배수) — 조금 느리다. 임시 결정
+    pred_pack_hp: float = 6.0         # 체력. 임시 결정
+    pred_pack_chase: int = 90         # 쫓는 최대 스텝(느리지만 오래). 임시 결정
+    pred_pack_r: float = 24.0         # 이 안의 같은 종이 쫓는 대상을 함께 쫓고, 쉴 때는 이 두 배 안의 같은 종 쪽으로 모인다. 임시 결정
+    pred_share_r: float = 8.0         # 무리 종의 사냥 몫은 잡은 자리 이 안의 같은 종이 나눠 먹는다. 임시 결정
+    pred_wander_speed: float = 0.25   # 사냥하지 않을 때 걷는 속도(v_max 배수). 임시 결정
+    pred_vision: float = 32.0         # 포식자가 먹이를 알아채는 거리(사방 — 냄새 · 소리). 우리 생물 시야(16)의 두 배. 16이면 512² 판에서 거의 못 만나 굶었다(짧은 판 t1). 임시 결정
+    pred_radius: float = 1.5          # 포식자 반지름. 임시 결정
+    pred_e0: float = 6.0              # 들여온 한 마리의 몸 에너지. 임시 결정
+    pred_split: float = 10.0          # 몸이 이만큼이면 둘로 나뉜다. 임시 결정
+    pred_full: float = 14.0           # 몸이 이만큼이면 사냥하지 않는다(배부름). 임시 결정
+    pred_basal: float = 0.004         # 스텝당 기초 대사(L_BASAL). 임시 결정
+    pred_eff: float = 0.8             # 잡은 몸 에너지 가운데 얻는 몫(나머지는 L_LOST). 임시 결정
+    pred_grab: int = 8                # 닿으면 이만큼 붙잡은 뒤 죽인다. 그동안 붙잡힌 개체 아닌 남에게 한 번이라도 맞으면 놓친다(설계 ⑤). 임시 결정
+    pred_eat: int = 40                # 잡은 뒤 먹으며 쉬는 스텝(사냥 안 함). 임시 결정
+    pred_retreat: int = 60            # 놓친 뒤 물러나 쉬는 스텝. 임시 결정
+    pred_giveup: int = 30             # 쫓다 그만둔 뒤 쉬는 스텝. 임시 결정
+    pred_strike: float = 0.3          # 포식자 반격의 스텝당 총량(친 개체 수로 나눠 각자 잃는다 — 사냥감 반격 꼴). 임시 결정
+    pred_regen: float = 0.02          # 쉰 뒤(prey_rest스텝 안 맞으면) 스텝당 아무는 체력. 임시 결정
+    pred_meat: int = 6                # 쓰러지면 남기는 고기 알 수(몸 에너지를 나눈다). 임시 결정
+    pred_life: int = 30000            # 포식자 수명(스텝, 다하면 L_LOST). 임시 결정
     sig_hand_enabled: bool = False    # 손 신호 칸(측정 도구용): 도구가 스텝 사이에 hand_sig에 적은 값이 깬 개체의 신호 출력을 덮어쓴다
                                       # (신호 기록 직전 — 이웃이 듣는 값·신호 비용·울림 판정이 모두 손 값을 본다). 빈 칸(NaN)은 뇌 출력 그대로
     huddle_enabled: bool = False  # 뭉쳐 자기: 겨울에만 닿은(중심 거리 2 * agent_radius + 0.5 안) 다른 개체 수 n으로
@@ -875,18 +918,18 @@ class Config:
     def needs_ext(self) -> bool:
         """확장 입출력 칸(preset=ext)이 필요한 장치가 하나라도 켜져 있는가."""
         return (self.season_enabled or self.spoil_enabled or self.carry_enabled or self.prey_enabled
-                or self.huddle_enabled)
+                or self.huddle_enabled or self.predator_enabled)
 
     @property
     def field_cap(self) -> bool:
         """먹이 상한을 들판 알 수(C_NFIELD)로 재는가. 꺼져 있으면 칸 점유 수(C_NFOOD)로 잰다.
         들판 아닌 물건(든 알, 고기)이 생기는 장치가 켜져 있으면 켠다."""
-        return self.carry_enabled or self.prey_enabled
+        return self.carry_enabled or self.prey_enabled or self.predator_enabled
 
     @property
     def animals_on(self) -> bool:
         """동물 배열을 쓰는 장치가 하나라도 켜져 있는가."""
-        return self.prey_enabled
+        return self.prey_enabled or self.predator_enabled
 
     @property
     def ext_size(self) -> bool:
@@ -1032,6 +1075,29 @@ class Config:
             raise ValueError(f"sync_channel은 0 또는 1, sync_shape는 {sorted(SYNC_SHAPES)} 가운데 하나여야 한다")
         if self.sync_range <= 0.0 or self.sync_bite < 0.0 or not (0.0 <= self.sync_floor <= 1.0):
             raise ValueError("sync_range는 0보다 크고 sync_bite는 0 이상, sync_floor는 0 이상 1 이하여야 한다")
+        if self.predator_enabled and self.passive:
+            raise ValueError("predator_enabled는 대조 실행(passive)에서 쓸 수 없다(일정과 포식이 겹쳐 죽는다)")
+        if self.prey_breed and not self.prey_enabled:
+            raise ValueError("prey_breed는 사냥감(prey_enabled)이 켜져 있어야 쓸 수 있다")
+        for name in ("prey_breed_init", "prey_breed_max", "pred_solo_n", "pred_solo_max", "pred_pack_n", "pred_pack_max",
+                     "pred_solo_chase", "pred_pack_chase", "pred_eat", "pred_retreat", "pred_giveup"):
+            if getattr(self, name) < 0:
+                raise ValueError(f"{name}는 0 이상이어야 한다")
+        for name in ("prey_breed_e0", "prey_breed_split", "prey_breed_full", "prey_breed_reach", "pred_solo_speed",
+                     "pred_pack_speed", "pred_solo_hp", "pred_pack_hp", "pred_vision", "pred_radius", "pred_e0",
+                     "pred_split", "pred_full", "pred_wander_speed"):
+            if not getattr(self, name) > 0.0:
+                raise ValueError(f"{name}는 0보다 커야 한다")
+        for name in ("prey_breed_basal", "prey_breed_seek", "prey_breed_flee", "pred_ambush_r", "pred_pack_r",
+                     "pred_share_r", "pred_basal", "pred_strike", "pred_regen"):
+            if getattr(self, name) < 0.0:
+                raise ValueError(f"{name}는 0 이상이어야 한다")
+        if not (0.0 < self.pred_eff <= 1.0):
+            raise ValueError("pred_eff는 0보다 크고 1 이하여야 한다")
+        if self.pred_grab < 1 or self.pred_meat < 1 or self.pred_life < 1:
+            raise ValueError("pred_grab, pred_meat, pred_life는 1 이상이어야 한다")
+        if self.pred_solo_speed > 1.5 or self.pred_pack_speed > 1.5 or self.pred_wander_speed > 1.5:
+            raise ValueError("포식자 속도는 v_max의 1.5배 이하여야 한다")
         if self.huddle_enabled and not self.season_enabled:
             raise ValueError("huddle_enabled는 겨울(season_enabled)이 켜져 있어야 쓸 수 있다")
         if not (0.0 <= self.huddle_cap < 1.0) or self.huddle_exp < 0.0:

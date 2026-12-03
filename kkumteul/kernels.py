@@ -208,6 +208,8 @@ ANIMAL_FIELDS = [
     ("an_timer", np.int32, True),     # 0보다 크면 목적지 둘레를 맴도는 중(남은 스텝), 0이면 목적지로 가는 중
     ("an_rest", np.int32, True),      # 마지막으로 맞은 뒤 지난 스텝 수(prey_rest에서 멈춘다)
     ("an_born", np.int64, True),      # 태어난 스텝(수명을 셀 때 쓴다)
+    ("an_tgt", np.int32, True),       # 먹이사슬 포식자: 쫓거나 붙잡은 대상. ≥ 0 개체 칸, ≤ −2 동물 칸 −(값 + 2), −1 없음(사냥감은 늘 −1)
+    ("an_tid", np.int64, True),       # 그 대상의 신원(개체 id, 동물이면 an_born) — 칸이 다시 쓰였는지 가린다. 없으면 −1
     ("an_natt", np.int32, False),     # 이번 스텝의 공격자 수
     ("an_dmg", np.float64, False),    # 이번 스텝에 받은 피해
     ("an_sync_n", np.int32, False),   # 때 맞춤: 이번 스텝의 곁 인원
@@ -258,7 +260,7 @@ HASH_DEFAULTS = {"elig_in": 0, "elig_rec": 0, "a_held": -1, "f_holder": -1, "f_d
                  "sig_g": 0, "sig_ng": 0, "bsig": 0, "see_slot": -1, "see_c": 0, "see_sig": 0, "see_face": 0, "face": 0,
                  "lost": 0, "hit_in": 0, "touch_in": 0, "ctc_bear": 0, "pain_new": 0, "e_last": 0, "held_last": 0, "own": 0, "hit_tr": 0,
                  "f_owner": -1, "f_otag": -1, "f_ax": 0, "f_ay": 0, "pile_tot": 0, "bush_tot": 0,
-                 "egg_t": 0, "egg_sig": 0, "egg_tot": 0}
+                 "egg_t": 0, "egg_sig": 0, "egg_tot": 0, "an_tgt": -1, "an_tid": -1}
 # 저장하지 않는 필드 가운데 기본값이 0이 아닌 것(alloc_state가 채운다)
 UNSAVED_DEFAULTS = {"mark_vslot": -2, "mark_vid": -2, "pun_role": -1, "hitby_id": -1, "hitby_t": -1, "hitby_own": -1,
                     "own_sig_id": -1, "sync_near": -1, "sync_take_id": -1, "hand_sig": np.nan, "jaw_ok": 1, "hit_t": -1}
@@ -364,8 +366,24 @@ C_RESCUES = 36          # 구해 준 횟수
 C_HUNTERS = 37          # 쓰러뜨린 사냥감마다 그 스텝의 공격자 수를 더한다(C_HUNTERS / C_PREY_KILLED = 한 마리에 붙은 평균 머릿수)
 C_PREY_HITS = 38        # 사냥감을 친 개체-스텝 수(animals.attack_animals)
 C_SYNC_BITES = 39       # 값을 얻은 울림 수(animals.sync_prey)
+# 40~55: 먹이사슬(animals.py 머리말 "먹이사슬"). 이 꼬리가 모두 0이면 상태 해시에 40칸까지만 넣는다(먹이사슬 앞 해시와 같게)
+C_FC_PREY_BORN = 40     # 초식 동물이 나뉘어 태어난 수
+C_FC_PREY_STARVED = 41  # 초식 동물이 굶어 죽은 수
+C_FC_PREY_EATEN = 42    # 초식 동물이 포식자에게 먹힌 수
+C_FC_SOLO_BORN = 43     # 혼자 다니는 포식자가 나뉘어 태어난 수
+C_FC_SOLO_STARVED = 44  # 굶어 죽은 수
+C_FC_SOLO_KILLED = 45   # 우리 생물에게 맞아 죽은 수
+C_FC_PACK_BORN = 46     # 무리 포식자가 나뉘어 태어난 수
+C_FC_PACK_STARVED = 47
+C_FC_PACK_KILLED = 48
+C_FC_INJECT = 49        # 마릿수가 0이라 들여온 횟수(종 하나를 들여온 것이 한 번)
+C_FC_GRABS = 50         # 포식자가 붙잡은 횟수(개체 · 초식 동물)
+C_FC_PRED_HITS = 51     # 포식자를 친 개체-스텝 수
+C_FC_PACK_PREDATED = 52  # 우리 생물 가운데 무리 포식자에게 죽은 수(C_DEATH_PREDATED에도 든다)
+C_FC_AGED = 53          # 포식자가 늙어 사라진 수
 N_COUNTERS_BASE = 24    # 번호는 이 파일에만 둔다. 기본 크기 세계의 계수기 길이
-N_COUNTERS_EXT = 40     # 확장 크기 세계(Config.ext_size)의 계수기 길이
+N_COUNTERS_HARSH = 40   # 먹이사슬 앞 확장 세계의 계수기 길이(해시에서 꼬리를 자르는 자리)
+N_COUNTERS_EXT = 56     # 확장 크기 세계(Config.ext_size)의 계수기 길이
 N_COUNTERS = N_COUNTERS_BASE    # 바깥 코드 호환용 이름
 N_BUDGET_BASE = 2       # [0] 보통 먹이, [1] 거름 땅에 날 먹이
 N_BUDGET_EXT = 3        # 확장 크기 세계는 한 칸이 더 있다
@@ -437,6 +455,7 @@ DEATH_PASSIVE = 2
 DEATH_DISASTER = 3       # 각본의 재난(운석)
 DEATH_KILLED = 4         # 공격을 맞은 스텝에 에너지가 바닥남
 DEATH_EGG = 5            # 알로 있다가 먹힘(egg_steps — egg.egg_eat)
+DEATH_PREDATED = 6       # 포식자에게 붙잡혀 죽음(animals.pred_kill)
 
 # ---- 실수 설정 칸 ----
 (P_W, P_H, P_INV_CELL, P_INFLOW, P_E_FOOD, P_PATCH_SIGMA, P_UNIFORM, P_A_RAD, P_F_RAD,
