@@ -58,7 +58,9 @@ def test_new_rng_stream_appended():
     assert rng.S_TEACH_GENE == 34 and rng.S_FEED_GENE == 35
     assert rng.S_NORM_IMPULSE == 36 and rng.S_NORM_NOISE == 37 and rng.S_NORM_MIX == 38 and rng.S_NORM_BLIND == 39
     assert rng.S_ENERGY_NOISE == 40
-    assert sorted(vals) == list(range(1, max(vals) + 1))     # 새 용도는 뒤에만 덧붙인다(빈 번호 없이)
+    # 새 용도는 뒤에만 덧붙인다(빈 번호 없이). 62 ~ 79는 인간 재료의 몸 · 번식 · 호르몬 · 환경 가지 구간(plan-human.md) — 그 가지들이 합쳐지면 채워진다
+    assert sorted(v for v in vals if not 62 <= v <= 79) == [v for v in range(1, max(vals) + 1) if not 62 <= v <= 79]
+    assert rng.S_HUM_WORLD_PRED_GROUP == 80 and max(vals) == 84
 
 
 # ---- 먹기: 실제 배움 속도 ----

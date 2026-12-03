@@ -61,6 +61,8 @@ KIND_RNG_FERTILE = 1000003
 
 
 def pack_stage_params(cfg):
+    from .human_world import eff as _hw_eff     # 인간 재료 세계 가지의 설정 바꿔치기(꺼져 있으면 cfg 그대로)
+    cfg = _hw_eff(cfg)
     fs = np.zeros(N_FS, dtype=np.float64)
     isp = np.zeros(N_IS, dtype=np.int64)
     fs[F_W], fs[F_H], fs[F_INV_CELL], fs[F_CELL] = cfg.world_w, cfg.world_h, 1.0 / cfg.cell, cfg.cell

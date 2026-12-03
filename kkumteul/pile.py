@@ -38,6 +38,8 @@ KIND_RNG_PILE = 7000003
 
 
 def pack_pile_params(cfg) -> np.ndarray:
+    from .human_world import eff as _hw_eff     # 인간 재료 세계 가지의 설정 바꿔치기(꺼져 있으면 cfg 그대로)
+    cfg = _hw_eff(cfg)
     p = np.zeros(N_PP, dtype=np.float64)
     p[PP_ON] = 1.0 if cfg.pile_enabled else 0.0
     p[PP_ARM] = float(ARMS[cfg.pile_arm])

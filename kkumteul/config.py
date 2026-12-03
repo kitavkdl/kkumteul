@@ -962,7 +962,34 @@ class Config:
     # ---- 인간 재료 — 몸(hum-body가 이 아래에 덧붙인다 · hum_p 칸 10 ~ 39) ----
     # ---- 인간 재료 — 번식(hum-repro가 이 아래에 덧붙인다 · hum_p 칸 40 ~ 69) ----
     # ---- 인간 재료 — 호르몬(hum-horm이 이 아래에 덧붙인다 · hum_p 칸 70 ~ 99) ----
-    # ---- 인간 재료 — 환경(hum-env가 이 아래에 덧붙인다 · hum_p 칸 100 ~ 139) ----
+    # ---- 인간 재료 — 환경(hum-env가 이 아래에 덧붙인다 · hum_p 칸 100 ~ 124) ----
+    # ---- 인간 재료 — 세계(hum-world · hum_p 칸 125 ~ 139 · rng 80 ~ 84 · 파일 human_world.py) ----
+    # 협력 · 나눔에 덤을 주는 장치는 없다. 세계의 물리 규칙만(조사 docs/research/raw/2026-12-03-human-cooperation-ecology.md). 모두 human_enabled와 제 스위치가 같이 켜져야 돈다.
+    # T 저장고 · U 큰 사냥감 · V 들쭉날쭉은 설정 값을 바꿔치는 길(human_world.eff — 원래 cfg는 그대로 저장된다). 숫자는 모두 임시 결정.
+    hum_store: bool = False        # 저장 상한 e_max를 쉬는 대사 × years(hum_starve_y)로 줄이고 에너지 눈금(e_repro · e_start · 먹이 한 알 · birth_cost · 피해 · 반격 …)을 같이 줄인다
+    hum_starve_y: float = 1.0      # 가득 찬 어른이 굶어 버티는 시간(년 · 1년 = max_age ÷ 85 스텝). 사람은 약 37 ~ 60일 = 0.1 ~ 0.16년 [미확인 · 추정, 조사 5절]이나 이 세계는 먹이 찾기 걸음이 사람보다 훨씬 길어
+                                   # 그대로는 못 쓴다 — 사용자 "너무 길게도 짧게도 말고" → 가운데값 1년(옛 e_max 8은 약 10년). 임시 결정
+    hum_rest_ref: float = 0.0      # 쉬는 대사(스텝당) 어림. 0이면 basal_cost + 0.5 × brain_cost(= 0.006)
+    hum_repro_frac: float = 0.5    # 번식 문턱 e_repro = 이 비율 × 저장 상한(옛 4 ÷ 8). 임시 결정
+    hum_start_frac: float = 0.25   # 처음 · 재주입 개체의 에너지 e_start = 이 비율 × 저장 상한(옛 2 ÷ 8). 임시 결정
+    hum_food_frac: float = 0.125   # 먹이 한 알(한 입)의 에너지 food_energy = 이 비율 × 저장 상한(옛 1 ÷ 8). 알이 작아지는 만큼 알 수가 는다(food_inflow ÷ 알 크기). 임시 결정
+    hum_birth_frac: float = 0.0375  # 번식 때 사라지는 에너지 birth_cost = 이 비율 × 저장 상한(옛 0.3 ÷ 8). 임시 결정
+    hum_biggame: bool = False      # 큰 사냥감은 여럿이: 사냥감 가죽 (hum_game_n − 0.5) × attack_damage 미만의 한 스텝 피해는 체력을 못 깎는다. prey_enabled가 켜져 있어야 한다
+    hum_game_n: int = 3            # 쓰러뜨리는 데 같은 스텝에 쳐야 하는 최소 개체 수(조사 2절 제안 2 ~ 5개체 · prey_sat_n 이하). 임시 결정
+    hum_game_ttk: float = 30.0     # 정확히 hum_game_n마리가 칠 때 쓰러지는 데 걸리는 스텝 → 사냥감 체력 = ttk × 0.5 × attack_damage. 임시 결정
+    hum_game_meals: float = 0.0    # > 0이면 유입에서 생기는 사냥감(prey_breed 꺼짐)의 고기 총량 = 저장 상한의 이 배(조사 2절 추정 20 ~ 50배 [미확인]). 0이면 안 바꾼다.
+                                   # prey_breed 켜짐이면 고기는 초식 동물 몸 에너지(prey_breed_*)에서 나와 이 칸이 안 쓰인다
+    hum_patchy: bool = False       # 먹이 자리를 드물고 작고 자주 옮겨 가게(같은 평균 공급 · 분산만 큼 — 사람 큰 사냥감 성공 하루 약 3%, 조사 1절 [2차]). 아래 넷이 n_patches 따위를 바꿔친다
+    hum_patch_n: int = 4           # 먹이 자리 수(바탕 16). 임시 결정
+    hum_patch_sigma: float = 8.0   # 자리 하나의 퍼짐(바탕 18). 임시 결정
+    hum_patch_uniform: float = 0.0  # 아무 데나 나는 비율(바탕 0.15). 임시 결정
+    hum_patch_life: int = 4000     # 자리가 옮겨 가는 주기 스텝(바탕 20000). 임시 결정
+    hum_pred_group: bool = False   # 포식자는 무리 앞에서 물러남: 겨눈 개체 둘레에 깨어 있는 어른(자신 포함)이 hum_pred_n 이상이면 겨누지 않는다. predator_enabled가 켜져 있어야 한다.
+                                   # 근거: 포식 위험이 큰 곳의 무리가 큼(Hill & Lee 1998 [2차]) · 반대 증거도 있음(Shultz 2004 [2차]) → 근거가 약해 기본 꺼짐
+    hum_pred_r: float = 16.0       # 무리로 세는 반지름(중심 거리 · 시야와 같게). 평생 통계(hum_life_stat)의 "곁"도 같은 반지름. 임시 결정
+    hum_pred_n: int = 3            # 이만큼 이상이 모여 있으면 덤비지 않는다(조사 3절 제안 3마리 이상). 임시 결정
+    hum_pred_p: float = 0.0        # 무리 앞에서도 덤비는 확률(0 = 늘 물러남 · 조사 3절 제안 0.3). 0보다 크면 난수(S_HUM_WORLD_PRED_GROUP). 임시 결정
+    hum_life_stat: bool = False    # 평생 둘레 몫 hm_soc를 재고 summary에 life_solo · life_group · 사망 원인 몫(dshare_*)을 낸다(세계에는 영향 없음)
 
     # ---- 파생 값 ----
     @property
@@ -1331,6 +1358,26 @@ class Config:
         for name in ("hum_test_met", "hum_test_spd", "hum_test_frc", "hum_test_brn"):
             if not (getattr(self, name) > 0.0):
                 raise ValueError(f"{name}은 0보다 커야 한다")
+        self._validate_human_world()
+
+    def _validate_human_world(self) -> None:
+        """인간 재료 — 세계 설정 검사."""
+        for name in ("hum_starve_y", "hum_repro_frac", "hum_start_frac", "hum_food_frac", "hum_birth_frac", "hum_game_ttk", "hum_patch_sigma", "hum_pred_r"):
+            if not (getattr(self, name) > 0.0):
+                raise ValueError(f"{name}은 0보다 커야 한다")
+        if self.hum_rest_ref < 0.0 or self.hum_game_meals < 0.0 or self.hum_patch_uniform < 0.0 or not (0.0 <= self.hum_pred_p <= 1.0):
+            raise ValueError("hum_rest_ref · hum_game_meals · hum_patch_uniform는 0 이상, hum_pred_p는 0과 1 사이여야 한다")
+        if not (0.0 < self.hum_repro_frac < 1.0) or not (0.0 < self.hum_start_frac < 1.0) or not (0.0 <= self.hum_food_frac < 1.0):
+            raise ValueError("hum_repro_frac · hum_start_frac는 0과 1 사이, hum_food_frac는 0 이상 1 미만이어야 한다")
+        if self.hum_game_n < 1 or self.hum_pred_n < 1 or self.hum_patch_n < 0 or self.hum_patch_life < 1:
+            raise ValueError("hum_game_n · hum_pred_n은 1 이상, hum_patch_n은 0 이상, hum_patch_life는 1 이상이어야 한다")
+        if self.hum_biggame and self.human_enabled:
+            if not self.prey_enabled:
+                raise ValueError("hum_biggame은 사냥감(prey_enabled)이 켜져 있어야 쓸 수 있다")
+            if self.hum_game_n > self.prey_sat_n:
+                raise ValueError("hum_game_n은 prey_sat_n 이하여야 한다(한 스텝 피해가 prey_sat_n마리 몫에서 포화한다 — 그보다 많이 모여야 하면 쓰러뜨릴 수 없다)")
+        if self.hum_pred_group and self.human_enabled and not self.predator_enabled:
+            raise ValueError("hum_pred_group은 포식자(predator_enabled)가 켜져 있어야 쓸 수 있다")
 
     def _validate_sex(self) -> None:
         """유성생식 · 성선택 · 중립 표지 설정 검사."""

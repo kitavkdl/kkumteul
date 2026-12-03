@@ -23,7 +23,7 @@ import numpy as np
 HU_BODY0, HU_BODY_END = 10, 40
 HU_REPRO0, HU_REPRO_END = 40, 70
 HU_HORM0, HU_HORM_END = 70, 100
-HU_ENV0, HU_ENV_END = 100, 140
+HU_ENV0, HU_ENV_END = 100, 140      # 환경 100 ~ 124 · 세계 125 ~ 139(human_world.HW_*)
 N_HU = 140
 
 # ---- 생애 눈금: max_age ↔ 85세 (1년 = max_age ÷ 85 스텝) ----
@@ -49,11 +49,12 @@ def pack_human_params(cfg) -> np.ndarray:
     p[HU_TEST_FRC] = cfg.hum_test_frc
     p[HU_TEST_BRN] = cfg.hum_test_brn
     p[HU_ADULT_AGE] = float(cfg.repro_min_age)       # 뇌 몫 재기의 어른 기준(켜짐과 무관)
-    from . import human_body, human_env, human_horm, human_repro      # 지연 import(이 파일이 먼저 불러와진다)
+    from . import human_body, human_env, human_horm, human_repro, human_world      # 지연 import(이 파일이 먼저 불러와진다)
     human_body.pack(cfg, p)
     human_repro.pack(cfg, p)
     human_horm.pack(cfg, p)
     human_env.pack(cfg, p)
+    human_world.pack(cfg, p)
     return p
 
 

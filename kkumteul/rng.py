@@ -87,6 +87,13 @@ S_MUT_SPARE_B = 59  # 새 변이 모형용 예비(아직 안 씀)
 S_NEUTRAL = 60      # 중립 표지: 처음 값 (개체 id, 2k) · 변이 (새끼 id, 2k + 1) · 새 변이 모형(mut_model = 1)의 변이 (새끼 id, 2^20 + 2k 일어남 · + 1 크기)
 S_CROSS_B2 = 61     # 뇌 2.0 유전자 섞기: 블록의 시작 부모 (새끼 id, 블록 번호) · 교차 (새끼 id, 2^20 + 칸 번호)
 
+# 인간 재료(plan-human.md): body 62 ~ 65 · repro 66 ~ 69 · horm 70 ~ 74 · env 75 ~ 79 · world 80 ~ 84. 아래는 world 구간(다른 가지의 62 ~ 79는 합칠 때 채워진다)
+S_HUM_WORLD_PRED_GROUP = 80   # 무리 앞의 포식자가 그래도 덤비는 동전(hum_pred_p > 0일 때만): (포식자 칸 j, 스텝 × 4096 + 겨눈 개체 칸). 상태 없는 해시
+S_HUM_WORLD_SPARE_1 = 81      # 세계 가지 예비(아직 안 씀 — 번호에 빈칸을 두지 않으려고 이름만 잡아 둔다)
+S_HUM_WORLD_SPARE_2 = 82
+S_HUM_WORLD_SPARE_3 = 83
+S_HUM_WORLD_SPARE_4 = 84
+
 # 눈가림 동전의 (관찰자, 시연자) 묶음 키 = 관찰자 id × SOC_ID_STRIDE + 시연자 id. id < 2^32를 가정한다(상수는 이 한 곳에만 둔다)
 SOC_ID_STRIDE = 1 << 32
 
