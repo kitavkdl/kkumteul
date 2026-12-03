@@ -95,7 +95,7 @@ def test_layout_fields_slots_and_rng():
     p = human.pack_human_params(cfg)
     used = p[human.HU_REPRO0:human.HU_REPRO_END]
     assert (used != 0).sum() >= 25 and not p[human.HU_REPRO_END:human.HU_HORM0].any()          # 번식 구간 안에만
-    assert not p[human.HU_BODY0:human.HU_REPRO0].any() and not p[human.HU_HORM0:].any()
+    assert not p[human.HU_HORM0:human.HU_ENV0].any()                                         # 호르몬 구간은 그대로 0(몸 구간은 몸 가지가, 환경 구간부터는 그 가지가 설정값으로 채운다)
     assert R.HU_PREG_ON == human.HU_REPRO0 and R.HU_REPRO_USED_END <= human.HU_REPRO_END
     assert p[R.HU_GEST] == round(human.years(cfg, 0.75)) and p[R.HU_GEST] > 5 and p[R.HU_WEAN] == round(human.years(cfg, 2.5))
     assert (rng.S_HUM_MISCARRY, rng.S_HUM_TRAUMA, rng.S_HUM_INBREED, rng.S_HUM_LACT) == (66, 67, 68, 69)
