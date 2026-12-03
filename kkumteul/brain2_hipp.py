@@ -25,7 +25,7 @@ from .brain2 import (AO_FEAR, AO_FOCUS, AO_SURP, AO_US0, BI_NM0, BQ_AM_FACE_ON, 
                      HPP_THETA, K_AM_OUT, K_AM_ZCTX, K_AM_ZS, K_GATE, K_HP_CA, K_HP_CKEY, K_HP_EV, K_HP_OUT, K_HP_XBAR, K_NM_BURST,
                      K_PERSIST, K_REW, K_X, L_H, L_NX, L_SW_HIPP, L_SW_PLACE, L_SW_SR, N_CA, N_CTX, N_HEV, N_HEV_CH, N_HEV_X, N_HO, N_SIG, N_US, N_ZS,
                      NM_NA, NM_OXT, PS_FEAR, R_TOT, SENS_PER, US_OTHER, US_PAIN, US_TOUCH, BQ_SR_MIN, BQ_PL_SIG_ONLY)
-from .brain2_amyg import _sig_code
+from .brain2_amyg import _sig_code_m
 from .brain2_place import place_clear, place_fix, place_store, sr_clear, sr_step
 
 N_PERS = 5      # 한 스텝에 알아보는 개체 수의 위 끝: 주목 · 양옆 둘 · 맞은 방위 · 닿은 방위
@@ -199,8 +199,8 @@ def cortex_key(b, L, h, n_hidden):
 # 해마
 # =====================================================================================================================
 @njit(cache=True)
-def hipp_step(b, g, L, P, body, groups, sens, ex):
-    """펼침 층 · 편도체 뒤(agent_pre). 꺼져 있으면 읽는 자리(K_HP_OUT)만 0으로 둔다."""
+def hipp_step(b, g, L, P, body, groups, sens, ex, memo):
+    """펼침 층 · 편도체 뒤(agent_pre). 꺼져 있으면 읽는 자리(K_HP_OUT)만 0으로 둔다. memo = 편도체가 이 스텝에 적어 둔 서명 부호(_sig_code_m)."""
     ko = L[K_HP_OUT]
     if L[L_SW_HIPP] == 0:
         for i in range(N_HO):
@@ -276,7 +276,7 @@ def hipp_step(b, g, L, P, body, groups, sens, ex):
                 continue
             for i in range(N_ZS):
                 code[i] = 0.0
-            if not _sig_code(ex, sens, osg, k, nact, code):
+            if not _sig_code_m(ex, sens, osg, k, nact, code, memo):
                 continue
             fp = sens[ofc + k * 3]
             fl = 1.0 if (fp == fp and fp >= face_on) else 0.0
@@ -297,14 +297,14 @@ def hipp_step(b, g, L, P, body, groups, sens, ex):
         if kh >= 0 and sens[oc + kh] > near:                       # 맞은 방위의 개체(제 아픔은 들어온 방위의 개체를 묶는다 — 편도체와 같다)
             for i in range(N_ZS):
                 code[i] = 0.0
-            if _sig_code(ex, sens, osg, kh, nact, code):
+            if _sig_code_m(ex, sens, osg, kh, nact, code, memo):
                 fp = sens[ofc + kh * 3]
                 fl = 1.0 if (fp == fp and fp >= face_on) else 0.0
                 npers, _jj = _add_person(pcode, pw, pcl, ppain, ptouch, pface, npers, code, 1.0, sens[oc + kh], 1.0, 0.0, fl, match)
         if kt >= 0 and sens[oc + kt] > near:                       # 닿은 방위의 개체
             for i in range(N_ZS):
                 code[i] = 0.0
-            if _sig_code(ex, sens, osg, kt, nact, code):
+            if _sig_code_m(ex, sens, osg, kt, nact, code, memo):
                 fp = sens[ofc + kt * 3]
                 fl = 1.0 if (fp == fp and fp >= face_on) else 0.0
                 npers, _jj = _add_person(pcode, pw, pcl, ppain, ptouch, pface, npers, code, 1.0, sens[oc + kt], 0.0, 1.0, fl, match)

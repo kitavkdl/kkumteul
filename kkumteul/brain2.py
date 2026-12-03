@@ -973,8 +973,10 @@ def agent_pre_s(b, g, L, P, obs, body, groups, key_id, step, sens, ex):
     _core.thal_step(b, g, L, P, obs, groups)
     _sc.sc_step(b, g, L, P, body, groups, sens, ex)        # 상구(조각 9): 두드러짐 · 겨루기 · 되돌아오기 억제 → 주목 칸(꺼져 있으면 편도체가 조각 8의 임시 대역을 쓴다)
     _soc.soc_step(b, g, L, P, groups, sens, ex)            # 사회 예측(조각 13): 주목 대상의 다음 움직임 · 표정을 예측하고 빗나간 크기(기대 위반)를 낸다 — 노르아드레날린 터짐 · 문턱 · 편도체의 연합 가능성이 읽는다
-    _amyg.amyg_step(b, g, L, P, body, groups, sens, ex)    # 펼침 층 → 편도체 → 두려움 · 끌림(K_PERSIST의 PS_FEAR)
-    _hipp.hipp_step(b, g, L, P, body, groups, sens, ex)    # 해마(조각 10): 개체 칸 · 사건 칸 · 낯섦 — 두려움을 옥시토신 × 낯익음으로 누른다
+    memo = np.empty(_amyg.SIGM_LEN)                        # 이 개체 · 이 스텝의 서명 부호를 적어 두는 자리(편도체가 펼친 것을 해마가 이어 쓴다 — 속도 장치)
+    memo[0] = 0.0
+    _amyg.amyg_step(b, g, L, P, body, groups, sens, ex, memo)    # 펼침 층 → 편도체 → 두려움 · 끌림(K_PERSIST의 PS_FEAR)
+    _hipp.hipp_step(b, g, L, P, body, groups, sens, ex, memo)    # 해마(조각 10): 개체 칸 · 사건 칸 · 낯섦 — 두려움을 옥시토신 × 낯익음으로 누른다
     if P[BQ_ON] > 0.5:
         i0 = int(P[BQ_IN0])
         if i0 + N_BRAIN_IN <= obs.shape[0]:            # 뇌 블록 입력 칸 쓰기(터짐 · 깔림 · 작업 기억 칸은 뒤 조각이 채운다)

@@ -139,6 +139,37 @@ def _sig_code(ex, sens, o_sig, sector, nact, out):
     return True
 
 
+SIGM_SLOTS = 5                  # 한 개체 · 한 스텝에 묻는 방위는 많아야 다섯(주목 · 양옆 · 맞은 방위 · 닿은 방위)
+SIGM_W = 2 + N_ZS               # 칸 하나 = (방위, 서명 있음, 부호 N_ZS칸)
+SIGM_LEN = 1 + SIGM_SLOTS * SIGM_W
+
+
+@njit(cache=True)
+def _sig_code_m(ex, sens, o_sig, sector, nact, out, memo):
+    """_sig_code와 같은 값을 낸다(out은 0으로 시작). 한 개체 · 한 스텝 안에서 같은 방위를 다시 물으면 memo에 적어 둔 것을 베낀다 — 편도체와 해마가 같은 개체의
+    서명을 따로 펼치지 않게 하는 속도 장치다(결과는 비트까지 같다). memo[0] = 적힌 수(부르는 쪽이 0으로 두고 넘긴다) · 그 뒤 칸마다 (방위, 서명 있음, 부호).
+    ex · sens · o_sig · nact가 같은 호출끼리만 한 memo를 쓴다."""
+    n = int(memo[0])
+    for s in range(n):
+        base = 1 + s * SIGM_W
+        if memo[base] == sector:
+            if memo[base + 1] == 0.0:
+                return False
+            for i in range(N_ZS):
+                out[i] = memo[base + 2 + i]
+            return True
+    ok = _sig_code(ex, sens, o_sig, sector, nact, out)
+    if n < SIGM_SLOTS:
+        base = 1 + n * SIGM_W
+        memo[base] = sector
+        memo[base + 1] = 1.0 if ok else 0.0
+        if ok:
+            for i in range(N_ZS):
+                memo[base + 2 + i] = out[i]
+        memo[0] = n + 1
+    return ok
+
+
 # =====================================================================================================================
 # 맥락 층(설계 8.1 · 16절 끝): 깔린 감각의 느린 평균에서 제 평생 평균을 뺀 값을 작은 펼침 층으로
 # =====================================================================================================================
@@ -202,11 +233,12 @@ def ctx_step(b, g, L, P, obs, groups, ex):
 # 편도체(설계 8.1 — 16절의 "고친 꼴")
 # =====================================================================================================================
 @njit(cache=True)
-def amyg_step(b, g, L, P, body, groups, sens, ex):
+def amyg_step(b, g, L, P, body, groups, sens, ex, memo):
     """시상 뒤에 부른다. ① 주목 칸(상구의 임시 대역): 두드러짐 = 가까움 + (그 방위에 닿음 · 아픔이 있으면 +1), 가장 센 칸 하나 ② 단서 z_s = 주목 대상(세기 1)과 양옆 방위 칸의
     개체(세기 0.5)의 서명을 개체마다 따로 펼친 부호(칸마다 센 쪽 — 많아야 셋) ③ US 다섯(몸이 겪은 양 ÷ 유전 눈금 · 유전 무게 → [0, 1]) ④ 통로마다: 앞 스텝까지의 흔적(+ 제 아픔 · 닿음이 들어온
     방위의 개체)으로 US가 온 스텝에만 오차를 내 w를 배우고 · US가 없고 단서가 꺼진 스텝에 한 번 맥락 억제를 키운다 ⑤ 흔적을 갈아 끼우고 두려움 · 끌림을 낸다.
-    에너지는 만들지 않는다 — 배움 값 Σ|Δ|만 K_AM_OUT의 AO_DW에 적고 bg_step이 K_DW에 이어 담는다."""
+    에너지는 만들지 않는다 — 배움 값 Σ|Δ|만 K_AM_OUT의 AO_DW에 적고 bg_step이 K_DW에 이어 담는다.
+    memo = 이 개체 · 이 스텝의 서명 부호를 적어 두는 자리(_sig_code_m · 길이 SIGM_LEN · memo[0] = 0으로 받는다 — 뒤에 도는 해마가 이어 쓴다)."""
     ko = L[K_AM_OUT]
     kper = L[K_PERSIST]
     if L[L_SW_AMYG] == 0:
@@ -281,7 +313,7 @@ def amyg_step(b, g, L, P, body, groups, sens, ex):
             continue
         for i in range(N_ZS):
             code[i] = 0.0
-        if not _sig_code(ex, sens, osg, k, nact, code):
+        if not _sig_code_m(ex, sens, osg, k, nact, code, memo):
             continue
         w = 1.0 if it == 0 else neigh
         fp = sens[ofc + k * 3]
@@ -308,9 +340,9 @@ def amyg_step(b, g, L, P, body, groups, sens, ex):
         if t == t and t > 0.0 and kt < 0:
             kt = k
     if kh >= 0 and sens[oc + kh] > near:
-        _sig_code(ex, sens, osg, kh, nact, srcp)
+        _sig_code_m(ex, sens, osg, kh, nact, srcp, memo)
     if kt >= 0 and sens[oc + kt] > near:
-        _sig_code(ex, sens, osg, kt, nact, srct)
+        _sig_code_m(ex, sens, osg, kt, nact, srct, memo)
 
     # ---- ③ US 다섯: 몸이 겪은 양 ÷ 유전 눈금 · 유전 무게, [0, 1]로 묶는다(1에서 포화) ----
     us = np.zeros(N_US)
@@ -341,26 +373,43 @@ def amyg_step(b, g, L, P, body, groups, sens, ex):
         b[kfp + k] = f if (f == f and f > 0.0) else 0.0
 
     # ---- ④ 통로마다 배움 · 소거 ----
+    # 속도: 단서 · 맥락 · 흔적은 거의 다 0이다 → 0 아닌 칸의 번호를 한 번 모아 통로 고리들이 그 칸만 돈다(번호 차례 그대로라 합의 차례가 같고,
+    # 유한한 가중치 × 0은 합에 더해도 값이 안 바뀐다 — 결과는 비트까지 같다). 가중치가 새는 고리(leak)는 모든 칸을 돈다.
+    ix = np.empty(N_CTX + 3 * N_Z, dtype=np.int64)
+    xa0, xo0, xb0 = N_CTX, N_CTX + N_Z, N_CTX + 2 * N_Z            # 맥락 칸 [0, n_cx) · 단서 후보 [xa0, +n_za) · 이번에 꺼진 단서 [xo0, +n_zo) · 새 흔적 [xb0, +n_zb)
     nc = 0.0
+    n_cx = 0
     for i in range(N_CTX):
-        if b[kzc + i] > 0.0:
-            nc += 1.0
+        c = b[kzc + i]
+        if c != 0.0:
+            ix[n_cx] = i
+            n_cx += 1
+            if c > 0.0:
+                nc += 1.0
     nc = max(nc, 1.0)
     wmax = max(P[BQ_AM_WMAX], 1e-6)
     leak_w = 1.0 - min(max(P[BQ_AM_W_LEAK], 0.0), 1.0)
     leak_e = 1.0 - min(max(P[BQ_AM_E_LEAK], 0.0), 1.0)
     zbar_old = np.empty(N_Z)
+    n_za = 0
     for i in range(N_Z):
         zbar_old[i] = b[kzb + i]
+        if zbar_old[i] != 0.0 or (i < N_ZS and (srcp[i] != 0.0 or srct[i] != 0.0)):
+            ix[xa0 + n_za] = i                                      # 통로 가운데 하나에서라도 단서(zp)가 0이 아닐 수 있는 칸
+            n_za += 1
     # 단서가 "꺼졌다"는 것은 그 개체가 사라진 것이다. 멀리 보일 때 서명에 잡음이 끼어(세계의 흐림) 켜진 칸 몇 개가 스텝마다 바뀌는 것은 꺼짐이 아니다 —
     # 앞 스텝에 켜졌던 칸의 절반 이상이 아직 켜져 있으면 같은 단서가 이어지는 것으로 보고 "안 왔다"를 세지 않는다(설계 글과 달라진 곳 — 구현 계획에 적었다)
     keep = 0.0
     tot_last = 0.0
+    n_zo = 0
     for i in range(N_Z):
         tot_last += b[kzl + i]
         keep += min(b[kzs + i], b[kzl + i])
+        if b[kzl + i] > 0.0 and b[kzs + i] == 0.0:
+            ix[xo0 + n_zo] = i                                      # 앞 스텝에 켜졌다가 이번에 꺼진 칸
+            n_zo += 1
     cont = tot_last > 0.0 and keep >= 0.5 * tot_last
-    zp = np.empty(N_Z)
+    zp = np.zeros(N_Z)                                              # 후보 밖 칸은 어느 통로에서든 0이다
     dw = 0.0
     surp = 0.0
     f_off_max = 0.0                                                 # 이번 스텝에 꺼진 단서가 통로들에서 못 맞힌 예측의 가장 큰 값(연합 가능성은 통로들이 함께 쓴다)
@@ -376,7 +425,8 @@ def amyg_step(b, g, L, P, body, groups, sens, ex):
         ke = ke0 + u * N_CTX
         alpha_u = min(max(g[gal + u], 0.0), 1.0)
         zsum = 0.0
-        for i in range(N_Z):
+        for q in range(n_za):
+            i = ix[xa0 + q]
             v = zbar_old[i]
             if i < N_ZS:
                 if u == US_PAIN and srcp[i] > v:
@@ -390,50 +440,54 @@ def amyg_step(b, g, L, P, body, groups, sens, ex):
             zp[i] = v
             zsum += v
         edot = 0.0
-        for i in range(N_CTX):
+        for q in range(n_cx):
+            i = ix[q]
             edot += b[ke + i] * b[kzc + i]
         inh = min(1.0, edot)
         us_u = us[u]
         eps = 0.0
         if us_u > 0.0 and zsum > 0.0:
             wz = 0.0
-            for i in range(N_Z):
+            for q in range(n_za):
+                i = ix[xa0 + q]
                 wz += b[kw + i] * zp[i]
             eps = us_u - min(max(wz * (1.0 - inh), 0.0), 1.0)
             if eps > 0.0:                                           # 온 것이 예측보다 크다: 그 맥락의 억제부터 풀고 단서에 싣는다
                 rel = alpha_r * eps / nc
-                for i in range(N_CTX):
+                for q in range(n_cx):
+                    i = ix[q]
                     if b[kzc + i] > 0.0:
                         old = b[ke + i]
                         new = max(0.0, old - rel * b[kzc + i])
                         dw += abs(new - old)
                         b[ke + i] = new
                 step = alpha_u * eps / zsum
-                for i in range(N_Z):
+                for q in range(n_za):
+                    i = ix[xa0 + q]
                     if zp[i] > 0.0:
                         old = b[kw + i]
                         new = min(wmax, old + step * (1.0 - b[ka + i]) * zp[i])
                         dw += abs(new - old)
                         b[kw + i] = new
-            for i in range(N_Z):                                    # 연합 가능성: 놀라게 한 단서에 주의가 붙고 잘 맞히는 단서에서는 빠진다(바닥이 있다)
+            for q in range(n_za):                                   # 연합 가능성: 놀라게 한 단서에 주의가 붙고 잘 맞히는 단서에서는 빠진다(바닥이 있다)
+                i = ix[xa0 + q]
                 if zp[i] > 0.0:
                     a_new = max(floor, (1.0 - eta) * (1.0 - b[ka + i]) + eta * abs(eps))
                     b[ka + i] = 1.0 - a_new
         elif us_u <= 0.0:
             # "올 것이 안 왔다"는 단서가 꺼지는 스텝에 한 번만 센다(이어지는 동안에는 안 센다)
             wzo = 0.0
-            n_off = 0
-            for i in range(N_Z):
-                if b[kzl + i] > 0.0 and b[kzs + i] == 0.0:
-                    wzo += b[kw + i] * b[kzl + i]
-                    n_off += 1
-            if n_off > 0 and not cont:
+            for q in range(n_zo):
+                i = ix[xo0 + q]
+                wzo += b[kw + i] * b[kzl + i]
+            if n_zo > 0 and not cont:
                 f_off = min(max(wzo * (1.0 - inh), 0.0), 1.0)
                 eps = -f_off
                 if b[kr + u] < 0.5:                                 # 지우지 않고 맥락 억제를 키운다(합이 1을 넘지 않게)
                     room = max(0.0, 1.0 - edot)
                     add = min(alpha_e * f_off, room) / nc
-                    for i in range(N_CTX):
+                    for q in range(n_cx):
+                        i = ix[q]
                         if b[kzc + i] > 0.0:
                             b[ke + i] += add * b[kzc + i]
                             dw += add * b[kzc + i]
@@ -452,10 +506,10 @@ def amyg_step(b, g, L, P, body, groups, sens, ex):
 
     # 결과 없이 꺼진 단서(어느 통로에도 US가 없었고 쉬는 틈도 아닌 스텝)는 잘 맞히는 단서다: 연합 가능성이 통로 가운데 가장 큰 놀람(못 맞힌 예측)을 따라 내려간다 → 잠재 억제
     if n_us == 0 and n_refr == 0 and not cont:
-        for i in range(N_Z):
-            if b[kzl + i] > 0.0 and b[kzs + i] == 0.0:
-                a_new = max(floor, (1.0 - eta) * (1.0 - b[ka + i]) + eta * f_off_max)
-                b[ka + i] = 1.0 - a_new
+        for q in range(n_zo):
+            i = ix[xo0 + q]
+            a_new = max(floor, (1.0 - eta) * (1.0 - b[ka + i]) + eta * f_off_max)
+            b[ka + i] = 1.0 - a_new
 
     # 사회 예측(조각 13): 남이 평소와 달랐다는 기대 위반이 서면 그 순간 켜진 단서의 연합 가능성(주의)이 오른다. 무게(유전자)가 0이면 안 닿는다.
     # 단서 칸마다 연합 가능성 ← 연합 가능성 + η · (min(1, 무게 × 기대 위반 신호) − 연합 가능성)⁺ (b[ka]는 1 − 연합 가능성이다)
@@ -473,18 +527,24 @@ def amyg_step(b, g, L, P, body, groups, sens, ex):
     # ---- ⑤ 흔적(갈아 끼우는 꼴 — 쌓지 않는다) · 두려움 · 끌림 ----
     tr = P[BQ_AM_TRACE]
     tmin = P[BQ_AM_TRACE_MIN]
+    n_zb = 0
     for i in range(N_Z):
         v = max(b[kzs + i], tr * zbar_old[i])
         b[kzb + i] = v if v >= tmin else 0.0
+        if b[kzb + i] != 0.0:
+            ix[xb0 + n_zb] = i
+            n_zb += 1
     f = np.zeros(N_US)
     for u in range(N_US):
         kw = kw0 + u * N_Z
         ke = ke0 + u * N_CTX
         edot = 0.0
-        for i in range(N_CTX):
+        for q in range(n_cx):
+            i = ix[q]
             edot += b[ke + i] * b[kzc + i]
         wz = 0.0
-        for i in range(N_Z):
+        for q in range(n_zb):
+            i = ix[xb0 + q]
             wz += b[kw + i] * b[kzb + i]
         f[u] = min(max(wz * (1.0 - min(1.0, edot)), 0.0), 1.0)
         b[ko + AO_F0 + u] = f[u]
