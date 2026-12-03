@@ -19,7 +19,7 @@
 6. 여정 아티팩트 갱신(https://claude.ai/artifact/EZUf6Mkz429VDmrkWddk3H · Version 23) — 서브에이전트로.
 
 ## 결정 대기 (사용자)
-- (없음) — 12/03 17:27 "1 2 둘 다 해": 자동 검사 시험 · CLAUDE.md tasks.md grep ①검사 시험은 엔진이 짓는 중(`kkumteul/preflight.py` · `tests/test_preflight.py::test_d_arm_passes_preflight` · launch-d.sh에서 유닛 전) · ②CLAUDE.md 52줄은 엔진이 거절(보호 파일 · 막음 우회) → **사용자가 엔진 창에 "52줄 고쳐" 직접 쳐야 함** · 안내함
+- (없음) — 12/03 17:27 "1 2 둘 다 해": 자동 검사 시험 · CLAUDE.md tasks.md grep ①검사 시험은 엔진이 짓는 중(`kkumteul/preflight.py` · `tests/test_preflight.py::test_d_arm_passes_preflight` · launch-d.sh에서 유닛 전) · ②CLAUDE.md 52줄 고침 373944a(사용자가 엔진 창에 직접 지시, origin 반영 확인)
 
 ## 막다른 길
 - 엔진이 메인 체크아웃 인수인계에 못 씀(worktree-guard) → 엔진 인수인계는 작업 폴더 `runs/wk/handoff-engine-draft.md`.
