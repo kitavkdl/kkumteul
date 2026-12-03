@@ -1,5 +1,5 @@
 # 꿈틀 독립 검토(kkumteul-review) 인수인계
-마지막 갱신: 2026-12-03 14:12 ET · 첫 세션 — 엔진의 진화·뇌 다시 짓기 계획과 가지 셋(brain-innate · evo-mutation · evo-sex) 검토
+마지막 갱신: 2026-12-03 14:35 ET · 첫 세션 — 엔진의 진화·뇌 다시 짓기 계획과 가지 셋(brain-innate · evo-mutation · evo-sex) 검토
 요약: 사용자 지시(12/03 10:05, announcement 전언 "엔진이 짓는 것을 맥락을 최소로 준 review가 따로 독립검토하도록 해. 기본으로 돌아가서 실제 세계에 맞도록 해서")로, kkumteul-engine이 짓는 진화 원리·뇌·몸 장치를 실제 생물학에 비추어 검토한다. 코드는 고치지 않는다(읽기·짧은 실행만). 레포 CLAUDE.md "검토 없음"의 예외는 이 일에 한함.
 
 ## 다음 세션이 이어서 할 것
@@ -11,7 +11,8 @@
    - 13:1x 엔진 답: 9건 중 반영 8 · 부분 1(밤 시야 ×0.7 — 끄지 않음). 명세 `runs/wk/spec-hum-{body,repro,horm,env}.md`. 대표님 13:06 타고난 새끼 회로 "넣음", 13:07 저장고를 굶어 버티기 1'년'쯤으로 줄임(가지 hum-world). 뇌 곱 곡선 · sat(T) k≈0.045를 셈해 맞음 확인.
    - 14:1x: origin/main 3b99a10(rng 58·59 예비 이름 · lang_hear 해시 시험 b2g 자름) 지적 없음. 전체 시험 11 실패 → 고침은 엔진 말만 받음(다시 안 돌림).
    - 14:1x 알림(announcement에): 메인 체크아웃 main이 11/30 11:10부터 origin과 갈라짐(로컬 79 · 원격 467 · 로컬은 sessions/만 · 충돌 5파일). 정리는 대표님 확인 사안 — 이 review 인수인계도 원격에 없음.
-   - 남은 것: hum-* 가지를 합친 해시가 오면 코드에서 9건(child_frac·birth_cost 끄는 길 · 태아 저장고 장부 L_BIRTH/L_LOST · hm_brn · sat · 쇠퇴 곱만 · 폐경 32→47 · F 비례) 대조 · 맛보기의 젖 떼기까지 생존 · reseed · 성비 · 수명 암≥수.
+   - 14:3x: 뼈대 4ccddd1(e0d51c3 · 98ea6a5) 검토 — 중요 1: 곱 칸(hm_met/spd/frc/brn)은 스텝 머리 reset_mults가 1로 덮으니 번식 가지가 process_births(스텝 끝)에서 곱하면 효과 0 → human_repro.step을 머리 부르는 자리에 · 사소 2: eat c_learn/c_soc가 hm_brn·brain_frac에서 빠짐 · body_act c_aro에 hm_met 없음. 엔진·announcement에 보냄.
+   - 남은 것: hum-* 가지를 합친 해시가 오면 곱 칸을 머리 창에서만 쓰는지 + 코드에서 9건(child_frac·birth_cost 끄는 길 · 태아 저장고 장부 L_BIRTH/L_LOST · hm_brn · sat · 쇠퇴 곱만 · 폐경 32→47 · F 비례) 대조 · 맛보기의 젖 떼기까지 생존 · reseed · 성비 · 수명 암≥수.
 2. **24시간 판(계획 D) 띄우기 전 확인** — 두 팔이 환경·몸 값(attack_damage 0.2 · feed · juv_follow · 뇌 비용)을 똑같이 쓰는지, ① 판정이 사다리 3 + "누구를 꺼리는지가 배워졌나"인지(사다리 2는 꺼림→치기 억누름 회로가 직접 만듦), 맛보기 성비·머릿수(reseed가 판을 덮지 않는지).
 3. 계획서 `runs/wk/plan-evo-brain.md` · 보고 `runs/wk/report-*.md` · `runs/wk/audit-selection-only.md`(엔진 worktree) — 필요한 절만 grep.
 
