@@ -15,10 +15,15 @@ from numba import njit, prange
 from .config import (ACT_ATTACK, ACT_CARRY, ACT_DEPOSIT, ACT_GIVE, ACT_REPRO, ACT_SIG0, ACT_SIG1, ACT_THRUST, ACT_TURN, FIRST_MEALS, N_NORM_IN, N_REWARD,
                      N_TASTE_IN, N_TASTE_VIS, SOC_BLIND, SOC_INERT, SOC_MODES, SOC_WHAT, TASTE_VAL, TASTE_VIS,
                      TEACH_ANY, TEACH_COSTONLY, TEACH_DRIFT, TEACH_KNOWER, TEACH_MODES, TEACH_WHENS, WHEN_MEAL)
-from .human import HE_DEFAULTS, HT_BASAL_AD, HT_BASAL_JUV, HT_BRAIN_AD, HT_BRAIN_JUV, HU_ADULT_AGE, N_HE, N_HT, pack_human_params   # 인간 재료 뼈대(kernels를 안 불러온다)
+from .human import HE_DEFAULTS, HT_BASAL_AD, HT_BASAL_JUV, HT_BRAIN_AD, HT_BRAIN_JUV, HU_ADULT_AGE, HU_ON, N_HE, N_HT, pack_human_params   # 인간 재료 뼈대(kernels를 안 불러온다)
+from .human_repro import (HU_CARRY_AGE, HU_CARRY_ON, HU_CARRY_REACH, HU_DROP_WOUND, HU_DRY, HU_GEST, HU_INBREED_AGE, HU_INBREED_K, HU_INBREED_ON, HU_INFANT_LOAD,   # 인간 재료 번식(kernels를 안 불러온다)
+                          HU_LACT_AMEN, HU_LACT_ON, HU_LACT_PRL, HU_MILK1, HU_MILK2, HU_MILK_LOSS, HU_MILK_SWITCH, HU_MISC_HIT, HU_MISCARRY, HU_PREG_LOSS,
+                          HU_PREG_ON, HU_PREG_STARVE, HU_RMR_BRAIN, HU_TRI1, HU_TRI2, HU_TRI3, HU_WEAN, N_HRT, HRT_BIRTH, HRT_CONCEIVE, HRT_FATE_MISC,
+                          HRT_GEST_LOSS, HRT_INBRED_DEATH, HRT_MILK, HRT_MILK_LOSS, HRT_MISC_BASE, HRT_MISC_HIT, HRT_MISC_STARVE, HRT_MOM_DIED)
 from .rng import (S_MUT_OLD, laplace, S_BIRTH_ORDER, S_BIRTH_POS, S_ENERGY_NOISE, S_FOOD, S_KIND, S_INIT_AGE, S_INIT_GENOME, S_INIT_POS, S_MUT_GENE,
                   S_MUT_W, S_NOISE, S_PASSIVE, S_PATCH, S_RESEED, S_SOC_BLIND, S_CROSS, S_CROSS_B2, S_NEUTRAL, S_ORNAMENT, S_SEX, S_SEX_SPARE,
                   S_SOC_GENE, S_TASTE_GENE, S_TEACH_GENE, S_FEED_GENE, normal,
+                  S_HUM_INBREED, S_HUM_LACT, S_HUM_MISCARRY, S_HUM_TRAUMA,
                   soc_pair_key, u01)
 
 # ---- 상태 묶음 ----
@@ -210,6 +215,17 @@ AGENT_FIELDS = [
     # 호르몬 가지가 스텝 머리에 저장 칸에서 다시 셈해 두는 값(저장 안 함 · 감각 · 뇌 · 분비 단계가 같은 스텝 안에서 읽는다)
     ("hm_out", np.float64, ("9",), False),    # 분비 반사 가산 항 다섯(도파민 · 세로토닌 · 노르아드레날린 · 옥시토신 · 코르티솔) · 돌봄 보상 · 어미 냄새 충동 cos · sin · 들은 울음
     ("hm_sns", np.float64, ("3",), False),    # 뇌 입력 빈칸 셋: 친족 단서 · 어미 냄새 방위 cos · sin(× 가까움)
+    # 인간 재료 — 번식(hum-repro) 저장 칸. 뜻은 human_repro.py 머리말. 모두 저장 · 기본값이면 해시에 안 든다
+    ("hm_gest", np.int32, (), True),          # 태아 칸의 남은 임신 스텝(0 = 태아 아님). 태아 칸은 alive = False · egg_t = −1
+    ("hm_mom", np.int64, (), True),           # 태아 칸의 어미 id(−1)
+    ("hm_link", np.int32, (), True),          # 태아 칸 = 어미 칸 + 1 · 임신 중인 어미 = 태아 칸 + 1(0 = 없음)
+    ("hm_mc", np.int32, (), True),            # 태아 칸: 이 임신이 끝나기로 정해진 남은 스텝 문턱(0 = 바탕 유산 없음)
+    ("hm_lact", np.int32, (), True),          # 출산 뒤 젖이 나올 수 있는 남은 스텝
+    ("hm_lsuck", np.int32, (), True),         # 마지막으로 젖을 물린 뒤 "최근"인 남은 스텝
+    ("hm_hold", np.int32, (), True),          # 든 아기 칸 + 1(0 = 안 듦)
+    ("hm_by", np.int32, (), True),            # 나를 든 개체 칸 + 1(0 = 안 들림)
+    ("hm_gp", np.int64, ("4",), True),        # 조부모 id 넷(−1)
+    ("hm_F", np.float32, (), True),           # 근친 계수 F(0)
     # 뇌 2.0(brain2_enabled가 꺼져 있으면 (max_agents, 1)의 0 — 기본값이면 해시에 안 들어간다). 칸 자리는 brain2.py의 배치표가 정한다
     ("b2", np.float32, ("B2",), True),        # 개체마다 뇌 2.0 평생 상태 한 줄
     ("b2g", np.float32, ("B2G",), True),      # 개체마다 뇌 2.0 유전자 한 줄
@@ -299,7 +315,8 @@ HASH_DEFAULTS = {"elig_in": 0, "elig_rec": 0, "a_held": -1, "f_holder": -1, "f_d
                  "egg_t": 0, "egg_sig": 0, "egg_tot": 0, "an_tgt": -1, "an_tid": -1, "page_m": 0,
                  "sex": 0, "father": -1, "father_age": 0, "n_sire": 0, "orn": 0, "pref_orn": 0, "pref_voice": 0, "voice_tr": 0, "hit_step": -1,
                  "neu": 0, "sex_tot": 0,
-                 "hm_musc": 0, "hm_wound": 0, "hm_T": 0, "hm_prl": 0, "hm_sick": 0, "hm_suck": 0, "hm_birth": 0, "hm_inf": 0, "hm_win": 0, "hm_imprint": 0}
+                 "hm_musc": 0, "hm_wound": 0, "hm_T": 0, "hm_prl": 0, "hm_sick": 0, "hm_suck": 0, "hm_birth": 0, "hm_inf": 0, "hm_win": 0, "hm_imprint": 0,
+                 "hm_gest": 0, "hm_mom": -1, "hm_link": 0, "hm_mc": 0, "hm_lact": 0, "hm_lsuck": 0, "hm_hold": 0, "hm_by": 0, "hm_gp": -1, "hm_F": 0}
 # 저장하지 않는 필드 가운데 기본값이 0이 아닌 것(alloc_state가 채운다)
 UNSAVED_DEFAULTS = {"mark_vslot": -2, "mark_vid": -2, "pun_role": -1, "hitby_id": -1, "hitby_t": -1, "hitby_own": -1,
                     "own_sig_id": -1, "sync_near": -1, "sync_take_id": -1, "hand_sig": np.nan, "jaw_ok": 1, "hit_t": -1,
@@ -307,7 +324,7 @@ UNSAVED_DEFAULTS = {"mark_vslot": -2, "mark_vid": -2, "pun_role": -1, "hitby_id"
 OTHER_SCRATCH = ["a_start", "a_items", "f_start", "f_items", "cursor", "bbuf", "dbuf", "dbuf_f", "grad_tab",
                  "norm_tab", "norm_tab_role", "norm_hist", "norm_blind", "sync_tot", "body_p", "body_tot",
                  "b2_p", "b2_l", "b2_tot", "b2_gt", "b2_grp", "b2_om", "b2_ex", "pile_p", "pile_head", "pile_next", "bush_p", "atk_tot",
-                 "sex_p", "b2_xmask", "b2_cuts", "hum_p", "hm_tot", "hm_env"]
+                 "sex_p", "b2_xmask", "b2_cuts", "hum_p", "hm_tot", "hm_env", "hm_rtot"]
 
 # ---- 졸업표(grad_tab[TAG_ROWS][N_GT], 저장하지 않는 세계 배열): 행은 태그(범위 밖은 접는다), 칸은 아래 GT_* ----
 TAG_ROWS = 8
@@ -781,6 +798,7 @@ def alloc_state(cfg) -> State:
     d["hum_p"] = pack_human_params(cfg)                    # 인간 재료 설정 묶음(저장 안 함 · 구간표 human.py)
     d["hm_tot"] = np.zeros(N_HT, dtype=np.float64)         # 뇌 몫 재기 누계(저장 안 함 · human_enabled와 무관하게 늘 센다 · 곱 칸을 거친 값)
     d["hm_env"] = np.array(HE_DEFAULTS, dtype=np.float64)  # 인간 재료 환경 신호(저장 안 함 · 빛 · 기온 …)
+    d["hm_rtot"] = np.zeros(N_HRT, dtype=np.float64)        # 인간 재료 번식 통계 누계(저장 안 함 · human_repro.HRT_*)
     d["atk_tot"] = np.zeros(N_ATK_T, dtype=np.float64)     # 함께 쳐야 먹히는 치기 누계(저장 안 함 — 저장 필드를 늘리면 옛 해시가 깨진다)
     d["b2_p"] = pack_brain_params(cfg)                   # 뇌 2.0 설정 묶음(저장 안 함)
     d["b2_l"] = b2_l                                     # 뇌 2.0 배치표(저장 안 함)
@@ -1431,6 +1449,8 @@ def move(s, fp, ip, basal_mult=1.0):
             c_move += fp[P_THRUST_COST] * abs(thrust) * (fp[P_BACK_COST] - 1.0)
         if s.a_held[i] >= 0:
             c_move *= fp[P_CARRY_COST]      # 들고 있으면 이동·회전이 더 든다. 든 물건의 자리는 carry가 맞춘다
+        elif s.hm_hold[i] > 0:
+            c_move *= 1.0 + (fp[P_CARRY_COST] - 1.0) * s.hum_p[HU_INFANT_LOAD]      # 인간 재료 안김: 든 아기의 몸 크기 몫만큼 더 든다
         c_move += c_follow
         c_brain = fp[P_BRAIN] * nh / h_max + fp[P_SYN] * (nh * nh + nh * n_io - s.syn_off[i]) / syn_max    # 잘린 시냅스는 유지비를 안 낸다(syn_off는 가지치기가 꺼져 있으면 0)
         if fp[P_BRAIN_ACT] > 0.0:
@@ -1540,11 +1560,15 @@ def carry(step, s, fp, ip):
     if s.act.shape[1] <= ACT_CARRY:
         return
     n = s.x.shape[0]
+    hu = s.hum_p
+    cinf = hu[HU_ON] != 0.0 and hu[HU_CARRY_ON] != 0.0      # 인간 재료 안김: 아기도 손에 든다
     for i in range(n):
         j = s.a_held[i]
         if j >= 0:
             s.fx[j] = s.x[i]
             s.fy[j] = s.y[i]
+    if cinf:
+        _infant_follow(s, hu)
     gw = ip[Q_GW]
     gh = ip[Q_GH]
     w = fp[P_W]
@@ -1565,9 +1589,16 @@ def carry(step, s, fp, ip):
             if j >= 0:
                 s.f_holder[j] = -1
                 s.a_held[i] = -1
+            if cinf and s.hm_hold[i] > 0:
+                q = s.hm_hold[i] - 1
+                if s.hm_by[q] == i + 1:
+                    s.hm_by[q] = 0
+                s.hm_hold[i] = 0
             continue
         if s.a_held[i] >= 0:
             continue
+        if cinf and s.hm_hold[i] > 0:
+            continue                # 한 손이라 아기를 들면 먹이를 못 든다
         xi = s.x[i]
         yi = s.y[i]
         cx = int(xi * inv_cell)
@@ -1593,6 +1624,9 @@ def carry(step, s, fp, ip):
                     if d2 <= bd and (best < 0 or d2 < bd):
                         best = j
                         bd = d2
+        if cinf:
+            if _try_hold_infant(s, i, fp, ip, hu, bd if best >= 0 else -1.0):
+                continue
         if best < 0:
             continue
         if is_field(s, best):
@@ -2313,6 +2347,18 @@ def _reset_body(s, j, aid, parent, gen, tag, step, px, py, hd, e):
     s.hm_spd[j] = 1.0
     s.hm_frc[j] = 1.0
     s.hm_brn[j] = 1.0
+    # 인간 재료 번식: 상태 칸은 물려받지 않는다(태아 칸을 잡는 잉태 · 출산이 이 뒤에 채운다)
+    s.hm_gest[j] = 0
+    s.hm_mom[j] = -1
+    s.hm_link[j] = 0
+    s.hm_mc[j] = 0
+    s.hm_lact[j] = 0
+    s.hm_lsuck[j] = 0
+    s.hm_hold[j] = 0
+    s.hm_by[j] = 0
+    for m in range(4):
+        s.hm_gp[j, m] = -1
+    s.hm_F[j] = 0.0
     # 몸 쪽 감각 다섯: 평생 상태와 서명 유전자를 비운다(서명은 copy_genome이 부모 것을 베끼고, 처음 무리 · 재주입은 body_inherit가 새로 뽑는다)
     for m in range(s.sig_g.shape[1]):
         s.sig_g[j, m] = 0.0
@@ -2772,6 +2818,18 @@ def copy_genome(s, i, j, cid, fp, ip, f=-1):
 def _remove(s, i, cause, step, recycle, nd, field_cap):
     s.alive[i] = False
     s.counters[C_NALIVE] -= 1
+    if s.hm_hold[i] > 0:
+        # 인간 재료 안김: 죽은 개체가 들고 있던 아기는 그 자리에 내려놓는다(아기는 이미 든 개체의 자리에 있다)
+        q = s.hm_hold[i] - 1
+        if s.hm_by[q] == i + 1:
+            s.hm_by[q] = 0
+        s.hm_hold[i] = 0
+    if s.hm_by[i] > 0:
+        # 들려 있던 아기가 죽었다: 든 개체의 손을 비운다
+        q = s.hm_by[i] - 1
+        if s.hm_hold[q] == i + 1:
+            s.hm_hold[q] = 0
+        s.hm_by[i] = 0
     j = s.a_held[i]
     if j >= 0:
         # 들고 있던 물건은 죽은 자리에 내려놓는다(f_dropped는 들 때 이미 1이다)
@@ -2819,7 +2877,13 @@ def process_deaths(step, s, fp, ip):
             add = -s.energy[i]
             s.energy[i] = 0.0
             s.ledger[L_INJECT] += add
-        if s.energy[i] <= 0.0 and ip[Q_STARVE_OFF] == 0:
+        inb = False
+        if s.energy[i] > 0.0 and ip[Q_STARVE_OFF] == 0 and s.hum_p[HU_ON] != 0.0 and s.hum_p[HU_INBREED_ON] != 0.0:
+            # 인간 재료 근친의 값: 근친 새끼의 어린 시절 사망 위험. 사인 · 미숙기 사망 기록은 굶어 죽음과 같은 길(가장 가까운 기존 사인)
+            inb = _inbred_dies(step, s, i, ip)
+            if inb:
+                s.hm_rtot[HRT_INBRED_DEATH] += 1.0
+        if (s.energy[i] <= 0.0 and ip[Q_STARVE_OFF] == 0) or inb:
             # 미숙기 사망 기록(졸업률의 분모). 나이 == juv_steps인 새끼는 이 스텝 juv_pass가 이미 졸업으로 세었으니 뺀다.
             # 노쇠 사망은 미숙기일 수 없어 안 넣는다. strike(운석) 사망은 안 센다
             if (ip[Q_JUV_COUNT] != 0 and s.parent[i] >= 0 and s.age[i] < ip[Q_JUV_STEPS]
@@ -2832,7 +2896,7 @@ def process_deaths(step, s, fp, ip):
                 s.grad_tab[row, GT_DEAD] += 1.0
             if ip[Q_NORM] != 0:
                 _norm_death_hook(step, s, i, ip)    # 규범: 에피소드 닫기·먹은 양. strike(운석) 사망은 안 센다
-            if s.touch[i] == TOUCH_HIT:
+            if s.touch[i] == TOUCH_HIT and not inb:
                 # 이번 스텝에 공격을 맞았고 에너지가 바닥났다. 굶어 죽음과 따로 센다
                 # (맞은 뒤 제 공격 비용으로 바닥난 드문 경우도 여기에 든다)
                 _remove(s, i, DEATH_KILLED, step, False, nd, ip[Q_FIELD_CAP])
@@ -2862,11 +2926,9 @@ def _log_birth(s, nb, cid, parent, step, gen, nh, kind):
 
 
 @njit(cache=True)
-def _child(s, i, j, step, fp, ip, e_child, kind, nb, f=-1):
-    """칸 i(어미)가 칸 j에 새끼를 낳는다. f ≥ 0이면 아비 칸(유성생식: 유전체를 섞고 father · father_age를 적는다). f < 0이면 어미 복제 — 옛 동작."""
+def _birth_xy(s, i, cid, step, fp, ip):
+    """칸 i(어미)가 새끼 cid를 낳는 자리 (px, py). 어미 곁(2 × agent_radius) · birth_scatter · birth_bud 규칙 그대로(_child와 인간 재료 출산이 같이 쓴다)."""
     seed = ip[Q_SEED]
-    cid = s.counters[C_NEXT_ID]
-    s.counters[C_NEXT_ID] += 1
     ang = 6.283185307179586 * u01(seed, S_BIRTH_POS, cid, 0)
     dist = 2.0 * fp[P_A_RAD]
     px = _wrap(s.x[i] + dist * math.cos(ang), fp[P_W])
@@ -2906,6 +2968,18 @@ def _child(s, i, j, step, fp, ip, e_child, kind, nb, f=-1):
         rr = fp[P_PATCH_SIGMA] * math.sqrt(u01(seed, S_BIRTH_POS, cid, 2))
         px = _wrap(cx + rr * math.cos(ang), fp[P_W])
         py = _wrap(cy + rr * math.sin(ang), fp[P_H])
+    return px, py
+
+
+@njit(cache=True)
+def _child(s, i, j, step, fp, ip, e_child, kind, nb, f=-1, gest=0):
+    """칸 i(어미)가 칸 j에 새끼를 낳는다. f ≥ 0이면 아비 칸(유성생식: 유전체를 섞고 father · father_age를 적는다). f < 0이면 어미 복제 — 옛 동작.
+    gest > 0이면(인간 재료 임신) 잉태: 같은 순서의 같은 난수로 유전체를 만들되 칸은 태아 칸(alive = False · hm_gest = gest)으로 잡아 두고
+    출생 계수기 · n_off · n_sire · 출생 기록은 적지 않는다(출산 때 _deliver가 적는다)."""
+    seed = ip[Q_SEED]
+    cid = s.counters[C_NEXT_ID]
+    s.counters[C_NEXT_ID] += 1
+    px, py = _birth_xy(s, i, cid, step, fp, ip)
     hd = 6.283185307179586 * u01(seed, S_BIRTH_POS, cid, 1)
     _reset_body(s, j, cid, s.ids[i], s.gen[i] + 1, s.tag[i], step, px, py, hd, e_child)
     s.page_m[j] = s.age[i]      # 새 변이 모형: 낳은 부모의 나이(변이 단계가 부모 나이 배율에 읽는다)
@@ -2920,12 +2994,18 @@ def _child(s, i, j, step, fp, ip, e_child, kind, nb, f=-1):
         if f >= 0:
             s.father[j] = s.ids[f]
             s.father_age[j] = s.age[f]
-            s.n_sire[f] += 1
+            if gest == 0:
+                s.n_sire[f] += 1
     if kind == BIRTH_NATURAL and ip[Q_TASTE_IN0] >= 0:
         # 자연 출생만 부모의 맛 기억을 물려받는다(재주입·대조 새끼는 _reset_body가 지운 0 그대로)
         inh = fp[P_TASTE_INHERIT]
         s.taste_m[j, 0] = inh * s.taste_m[i, 0]
         s.taste_m[j, 1] = inh * s.taste_m[i, 1]
+    if f >= 0 and s.hum_p[HU_ON] != 0.0 and s.hum_p[HU_INBREED_ON] != 0.0:
+        _set_inbreed(s, i, j, f)        # 인간 재료 근친의 값: 조부모 id와 근친 계수(꺼져 있으면 안 부른다)
+    if gest > 0:
+        _make_fetus(s, i, j, cid, gest, ip)
+        return
     s.n_off[i] += 1
     s.counters[C_BIRTHS] += 1
     _log_birth(s, nb, cid, s.ids[i], step, s.gen[j], s.n_hidden[j], kind)
@@ -3047,6 +3127,423 @@ def _choose_mate(s, i, step, ip, cand, m):
     return pick, sc[pick] >= 1.0
 
 
+# ---- 인간 재료 — 번식(hum-repro) 커널 · 설계 runs/wk/spec-hum-repro.md · 칸 · 흐름은 human_repro.py 머리말 ----
+@njit(cache=True)
+def _find_slot(s, aid):
+    """살아 있는 개체 id의 칸(없으면 −1)."""
+    for q in range(s.ids.shape[0]):
+        if s.alive[q] and s.ids[q] == aid:
+            return q
+    return -1
+
+
+@njit(cache=True)
+def _rmr(s, i, fp, hu):
+    """쉬는 대사 어림: 기초대사 × hm_met × (1 + 뇌 몫 어림). 저장 상태만으로 셈한다(이어 돌리기가 같게)."""
+    return fp[P_BASAL] * s.hm_met[i] * (1.0 + hu[HU_RMR_BRAIN])
+
+
+@njit(cache=True)
+def _lactating(s, i, hu):
+    """젖이 나오는가: 출산 뒤 젖 떼기 전(hm_lact > 0)이고, hm_prl이 있으면(호르몬 가지) hm_prl > hum_lact_prl, 없으면 최근에 젖을 물렸다(hm_lsuck > 0)."""
+    if s.hm_lact[i] <= 0:
+        return False
+    if s.hm_prl[i] > 0.0:
+        return s.hm_prl[i] > hu[HU_LACT_PRL]
+    return s.hm_lsuck[i] > 0
+
+
+@njit(cache=True)
+def _kin_f(s, i, f):
+    """부모 둘(암컷 칸 i · 수컷 칸 f)의 가까움 F: 부모–자식 · 친남매 0.25 · 의붓남매(한쪽 부모만 같음) 0.125 · 조부모를 나눔 0.0625 × 나눈 수 ÷ 2. 가장 큰 값."""
+    mid = s.ids[i]
+    did = s.ids[f]
+    big = 0.0
+    if s.parent[i] == did or s.father[i] == did or s.parent[f] == mid or s.father[f] == mid:
+        big = 0.25
+    same_p = s.parent[i] >= 0 and s.parent[i] == s.parent[f]
+    same_f = s.father[i] >= 0 and s.father[i] == s.father[f]
+    if same_p and same_f:
+        if big < 0.25:
+            big = 0.25
+    elif same_p or same_f:
+        if big < 0.125:
+            big = 0.125
+    cnt = 0
+    for a in range(4):
+        ga = s.hm_gp[i, a]
+        if ga < 0:
+            continue
+        for b in range(4):
+            if s.hm_gp[f, b] == ga:
+                cnt += 1
+                break
+    g = 0.0625 * cnt / 2.0
+    if g > big:
+        big = g
+    return big
+
+
+@njit(cache=True)
+def _set_inbreed(s, i, j, f):
+    """새끼 칸 j의 조부모 id 넷(어미의 부모 둘 · 아비의 부모 둘)과 근친 계수 hm_F."""
+    s.hm_gp[j, 0] = s.parent[i]
+    s.hm_gp[j, 1] = s.father[i]
+    s.hm_gp[j, 2] = s.parent[f]
+    s.hm_gp[j, 3] = s.father[f]
+    s.hm_F[j] = _kin_f(s, i, f)
+
+
+@njit(cache=True)
+def _make_fetus(s, i, j, cid, gest, ip):
+    """_child가 만든 칸 j를 태아 칸으로 바꾼다: 산 개체가 아니고(alive = False) 자리 차지 표지 egg_t = −1(알 단속의 egg_t > 0과 섞이지 않는다 · 빈 칸 찾기는 egg_t == 0만 빈 칸으로 본다).
+    바탕 유산은 잉태 때 정한다(난수 rng 66: 정해짐 동전 · 끝나는 시점)."""
+    hu = s.hum_p
+    s.alive[j] = False
+    s.counters[C_NALIVE] -= 1
+    s.egg_t[j] = -1
+    s.hm_gest[j] = gest
+    s.hm_mom[j] = s.ids[i]
+    s.hm_link[j] = i + 1
+    s.hm_link[i] = j + 1
+    s.hm_mc[j] = 0
+    pm = hu[HU_MISCARRY]
+    if pm > 0.0 and gest > 1:
+        seed = ip[Q_SEED]
+        if u01(seed, S_HUM_MISCARRY, cid, 0) < pm:
+            stop = int(u01(seed, S_HUM_MISCARRY, cid, 1) * (gest / 3.0))      # 앞 1/3 안의 어느 스텝에 끝나는가
+            s.hm_mc[j] = gest - 1 - stop
+            s.hm_rtot[HRT_FATE_MISC] += 1.0
+
+
+@njit(cache=True)
+def _release_fetus(s, j, m):
+    """태아 칸 j를 비운다(유산 · 어미 죽음). 저장고 에너지는 세계 밖으로(L_LOST). m ≥ 0이면 어미 칸의 임신 표시도 지운다."""
+    s.ledger[L_LOST] += s.energy[j]
+    s.energy[j] = 0.0
+    s.egg_t[j] = 0
+    s.hm_gest[j] = 0
+    s.hm_mc[j] = 0
+    s.hm_link[j] = 0
+    s.hm_mom[j] = -1
+    if m >= 0 and s.hm_link[m] == j + 1:
+        s.hm_link[m] = 0
+
+
+@njit(cache=True)
+def _postpartum(s, m, j, hu):
+    """출산 직후(임신으로든 즉시 출생으로든) 어미 칸 m · 새끼 칸 j: hm_birth 표지 · 젖 타이머 · 어미 손이 비어 있으면 아기를 안은 채로(안김)."""
+    s.hm_birth[m] = 1.0
+    if hu[HU_LACT_ON] != 0.0:
+        s.hm_lact[m] = int(hu[HU_WEAN])
+        s.hm_lsuck[m] = int(hu[HU_DRY])
+    if hu[HU_CARRY_ON] != 0.0 and s.a_held[m] < 0 and s.hm_hold[m] == 0:
+        s.hm_hold[m] = j + 1
+        s.hm_by[j] = m + 1
+        s.x[j] = s.x[m]
+        s.y[j] = s.y[m]
+
+
+@njit(cache=True)
+def _deliver(s, j, m, step, fp, ip, hu, nb):
+    """태아 칸 j가 어미 칸 m 곁에서 태어난다: 산 개체가 된다(나이 0 · birth_step = 이 스텝). 출생 계수기 · n_off · n_sire · 출생 기록은 지금 형식대로 여기서 적는다."""
+    cid = s.ids[j]
+    px, py = _birth_xy(s, m, cid, step, fp, ip)
+    s.x[j] = px
+    s.y[j] = py
+    s.vx[j] = 0.0
+    s.vy[j] = 0.0
+    s.alive[j] = True
+    s.counters[C_NALIVE] += 1
+    s.egg_t[j] = 0
+    s.hm_gest[j] = 0
+    s.hm_mc[j] = 0
+    s.hm_link[j] = 0
+    s.hm_link[m] = 0
+    s.birth_step[j] = step
+    s.age[j] = 0
+    s.page_m[j] = s.age[m]      # 새 변이 모형: 낳은 부모의 나이(뇌 · 몸 변이는 출생 스텝 끝에 일어난다)
+    s.n_off[m] += 1
+    s.counters[C_BIRTHS] += 1
+    if s.father[j] >= 0:
+        f = _find_slot(s, s.father[j])
+        if f >= 0:
+            s.n_sire[f] += 1
+    _log_birth(s, nb, cid, s.ids[m], step, s.gen[j], s.n_hidden[j], BIRTH_NATURAL)
+    s.hm_rtot[HRT_BIRTH] += 1.0
+    _postpartum(s, m, j, hu)
+
+
+@njit(cache=True)
+def _repro_tick(step, s, fp, ip, nb):
+    """인간 재료 번식의 스텝 일(process_births 머리 · 사망 뒤). ① 표지(hm_suck · hm_birth · hm_inf) 지우기 ② 젖 타이머 ③ 태아 저장고: 어미가 죽었으면 태아도 죽는다 ·
+    유산(바탕 · 외상 · 굶주림) · 어미 → 태아 에너지(삼분기 비율 × 어미 쉬는 대사) · 기간이 차면 출산 ④ 젖: 젖이 나오는 암컷과 닿은 젖먹이에게(친자 확인 없음)
+    ⑤ 아기와 닿음 표지. 새로 태어난 수를 더해 돌려준다(nb부터 출생 기록)."""
+    hu = s.hum_p
+    n = s.x.shape[0]
+    preg = hu[HU_PREG_ON] != 0.0
+    lact = hu[HU_LACT_ON] != 0.0
+    carry_on = hu[HU_CARRY_ON] != 0.0
+    seed = ip[Q_SEED]
+    e_max = fp[P_E_MAX]
+    wean = hu[HU_WEAN]
+    reach = 2.0 * fp[P_A_RAD] + hu[HU_CARRY_REACH]
+    r2 = reach * reach
+    w = fp[P_W]
+    hgt = fp[P_H]
+    for i in range(n):
+        if s.alive[i]:
+            s.hm_suck[i] = 0.0
+            s.hm_birth[i] = 0.0
+            s.hm_inf[i] = 0.0
+    if lact:
+        for i in range(n):
+            if s.alive[i]:
+                if s.hm_lact[i] > 0:
+                    s.hm_lact[i] -= 1
+                if s.hm_lsuck[i] > 0:
+                    s.hm_lsuck[i] -= 1
+    if preg:
+        gest_n = hu[HU_GEST]
+        for j in range(n):
+            if s.hm_gest[j] <= 0 or s.alive[j]:
+                continue
+            m = s.hm_link[j] - 1
+            if m < 0 or not s.alive[m] or s.ids[m] != s.hm_mom[j] or s.hm_link[m] != j + 1:
+                _release_fetus(s, j, -1)            # 어미가 죽었다: 태아도 죽는다(저장고는 L_LOST)
+                s.hm_rtot[HRT_MOM_DIED] += 1.0
+                continue
+            s.hm_gest[j] -= 1
+            rem = s.hm_gest[j]
+            if s.hm_mc[j] > 0 and rem <= s.hm_mc[j]:
+                _release_fetus(s, j, m)             # 바탕 유산
+                s.hm_rtot[HRT_MISC_BASE] += 1.0
+                continue
+            if hu[HU_MISC_HIT] > 0.0 and s.hit_t[m] == step and s.hit_amt[m] > 0.0:
+                pr = s.hit_amt[m] / e_max * hu[HU_MISC_HIT]
+                if pr > 0.5:
+                    pr = 0.5
+                if u01(seed, S_HUM_TRAUMA, step, s.ids[j]) < pr:
+                    _release_fetus(s, j, m)         # 외상 유산
+                    s.hm_rtot[HRT_MISC_HIT] += 1.0
+                    continue
+            if s.energy[m] < hu[HU_PREG_STARVE] * e_max:
+                _release_fetus(s, j, m)             # 굶주림 유산
+                s.hm_rtot[HRT_MISC_STARVE] += 1.0
+                continue
+            prog = (gest_n - rem) / gest_n
+            if prog < 1.0 / 3.0:
+                rate = hu[HU_TRI1]
+            elif prog < 2.0 / 3.0:
+                rate = hu[HU_TRI2]
+            else:
+                rate = hu[HU_TRI3]
+            amt = rate * _rmr(s, m, fp, hu)
+            if amt > s.energy[m]:
+                amt = s.energy[m]
+            if amt > 0.0:
+                loss = amt * hu[HU_PREG_LOSS]
+                s.energy[m] -= amt
+                s.energy[j] += amt - loss
+                s.ledger[L_BASAL] += loss           # 합성 손실은 열로 사라진다(기초 대사 칸)
+                s.hm_rtot[HRT_GEST_LOSS] += loss
+            if rem <= 0:
+                _deliver(s, j, m, step, fp, ip, hu, nb)
+                nb += 1
+    if lact or carry_on or preg:
+        ninf = 0
+        for i in range(n):
+            if s.alive[i] and s.age[i] < wean:
+                ninf += 1
+        if ninf > 0:
+            inf = np.empty(ninf, dtype=np.int64)
+            c = 0
+            for i in range(n):
+                if s.alive[i] and s.age[i] < wean:
+                    inf[c] = i
+                    c += 1
+            if lact:
+                nl = 0
+                for i in range(n):
+                    if s.alive[i] and _lactating(s, i, hu):
+                        nl += 1
+                if nl > 0:
+                    lac = np.empty(nl, dtype=np.int64)
+                    c = 0
+                    for i in range(n):
+                        if s.alive[i] and _lactating(s, i, hu):
+                            lac[c] = i
+                            c += 1
+                    src = np.full(ninf, -1, dtype=np.int64)         # 젖먹이마다 젖어미(lac의 번호)
+                    rate_a = np.zeros(ninf, dtype=np.float64)
+                    want = np.zeros(nl, dtype=np.float64)
+                    for a in range(ninf):
+                        q = inf[a]
+                        if s.energy[q] >= e_max:
+                            continue
+                        best = -1
+                        hh = s.hm_by[q] - 1
+                        if hh >= 0:
+                            for b in range(nl):
+                                if lac[b] == hh:
+                                    best = b
+                                    break
+                        if best < 0:
+                            bd = r2
+                            for b in range(nl):
+                                m = lac[b]
+                                if m == q:
+                                    continue
+                                ddx = _wdiff(s.x[m] - s.x[q], w)
+                                ddy = _wdiff(s.y[m] - s.y[q], hgt)
+                                d2 = ddx * ddx + ddy * ddy
+                                if d2 <= bd and (best < 0 or d2 < bd):
+                                    bd = d2
+                                    best = b
+                        if best < 0:
+                            continue
+                        src[a] = best
+                        m = lac[best]
+                        if s.age[q] < hu[HU_MILK_SWITCH]:
+                            rate_a[a] = hu[HU_MILK1] * _rmr(s, m, fp, hu)
+                        else:
+                            rate_a[a] = hu[HU_MILK2] * _rmr(s, m, fp, hu)
+                        want[best] += rate_a[a]
+                    for a in range(ninf):
+                        b = src[a]
+                        if b < 0:
+                            continue
+                        q = inf[a]
+                        m = lac[b]
+                        cap = hu[HU_MILK1] * _rmr(s, m, fp, hu)     # 젖어미 한 명이 한 스텝에 낼 수 있는 최대(젖먹이들이 나눠 받는다)
+                        amt = rate_a[a]
+                        if want[b] > cap:
+                            amt = amt * cap / want[b]
+                        if amt > s.energy[m]:
+                            amt = s.energy[m]
+                        room = e_max - s.energy[q]
+                        if amt > room:
+                            amt = room
+                        if amt <= 0.0:
+                            continue
+                        loss = amt * hu[HU_MILK_LOSS]
+                        s.energy[m] -= amt
+                        s.energy[q] += amt - loss
+                        s.ledger[L_BASAL] += loss           # 젖 합성 손실은 열로 사라진다
+                        s.hm_rtot[HRT_MILK] += amt
+                        s.hm_rtot[HRT_MILK_LOSS] += loss
+                        s.hm_lsuck[m] = int(hu[HU_DRY])
+                        frac = amt / cap
+                        s.hm_suck[m] = min(1.0, s.hm_suck[m] + frac)
+                        s.hm_suck[q] = min(1.0, s.hm_suck[q] + frac)
+            # 아기와 닿음: 든 개체 · 닿는 거리 안의 다른 개체와 아기 모두 1
+            for a in range(ninf):
+                q = inf[a]
+                hh = s.hm_by[q] - 1
+                if hh >= 0 and s.alive[hh]:
+                    s.hm_inf[hh] = 1.0
+                    s.hm_inf[q] = 1.0
+                for m in range(n):
+                    if m == q or not s.alive[m]:
+                        continue
+                    ddx = _wdiff(s.x[m] - s.x[q], w)
+                    ddy = _wdiff(s.y[m] - s.y[q], hgt)
+                    if ddx * ddx + ddy * ddy <= r2:
+                        s.hm_inf[m] = 1.0
+                        s.hm_inf[q] = 1.0
+    return nb
+
+
+@njit(cache=True)
+def _inbred_dies(step, s, i, ip):
+    """근친의 값: 나이 < hum_inbreed_age인 근친 새끼의 이번 스텝 사망(스텝당 위험 = −ln(1 − k × F ÷ 0.0625) ÷ 적용 스텝 수 · 난수 rng 68). F = 0이면 난수를 안 뽑는다."""
+    hu = s.hum_p
+    F = float(s.hm_F[i])
+    if F <= 0.0 or s.age[i] >= hu[HU_INBREED_AGE]:
+        return False
+    x = hu[HU_INBREED_K] * F / 0.0625
+    if x > 0.999:
+        x = 0.999
+    p = -math.log(1.0 - x) / hu[HU_INBREED_AGE]
+    return u01(ip[Q_SEED], S_HUM_INBREED, step, s.ids[i]) < p
+
+
+@njit(cache=True)
+def _infant_follow(s, hu):
+    """carry 머리(안김): 든 아기를 든 개체의 자리로 옮기고, 놓아야 하는 경우(든 개체나 아기가 죽음 · 아기가 들 나이를 넘음 · 든 개체의 상처가 큼)는 내려놓는다."""
+    n = s.x.shape[0]
+    carry_age = hu[HU_CARRY_AGE]
+    for i in range(n):
+        h = s.hm_hold[i]
+        if h <= 0:
+            continue
+        q = h - 1
+        if (not s.alive[i]) or (not s.alive[q]) or s.hm_by[q] != i + 1 or s.age[q] >= carry_age or s.hm_wound[i] > hu[HU_DROP_WOUND]:
+            if s.hm_by[q] == i + 1:
+                s.hm_by[q] = 0
+            s.hm_hold[i] = 0
+            continue
+        s.x[q] = s.x[i]
+        s.y[q] = s.y[i]
+        s.vx[q] = 0.0
+        s.vy[q] = 0.0
+
+
+@njit(cache=True)
+def _near_infant(s, i, fp, ip, hu):
+    """개체 i의 닿는 거리(2 × agent_radius + hum_touch_r) 안에서 들 수 있는 가장 가까운 아기(나이 < hum_carry_y · 안 들려 있음)의 칸과 거리 제곱(없으면 −1)."""
+    w = fp[P_W]
+    hgt = fp[P_H]
+    gw = ip[Q_GW]
+    gh = ip[Q_GH]
+    inv_cell = fp[P_INV_CELL]
+    reach = 2.0 * fp[P_A_RAD] + hu[HU_CARRY_REACH]
+    bd = reach * reach
+    carry_age = hu[HU_CARRY_AGE]
+    cx = int(s.x[i] * inv_cell)
+    cy = int(s.y[i] * inv_cell)
+    if cx >= gw:
+        cx = gw - 1
+    if cy >= gh:
+        cy = gh - 1
+    best = -1
+    for oy in range(-1, 2):
+        yy = (cy + oy) % gh
+        for ox in range(-1, 2):
+            xx = (cx + ox) % gw
+            c = yy * gw + xx
+            for p in range(s.a_start[c], s.a_start[c + 1]):
+                q = s.a_items[p]
+                if q == i or not s.alive[q] or s.hm_by[q] != 0 or s.age[q] >= carry_age:
+                    continue
+                ddx = _wdiff(s.x[q] - s.x[i], w)
+                ddy = _wdiff(s.y[q] - s.y[i], hgt)
+                d2 = ddx * ddx + ddy * ddy
+                if d2 <= bd and (best < 0 or d2 < bd):
+                    best = q
+                    bd = d2
+    return best, bd
+
+
+@njit(cache=True)
+def _try_hold_infant(s, i, fp, ip, hu, bd_food):
+    """carry 안에서(안김): 개체 i가 닿는 거리 안의 가장 가까운 아기를 든다. 먹이 후보가 더 가까우면(bd_food ≥ 0은 그 거리 제곱) 먹이를 고른다 — 들었으면 True.
+    크게 다친 개체(hm_wound > hum_drop_wound)는 못 든다(떨어뜨린 아기를 곧바로 다시 들지 않게)."""
+    if s.hm_wound[i] > hu[HU_DROP_WOUND]:
+        return False
+    qb, qd = _near_infant(s, i, fp, ip, hu)
+    if qb < 0:
+        return False
+    if bd_food >= 0.0 and qd >= bd_food:
+        return False
+    s.hm_hold[i] = qb + 1
+    s.hm_by[qb] = i + 1
+    s.x[qb] = s.x[i]
+    s.y[qb] = s.y[i]
+    s.counters[C_CARRIES] += 1
+    return True
+
+
 @njit(cache=True)
 def process_births(step, s, fp, ip):
     n = s.x.shape[0]
@@ -3056,10 +3553,17 @@ def process_births(step, s, fp, ip):
     brain = ip[Q_REPRO_BRAIN] != 0
     sx = s.sex_p
     sex_on = sx[SX_ON] != 0.0
+    hu = s.hum_p
+    hon = hu[HU_ON] != 0.0
+    preg_on = hon and hu[HU_PREG_ON] != 0.0
+    lact_on = hon and hu[HU_LACT_ON] != 0.0
+    rep_any = preg_on or lact_on or (hon and hu[HU_CARRY_ON] != 0.0)
     mated = np.zeros(n if sex_on else 1, dtype=np.bool_)    # 이 스텝에 짝지은 수컷(한 스텝에 한 번)
     cand = np.empty(16, dtype=np.int64)
     cd = np.empty(16, dtype=np.float64)
     free = 0
+    if rep_any:
+        nb = _repro_tick(step, s, fp, ip, nb)       # 인간 재료 번식: 출산 · 유산 · 젖 · 표지(잉태는 아래 번식 루프)
     # 훑는 시작 칸을 스텝마다 바꾼다. 늘 0번 칸부터 훑으면 빈 칸이 모자랄 때(상한 포화)
     # 낮은 칸의 부모만 번식해서 칸 번호가 혈통처럼 이어진다(독립 검토 2026-11-04).
     start = int(u01(ip[Q_SEED], S_BIRTH_ORDER, step, 0) * n)
@@ -3071,10 +3575,17 @@ def process_births(step, s, fp, ip):
             continue
         if sex_on and s.sex[i] == 2:
             continue                # 수컷은 혼자 못 낳는다(암컷이 고른 짝으로만 아비가 된다)
+        if preg_on and s.hm_link[i] > 0:
+            continue                # 임신 중에는 다시 잉태하지 않는다(한 번에 한 태아)
         if s.energy[i] < fp[P_E_REPRO] or s.age[i] < ip[Q_REPRO_MIN_AGE]:
             continue
         if brain and s.act[i, ACT_REPRO] <= 0.0:
             continue
+        if lact_on and s.hm_lsuck[i] > 0 and hu[HU_LACT_AMEN] > 0.0:
+            # 수유 중 번식력↓(수유 무월경): 지난 hum_dry_y 안에 젖을 물렸으면 잉태 확률 × (1 − hum_lact_amen). 난수 rng 69
+            # 이음: 몸 가지의 fertility()(번식 창 곱)와 곱 — 지금은 이 문턱만
+            if u01(ip[Q_SEED], S_HUM_LACT, step, s.ids[i]) >= 1.0 - hu[HU_LACT_AMEN]:
+                continue
         mate = -1
         if sex_on and s.sex[i] == 1:
             m = _find_mates(s, i, step, fp, ip, mated, cand, cd)
@@ -3088,20 +3599,23 @@ def process_births(step, s, fp, ip):
                 s.sex_tot[ST_MULTI] += 1.0
                 if sx[SX_CHOICE] != 0.0 and is_top:
                     s.sex_tot[ST_TOP] += 1.0
-        while free < n and (s.alive[free] or s.egg_t[free] > 0):     # 알인 칸은 빈 칸이 아니다
+        while free < n and (s.alive[free] or s.egg_t[free] != 0):    # 알(egg_t > 0) · 태아(egg_t = −1)인 칸은 빈 칸이 아니다
             free += 1
         if free >= n:
             s.counters[C_BLOCKED] += 1
             if mate >= 0:
                 s.sex_tot[ST_BLOCKED] += 1.0
             continue
-        e_child = s.energy[i] * fp[P_CHILD_FRAC]
-        cost = fp[P_BIRTH_COST]
-        rest = s.energy[i] - e_child
-        if cost > rest:
-            cost = rest
-        s.energy[i] = rest - cost
-        s.ledger[L_BIRTH] += cost
+        e_child = 0.0
+        if not preg_on:
+            # 임신이 켜지면 잉태 때 에너지를 안 뗀다(child_frac · birth_cost 길은 안 씀 — 태아 저장고가 맡는다)
+            e_child = s.energy[i] * fp[P_CHILD_FRAC]
+            cost = fp[P_BIRTH_COST]
+            rest = s.energy[i] - e_child
+            if cost > rest:
+                cost = rest
+            s.energy[i] = rest - cost
+            s.ledger[L_BIRTH] += cost
         if mate >= 0:
             # 수컷은 짝짓기 값만 낸다(빈 칸을 확인한 뒤에 뗀다). 새끼 에너지 · birth_cost는 암컷이 냈다
             mc = sx[SX_MALE_COST]
@@ -3111,8 +3625,14 @@ def process_births(step, s, fp, ip):
             s.ledger[L_BIRTH] += mc
             mated[mate] = True
             s.counters[C_MATINGS] += 1
-        _child(s, i, free, step, fp, ip, e_child, BIRTH_NATURAL, nb, mate)
-        nb += 1
+        if preg_on:
+            _child(s, i, free, step, fp, ip, e_child, BIRTH_NATURAL, nb, mate, int(hu[HU_GEST]))     # 잉태: 태아 칸만 잡는다(출생은 _repro_tick이 기간 뒤에)
+            s.hm_rtot[HRT_CONCEIVE] += 1.0
+        else:
+            _child(s, i, free, step, fp, ip, e_child, BIRTH_NATURAL, nb, mate)
+            nb += 1
+            if rep_any:
+                _postpartum(s, i, free, hu)
     return nb
 
 

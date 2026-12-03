@@ -13,7 +13,7 @@ from . import brain2_lang as lg
 from . import bush as bl
 from . import egg as eg
 from . import human
-from . import human_body, human_env, human_horm
+from . import human_body, human_env, human_horm, human_repro
 from . import pile as pl
 from . import kernels as k
 from . import stages as st
@@ -64,6 +64,7 @@ class World:
         self.eggs: list[np.ndarray] = []     # 알 단속: 아직 파일에 안 쓴 알 먹힘 사건(EGG_DTYPE)
         self.egg_buf = np.zeros((2 * cfg.max_agents + 8, eg.N_EV), dtype=np.float64)    # 알 먹힘 사건 긁개(egg.egg_eat이 쓴다)
         self.region_moves = {"bushes": 0, "agents": 0}   # 지역(bush_regions)을 켜거나 끌 때 bush_relocate가 옮긴 덤불 · 개체 수(이 프로세스가 한 것만)
+        self.hm_rprev = np.zeros(human_repro.N_HRT, dtype=np.float64)    # 번식 통계 창 기준: 지난 통계 줄 때의 hm_rtot(저장 안 함)
         self.hm_prev = np.zeros(human.N_HT, dtype=np.float64)    # 뇌 몫 창 계수: 지난 통계 줄 때의 hm_tot(저장 안 함)
         self.reg_prev = None                 # 지역 이주 계수: 지난 창 끝의 (id 정렬 배열, 지역) — 저장 안 함(이어 읽은 첫 창은 0)
         if cfg.field_cap:
@@ -116,6 +117,10 @@ class World:
             eg.egg_hatch_all(self.s)    # 알 단속을 끈다: 남은 알을 곧바로 깨운다(에너지 그대로)
         if old.carry_enabled and not cfg.carry_enabled:
             self.release_all()
+        if old.human_enabled:
+            # 인간 재료 번식: 켜져 있던 임신 · 안김이 꺼지면 태아 칸을 비우고(저장고는 L_LOST) 든 아기를 내려놓는다
+            human_repro.release_all(self.s, preg=old.hum_preg and not (cfg.human_enabled and cfg.hum_preg),
+                                    carry=old.hum_carry_infant and not (cfg.human_enabled and cfg.hum_carry_infant))
         if old.prey_enabled and not cfg.prey_enabled:
             # 산 사냥감은 사라지고(에너지는 L_LOST), 쌓여 있던 사냥감 몫은 풀 몫으로 돌아간다
             self.clear_animals(an.ANIMAL_PREY)
@@ -550,6 +555,7 @@ class World:
             human_env.step(t, s, s.hum_p, fp, ip)
             human_horm.step(t, s, s.hum_p, fp, ip)
             human_body.step(t, s, s.hum_p, fp, ip)
+            human_repro.step(t, s, s.hum_p, fp, ip)     # 번식: 갓난이 속도 상한 · 임신 후기 속도(저장된 상태에서 다시 셈해 hm_spd에 곱한다 — 곱 칸은 스텝 머리에서만 효과가 있다)
         k.sense(t, s, fp, ip)
         if social:
             st.social_sense(s, fs, isp)
@@ -628,7 +634,11 @@ class World:
             an.prey_breed_pass(t, s, self.fa, self.ia)     # 초식 동물: 대사 · 달아나기 · 뜯기 · 굶음 · 나뉨
         if cfg.predator_enabled:
             an.pred_move(t, s, self.fa, self.ia)           # 포식자: 대사 · 쫓기 · 붙잡은 대상 묶기
-        k.build_grid(s.x, s.y, s.alive, inv_cell, gw, gh, s.a_start, s.a_items, s.cursor)
+        if cfg.hum_carry_infant and s.hum_p[human.HU_ON] != 0.0 and s.hm_by.any():
+            # 인간 재료 안김: 들린 아기는 든 개체의 자리에 겹쳐 있으므로 충돌 격자에서 뺀다(서로 밀리지 않게)
+            k.build_grid(s.x, s.y, s.alive & (s.hm_by == 0), inv_cell, gw, gh, s.a_start, s.a_items, s.cursor)
+        else:
+            k.build_grid(s.x, s.y, s.alive, inv_cell, gw, gh, s.a_start, s.a_items, s.cursor)
         k.collide(s, fp, ip)
         if cfg.carry_enabled:
             k.carry(t, s, fp, ip)
@@ -817,7 +827,7 @@ class World:
         s = self.s
         alive = s.alive
         if s.egg_t.any():
-            alive = alive | (s.egg_t > 0)     # 알 단속: 알인 칸도 저장되는 상태다(알이 없으면 산 칸만 — 옛 해시 그대로)
+            alive = alive | (s.egg_t != 0)    # 알 단속(egg_t > 0) · 인간 재료 임신(태아 칸 egg_t = −1)인 칸도 저장되는 상태다(없으면 산 칸만 — 옛 해시 그대로)
         m.update(str(self.step_no).encode())
         for name, _, _, saved in k.AGENT_FIELDS:
             if saved:
@@ -1018,6 +1028,7 @@ class World:
                 })
         # 아래 키는 개체 수와 상관없이 낸다(모두 죽은 순간에도 열이 끊기지 않게)
         out.update(self.brain_frac(window))
+        out.update(self.repro_stats(window))
         if self.cfg.juv_enabled or self.cfg.juv_measure:
             tot = self.s.grad_tab.sum(axis=0)
             grad, dead = float(tot[k.GT_GRAD]), float(tot[k.GT_DEAD])
@@ -1154,6 +1165,30 @@ class World:
             out["brain_frac_juv"] = float(d[human.HT_BRAIN_JUV] / den)
         return out
 
+    def repro_stats(self, window: bool = True) -> dict:
+        """인간 재료 번식 통계(켜진 장치만): hm_preg_n(임신 중인 태아 수) · hm_held_n(들린 아기 수) · hm_F_mean(근친 계수 > 0인 개체 평균) +
+        창 안(지난 통계 줄 이후)의 hm_conceive(잉태) · hm_miscarry(유산 — 바탕 · 외상 · 굶주림 합) · hm_mom_died(어미가 죽어 잃은 태아) · hm_birth(출산) ·
+        hm_milk(건넨 젖 합) · hm_inbred_death(근친 새끼의 사망). 창 누계는 저장 안 하는 hm_rtot(이 프로세스가 돈 것만)."""
+        hu = self.s.hum_p
+        if hu[human.HU_ON] == 0.0:
+            return {}
+        out = human_repro.stats(self.s, hu)
+        cur = self.s.hm_rtot.copy()
+        d = cur - self.hm_rprev
+        if window:
+            self.hm_rprev = cur
+        R = human_repro
+        if hu[R.HU_PREG_ON] != 0.0:
+            out["hm_conceive"] = int(d[R.HRT_CONCEIVE])
+            out["hm_miscarry"] = int(d[R.HRT_MISC_BASE] + d[R.HRT_MISC_HIT] + d[R.HRT_MISC_STARVE])
+            out["hm_mom_died"] = int(d[R.HRT_MOM_DIED])
+            out["hm_birth"] = int(d[R.HRT_BIRTH])
+        if hu[R.HU_LACT_ON] != 0.0:
+            out["hm_milk"] = float(d[R.HRT_MILK])
+        if hu[R.HU_INBREED_ON] != 0.0:
+            out["hm_inbred_death"] = int(d[R.HRT_INBRED_DEATH])
+        return out
+
     def sex_stats(self) -> dict:
         """유성생식 · 성선택 · 중립 표지 통계(stats.jsonl · 산 개체가 있을 때): 암수 머릿수 · 짝짓기 수 · 후보가 없어 못 낳은 수 · 후보 수 분포 · 번식한 수컷 몫(쏠림) ·
         선호 · 장식 평균과 표준편차 · 고른 수컷이 점수 1등이었던 몫 · 겨루기 잠금 횟수 · 중립 표지 평균 분산. 누계는 저장하는 sex_tot에서 읽는다."""
@@ -1211,6 +1246,7 @@ class World:
         animals = float(an.animal_energy(self.s))   # 동물 몸에 든 에너지도 세계 안의 에너지다
         pile_buf = float(self.s.pile_tot[k.PT_BUF])   # 흩어 돌려주는 팔에서 아직 먹이 한 알이 못 된 쌓인 몫도 세계 안의 에너지다(더미 자체는 food에 든다)
         eggs = float(self.s.energy[eg.egg_mask(self.s)].sum())   # 알에 든 에너지도 세계 안의 에너지다(알은 alive가 아니라 totals가 안 센다)
+        eggs += float(self.s.energy[(self.s.hm_gest > 0) & ~self.s.alive].sum())    # 인간 재료 임신: 태아 저장고(태아 칸 energy)도 세계 안의 에너지다
         expected = (L[k.L_SPAWN] + L[k.L_INJECT] - L[k.L_BASAL] - L[k.L_BRAIN]
                     - L[k.L_MOVE] - L[k.L_BIRTH] - L[k.L_LOST])
         return {
@@ -1240,3 +1276,5 @@ class World:
             raise ValueError("살아 있는 수가 안 맞는다")
         if (a & (s.egg_t > 0)).any():
             raise ValueError("알이면서 살아 있는 칸이 있다")
+        if (a & (s.hm_gest > 0)).any():
+            raise ValueError("태아이면서 살아 있는 칸이 있다")
