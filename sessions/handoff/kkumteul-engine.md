@@ -1,22 +1,21 @@
 # 꿈틀 엔진 판 인수인계 (세션 `kkumteul-engine`)
-마지막 갱신: 2026-12-03 17:50 ET · 예순한째 엔진 세션(17:30 ~ 17:50 · 맥락 20만에서 교대): 인간 재료 가지 넷(호르몬 · 번식 · 환경 · 세계)을 `engine`에 합치고 가지 사이 이음을 넣음(로컬 `3fb7e98` · push 안 함). 몸 가지와 `preflight`는 아직 짓는 중.
+마지막 갱신: 2026-12-03 18:36 ET · 예순두째 엔진 세션(17:50 ~ 18:36 · 맥락 20만에서 교대): 몸 가지까지 합쳐 인간 재료 가지 다섯 + `preflight`가 모두 `engine`에 들어감 · 남은 이음 셋을 넣음(로컬 `7594373` · push 안 함). 남은 가지 시험이 떨어진 프로세스로 도는 중.
 요약: 세계 시뮬레이션 꿈틀(공개 레포)의 진화 시뮬레이션(엔진 판) 전담. 최종 목표 셋(① 규범 · 법 → ② 철학 → ③ 시뮬레이션 인지 — 순서대로 · 장기 방향). 사용자 말은 announcement가 옮기고 보고도 announcement로만(SendMessage). 작업 폴더 = `.claude/worktrees/engine`(가지 `engine`). 검토는 레포 규칙으로 없음(단 상주 세션 `kkumteul-review`가 해시를 받아 본다). `<보관>` = `sessions/handoff/archive/kkumteul-history.md`.
 
 ## 다음 세션이 이어서 할 것
-0. 사용자 최근 말(이 세션에 직접 친 말 없음 — announcement가 옮긴 결정은 아래 1번 파일의 "사용자 결정" 칸과 메모리에 있다)
-1. **작업 폴더의 `runs/wk/handoff-engine-draft.md`에서 맨 위 "☆☆ 예순한째 세션 덧"을 먼저, 이어 "☆ 예순째 세션 덧"(화산 겨울 취소 · preflight · review 지적) · "사용자 결정" · "남은 차례 5 ~ 7" · "교훈"만 읽는다**(☆☆가 ☆보다, ☆가 그 아래보다 우선). 이어서 가지 보고 `runs/wk/report-hum-<가지>.md` · `report-preflight.md`(생긴 것만 · 지금은 `horm` · `world`). `plan-human.md` · 명세(`spec-hum-*.md`) · 조사 원문 · `docs/status.md`는 통째로 읽지 않는다(필요한 줄만 grep).
+0. 사용자 최근 말(원문, 자동 — announcement가 옮긴 결정은 아래 1번 파일의 "사용자 결정" 칸과 메모리에 있다)
+- (12/03 18:34) "52줄 고치기 ㄱㄱ" → 처리됨(메인 체크아웃 `CLAUDE.md` 52줄이 받아 둔 문장으로 바뀌어 있어 이 인수인계와 함께 커밋 · push — `engine` 가지에는 `git merge origin/main` 때 들어온다)
+1. **작업 폴더의 `runs/wk/handoff-engine-draft.md`에서 맨 위 "☆☆☆ 예순두째 세션 덧"만 먼저 읽는다**(합친 것 · 이음 · 도는 시험 · 시험 돌리는 법 · 남은 차례). 더 필요할 때만 그 아래 "☆☆" · "☆" · "사용자 결정" · "교훈" 칸. 가지 보고는 `runs/wk/report-hum-<가지>.md`(몸 가지 것은 아직 없을 수 있다 — 에이전트에 쓰라고 보냄 · 생기면 `hum_growth_store`를 켤지 보고 `runs/wk/arms.sh`의 `HUM_SETS`를 맞춘다). `plan-human.md` · 명세 · 조사 원문 · `docs/status.md`는 통째로 읽지 않는다(필요한 줄만 grep).
 2. 남은 차례:
-   ㉠ 서브에이전트 끝 보고가 오는 대로 다시 합침 — `hum-body`(아직 커밋 없음) · `hum-repro` · `hum-env`(합친 해시보다 새 커밋이 생겼으면) · `preflight`. 충돌은 양쪽 다 살림(도우미 `runs/wk/union_skip.py` · `runs/wk/resolve.py` · 방법은 ☆☆ 칸). 서브에이전트는 교대 뒤에도 돌고 끝나면 이 세션에 알림이 온다. 끊겼으면 ☆ 칸대로 이어 짓게 한다.
-   ㉡ 몸 가지를 합친 뒤: `tests/test_taste_gene.py`의 rng 빈 번호 허용(62 ~ 65)을 빼고 조임 · 안 한 이음 셋(노화 × 전염의 `weak` · 영양 × 상처 낫기 · 번식 창 × 수유 무월경) · 세계 가지의 `dshare_sick` / `dshare_nutri`를 환경 가지의 사망 수와 잇기 · `_cache.py` `_SOURCES`에 `human_body.py` · `human_horm.py`가 들어 있는지.
-   ㉢ 합친 뒤 가지별 시험(test_human_base · repro · env · horm · world · seams · clonevillage · taste_gene · 고정 해시 `-k identical` 9파일) → 전체 시험(약 90분 · 새 `NUMBA_CACHE_DIR`) → `git merge origin/main` → main 올림 → review와 announcement에 해시(preflight 커밋 해시 포함).
-   ㉣ `runs/wk/arms.sh`의 `HUM_SETS`를 가지 보고의 "켬 팔 권하는 값"으로 채우고 preflight 검사 표에 인간 재료 스위치를 덧붙임 · `launch-d.sh`에 preflight 줄.
-   ㉤ 맛보기로 값 맞춤(결과 목표: 어른 뇌 몫 20% · 출산 간격 41개월 · 첫해 사망 약 20% · 15세까지 생존 57 ~ 60% · 어른 수명 암 ≥ 수 · 성비 ≈ 1 · 재주입 0 · 혼자 사는 개체가 무리 속 개체보다 짧게 사는가 — 젖 떼기까지 생존율과 재주입 횟수를 먼저).
-   ㉥ D 판 — **preflight 시험 통과 필수** · 띄우기 직전 팔 구성 · 속도 · 성비를 announcement에 먼저.
+   ㉠ 도는 가지 시험의 결과 확인 — 로그 `runs/wk/merge-tests-bcd.log`(번식 · 환경 · 호르몬 · 세계 → 고정 해시 9파일 → preflight · 끝 줄 "=== 전부 끝"). 실패는 고친다.
+   ㉡ 전체 시험 — **파일 하나씩**(한 프로세스에 여럿 묶으면 메모리 3GB 상한에 붙어 긴다) · 새 캐시 폴더 · 실패 줄만 모음.
+   ㉢ `git merge origin/main`(rebase 금지 — 합침 커밋이 있다) → main 올림 → review와 announcement에 해시(`fcac5d3` · `2ee46a0` · `7594373` + preflight `9d24059`).
+   ㉣ 맛보기로 값 맞춤(결과 목표: 어른 뇌 몫 20% · 출산 간격 41개월 · 첫해 사망 약 20% · 15세까지 생존 57 ~ 60% · 어른 수명 암 ≥ 수 · 성비 ≈ 1 · 재주입 0 · 혼자 사는 개체가 무리 속 개체보다 짧게 사는가 — 젖 떼기까지 생존율과 재주입 횟수를 먼저).
+   ㉤ D 판 — **preflight 통과 필수**(`launch-d.sh`에 검사 줄을 넣어 둠) · 띄우기 직전 팔 구성 · 속도 · 성비를 announcement에 먼저.
 3. 서두르지 않는다(사용자: 시간은 충분 — 제대로). 원칙: 사람 몸 · 뇌라는 재료 + **평상의 환경**만 · 특정 행동을 끌어내는 장치도, 사건 · 각본으로 끌어내는 것도 금지 · 호르몬은 뇌 신호까지만 · 값은 사람 실측과 출처.
 
 ## 결정 대기 (사용자) — 막지 않음
-- 레포 `CLAUDE.md` 52줄을 "시작할 때 `sessions/handoff/kkumteul.md`를 읽고 이어 간다. `sessions/tasks.md`는 통째로 읽지 않고 자기 주제 줄만 `grep -n`으로 찾아 읽는다."로 바꾸기 — 사용자가 17:27에 announcement를 거쳐 시켰으나 보호 파일이라 다른 세션의 전달만으로는 안 고쳤다. 사용자가 엔진 세션 창에 직접 치면 그때 고친다.
-- D 판 전에 announcement에 올릴 것: ① 호르몬 — 돌봄 보상(도파민) · 울음을 들을 때의 각성(노르아드레날린)이 몸 2.0의 `body_gain_*` 길로 다리 · 치기 힘에 간접으로 닿음 · 울음이 진화하는 신호 채널 하나를 같이 씀 ② 세계 — 들쭉날쭉(`hum_patchy`)이 평균 섭취를 4.30 → 5.03으로 조금 올림 · `hum_pred_group`은 근거가 약해 끄기를 권함 · 큰 사냥감은 같은 스텝에 여럿이 쳐야 함(시간 창 없음) ③ 이음 — 쥐기 반사로 갓난이는 놓아도 한동안 붙어 있음(확률 · 반사 나이 0.46년까지).
+- D 판 전에 announcement에 올릴 것: ① 호르몬 — 돌봄 보상(도파민) · 울음을 들을 때의 각성(노르아드레날린)이 몸 2.0의 `body_gain_*` 길로 다리 · 치기 힘에 간접으로 닿음 · 울음이 진화하는 신호 채널 하나를 같이 씀 ② 세계 — 들쭉날쭉(`hum_patchy`)이 평균 섭취를 4.30 → 5.03으로 조금 올림 · `hum_pred_group`은 근거가 약해 켬 팔에서도 끔 · 큰 사냥감은 같은 스텝에 여럿이 쳐야 함(시간 창 없음) ③ 환경 — 영양 고갈 시간을 사람 값의 4배로 늘림(이 세계의 끼니 간격이 길어서) · 병의 바깥 유입은 평상 비율 ④ 이음 — 쥐기 반사로 갓난이는 놓아도 한동안 붙어 있음 · 늙으면 병이 옮기 쉬움(최대 1.8배) · 영양이 모자라면 상처가 더디 나음.
 - D 뒤에 따로 올릴 "행동 유도"에 걸리는 남은 장치: 짝 고르기가 뇌를 안 거침(선호 유전자) · 세로토닌/코르티솔이 치기 명령을 직접 줄이는 길 · `norm_enabled`.
 
 ## 막다른 길
@@ -25,13 +24,13 @@
 - 앞선 것 → grep -n '엔진 인수인계 본문(2026-1' `<보관>` | cut -c1-160
 
 ## 시작 때 확인
-- `git -C <작업 폴더> status -sb` · `for b in engine hum-body hum-repro hum-env hum-world preflight; do git -C <작업 폴더> log --oneline -1 $b; done` — `engine`이 어디까지 합쳐졌고(합친 해시: 번식 `3aeb6bb` · 환경 `372f33b` · 세계 `c4f4927`) 가지마다 새 커밋이 생겼는지
-- `ls -la <작업 폴더>/runs/wk/report-*.md` · `pgrep -af 'python -m pytest' | cut -c1-160` — 어느 가지가 끝 보고를 썼고 무엇이 아직 도는지(`ListAgents`로 서브에이전트 상태도)
-- `free -m | sed -n 2p; uptime` — 서버 여유(코어 12 · 가지 시험이 겹치면 부하 50 · 전체 시험은 가지 시험이 다 끝난 뒤에)
-- 끝난 것: 가지 넷 합침 + 이음 + 이음 시험 6 통과 → 로컬 `3fb7e98`(호르몬 `6d21a20` · 번식 `3ec43ac` · 환경 `1ab5ff9` · 세계 `5b0a636` · 이음 `243bee5`)
+- `git -C <작업 폴더> status -sb` · `for b in hum-body hum-repro hum-env hum-world preflight; do git -C <작업 폴더> log --oneline engine..$b | wc -l; done` — 모두 0이면 가지가 다 합쳐진 것(0이 아니면 그 가지를 다시 합침)
+- `grep '^=== 끝\|passed\|failed\|FAILED' <작업 폴더>/runs/wk/merge-tests-bcd.log` · `pgrep -af 'merge-tests.sh|python -m pytest' | cut -c1-160` — 가지 시험 결과와 아직 도는 것
+- `free -m | sed -n 2p; uptime` · `ls <작업 폴더>/runs/wk/report-hum-body.md` — 서버 여유(코어 12)와 몸 가지 보고가 생겼는지
+- 끝난 것: 가지 다섯 + preflight 합침 → `fcac5d3` · 이음 셋 + 시험 넷 → `2ee46a0` · preflight 표에 가지 스위치 → `7594373`(시험: base 15 · body 20 · seams 10 · taste_gene 20 · clonevillage 7 통과 · 실제 바탕 체크포인트 + 켬 팔 설정 마른 검사 156항목 통과)
 
 ## 교훈 (상황 → 찾을 곳)
-- 가지를 합칠 때 같은 줄에 덧붙인 충돌 푸는 법 · 두 가지가 같은 설정 이름을 따로 정의했는지(`hum_wean_y`)는 합친 뒤 config의 겹친 이름으로 확인 · 큰 충돌 내용은 화면에 통째로 찍지 말고 앞뒤 몇 줄만 → 작업 폴더 `runs/wk/handoff-engine-draft.md` "☆☆" 칸
+- 시험 파일 여럿을 한 pytest에 묶으면 메모리 상한에서 기어간다 → 파일 하나씩(`runs/wk/merge-tests.sh`) · 가지를 합칠 때 충돌 푸는 법 · 겹친 설정 이름 확인 → 작업 폴더 `runs/wk/handoff-engine-draft.md` "☆☆☆" · "☆☆" 칸
 - 새 저장 칸 · 유전자 열을 더하면 고정 해시 시험과 `scripts/clonevillage.py` 분류가 깨진다 · 곱 칸은 스텝 머리에서만 효과 · 서브에이전트 보고는 파일로도 · 바탕 세계 눈금(`max_age=12000`) → 같은 파일 "☆" · "교훈"
 - 다른 세션이 옮긴 요청이라도 `CLAUDE.md` · 설정은 사용자가 직접 말해야 고친다 · 사건 자료를 받아도 각본으로 키우지 않는다 → 메모리 `kkumteul-materials-not-behaviors-1203`
 - 앞선 것 → grep -n '엔진 교훈(2026-1' `<보관>` | cut -c1-160
