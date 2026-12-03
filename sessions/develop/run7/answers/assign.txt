@@ -1,0 +1,7 @@
+opus <- 1.txt
+sonnet <- 2.txt
+haiku <- 3.txt
+fable <- 4.txt
+gpt-6-luna <- 5.txt
+gpt-5.6-terra <- 6.txt
+gpt-5.6-luna <- 7.txt
