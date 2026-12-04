@@ -18,7 +18,7 @@ human_enabled가 꺼져 있으면 곱 칸은 늘 1.0이라 옛과 비트까지 �
 import numpy as np
 
 # ---- 설정 묶음 hum_p(저장 안 하는 세계 배열, float64) 칸 구간. 서로 번호가 안 겹치게 미리 나눠 둔다 ----
-#   0 ~ 9 뼈대 · 시험용 | 10 ~ 39 몸 | 40 ~ 69 번식 | 70 ~ 99 호르몬 | 100 ~ 139 환경 · 세계 | 140 ~ 159 환경 가지 덧구간(hum-env가 100 ~ 124만으로 모자라 더함)
+#   0 ~ 9 뼈대 · 시험용 | 10 ~ 39 몸 | 40 ~ 69 번식 | 70 ~ 99 호르몬 | 100 ~ 139 환경 · 세계 | 140 ~ 159 환경 가지 덧구간(hum-env가 100 ~ 124만으로 모자라 더함) | 160 ~ 169 몸 덧구간
 (HU_ON, HU_TEST_MET, HU_TEST_SPD, HU_TEST_FRC, HU_TEST_BRN, HU_ADULT_AGE) = range(6)      # 9는 뼈대 예비
 HU_BIRTH_GIFT, HU_JUV_SOLID, HU_FECUND = 6, 7, 8     # 번식 구간(40 ~ 69)이 차서 여기 둔다: 출산 때 한 번에 건넴 몫 · 미숙기 효율을 사체 · 고기에도 · 스텝당 잉태 확률(0 또는 1 = 안 씀)(human_repro.pack이 싣는다)
 HU_BODY0, HU_BODY_END = 10, 40
@@ -27,7 +27,8 @@ HU_HORM0, HU_HORM_END = 70, 100
 HU_GRASP_K = HU_HORM0 + 22            # 호르몬 가지의 손 쥐기 반사가 사라지는 스텝 수 칸(= human_horm.HU_GRASP_STEPS — kernels는 human_horm을 못 불러와 번호를 여기에도 둔다 · human_horm이 같은지 확인한다)
 HU_ENV0, HU_ENV_END = 100, 140
 HU_ENV2_0, HU_ENV2_END = 140, 160       # 환경 가지(human_env)의 덧구간. 100 ~ 124만 환경 가지 몫이고 125 ~ 139는 세계 가지 몫이다
-N_HU = 160
+HU_BODY2_0, HU_BODY2_END = 160, 170     # 몸 가지(human_body)의 덧구간(10 ~ 39가 차서 더함 · 저장 안 하는 배열이라 늘려도 옛 체크포인트와 무관)
+N_HU = 170
 
 # ---- 생애 눈금: max_age ↔ 85세 (1년 = max_age ÷ 85 스텝) ----
 LIFE_YEARS = 85.0

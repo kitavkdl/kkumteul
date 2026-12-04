@@ -33,6 +33,7 @@ _B = human.HU_BODY0
  HU_WOUND_GAIN, HU_WOUND_HEAL_Y, HU_WOUND_SPD, HU_WOUND_MET,
  HU_SEN_LATE_Y, HU_SEN_RATE_LATE, HU_SEN_FLOOR, HU_SEN_DOUBLING_Y) = range(_B, _B + 30)
 assert _B + 30 == human.HU_BODY_END
+HU_SUBFEC_Y, HU_SUBFEC_LO = human.HU_BODY2_0, human.HU_BODY2_0 + 1      # 몸 덧구간(160 ~ 169): 사춘기 불임기
 # 하위 스위치 비트(HU_SW)
 SW_GROWTH, SW_STORE, SW_FERT, SW_SEN, SW_MUSC, SW_WOUND = 1, 2, 4, 8, 16, 32
 
@@ -68,6 +69,7 @@ def pack(cfg, p) -> None:
     p[HU_BRN_NEWBORN], p[HU_BRN_PEAK_Y], p[HU_BRN_PEAK] = cfg.hum_brn_newborn, cfg.hum_brn_peak_y, cfg.hum_brn_peak
     p[HU_STORE_FLOOR] = cfg.hum_store_floor
     p[HU_PUB_Y], p[HU_DECL_Y], p[HU_MENO_Y] = cfg.hum_puberty_y, cfg.hum_fert_decline_y, cfg.hum_menopause_y
+    p[HU_SUBFEC_Y], p[HU_SUBFEC_LO] = cfg.hum_subfec_y, cfg.hum_subfec_lo
     p[HU_SEN_START_Y], p[HU_SEN_RATE], p[HU_SEN_H0] = cfg.hum_sen_start_y, cfg.hum_sen_rate, cfg.hum_sen_h0
     p[HU_SEN_LATE_Y], p[HU_SEN_RATE_LATE], p[HU_SEN_FLOOR] = cfg.hum_sen_late_y, cfg.hum_sen_rate_late, cfg.hum_sen_floor
     p[HU_SEN_DOUBLING_Y] = cfg.hum_sen_doubling_y
@@ -150,7 +152,7 @@ def weaken_by_age(alive, age, hu, weak):
 
 @njit(cache=True)
 def fertility(age, sex, hu):
-    """번식력(0 ~ 1). 암컷(sex 1 · 무성 0): 사춘기 앞 0 → 사춘기 ~ hum_fert_decline_y년 1 → 곧게 줄어 hum_menopause_y년 0. 수컷(sex 2): 사춘기부터 평생 1.
+    """번식력(0 ~ 1). 암컷(sex 1 · 무성 0): 사춘기 앞 0 → 사춘기 ~ hum_fert_decline_y년 1(hum_subfec_y > 0이면 사춘기 뒤 그 기간에 hum_subfec_lo → 1로 곧게 오름 — 사춘기 불임기) → 곧게 줄어 hum_menopause_y년 0. 수컷(sex 2): 사춘기부터 평생 1.
     번식 창 스위치(또는 human_enabled)가 꺼져 있으면 1.0(옛 동작). 확률로 쓴다: 번식 조건이 맞은 스텝에 번식력의 확률로만 임신 · 출생(난수 S_HUM_FERT)."""
     if not _on(hu, SW_FERT):
         return 1.0
@@ -159,13 +161,20 @@ def fertility(age, sex, hu):
         return 0.0
     if sex == 2:
         return 1.0
+    f = 1.0
+    r = hu[HU_SUBFEC_Y]
+    if r > 0.0:                         # 사춘기 불임기: 초경 뒤 r년에 걸쳐 lo → 1(곧게)
+        t = (y - hu[HU_PUB_Y]) / r
+        if t < 1.0:
+            lo = hu[HU_SUBFEC_LO]
+            f = lo + (1.0 - lo) * t
     d = hu[HU_DECL_Y]
     m = hu[HU_MENO_Y]
     if y < d:
-        return 1.0
+        return f
     if y >= m:
         return 0.0
-    return (m - y) / (m - d)
+    return f * (m - y) / (m - d)
 
 
 @njit(cache=True)

@@ -102,6 +102,16 @@ def test_senescence_and_fertility_curves():
     off = hu_of(hum_fertile=True)
     off[human.HU_ON] = 0.0
     assert hb.fertility(0.0, 1, off) == 1.0                                                                              # human_enabled가 꺼져도 1
+    # 사춘기 불임기(hum_subfec_y > 0): 초경 뒤 그 기간에 lo → 1로 곧게 · 수컷은 그대로 · 0이면 계단(위)
+    sub = hu_of(hum_fertile=True, hum_subfec_y=5.0, hum_subfec_lo=0.15)
+    assert (hb.HU_SUBFEC_Y, hb.HU_SUBFEC_LO) == (160, 161) and hu[hb.HU_SUBFEC_Y] == 0.0
+    assert hb.fertility(13.9 * y, 1, sub) == 0.0 and hb.fertility(14.0 * y, 1, sub) == pytest.approx(0.15)
+    assert hb.fertility(16.5 * y, 1, sub) == pytest.approx(0.575) and hb.fertility(19.0 * y, 0, sub) == 1.0 and hb.fertility(25.0 * y, 1, sub) == 1.0
+    assert hb.fertility(14.0 * y, 2, sub) == 1.0 and hb.fertility(39.5 * y, 1, sub) == pytest.approx(0.5)
+    with pytest.raises(ValueError):
+        cfg_of(hum_subfec_y=-1.0)
+    with pytest.raises(ValueError):
+        cfg_of(hum_subfec_lo=0.0)
 
 
 # ---- 스텝 머리: 곱 칸 ----

@@ -976,6 +976,8 @@ class Config:
     hum_fertile: bool = False      # C. 번식 창: 사춘기 앞 · 폐경 뒤 번식력 0(암컷), 사이에서 확률. 수컷은 사춘기부터 평생. 낳는 쪽 문턱(process_births)과 짝 후보(_find_mates)가 읽는다
     hum_puberty_y: float = 14.0    # 사춘기(년). 초경 12 ~ 18세 — Walker 2006 [2차] · 첫 번식 19.7세 — Kaplan 2000 [V]. 임시(가운데쯤). repro_min_age도 이 값 근처(≈ 1,976스텝)로 맞춰 쓴다
     hum_fert_decline_y: float = 32.0  # 번식력이 줄기 시작하는 나이(년). 임시
+    hum_subfec_y: float = 0.0      # 사춘기 불임기(년): 초경(hum_puberty_y) 뒤 이 기간에 걸쳐 암컷 번식력이 hum_subfec_lo → 1로 곧게 오른다. 0이면 끔(사춘기에 0 → 1 계단 · 옛 동작). 사람 값 5 — 초경 5년째 배란 주기 약 75%(다 자란 값 약 80%) · 초경 → 첫 번식 간격 중앙 약 4년(Walker 2006 [V · 2차])
+    hum_subfec_lo: float = 0.15    # 초경 때 번식력(다 자란 값에 견준 몫). 사람 값: 초경 뒤 처음 7 ~ 10주기의 배란 주기 10 ~ 13% ÷ 다 자란 값 80% ≈ 0.15(기초체온 연구 [2차] — 황체기 부족을 무배란으로 셌을 수 있다는 반론 있음)
     hum_menopause_y: float = 47.0  # 번식력 0이 되는 나이(년). 마지막 번식 평균 39.0세 — Kaplan 2000 [V]와 맞게 서서히 · 폐경 나이 자체는 [미확인 · 임시]
     hum_senesce: bool = False      # D. 노화: 몸의 쇠퇴만(힘 · 상처 낫는 속도). 사망은 hum_sen_h0 > 0일 때만 직접
     hum_sen_start_y: float = 40.0  # 쇠퇴가 시작되는 나이(년). 40세부터 사망률 지수 — Gurven & Kaplan 2007 [V]
@@ -1106,7 +1108,7 @@ class Config:
     hum_sick_mult: float = 5.0     # 어린 나이(hum_sick_juv_y 미만)와 늙은 나이(hum_sick_old_y 초과)의 치명률 배수. 임시 결정 · [미확인]
     hum_sick_inf_mult: float = 0.0 # 갓난이 치명률 배수: 치명률 × (1 + 이값 × exp(−나이 ÷ hum_sick_inf_tau_y)) — 사람 사망 곡선의 미숙기 항 꼴(Siler · Gurven & Kaplan 2007). 0이면 끔
     hum_sick_inf_tau_y: float = 0.884  # 갓난이 배수가 줄어드는 시간 상수(년) = 1 ÷ 1.131(수렵채집 평균 Siler b1)
-    hum_sick_hunger: float = 0.0   # 굶주림이 병의 치명률을 키운다: 치명률 × (1 + 이값 × 굶주림²) · 굶주림 = 1 − 에너지 ÷ e_repro(0 ~ 1). 심하게 마른 아이의 사망 9.7배 · 중간 2.5배 · 가벼움 1.8배(Black 2008) → 8.7이면 바닥에서 9.7배(제곱 꼴은 임시). 0이면 끔
+    hum_sick_hunger: float = 0.0   # 굶주림이 병의 치명률을 키운다: 치명률 × (1 + 이값 × 굶주림²) · 굶주림 = 1 − 에너지 ÷ e_repro(0 ~ 1). 심하게 마른 아이의 사망 9.7배 · 중간 2.5배 · 가벼움 1.8배(Black 2008) → 8.7이면 바닥에서 9.7배(제곱 꼴은 임시 · 에너지 굶주림을 쇠약 정도(체중 z점수)에 맞댄 것은 근사). 0이면 끔
     hum_sick_juv_y: float = 5.0    # 어린 나이 기준(년)
     hum_sick_old_y: float = 60.0   # 늙은 나이 기준(년)
     # -- R. 영양소 --
@@ -1114,7 +1116,7 @@ class Config:
     hum_nutC_y: float = 1.0        # 식물성에 많은 것(비타민 C 쪽)이 가득에서 바닥까지 가는 시간(년). 사람 값 84 ~ 97일 = 0.25년(Hodges 1971 [2차])이지만 이 세계는 먹이 간격이 0.5년 안팎(생애 눈금 1년 = 141스텝에 끼니가 70 ~ 100스텝마다)이라 사람 값 그대로는 늘 바닥이다 → 활동 눈금 보정 ×4. 임시 결정 · 판단 필요
     hum_nutP_y: float = 2.0        # 동물성에 많은 것(단백질 · 지방 쪽)이 가득에서 바닥까지 가는 시간(년). 사람 값 0.5년 임시(미확인) ×4(위와 같은 보정). 임시 결정 · 판단 필요
     hum_nut_frc: float = 0.7       # 바닥났을 때 힘 곱(둘 중 더 모자란 쪽 정도에 비례해 1 → 이 값). 임시 결정
-    hum_nut_death: float = 5e-5    # 모자람 정도 1(바닥)인 저장고 하나당 스텝당 사망 위험(낮게). 임시 결정 · [미확인]
+    hum_nut_death: float = 5e-5    # 모자람 정도 1(바닥)인 저장고 하나당 스텝당 사망 위험. 기본값은 근거 없는 임시값(한 사람당 연 약 0.9%를 죽임) — 사람 값은 0에 가깝다(수렵채집 사인에 영양 결핍 직접 사망은 Hiwi 접촉 전 0 / 153건 · 어른 0% — docs/research/raw/2026-12-04-nutrient-deficiency-mortality.md) → 사람 재료 판에서는 0으로 준다
     hum_nut_low: float = 0.1       # 저장고가 이 몫(0 ~ 1) 아래로 내려가면 모자람이 시작되고 0에서 가득 모자람. 임시 결정
     hum_nut_ref: float = 0.3       # 먹이 에너지 이만큼이 함량 1인 저장고를 가득 채운다(먹은 에너지 × 함량 ÷ 이값만큼 참). 임시 결정
     # ---- 인간 재료 — 세계(hum-world · hum_p 칸 125 ~ 139 · rng 80 ~ 84 · 파일 human_world.py) ----
@@ -1623,6 +1625,8 @@ class Config:
             raise ValueError("hum_brn_peak_y는 hum_adult_y보다 작아야 한다")
         if not (self.hum_puberty_y <= self.hum_fert_decline_y < self.hum_menopause_y):
             raise ValueError("번식 창은 hum_puberty_y <= hum_fert_decline_y < hum_menopause_y여야 한다")
+        if self.hum_subfec_y < 0.0 or not (0.0 < self.hum_subfec_lo <= 1.0):
+            raise ValueError("hum_subfec_y는 0 이상, hum_subfec_lo는 (0, 1]이어야 한다")
         if not (self.hum_sen_start_y < self.hum_sen_late_y):
             raise ValueError("hum_sen_start_y는 hum_sen_late_y보다 작아야 한다")
         for name in ("hum_sen_rate", "hum_sen_rate_late", "hum_sen_h0", "hum_musc_use", "hum_musc_T", "hum_musc_starve", "hum_musc_cost",
