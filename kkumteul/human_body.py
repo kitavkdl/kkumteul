@@ -94,6 +94,18 @@ def body_size(age, hu):
     return hu[HU_M0] + (1.0 - hu[HU_M0]) * f
 
 
+_HU_ON = human.HU_ON
+
+
+@njit(cache=True)
+def size_mult(age, hu):
+    """몸 크기 곱(자람 hum_growth가 꺼져 있으면 1.0). 이동 · 턱 · 쥐기 값이 읽는다 — 움직이는 몸이 작으면 값도 작다. 근육 · 노화 · 상처(힘 곱의 나머지 몫)는 안 넣는다:
+    늙거나 다친 몸의 걷는 값은 줄지 않는다(오히려 는다)."""
+    if hu[_HU_ON] == 0.0 or (int(hu[HU_SW]) & SW_GROWTH) == 0:      # human_enabled가 꺼져 있으면 하위 스위치는 아무 일도 안 한다
+        return 1.0
+    return body_size(age, hu)
+
+
 @njit(cache=True)
 def brain_curve(age, hu):
     """뇌 값의 나이 곡선 g(나이): 갓난 hum_brn_newborn → hum_brn_peak_y년에 hum_brn_peak → hum_adult_y에 1.0(곧은 두 토막)."""

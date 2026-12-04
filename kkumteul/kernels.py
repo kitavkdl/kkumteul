@@ -15,13 +15,13 @@ from numba import njit, prange
 from .config import (ACT_ATTACK, ACT_CARRY, ACT_DEPOSIT, ACT_GIVE, ACT_REPRO, ACT_SIG0, ACT_SIG1, ACT_THRUST, ACT_TURN, FIRST_MEALS, N_NORM_IN, N_REWARD,
                      N_TASTE_IN, N_TASTE_VIS, SOC_BLIND, SOC_INERT, SOC_MODES, SOC_WHAT, TASTE_VAL, TASTE_VIS,
                      TEACH_ANY, TEACH_COSTONLY, TEACH_DRIFT, TEACH_KNOWER, TEACH_MODES, TEACH_WHENS, WHEN_MEAL)
-from .human_eat import HU_DIS_ON, HU_NUT_ON, N_DN, eat_hook as _hum_eat_hook      # 인간 재료 — 환경: 먹을 때의 갈고리(kernels를 안 불러온다)
+from .human_eat import HU_DIS_ON, HU_NUT_ON, N_DN, eat_hook as _hum_eat_hook, milk_fill as _hum_milk_fill      # 인간 재료 — 환경: 먹을 때의 갈고리(kernels를 안 불러온다)
 from .human import HE_DEFAULTS, HT_BASAL_AD, HT_BASAL_JUV, HT_BRAIN_AD, HT_BRAIN_JUV, HU_ADULT_AGE, HU_GRASP_K, HU_HORM0, HU_ON, N_HE, N_HT, pack_human_params   # 인간 재료 뼈대(kernels를 안 불러온다)
 from .human_repro import (HU_CARRY_AGE, HU_CARRY_ON, HU_CARRY_REACH, HU_DROP_WOUND, HU_DRY, HU_GEST, HU_INBREED_AGE, HU_INBREED_K, HU_INBREED_ON, HU_INFANT_LOAD,   # 인간 재료 번식(kernels를 안 불러온다)
                           HU_LACT_AMEN, HU_LACT_ON, HU_LACT_PRL, HU_MILK1, HU_MILK2, HU_MILK_LOSS, HU_MILK_SWITCH, HU_MISC_HIT, HU_MISCARRY, HU_PREG_LOSS,
                           HU_PREG_ON, HU_PREG_STARVE, HU_RMR_BRAIN, HU_TRI1, HU_TRI2, HU_TRI3, HU_WEAN, N_HRT, HRT_BIRTH, HRT_CONCEIVE, HRT_FATE_MISC,
                           HRT_GEST_LOSS, HRT_INBRED_DEATH, HRT_MILK, HRT_MILK_LOSS, HRT_MISC_BASE, HRT_MISC_HIT, HRT_MISC_STARVE, HRT_MOM_DIED)
-from .human_body import HU_SW, SW_FERT, fertility   # 인간 재료 — 몸의 번식 창(human_body는 kernels를 안 불러온다)
+from .human_body import HU_SW, SW_FERT, fertility, size_mult as _hum_size   # 인간 재료 — 몸의 번식 창(human_body는 kernels를 안 불러온다)
 from .rng import (S_MUT_OLD, laplace, S_BIRTH_ORDER, S_BIRTH_POS, S_ENERGY_NOISE, S_FOOD, S_KIND, S_INIT_AGE, S_INIT_GENOME, S_INIT_POS, S_MUT_GENE,
                   S_MUT_W, S_NOISE, S_PASSIVE, S_PATCH, S_RESEED, S_SOC_BLIND, S_CROSS, S_CROSS_B2, S_NEUTRAL, S_ORNAMENT, S_SEX, S_SEX_SPARE, S_HUM_FERT,
                   S_SOC_GENE, S_TASTE_GENE, S_TEACH_GENE, S_FEED_GENE, normal,
@@ -1466,6 +1466,7 @@ def move(s, fp, ip, basal_mult=1.0):
         elif s.hm_hold[i] > 0:
             c_move *= 1.0 + (fp[P_CARRY_COST] - 1.0) * s.hum_p[HU_INFANT_LOAD]      # 인간 재료 안김: 든 아기의 몸 크기 몫만큼 더 든다
         c_move += c_follow
+        c_move *= _hum_size(s.age[i], s.hum_p)      # 인간 재료: 이동 값은 몸 크기를 따른다(갓난이 0.06 → 어른 1 · 자람이 꺼져 있으면 1.0). age는 아직 안 올렸다
         c_brain = fp[P_BRAIN] * nh / h_max + fp[P_SYN] * (nh * nh + nh * n_io - s.syn_off[i]) / syn_max    # 잘린 시냅스는 유지비를 안 낸다(syn_off는 가지치기가 꺼져 있으면 0)
         if fp[P_BRAIN_ACT] > 0.0:
             a = 0.0
@@ -3397,6 +3398,7 @@ def _repro_tick(step, s, fp, ip, nb):
                     inf[c] = i
                     c += 1
             if lact:
+                fed = np.zeros(ninf, dtype=np.bool_)        # 젖이 나오는 암컷에게 물린 젖먹이(아래 마른 젖 물림에서 뺀다)
                 nl = 0
                 for i in range(n):
                     if s.alive[i] and _lactating(s, i, hu):
@@ -3437,6 +3439,7 @@ def _repro_tick(step, s, fp, ip, nb):
                         if best < 0:
                             continue
                         src[a] = best
+                        fed[a] = True
                         m = lac[best]
                         if s.age[q] < hu[HU_MILK_SWITCH]:
                             rate_a[a] = hu[HU_MILK1] * _rmr(s, m, fp, hu)
@@ -3463,12 +3466,45 @@ def _repro_tick(step, s, fp, ip, nb):
                         loss = amt * hu[HU_MILK_LOSS]
                         s.energy[m] -= amt
                         s.energy[q] += amt - loss
+                        _hum_milk_fill(hu, s.hm_nut, q, amt - loss)      # 인간 재료 — 환경: 젖은 영양 저장고 둘을 다 채운다(영양소 장치가 꺼져 있으면 아무것도 안 한다)
                         s.ledger[L_BASAL] += loss           # 젖 합성 손실은 열로 사라진다
                         s.hm_rtot[HRT_MILK] += amt
                         s.hm_rtot[HRT_MILK_LOSS] += loss
                         s.hm_lsuck[m] = int(hu[HU_DRY])
                         frac = amt / cap
                         s.hm_suck[m] = min(1.0, s.hm_suck[m] + frac)
+                        s.hm_suck[q] = min(1.0, s.hm_suck[q] + frac)
+                # 마른 젖 물림: 젖이 마른 산후 암컷(젖 타이머 hm_lact > 0)에게 닿은 젖먹이는 젖은 못 받아도 빠는 자극을 준다 — 프로락틴을 올리는 것은 젖의 흐름이 아니라
+                # 빠는 자극이고, 끊겼던 젖은 다시 물리면 돈다(자극 → hm_suck · hm_lsuck → 다음 스텝부터 hm_prl 또는 타이머 조건이 다시 열린다). 에너지는 안 움직인다.
+                if hu[HU_MILK1] > 0.0:
+                    for a in range(ninf):
+                        if fed[a]:
+                            continue
+                        q = inf[a]
+                        if s.energy[q] >= e_max:
+                            continue
+                        best = -1
+                        hh = s.hm_by[q] - 1
+                        if hh >= 0 and s.alive[hh] and s.hm_lact[hh] > 0 and not _lactating(s, hh, hu):
+                            best = hh
+                        if best < 0:
+                            bd = r2
+                            for m in range(n):
+                                if m == q or not s.alive[m] or s.hm_lact[m] <= 0 or _lactating(s, m, hu):
+                                    continue
+                                ddx = _wdiff(s.x[m] - s.x[q], w)
+                                ddy = _wdiff(s.y[m] - s.y[q], hgt)
+                                d2 = ddx * ddx + ddy * ddy
+                                if d2 <= bd and (best < 0 or d2 < bd):
+                                    bd = d2
+                                    best = m
+                        if best < 0:
+                            continue
+                        frac = 1.0
+                        if s.age[q] >= hu[HU_MILK_SWITCH]:
+                            frac = hu[HU_MILK2] / hu[HU_MILK1]
+                        s.hm_lsuck[best] = int(hu[HU_DRY])
+                        s.hm_suck[best] = min(1.0, s.hm_suck[best] + frac)
                         s.hm_suck[q] = min(1.0, s.hm_suck[q] + frac)
             # 아기와 닿음: 든 개체 · 닿는 거리 안의 다른 개체와 아기 모두 1
             for a in range(ninf):

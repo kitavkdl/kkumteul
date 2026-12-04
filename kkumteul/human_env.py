@@ -17,7 +17,7 @@
 - 환경 신호 s.hm_env: [0] HE_LIGHT 빛 0 ~ 1 · [1] HE_TEMP 세계 기온(개체별 위도 기울기 빼고).
 - 설정 칸은 hum_p 100 ~ 124 + 덧구간 140 ~ 159(human_eat._slot). 난수: S_PATHOGEN(28 · 닿아서 옮음) · S_RESERVOIR(29 · 바깥 저장소) · 75(사망) · 76(상한 먹이 · 먹을 때).
 - 이음: 호르몬 가지 human_horm.immune_factor(…)는 `_contact`의 받는 쪽 약함(weak)에 곱해져 있다. 몸 가지의 노화(human_body.weaken_by_age — 2 − sen(나이))도 같은 자리에 곱해져 있다.
-- 이음: 번식 가지의 젖은 `fill_nutrients(s, idx, frac)`로 두 저장고를 채운다(번호 idx 개체를 frac만큼).
+- 이음: 번식 가지의 젖은 커널 안에서 `human_eat.milk_fill`로 두 저장고를 채운다(받은 에너지 ÷ hum_nut_ref · 함량 1 · 1). `fill_nutrients(s, idx, frac)`는 커널 밖(시험 · 손 세계)용.
 - 이음: 몸 가지의 상처 낫기(human_body.tail)는 낫는 속도에 (1 − 모자람 정도 deficiency의 큰 쪽)을 곱한다 — 바닥나면 멈춘다. `nutri_ok(s, i)`는 같은 물음의 한 개체판.
 """
 import math

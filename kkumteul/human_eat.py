@@ -84,6 +84,18 @@ def nut_fill(hu, hm_nut, i, gain, fk):
 
 
 @njit(cache=True)
+def milk_fill(hu, hm_nut, i, gain):
+    """젖으로 받은 에너지 gain만큼 저장고 둘을 채운다(젖은 둘 다 든 먹이 — 함량 1 · 1). 번식 가지의 젖 건넴(kernels._repro_tick)이 부른다. 영양소 장치가 꺼져 있으면 아무것도 안 한다."""
+    if hu[HU_NUT_ON] == 0.0:
+        return
+    ref = hu[HU_NUT_REF]
+    v = hm_nut[i, 0] + gain / ref
+    hm_nut[i, 0] = v if v < 0.0 else 0.0
+    v = hm_nut[i, 1] + gain / ref
+    hm_nut[i, 1] = v if v < 0.0 else 0.0
+
+
+@njit(cache=True)
 def eat_hook(step, seed, hu, i, uid, fk, gain, over, spoil_rate, hm_nut, hm_sick, hm_imm, hm_dn):
     """kernels.eat가 독 아닌 먹기를 끝낸 자리에서 부른다. ① 영양소 저장고를 채운다 ② 상한 먹이면 확률로 앓는다.
 

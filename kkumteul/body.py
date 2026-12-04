@@ -24,6 +24,7 @@ from .config import (ACT_ATTACK, ACT_CARRY, ACT_REPRO, ACT_SIG0, ACT_THRUST, ACT
 from .kernels import (mut_age_mult, BP_JAW, BP_JAW_BIAS, BP_JAW_OUT, BP_ON, BP_REFLEX0, L_BASAL, L_BRAIN, L_MOVE, N_BP_HEAD, P_A_RAD,
                       P_BASAL, P_E_REPRO, P_FOV, P_INV_CELL, P_H, P_MAX_TURN, P_VMAX, P_VRANGE, P_W, Q_GH, Q_GW, Q_MUT,
                       Q_SECTORS, Q_SEED, TOUCH_HIT, _wdiff)
+from .human_body import size_mult as _hum_size   # 인간 재료 — 몸 크기 곱(human_body는 kernels · body를 안 불러온다)
 from .rng import S_BODY_BLUR, S_BODY_GENE, S_BODY_SIG, normal
 
 # ---- 세계 배열 body_tot(저장하지 않는 누계) 칸 ----
@@ -540,7 +541,7 @@ def body_act(step, s, fp, ip, basal_mult):
                     tot[BT_JAW_SHUT] += 1.0
             else:
                 s.jaw_ok[i] = 1
-            c_mus = bp[BP_C_JAW] * force[M_JAW] + bp[BP_C_GRIP] * force[M_GRIP]
+            c_mus = (bp[BP_C_JAW] * force[M_JAW] + bp[BP_C_GRIP] * force[M_GRIP]) * _hum_size(s.age[i], s.hum_p)    # 인간 재료: 근육 값도 몸 크기를 따른다(자람이 꺼져 있으면 1.0)
             s.energy[i] -= c_mus
             s.ledger[L_MOVE] += c_mus
             tot[BT_COST_MUSCLE] += c_mus
@@ -586,7 +587,7 @@ def body_act(step, s, fp, ip, basal_mult):
                 elif v > 1.0:
                     v = 1.0
                 s.nm[i, g] = v
-                c_hor += bp[BP_C_GLAND] * rel
+                c_hor += bp[BP_C_GLAND] * rel * s.hm_met[i]      # 인간 재료: 분비 값은 조직 크기(기초 대사 곱)를 따른다(꺼져 있으면 1.0)
             c_aro = (bp[BP_A_NA] * float(s.nm[i, NM_NA]) + bp[BP_A_CORT] * float(s.nm[i, NM_CORT])) * basal * s.hm_met[i]    # 인간 재료: 각성 비용은 기초 대사의 몫이라 기초 대사 곱을 따른다
             s.energy[i] -= c_hor + c_aro
             s.ledger[L_BRAIN] += c_hor

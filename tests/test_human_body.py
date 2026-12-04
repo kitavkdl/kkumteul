@@ -131,6 +131,42 @@ def test_head_growth_mults_by_age_and_store():
     assert (s.hm_cap == 1.0).all()
 
 
+def test_move_cost_follows_force_mult():
+    """이동 값은 몸 크기에 비례한다: 갓난이(몸 크기 0.06)는 같은 추력 명령에 어른의 6%만 낸다. 근육 · 노화 · 상처는 값을 안 줄인다. 자람이 꺼져 있으면 곱이 1."""
+    w = hand_world(human_enabled=True, hum_growth=True, hum_wound=True, hum_senesce=True)
+    w.s.hm_wound[5] = 0.8                                           # 다친 어른도 이동 값은 그대로
+    s = w.s
+    ages = (np.array([0.0, 0.5, 2.0, 9.0, 30.0, 30.0, 30.0, 30.0]) * spy(w.cfg)).astype(np.int32)
+
+    def spend(thrust):
+        s.age[:] = ages
+        s.energy[:] = 1.0
+        s.vx[:] = 0.0
+        s.vy[:] = 0.0
+        s.act[:] = 0
+        s.act[:, cfgmod.ACT_THRUST] = thrust
+        _head(w)
+        e0 = s.energy.astype(np.float64).copy()
+        k.move(s, w.fp, w.ip)
+        return e0 - s.energy.astype(np.float64)
+
+    d = spend(1.0) - spend(0.0)
+    m = np.array([hb.body_size(float(a), s.hum_p) for a in ages])
+    assert np.allclose(d, w.cfg.thrust_cost * m, rtol=1e-3, atol=2e-6)
+    assert d[0] < 0.1 * d[-1] and d[-1] == pytest.approx(w.cfg.thrust_cost, rel=1e-3) and d[5] == pytest.approx(d[-1], rel=1e-3)
+    assert s.hm_frc[5] < 0.7 * s.hm_frc[-1]                         # 힘은 상처로 줄었다
+    w2 = hand_world()                                               # 인간 재료 끔: 옛 값 그대로
+    w2.s.age[:] = 0
+    w2.s.act[:, cfgmod.ACT_THRUST] = 1.0
+    e0 = w2.s.energy.astype(np.float64).copy()
+    k.move(w2.s, w2.fp, w2.ip)
+    w3 = hand_world()
+    w3.s.age[:] = 0
+    e1 = w3.s.energy.astype(np.float64).copy()
+    k.move(w3.s, w3.fp, w3.ip)
+    assert np.allclose((e0 - w2.s.energy) - (e1 - w3.s.energy), w2.cfg.thrust_cost, rtol=1e-3, atol=2e-6)
+
+
 def test_head_musc_wound_senesce_mults():
     w = World(cfg_of(human_enabled=True, hum_senesce=True, hum_muscle=True, hum_wound=True))
     s = w.s

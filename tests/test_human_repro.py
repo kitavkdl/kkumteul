@@ -493,6 +493,16 @@ def test_milk_only_to_touching_and_nursing_stops():
     s.hm_lsuck[0] = 0                                             # 최근에 물린 적 없다 = 젖이 말랐다
     births(w, 12)
     assert s.energy[2] == ei
+    # 마른 젖 물림: 젖은 안 나와도 빠는 자극은 간다(젖 타이머가 남은 산후 암컷) → 다음 스텝에 젖이 다시 돈다
+    assert s.hm_suck[0] == pytest.approx(1.0) and s.hm_suck[2] == pytest.approx(1.0) and s.hm_lsuck[0] == int(s.hum_p[R.HU_DRY])
+    births(w, 12)
+    assert s.energy[2] > ei
+    ei = float(s.energy[2])
+    s.hm_lact[0] = 0                                              # 젖 타이머가 끝난 암컷(젖 뗄 때를 넘김)은 자극도 안 받는다
+    s.hm_lsuck[0] = 0
+    births(w, 12)
+    assert s.energy[2] == ei and s.hm_suck[0] == 0.0 and s.hm_lsuck[0] == 0
+    s.hm_lact[0] = int(s.hum_p[R.HU_WEAN])
     # 호르몬 가지가 hm_prl을 채우면 타이머 대신 hm_prl 조건
     s.hm_prl[0] = 0.1
     s.hm_lsuck[0] = 100
