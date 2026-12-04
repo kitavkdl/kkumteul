@@ -1097,12 +1097,16 @@ class Config:
     hum_hunger_weak: float = 0.5   # 굶주림 약함: 에너지가 번식 문턱(e_repro) 아래로 내려가면 전염 확률에 곱하는 (1 + 이값 × 모자란 몫). 호르몬 · 몸 가지의 약함 함수가 합쳐지면 거기서 더 곱한다. 임시 결정 · [미확인]
     hum_spoil_sick: float = 0.3    # 상한 먹이를 먹으면 앓을 확률 = 이값 × 상한 정도(0 ~ 1) × (1 − 면역). 상한 정도 = 1 − (1 − spoil_rate)^(난 지 spoil_after를 넘긴 스텝). spoil_enabled가 있어야 의미. 임시 결정 · [미확인]
     hum_reservoir: float = 1e-5    # 바깥 저장소: 스텝당 이 값 × 머릿수의 확률로 아무 개체 하나가 걸린다(작고 옮겨 다니는 집단에서는 접촉 전염병이 안 유지되므로 바깥에서 가끔 들어온다 [2차]). 임시 결정 · [미확인]
+    hum_env_inf_y: float = 0.0     # 환경에서 오는 병(물 · 흙 · 벌레 · 짐승): 면역 0 · 온전한 몸인 한 사람이 한 해에 걸리는 건수. 앓지 않는 개체마다 스텝당 따로 뽑는다(확률 = 이값 ÷ 한 해 스텝 수 × (1 − 면역) × 약함 — 닿음 전염과 같은 약함). 0이면 끔(옛 저장소 hum_reservoir는 스텝당 많아야 한 명이라 머릿수 500에서 온 집단에 한 해 0.7건이 천장이었다)
     hum_imm_tau_y: float = 3.0     # 면역이 1에서 내려가는 시간 상수(년). 임시 결정 · [미확인]
     hum_sick_y: float = 0.1        # 앓는 기간(년 · 0.1년 = 36일). 임시 결정 · [미확인]
     hum_fever: float = 0.25        # 앓는 동안 기초 대사 곱 1 + 이값 × hm_sick(열 1°C에 대사 +10 ~ 13% · 2°C 어림 [2차])
     hum_sick_frc: float = 0.3      # 앓는 동안 힘 · 속도 곱 1 − 이값 × hm_sick. 임시 결정 · [미확인]
     hum_sick_cfr: float = 0.02     # 앓는 동안 죽을 확률(치명률) — 어른 2%. 스텝당 위험 = −ln(1 − 치명률) ÷ 앓는 스텝 수. 임시 결정 · [미확인] — 수렵채집 사망의 70.1%가 병(Gurven & Kaplan 2007 [V])이라 맛보기에서 사망 원인 몫을 보고 맞춘다
     hum_sick_mult: float = 5.0     # 어린 나이(hum_sick_juv_y 미만)와 늙은 나이(hum_sick_old_y 초과)의 치명률 배수. 임시 결정 · [미확인]
+    hum_sick_inf_mult: float = 0.0 # 갓난이 치명률 배수: 치명률 × (1 + 이값 × exp(−나이 ÷ hum_sick_inf_tau_y)) — 사람 사망 곡선의 미숙기 항 꼴(Siler · Gurven & Kaplan 2007). 0이면 끔
+    hum_sick_inf_tau_y: float = 0.884  # 갓난이 배수가 줄어드는 시간 상수(년) = 1 ÷ 1.131(수렵채집 평균 Siler b1)
+    hum_sick_hunger: float = 0.0   # 굶주림이 병의 치명률을 키운다: 치명률 × (1 + 이값 × 굶주림²) · 굶주림 = 1 − 에너지 ÷ e_repro(0 ~ 1). 심하게 마른 아이의 사망 9.7배 · 중간 2.5배 · 가벼움 1.8배(Black 2008) → 8.7이면 바닥에서 9.7배(제곱 꼴은 임시). 0이면 끔
     hum_sick_juv_y: float = 5.0    # 어린 나이 기준(년)
     hum_sick_old_y: float = 60.0   # 늙은 나이 기준(년)
     # -- R. 영양소 --
@@ -1568,7 +1572,7 @@ class Config:
         if not (0.0 < self.hum_night_vis <= 1.0):
             raise ValueError("hum_night_vis는 0보다 크고 1 이하여야 한다")
         for name in ("hum_circadian", "hum_T_season", "hum_T_night", "hum_T_lat", "hum_tnz", "hum_shiver", "hum_heat", "hum_contact_r",
-                     "hum_hunger_weak", "hum_reservoir", "hum_fever", "hum_nut_death"):
+                     "hum_hunger_weak", "hum_reservoir", "hum_fever", "hum_nut_death", "hum_env_inf_y", "hum_sick_inf_mult", "hum_sick_hunger"):
             if getattr(self, name) < 0.0:
                 raise ValueError(f"{name}은 0 이상이어야 한다")
         if not (0.0 <= self.hum_heat_spd < 1.0):
@@ -1576,7 +1580,7 @@ class Config:
         for name in ("hum_beta", "hum_spoil_sick", "hum_sick_frc"):
             if not (0.0 <= getattr(self, name) <= 1.0):
                 raise ValueError(f"{name}은 0과 1 사이여야 한다")
-        for name in ("hum_imm_tau_y", "hum_sick_y", "hum_nutC_y", "hum_nutP_y", "hum_nut_ref"):
+        for name in ("hum_imm_tau_y", "hum_sick_y", "hum_nutC_y", "hum_nutP_y", "hum_nut_ref", "hum_sick_inf_tau_y"):
             if not (getattr(self, name) > 0.0):
                 raise ValueError(f"{name}은 0보다 커야 한다")
         if not (0.0 <= self.hum_sick_cfr < 1.0) or self.hum_sick_mult < 1.0:

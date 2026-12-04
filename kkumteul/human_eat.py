@@ -36,6 +36,8 @@ _NAMES = (
     "HU_SPOIL_ON",
     # 영양소(R)
     "HU_NUT_ON", "HU_NUT_P_STEPS", "HU_NUT_C_STEPS", "HU_NUT_FRC", "HU_NUT_DEATH", "HU_NUT_LOW", "HU_NUT_REF",
+    # 질병 덧칸(뒤에 덧붙임): 환경에서 오는 병의 스텝당 확률 · 갓난이 치명률 배수와 그 시간 상수(스텝) · 굶주림의 치명률 곱
+    "HU_ENV_EACH", "HU_SICK_INF_MULT", "HU_SICK_INF_TAU", "HU_SICK_HUNGER",
 )
 (HU_DAY_ON, HU_DAY_PERIOD, HU_NIGHT_FRAC, HU_NIGHT_VIS, HU_CIRC, HU_VRANGE0, HU_BIN0,
  HU_TEMP_ON, HU_T_BASE, HU_T_SEASON, HU_T_NIGHT, HU_T_LAT, HU_TNZ, HU_SHIVER, HU_HEAT, HU_HEAT_SPD,
@@ -43,13 +45,16 @@ _NAMES = (
  HU_DIS_ON, HU_BETA, HU_SPOIL_SICK, HU_RESERVOIR, HU_IMM_TAU, HU_SICK_STEPS,
  HU_FEVER, HU_SICK_FRC, HU_SICK_CFR, HU_SICK_MULT, HU_SICK_JUV, HU_SICK_OLD, HU_CONTACT_R2, HU_HUNGER_WEAK,
  HU_SPOIL_ON,
- HU_NUT_ON, HU_NUT_P_STEPS, HU_NUT_C_STEPS, HU_NUT_FRC, HU_NUT_DEATH, HU_NUT_LOW, HU_NUT_REF) = tuple(_slot(k) for k in range(len(_NAMES)))
+ HU_NUT_ON, HU_NUT_P_STEPS, HU_NUT_C_STEPS, HU_NUT_FRC, HU_NUT_DEATH, HU_NUT_LOW, HU_NUT_REF,
+ HU_ENV_EACH, HU_SICK_INF_MULT, HU_SICK_INF_TAU, HU_SICK_HUNGER) = tuple(_slot(k) for k in range(len(_NAMES)))
 N_ENV_SLOTS = len(_NAMES)
 assert N_ENV_SLOTS <= 25 + 20
 
 # ---- 세계 배열 hm_dn(저장 안 하는 누계, float64): 환경 가지가 센 것. 이 프로세스가 돈 것만(체크포인트에 안 실린다) ----
-(DN_CONTACT, DN_SPOIL, DN_RESERVOIR, DN_SICK_DEATH, DN_NUT_DEATH, DN_SLEEP, DN_ALIVE, DN_SICK_STEPS) = range(8)
-N_DN = 8
+# 뒤 넷(덧붙임): 환경에서 온 병 건수 · 병으로 죽은 수를 나이 띠로(첫해 · 1 ~ 15세 · 15세 이상 — 죽음 기록의 사인은 굶음과 같은 칸이라 여기서 가른다)
+(DN_CONTACT, DN_SPOIL, DN_RESERVOIR, DN_SICK_DEATH, DN_NUT_DEATH, DN_SLEEP, DN_ALIVE, DN_SICK_STEPS,
+ DN_ENV_EACH, DN_SICK_D_Y0, DN_SICK_D_JUV, DN_SICK_D_AD) = range(12)
+N_DN = 12
 
 # 먹이 종류(kernels.KIND_*)의 숫자 — kernels를 안 불러오려고 여기에 적는다(바뀌면 tests/test_human_env.py가 잡는다)
 _KIND_CORPSE, _KIND_MEAT, _KIND_PILE, _KIND_BUSH = 2, 3, 4, 5

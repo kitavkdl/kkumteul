@@ -54,7 +54,7 @@ def test_layout_slots_rng_and_fields():
     assert all(100 <= v < 125 or 140 <= v < 160 for v in slots)                    # 환경 가지 몫(125 ~ 139는 세계 가지 몫)
     assert human.N_HU == 160 and (human.HU_ENV0, human.HU_ENV_END, human.HU_ENV2_0, human.HU_ENV2_END) == (100, 140, 140, 160)
     assert (rng.S_PATHOGEN, rng.S_RESERVOIR, rng.S_HUM_ENV_DEATH, rng.S_HUM_ENV_SPOIL) == (28, 29, 75, 76)
-    assert rng.S_HUM_ENV_SPARE_1 == 77 and rng.S_HUM_ENV_SPARE_3 == 79
+    assert rng.S_HUM_ENV_EACH == 77 and rng.S_HUM_ENV_SPARE_2 == 78 and rng.S_HUM_ENV_SPARE_3 == 79
     info = {f[0]: f for f in k.AGENT_FIELDS}
     assert info["hm_imm"][1] == np.float32 and info["hm_imm"][2] == () and info["hm_imm"][3] is True
     assert info["hm_nut"][1] == np.float32 and info["hm_nut"][2] == ("2",) and info["hm_nut"][3] is True
@@ -241,6 +241,83 @@ def test_reservoir_seeds_one_case_and_off_draws_nothing():
     for t in range(50):
         step_env(w0, t=t)
     assert not (w0.s.hm_sick > 0).any()
+
+
+def test_env_each_infects_many_per_step_and_respects_immunity():
+    """환경에서 오는 병(hum_env_inf_y): 개체마다 따로 뽑아 한 스텝에 여럿 · 면역 1이면 안 걸림 · 0이면 뽑지 않음(옛 저장소만)."""
+    kw = dict(hum_disease=True, hum_beta=0.0, hum_reservoir=0.0)
+    w = henv(n=64, hum_env_inf_y=1e9, hum_imm_tau_y=1e12, **kw)  # 스텝당 확률이 1을 넘는다 → 면역 0인 개체는 모두(면역이 스텝 머리에 내려가지 않게 시간 상수를 아주 길게)
+    w.s.hm_imm[:8] = 1.0
+    step_env(w, t=3)
+    assert not (w.s.hm_sick[:8] > 0).any() and (w.s.hm_sick[8:64] > 0).all()
+    assert w.s.hm_dn[human_eat.DN_ENV_EACH] == 56.0 and w.s.hm_dn[human_eat.DN_RESERVOIR] == 0.0
+    cfg = w.cfg
+    assert w.s.hum_p[human_eat.HU_ENV_EACH] == pytest.approx(1e9 / human.years(cfg, 1.0))
+    # 비율: 한 해 2건 → 스텝당 2 ÷ 한 해 스텝 수(면역 0 · 배부름)
+    w1 = henv(n=64, hum_env_inf_y=2.0, **kw)
+    w1.s.energy[:] = w1.cfg.e_repro
+    spy = human.years(w1.cfg, 1.0)
+    got = 0
+    for t in range(200):
+        w1.s.hm_sick[:] = 0.0
+        w1.s.hm_imm[:] = 0.0
+        step_env(w1, t=t)
+        got += int((w1.s.hm_sick > 0).sum())
+    exp = 64 * 200 * 2.0 / spy
+    assert 0.7 * exp < got < 1.3 * exp
+    # 끔: 같은 스텝들에 옛 저장소만 켠 세계와 끝자리까지 같다(새 난수를 뽑지 않는다)
+    a = henv(n=64, hum_disease=True, hum_reservoir=0.01)
+    b = henv(n=64, hum_disease=True, hum_reservoir=0.01, hum_env_inf_y=0.0)
+    for t in range(60):
+        step_env(a, t=t)
+        step_env(b, t=t)
+    assert np.array_equal(a.s.hm_sick, b.s.hm_sick) and np.array_equal(a.s.hm_imm, b.s.hm_imm) and (a.s.hm_sick > 0).any()
+
+
+def test_infant_cfr_multiplier_and_age_band_counts():
+    """갓난이 치명률 배수 1 + hum_sick_inf_mult × exp(−나이 ÷ τ): 갓난이만 더 죽고 어른은 그대로 · 병 사망을 나이 띠로 센다."""
+    kw = dict(hum_disease=True, hum_sick_cfr=0.02, hum_sick_y=0.001, hum_sick_mult=1.0)
+    out = {}
+    for m in (0.0, 30.0):
+        w = henv(n=64, hum_sick_inf_mult=m, **kw)
+        s = w.s
+        s.age[:32] = 0
+        s.age[32:48] = int(human.years(w.cfg, 5.0))
+        s.age[48:] = int(human.years(w.cfg, 30.0))
+        dead = np.zeros(64)
+        for t in range(300):
+            s.hm_sick[:] = 0.5
+            s.energy[:] = 1.0
+            human_env.reap(t, s, w.fp, w.ip, s.hum_p)
+            dead += (s.energy == 0.0)
+        out[m] = (dead[:32].sum(), dead[32:48].sum(), dead[48:].sum(), s.hm_dn.copy())
+    b0, j0, a0, _ = out[0.0]
+    b1, j1, a1, dn = out[30.0]
+    assert a1 == a0 and b1 > 8 * max(b0, 1.0)                    # 어른은 같은 난수 · 같은 위험 / 갓난이는 약 31배
+    assert abs(j1 - j0) <= 0.2 * max(j0, 5.0)                     # 5세는 배수가 거의 사라졌다(exp(−5 ÷ 0.884) ≈ 0.004)
+    assert (dn[human_eat.DN_SICK_D_Y0], dn[human_eat.DN_SICK_D_JUV], dn[human_eat.DN_SICK_D_AD]) == (b1, j1, a1)
+    assert dn[human_eat.DN_SICK_DEATH] == b1 + j1 + a1
+    # 굶주림의 치명률 곱 1 + k × 굶주림²: 에너지가 바닥에 가까운 쪽만 더 죽는다(배부른 쪽은 같은 난수 · 같은 위험)
+    res = {}
+    for hk in (0.0, 8.7):
+        w = henv(n=64, hum_sick_hunger=hk, **kw)
+        s = w.s
+        s.age[:] = int(human.years(w.cfg, 30.0))
+        dead = np.zeros(64)
+        for t in range(300):
+            s.hm_sick[:] = 0.5
+            s.energy[:32] = 0.05 * w.cfg.e_repro
+            s.energy[32:] = 1.5 * w.cfg.e_repro
+            human_env.reap(t, s, w.fp, w.ip, s.hum_p)
+            dead += (s.energy == 0.0)
+        res[hk] = (dead[:32].sum(), dead[32:].sum())
+    assert res[8.7][1] == res[0.0][1] and res[8.7][0] > 4 * max(res[0.0][0], 1.0)
+    c = Config()
+    assert c.hum_sick_hunger == 0.0
+    assert (c.hum_env_inf_y, c.hum_sick_inf_mult) == (0.0, 0.0) and c.hum_sick_inf_tau_y == pytest.approx(1 / 1.131, abs=1e-3)
+    for bad in (dict(hum_env_inf_y=-1.0), dict(hum_sick_inf_mult=-1.0), dict(hum_sick_inf_tau_y=0.0), dict(hum_sick_hunger=-1.0)):
+        with pytest.raises(ValueError):
+            small("stage4", "conflict", **bad)
 
 
 def _eat_once(w, **place):

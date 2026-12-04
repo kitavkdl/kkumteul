@@ -101,7 +101,7 @@ S_HUM_HORM_SPARE_4 = 74
 # 인간 재료 — 환경(hum-env) 용도 75 ~ 79(62 ~ 74는 몸 · 번식 · 호르몬 가지 몫이라 이 가지에는 없다 — 합친 뒤 빈 번호가 없어진다). 병원체는 예약된 S_PATHOGEN(28) · S_RESERVOIR(29)도 쓴다
 S_HUM_ENV_DEATH = 75      # 병 · 영양 모자람 사망: (스텝, 개체 id) — 사망 위험을 한 번에 한 번만 뽑는다
 S_HUM_ENV_SPOIL = 76      # 상한 먹이를 먹고 앓음: (스텝, 개체 id)
-S_HUM_ENV_SPARE_1 = 77    # 환경 가지 예비(아직 안 씀 — 번호에 빈칸을 두지 않으려고 이름만 잡아 둔다)
+S_HUM_ENV_EACH = 77       # 환경에서 오는 병(hum_env_inf_y > 0일 때만): (스텝, 개체 id) — 앓지 않는 산 개체마다 한 번(옛 이름 S_HUM_ENV_SPARE_1)
 S_HUM_ENV_SPARE_2 = 78    # 환경 가지 예비(아직 안 씀)
 S_HUM_ENV_SPARE_3 = 79    # 환경 가지 예비(아직 안 씀)
 

@@ -29,14 +29,15 @@ from .config import BIN_LIGHT, BIN_MELATONIN, BIN_SICK, BIN_SPARE
 from . import human_body, human_horm
 from .human import HE_LIGHT, HE_TEMP, years
 from .human_eat import *     # noqa: F401,F403  — 칸 번호 · DN_* · 먹기 갈고리
-from .human_eat import (DN_ALIVE, DN_CONTACT, DN_NUT_DEATH, DN_RESERVOIR, DN_SICK_DEATH, DN_SICK_STEPS, DN_SLEEP, DN_SPOIL, HU_BETA,
+from .human_eat import (DN_ALIVE, DN_CONTACT, DN_ENV_EACH, DN_NUT_DEATH, DN_RESERVOIR, DN_SICK_D_AD, DN_SICK_D_JUV, DN_SICK_D_Y0, DN_SICK_DEATH,
+                        DN_SICK_STEPS, DN_SLEEP, DN_SPOIL, HU_BETA, HU_ENV_EACH, HU_SICK_HUNGER, HU_SICK_INF_MULT, HU_SICK_INF_TAU,
                         HU_BIN0, HU_CIRC, HU_CONTACT_R2, HU_DAY_ON, HU_DAY_PERIOD, HU_DIS_ON, HU_FEVER, HU_HEAT, HU_HEAT_SPD,
                         HU_HUNGER_WEAK, HU_IMM_TAU, HU_NIGHT_FRAC, HU_NIGHT_VIS, HU_NUT_C_STEPS, HU_NUT_DEATH, HU_NUT_FRC,
                         HU_NUT_LOW, HU_NUT_ON, HU_NUT_P_STEPS, HU_NUT_REF, HU_RESERVOIR, HU_SEASON_P, HU_SHIVER, HU_SICK_CFR,
                         HU_SICK_FRC, HU_SICK_JUV, HU_SICK_MULT, HU_SICK_OLD, HU_SICK_STEPS, HU_SPOIL_ON, HU_SPOIL_SICK,
                         HU_T_BASE, HU_T_LAT, HU_T_NIGHT, HU_T_SEASON, HU_TEMP_ON, HU_TNZ, HU_VRANGE0, HU_WINTER_LEN)
 from .kernels import L_LOST, P_E_REPRO, P_H, P_INV_CELL, P_VRANGE, P_W, Q_GH, Q_GW, Q_SEED, _wdiff
-from .rng import S_HUM_ENV_DEATH, S_PATHOGEN, S_RESERVOIR, u01
+from .rng import S_HUM_ENV_DEATH, S_HUM_ENV_EACH, S_PATHOGEN, S_RESERVOIR, u01
 
 _TWO_PI = 2.0 * math.pi
 SHIVER_CAP = 5.0                 # 떨림은 쉬는 대사의 최대 약 5배(Eyolfson 2001 [2차])
@@ -78,6 +79,10 @@ def pack(cfg, p) -> None:
     p[HU_SICK_MULT] = cfg.hum_sick_mult
     p[HU_SICK_JUV] = years(cfg, cfg.hum_sick_juv_y)
     p[HU_SICK_OLD] = years(cfg, cfg.hum_sick_old_y)
+    p[HU_ENV_EACH] = cfg.hum_env_inf_y / max(years(cfg, 1.0), 1.0)
+    p[HU_SICK_INF_MULT] = cfg.hum_sick_inf_mult
+    p[HU_SICK_HUNGER] = cfg.hum_sick_hunger
+    p[HU_SICK_INF_TAU] = max(years(cfg, cfg.hum_sick_inf_tau_y), 1e-9)
     r = cfg.hum_contact_r if cfg.hum_contact_r > 0.0 else 2.0 * cfg.agent_radius + 0.5     # 0 = 뭉쳐 자기와 같은 닿음 거리
     p[HU_CONTACT_R2] = r * r
     p[HU_HUNGER_WEAK] = cfg.hum_hunger_weak
@@ -225,6 +230,31 @@ def _contact(step, seed, hu, fp, ip, alive, ids, x, y, energy, hm_sick, hm_imm, 
     return cnt
 
 
+@njit(cache=True)
+def _env_each(step, seed, hu, fp, alive, ids, energy, hm_sick, hm_imm, new, weak):
+    """환경에서 오는 병: 앓지 않는 산 개체 j마다 확률 HU_ENV_EACH × (1 − 면역) × 약함(닿음 전염과 같은 식)으로 한 번 뽑는다(스텝 · id 난수 — 칸 순서와 무관).
+    new[j]에 표시만 한다(이미 표시된 개체는 건너뛴다). 건수를 돌려준다."""
+    p0 = hu[HU_ENV_EACH]
+    weak_k = hu[HU_HUNGER_WEAK]
+    e_ref = fp[P_E_REPRO]
+    cnt = 0
+    for j in range(alive.shape[0]):
+        if not alive[j] or hm_sick[j] > 0.0 or new[j]:
+            continue
+        hunger = 1.0 - energy[j] / e_ref
+        if hunger < 0.0:
+            hunger = 0.0
+        elif hunger > 1.0:
+            hunger = 1.0
+        p = p0 * (1.0 - hm_imm[j]) * (1.0 + weak_k * hunger) * weak[j]
+        if p <= 0.0:
+            continue
+        if u01(seed, S_HUM_ENV_EACH, step, ids[j]) < p:
+            new[j] = True
+            cnt += 1
+    return cnt
+
+
 def _disease_step(t, s, hu, fp, ip) -> None:
     """병의 진행 → 전염(닿음 · 바깥 저장소) → 곱. 상한 먹이로 앓는 것은 먹는 순간(human_eat.eat_hook)에 hm_sick에 이미 쌓여 있다."""
     a = s.alive
@@ -256,6 +286,9 @@ def _disease_step(t, s, hu, fp, ip) -> None:
             if sick[idx] <= 0.0 and not new[idx] and u01(seed, S_RESERVOIR, t, 2) < 1.0 - float(imm[idx]):
                 new[idx] = True
                 s.hm_dn[DN_RESERVOIR] += 1.0
+    # 환경에서 오는 병(hum_env_inf_y > 0): 개체마다 따로 — 한 스텝에 여럿이 걸릴 수 있다
+    if hu[HU_ENV_EACH] > 0.0:
+        s.hm_dn[DN_ENV_EACH] += _env_each(t, seed, hu, fp, a, s.ids, s.energy, sick, imm, new, weak)
     sick[new] = 1.0
     # 곱: 앓는 동안 대사 ↑ · 힘 ↓ · 속도 ↓ (저장 칸 hm_sick에서 다시 셈)
     ill = a & (sick > 0.0)
@@ -378,15 +411,19 @@ def huddle_fix(t, s, hu, fp) -> None:
 
 
 @njit(cache=True)
-def _reap(step, seed, hu, alive, ids, age, energy, ledger, hm_sick, hm_nut, hm_dn):
+def _reap(step, seed, hu, spy, e_ref, alive, ids, age, energy, ledger, hm_sick, hm_nut, hm_dn):
     """병 · 영양 모자람의 사망 위험을 스텝당 한 번(스텝 · id 난수)만 뽑고, 죽을 개체의 에너지를 0으로 만든다(남은 에너지는 L_LOST) — 죽음은 process_deaths가 맡는다.
-    병: 치명률 hum_sick_cfr(5세 아래 · 60세 위는 배수 hum_sick_mult)를 앓는 기간 sick_steps에 나눈 스텝당 위험. 영양: 모자람 정도 합 × hum_nut_death."""
+    병: 치명률 hum_sick_cfr(5세 아래 · 60세 위는 배수 hum_sick_mult · 갓난이 배수 1 + hum_sick_inf_mult × exp(−나이 ÷ τ) · 굶주림 곱 1 + hum_sick_hunger × 굶주림²)를 앓는 기간 sick_steps에 나눈 스텝당 위험.
+    병으로 죽은 수는 나이 띠(첫해 · 1 ~ 15세 · 그 위 — spy = 한 해 스텝 수)로도 센다. 영양: 모자람 정도 합 × hum_nut_death."""
     n = alive.shape[0]
     cfr0 = hu[HU_SICK_CFR]
     mult = hu[HU_SICK_MULT]
     steps = hu[HU_SICK_STEPS]
     juv = hu[HU_SICK_JUV]
     old = hu[HU_SICK_OLD]
+    inf_m = hu[HU_SICK_INF_MULT]
+    hung_k = hu[HU_SICK_HUNGER]
+    inf_tau = hu[HU_SICK_INF_TAU]
     low = hu[HU_NUT_LOW]
     nd = hu[HU_NUT_DEATH]
     dis_on = hu[HU_DIS_ON] != 0.0
@@ -400,6 +437,14 @@ def _reap(step, seed, hu, alive, ids, age, energy, ledger, hm_sick, hm_nut, hm_d
             cfr = cfr0
             if age[i] < juv or age[i] > old:
                 cfr = cfr0 * mult
+            if inf_m > 0.0:
+                cfr *= 1.0 + inf_m * math.exp(-age[i] / inf_tau)
+            if hung_k > 0.0:
+                hg = 1.0 - energy[i] / e_ref
+                if hg > 1.0:
+                    hg = 1.0
+                if hg > 0.0:
+                    cfr *= 1.0 + hung_k * hg * hg
             if cfr > 0.999999:
                 cfr = 0.999999
             hs = -math.log(1.0 - cfr) / steps
@@ -416,6 +461,12 @@ def _reap(step, seed, hu, alive, ids, age, energy, ledger, hm_sick, hm_nut, hm_d
         if u < pk:
             if u < pk * hs / h:
                 hm_dn[DN_SICK_DEATH] += 1.0
+                if age[i] < spy:
+                    hm_dn[DN_SICK_D_Y0] += 1.0
+                elif age[i] < 15.0 * spy:
+                    hm_dn[DN_SICK_D_JUV] += 1.0
+                else:
+                    hm_dn[DN_SICK_D_AD] += 1.0
             else:
                 hm_dn[DN_NUT_DEATH] += 1.0
             e = energy[i]
@@ -427,7 +478,7 @@ def _reap(step, seed, hu, alive, ids, age, energy, ledger, hm_sick, hm_nut, hm_d
 def reap(t, s, fp, ip, hu) -> None:
     if hu[HU_DIS_ON] == 0.0 and hu[HU_NUT_ON] == 0.0:
         return
-    _reap(t, int(ip[Q_SEED]), hu, s.alive, s.ids, s.age, s.energy, s.ledger, s.hm_sick, s.hm_nut, s.hm_dn)
+    _reap(t, int(ip[Q_SEED]), hu, max(float(hu[human_body.HU_SPY]), 1.0), float(fp[P_E_REPRO]), s.alive, s.ids, s.age, s.energy, s.ledger, s.hm_sick, s.hm_nut, s.hm_dn)
 
 
 # ======================= 통계 =======================
@@ -461,6 +512,11 @@ def stats(world, window: bool = True) -> dict:
         out["sick_spoil"] = int(d[DN_SPOIL])
         out["sick_reservoir"] = int(d[DN_RESERVOIR])
         out["deaths_sick"] = int(d[DN_SICK_DEATH])
+        if hu[HU_ENV_EACH] > 0.0:
+            out["sick_env"] = int(d[DN_ENV_EACH])
+            out["deaths_sick_y0"] = int(d[DN_SICK_D_Y0])
+            out["deaths_sick_juv"] = int(d[DN_SICK_D_JUV])
+            out["deaths_sick_ad"] = int(d[DN_SICK_D_AD])
     if hu[HU_NUT_ON] != 0.0:
         if n:
             dd = deficiency(s, hu)[a]
