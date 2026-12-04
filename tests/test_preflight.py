@@ -37,10 +37,23 @@ HUM_SETS = ["human_enabled=1", "hum_horm_enabled=1",
             "hum_growth=1", "hum_fertile=1", "hum_senesce=1", "hum_muscle=1", "hum_wound=1",
             "hum_preg=1", "hum_carry_infant=1", "hum_lact=1", "hum_inbreed=1",
             "hum_day=1", "hum_temp=1", "hum_disease=1", "hum_nutri=1",
-            "hum_store=1", "hum_biggame=1", "hum_patchy=1", "hum_life_stat=1"]
+            "hum_biggame=1", "hum_patchy=1", "hum_life_stat=1"]
+# 사람 값(두 팔 공통 · 사람 실측): 판을 가를 때 --set으로 싣는 값
+HUMVAL_SETS = ["hum_fecund=0.22", "hum_subfec_y=5", "hum_subfec_lo=0.15", "hum_nut_death=0",
+               "hum_env_inf_y=5.4", "hum_imm_tau_y=0.1", "hum_sick_y=0.0238", "hum_sick_cfr=0.002", "hum_sick_inf_mult=32.5",
+               "hum_sick_juv_y=0", "hum_sick_hunger=8.7", "hum_juv_solid=1", "hum_orexin=0.22",
+               "brain_cost=0.00252", "synapse_cost=0.000252", "brain_activity_cost=0.00084", "max_age=12000",
+               "season_period=141", "winter_len=42", "autumn_len=14", "pred_solo_max=6", "pred_pack_max=6"]
+# 끔 팔: 켬 팔에서 뇌 회로 · 성선택 · 새 변이 모형만 끈 것(암수 · 중립 표지 · 몸 · 환경 재료는 그대로)
+OFF_SETS = ["brain2_soc=0", "brain2_soc_out_strike=0", "brain2_soc_out_fwd=0", "brain2_ctx_w3=0", "brain2_ctx_eta_floor=0",
+            "brain2_ctx_inh=0", "brain2_ctx_nm=0", "brain2_ctx_wmg=0", "brain2_ctx_prune=0", "brain2_ctx_mig=0",
+            "brain2_cb=0", "brain2_replay=0", "brain2_place=0", "brain2_sr=0", "brain2_gate_pfc_learn=0", "brain2_fear_dir=0",
+            "brain2_gate_elig_lambda=0", "brain2_amyg_ph_now=0", "mut_model=0", "orn_enabled=0", "mate_choice=0", "contest_enabled=0"]
+OFF_B2G = ["hp_out.strike.aver=0", "hp_out.fwd.aver=0", "hp_out.strike.fam=0"]
 B2G_FIXED = B2G_SETS + ["am_flee=default"]      # arms.sh에는 없다: v17 이상 체크포인트(am_flee 칸이 있고 0)에서 갈라 따면 이것 없이는 산 개체의 물러나기 세기가 0인 채다
-BASE_ON = ["carry_enabled=1", "prey_enabled=1"]      # 바탕 체크포인트(ON-s12)가 이미 켜 둔 것 가운데 인간 재료가 기대는 장치(안김 = 들기 · 큰 사냥감 = 사냥감)
-ARM_ON = BASE_ON + ENV_SETS + BRAIN_SETS + EVO_SETS + HUM_SETS
+BASE_ON = ["carry_enabled=1", "prey_enabled=1", "season_enabled=1"]      # 바탕 체크포인트(ON-s12)가 이미 켜 둔 것 가운데 인간 재료 · 사람 값이 기대는 장치(안김 = 들기 · 큰 사냥감 = 사냥감 · 가을 = 계절)
+ARM_ON = BASE_ON + ENV_SETS + BRAIN_SETS + EVO_SETS + HUM_SETS + HUMVAL_SETS
+ARM_OFF = ARM_ON + OFF_SETS
 
 BASE_PRESETS = ("stage4", "conflict", "brain2_hipp")       # 체크포인트가 이미 켜 둔 몸 · 뇌 틀(편도체 · 해마)
 
@@ -61,6 +74,8 @@ def bad_value(row: pf.Row, cfg: Config):
     cur = getattr(cfg, row.key)
     if row.kind == "on":
         return False
+    if row.kind == "off":
+        return True
     if row.kind == "nz":
         return 0 if isinstance(cur, int) and not isinstance(cur, bool) else 0.0
     if row.kind == "eq":
@@ -75,7 +90,7 @@ def test_default_config_fails_in_every_group():
     p = pf.check_config(Config())
     assert len(p) >= 20
     groups = {line.split(":")[0] for line in p}
-    assert {"뇌 바탕", "기억", "배움", "사회", "인간 재료", "진화", "환경"} <= groups
+    assert {"뇌 바탕", "기억", "배움", "사회", "인간 재료", "사람 값", "진화", "환경"} <= groups
     assert "기억: brain2_replay 꺼짐" in p
     assert "인간 재료: hum_horm_enabled 꺼짐" in p
 
@@ -113,7 +128,28 @@ def test_arm_profiles_skip_groups():
     assert pf.check_config(brain_only, "brain") == []                   # 뇌 팔은 진화도 안 본다
     assert pf.check_config(brain_only, "nohum") != []
     with pytest.raises(ValueError):
-        pf.check_config(cfg, "off")
+        pf.check_config(cfg, "none")
+
+
+def test_off_arm_needs_materials_on_and_circuits_off():
+    """끔 팔: 몸 · 환경 재료와 사람 값은 켬 팔과 같아야 하고, 뇌 회로 · 성선택 · 새 변이 모형은 꺼져 있어야 한다."""
+    on = on_cfg()
+    p = pf.check_config(on, "off")                                      # 켬 팔 설정 그대로는 끔 팔이 아니다
+    assert p and all(line.startswith("끔 팔:") for line in p)
+    assert "끔 팔: brain2_replay 켜짐 (이 팔은 꺼져 있어야)" in p and "끔 팔: mut_model = 1 (이 팔은 0)" in p
+    off = on_cfg(OFF_SETS)
+    assert pf.check_config(off, "off") == []
+    assert pf.check_config(off, "on") != []
+    assert pf.check_config(tweak(off, "hum_fecund", 1.0), "off") == ["사람 값: hum_fecund = 1 (이 팔은 0.22)"]
+    assert pf.check_config(tweak(off, "hum_disease", False), "off") == ["인간 재료: hum_disease 꺼짐"]
+    assert pf.check_config(tweak(off, "sex_enabled", False), "off") == ["진화: sex_enabled 꺼짐"]
+
+
+@pytest.mark.parametrize("row", [r for r in pf.CONFIG_ROWS if "off" in r.arms], ids=lambda r: r.key)
+def test_off_arm_each_row_is_reported(row):
+    cfg = on_cfg(OFF_SETS)
+    p = pf.check_config(tweak(cfg, row.key, bad_value(row, cfg)), "off")
+    assert len(p) == 1 and row.key in p[0] and p[0].startswith(row.group), p
 
 
 # ----------------------------------------------------------------------------- 유전자 검사
@@ -190,12 +226,23 @@ def test_cli_run_dir_pass_and_fail(world, tmp_path, capsys):
     assert "기억: brain2_replay 꺼짐" in out and "사회: brain2_soc 꺼짐" in out
 
 
-def test_cli_off_arm_is_skipped(world, tmp_path, capsys):
+def test_cli_off_arm_is_checked(world, tmp_path, capsys):
+    """폴더 이름이 d-off면 끔 팔로 검사한다: 켬 팔 세계를 그대로 두면 실패, 끔 묶음 + 해마 출력 유전자 0이면 통과."""
     run = tmp_path / "d-off"
-    ckpt.save(World(small(*BASE_PRESETS)), run / "checkpoints")
-    assert pf.main([str(run)]) == 0                       # 폴더 이름이 d-off면 검사하지 않는다
-    assert "건너뜀" in capsys.readouterr().out
-    assert pf.main([str(run), "--arm", "brain"]) == 1     # 팔을 지정하면 검사한다
+    ckpt.save(world, run / "checkpoints")
+    assert pf.main([str(run)]) == 1
+    out = capsys.readouterr().out
+    assert "끔 팔: brain2_soc 켜짐" in out and "끔 팔: 유전자 hp_out.strike.aver" in out
+    npz = ckpt.latest(run / "checkpoints")
+
+    def argv(b2g):
+        return ["--from", str(npz), "--arm", "off"] + [a for s in OFF_SETS for a in ("--set", s)] + [a for s in b2g for a in ("--b2g-set", s)]
+
+    assert pf.main(argv([])) == 1                         # 설정만 끄면 산 개체의 해마 출력 유전자가 남는다
+    out = capsys.readouterr().out
+    assert "끔 팔: 유전자 hp_out.fwd.aver" in out and "켜짐" not in out
+    assert pf.main(argv(OFF_B2G)) == 0
+    assert capsys.readouterr().out.strip().startswith("preflight 통과")
 
 
 def test_cli_dry_branch_matches_arm_sets(tmp_path, capsys):
@@ -246,8 +293,6 @@ def test_d_arm_passes_preflight():
         pytest.skip("KK_PREFLIGHT_RUN(실행 폴더)이 없다 — 판 띄우기 직전에만 돈다")
     run = Path(run)
     arm = os.environ.get("KK_PREFLIGHT_ARM") or pf._infer_arm(run) or "on"
-    if arm == "off":
-        pytest.skip("끔 팔은 검사 대상이 아니다")
     ck = pf._latest_ckpt(run)
     problems = pf.check_config(ckpt.read_config(ck), arm) + pf.check_genes(ck, arm)
     cfg_json = run / "config.json"

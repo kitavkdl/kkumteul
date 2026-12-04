@@ -4,13 +4,15 @@
 켬 팔(D 판)의 설정을 넣으면, 켜져 있어야 할 장치가 하나라도 꺼져 있거나 그 학습률 · 이득이 0이면 실패하는 검사다. 판을 띄우기 직전에 돌린다.
 
 검사 목록은 아래 표(CONFIG_ROWS · GENE_ROWS)가 전부다. 새 장치(몸 · 번식 · 환경 · 세계 가지)는 표 끝에 한 줄씩 덧붙인다.
-  - ROW(묶음, 설정 이름, 종류, [값], 팔 목록):  종류 on = 켜져 있어야 · nz = 0이 아니어야 · eq = 값이 같아야 · zero = 0이어야
+  - ROW(묶음, 설정 이름, 종류, [값], 팔 목록):  종류 on = 켜져 있어야 · off = 꺼져 있어야 · nz = 0이 아니어야 · eq = 값이 같아야 · zero = 0이어야
   - GENE(묶음, 유전자 칸 이름, 이 스위치가 켜진 때만, 팔 목록): 산 개체 가운데 그 칸이 0이 아닌 개체가 하나도 없으면 문제
-팔(profile): on = 켬 팔 전체 · nohum = 인간 재료만 뺀 팔 · brain = 뇌 회로 + 환경만. off(끔 팔)는 검사하지 않는다.
+팔(profile): on = 켬 팔 전체 · off = 끔 팔(대조) · nohum = 인간 재료만 뺀 팔 · brain = 뇌 회로 + 환경만.
+몸 · 환경 재료(인간 재료 · 사람 값 · 환경)는 켬 팔과 끔 팔에 똑같이 걸린다. 끔 팔은 거기에 더해 뇌 회로 · 성선택 · 새 변이 모형이 꺼져 있어야 통과한다
+(켜진 채면 두 팔이 안 갈린다). 암수 · 짝짓기 값(sex_enabled · male_cost)과 중립 표지는 몸 · 잼 쪽이라 두 팔 공통이다(hum_inbreed가 sex_enabled를 요구한다).
 "값이 0이면 안 되는 이유"는 코드에서 그 값을 읽는 자리를 확인한 것이다(줄마다 주석).
 
 쓰는 법:
-  python -m kkumteul.preflight <실행 폴더 | config.json | 체크포인트.npz> [--arm on|nohum|brain]
+  python -m kkumteul.preflight <실행 폴더 | config.json | 체크포인트.npz> [--arm on|off|nohum|brain]
   python -m kkumteul.preflight --from <체크포인트 | 실행 폴더> [--set k=v]… [--b2g-set 블록.통로.열=값]… [--arm …]   (갈래를 따기 전 마른 검사 — run branch와 같은 인자)
 문제가 있으면 한 줄씩 찍고 종료 코드 1, 없으면 "preflight 통과: N항목" 찍고 0.
 """
@@ -26,20 +28,23 @@ import numpy as np
 
 from .config import Config
 
-ALL = ("on", "nohum", "brain")        # 팔 이름(켬 팔 전체 · 인간 재료만 뺀 팔 · 뇌 회로만)
-_ONLY_ON = ("on",)
+ALL = ("on", "off", "nohum", "brain")  # 팔 이름(켬 팔 전체 · 끔 팔 · 인간 재료만 뺀 팔 · 뇌 회로만)
+_CIRCUIT = ("on", "nohum", "brain")    # 뇌 회로가 켜진 팔(기억 · 배움 · 사회 줄의 기본)
+_HUM = ("on", "off")                   # 몸 · 환경 재료를 싣는 팔(D 판의 두 팔 공통)
 _ON_NOHUM = ("on", "nohum")
+_SEX = ("on", "off", "nohum")          # 암수가 있는 팔
+_ONLY_OFF = ("off",)
 
 
 class Row(NamedTuple):
     group: str      # 묶음 이름
     key: str        # Config 필드 이름
-    kind: str       # on · nz · eq · zero
+    kind: str       # on · off · nz · eq · zero
     want: object    # eq일 때 같아야 하는 값
     arms: tuple     # 이 줄이 걸리는 팔
 
 
-def ROW(group: str, key: str, kind: str = "nz", want=None, arms: tuple = ALL) -> Row:
+def ROW(group: str, key: str, kind: str = "nz", want=None, arms: tuple = _CIRCUIT) -> Row:
     return Row(group, key, kind, want, arms)
 
 
@@ -50,7 +55,7 @@ class GeneRow(NamedTuple):
     arms: tuple
 
 
-def GENE(group: str, key: str, when: str, arms: tuple = ALL) -> GeneRow:
+def GENE(group: str, key: str, when: str, arms: tuple = _CIRCUIT) -> GeneRow:
     return GeneRow(group, key, when, arms)
 
 
@@ -60,7 +65,7 @@ def GENE(group: str, key: str, when: str, arms: tuple = ALL) -> GeneRow:
 # ====================================================================================================
 CONFIG_ROWS: list[Row] = [
     # ---- 뇌 바탕: 체크포인트가 이미 켜 둔 몸 · 뇌 틀(하나라도 꺼지면 아래 회로가 있어도 안 돈다) ----
-    *[ROW("뇌 바탕", k, "on") for k in (
+    *[ROW("뇌 바탕", k, "on", arms=ALL) for k in (
         "body_enabled", "mind_enabled", "body_sig", "body_dir", "body_face", "body_amount",     # 편도체 · 해마 · 사회 예측이 읽는 몸 감각(brain2_amyg 설정 검사가 요구하는 것)
         "brain2_enabled", "brain2_stem", "brain2_nm", "brain2_thal", "brain2_critic", "brain2_gate", "brain2_stn",
         "brain2_clock", "brain2_wm", "brain2_sleep", "brain2_amyg", "brain2_hipp")],
@@ -97,7 +102,7 @@ CONFIG_ROWS: list[Row] = [
     ROW("배움", "brain2_ctx_wm_sigma"),             # brain2.py:1246 — 작업 기억 → 겉질 이득 M을 뽑는 폭(0이면 M이 0)
     ROW("배움", "brain2_ctx_prune", "on"),
     ROW("배움", "brain2_ctx_prune_frac"),           # 자르는 몫(ctx_prune[0] 처음 값)
-    ROW("배움", "synapse_cost"),                    # 가지치기가 서려면 시냅스 유지비 > 0(설정 검사가 요구)
+    ROW("배움", "synapse_cost", arms=("nohum", "brain")),   # 가지치기가 서려면 시냅스 유지비 > 0(설정 검사가 요구). 켬 팔은 "사람 값"의 eq 줄이 본다
     ROW("배움", "perturb_sigma", "zero"),           # 0보다 크면 학습 규칙이 노드 섭동으로 바뀐다(config.py perturb_sigma) — 켬 팔은 0
     ROW("배움", "brain2_gate_alpha_g"),             # 기저핵 문 Go 배움 빠르기(유전자 gate[0])
     ROW("배움", "brain2_gate_alpha_n"),             # NoGo(gate[1])
@@ -130,54 +135,94 @@ CONFIG_ROWS: list[Row] = [
     ROW("사회", "brain2_soc_out_fwd"),              # → 앞 통로 문턱(켬 팔 0.5)
 
     # ---- 인간 재료(호르몬 가지 · 신생아 반사 · 돌봄 · 울음 · 친족 단서 + 몸 · 번식 · 환경 · 세계 가지의 스위치) ----
-    ROW("인간 재료", "human_enabled", "on", arms=_ONLY_ON),
-    ROW("인간 재료", "hum_horm_enabled", "on", arms=_ONLY_ON),
+    ROW("인간 재료", "human_enabled", "on", arms=_HUM),
+    ROW("인간 재료", "hum_horm_enabled", "on", arms=_HUM),
     # 곱 칸 시험 값: 0이면 기초대사 · 속도 · 뇌 값 · 힘이 0이 된다(human.py:47~50) — 기본 1
-    ROW("인간 재료", "hum_test_met", arms=_ONLY_ON),
-    ROW("인간 재료", "hum_test_spd", arms=_ONLY_ON),
-    ROW("인간 재료", "hum_test_brn", arms=_ONLY_ON),
-    ROW("인간 재료", "hum_test_frc", arms=_ONLY_ON),
+    ROW("인간 재료", "hum_test_met", arms=_HUM),
+    ROW("인간 재료", "hum_test_spd", arms=_HUM),
+    ROW("인간 재료", "hum_test_brn", arms=_HUM),
+    ROW("인간 재료", "hum_test_frc", arms=_HUM),
     # 신생아 반사(어미 냄새 쪽 돌기): human_horm.py:263 · :278 · :266
-    ROW("인간 재료", "hum_reflex_gain", arms=_ONLY_ON),     # 충동의 크기(r(나이) × gain × 가까움 × 방위)
-    ROW("인간 재료", "hum_reflex_y", arms=_ONLY_ON),        # 손 쥐기 반사가 사라지는 나이(0이면 태어나자마자 0)
-    ROW("인간 재료", "hum_wean_y", arms=_ONLY_ON),          # 어미 냄새 반사가 사라지는 나이(0이면 태어나자마자 0)
-    ROW("인간 재료", "hum_smell_r", arms=_ONLY_ON),         # 냄새 거리(0이면 이웃이 안 잡힌다)
-    ROW("인간 재료", "hum_smell_tol", arms=_ONLY_ON),       # 각인 서명과 닮음 허용(0이면 아무도 어미로 안 친다)
+    ROW("인간 재료", "hum_reflex_gain", arms=_HUM),     # 충동의 크기(r(나이) × gain × 가까움 × 방위)
+    ROW("인간 재료", "hum_reflex_y", arms=_HUM),        # 손 쥐기 반사가 사라지는 나이(0이면 태어나자마자 0)
+    ROW("인간 재료", "hum_wean_y", arms=_HUM),          # 어미 냄새 반사가 사라지는 나이(0이면 태어나자마자 0)
+    ROW("인간 재료", "hum_smell_r", arms=_HUM),         # 냄새 거리(0이면 이웃이 안 잡힌다)
+    ROW("인간 재료", "hum_smell_tol", arms=_HUM),       # 각인 서명과 닮음 허용(0이면 아무도 어미로 안 친다)
     # 돌봄 호르몬 · 보상(human_horm.py:249 · :272 · :276)
-    ROW("인간 재료", "hum_oxt_birth", arms=_ONLY_ON),
-    ROW("인간 재료", "hum_oxt_suck", arms=_ONLY_ON),
-    ROW("인간 재료", "hum_oxt_infant", arms=_ONLY_ON),
-    ROW("인간 재료", "hum_prl_up", arms=_ONLY_ON),
-    ROW("인간 재료", "hum_care_reward", arms=_ONLY_ON),     # 0이면 돌봄이 도파민 · 아편계 보상에 안 닿는다
+    ROW("인간 재료", "hum_oxt_birth", arms=_HUM),
+    ROW("인간 재료", "hum_oxt_suck", arms=_HUM),
+    ROW("인간 재료", "hum_oxt_infant", arms=_HUM),
+    ROW("인간 재료", "hum_prl_up", arms=_HUM),
+    ROW("인간 재료", "hum_care_reward", arms=_HUM),     # 0이면 돌봄이 도파민 · 아편계 보상에 안 닿는다
     # 울음(human_horm.py cry_level · :275) · 친족 단서(:267)
-    ROW("인간 재료", "hum_cry_y", arms=_ONLY_ON),
-    ROW("인간 재료", "hum_cry_hunger", arms=_ONLY_ON),
-    ROW("인간 재료", "hum_cry_na", arms=_ONLY_ON),
-    ROW("인간 재료", "hum_kin_ref", arms=_ONLY_ON),
+    ROW("인간 재료", "hum_cry_y", arms=_HUM),
+    ROW("인간 재료", "hum_cry_hunger", arms=_HUM),
+    ROW("인간 재료", "hum_cry_na", arms=_HUM),
+    ROW("인간 재료", "hum_kin_ref", arms=_HUM),
     # 몸 가지(human_body.pack의 스위치 비트): 자람 · 번식 창 · 노화 · 근육 · 부상
-    *[ROW("인간 재료", k, "on", arms=_ONLY_ON) for k in ("hum_growth", "hum_fertile", "hum_senesce", "hum_muscle", "hum_wound")],
+    *[ROW("인간 재료", k, "on", arms=_HUM) for k in ("hum_growth", "hum_fertile", "hum_senesce", "hum_muscle", "hum_wound")],
     # 번식 가지: 임신 · 안김 · 수유 · 근친의 값(+ 0이면 장치가 헛도는 값: 임신 기간 · 안길 수 있는 나이 · 젖 양)
-    *[ROW("인간 재료", k, "on", arms=_ONLY_ON) for k in ("hum_preg", "hum_carry_infant", "hum_lact", "hum_inbreed")],
-    *[ROW("인간 재료", k, arms=_ONLY_ON) for k in ("hum_gest_y", "hum_carry_y", "hum_milk")],
+    *[ROW("인간 재료", k, "on", arms=_HUM) for k in ("hum_preg", "hum_carry_infant", "hum_lact", "hum_inbreed")],
+    *[ROW("인간 재료", k, arms=_HUM) for k in ("hum_gest_y", "hum_carry_y", "hum_milk")],
     # 환경 가지: 낮밤 · 기온 · 질병 · 영양소
-    *[ROW("인간 재료", k, "on", arms=_ONLY_ON) for k in ("hum_day", "hum_temp", "hum_disease", "hum_nutri")],
-    # 세계 가지: 저장 상한 · 큰 사냥감 · 들쭉날쭉한 먹이 · 평생 통계(hum_pred_group은 근거가 약해 켬 팔에서도 끈다 — 검사 안 함)
-    *[ROW("인간 재료", k, "on", arms=_ONLY_ON) for k in ("hum_store", "hum_biggame", "hum_patchy", "hum_life_stat")],
+    *[ROW("인간 재료", k, "on", arms=_HUM) for k in ("hum_day", "hum_temp", "hum_disease", "hum_nutri")],
+    # 세계 가지: 큰 사냥감 · 들쭉날쭉한 먹이 · 평생 통계(hum_pred_group은 근거가 약해 끈다 · 저장 상한 hum_store는 첫 D 판에서 끈다 — 둘 다 검사 안 함)
+    *[ROW("인간 재료", k, "on", arms=_HUM) for k in ("hum_biggame", "hum_patchy", "hum_life_stat")],
+
+    # ---- 사람 값(두 팔 공통): 사람 실측으로 정한 값. 판을 가를 때 하나라도 빠지면(기본값으로 돌아가면) 실패한다. 출처는 config.py의 각 줄 주석 ----
+    ROW("사람 값", "hum_fecund", "eq", 0.22, arms=_HUM),            # 월경 주기당 잉태 확률
+    ROW("사람 값", "hum_subfec_y", "eq", 5.0, arms=_HUM),           # 사춘기 불임기(년)
+    ROW("사람 값", "hum_subfec_lo", "eq", 0.15, arms=_HUM),         # 초경 때 번식력 몫
+    ROW("사람 값", "hum_nut_death", "eq", 0.0, arms=_HUM),          # 영양 바닥 직접 사망(사람 값 0)
+    ROW("사람 값", "hum_env_inf_y", "eq", 5.4, arms=_HUM),          # 병: 환경 감염 · 면역 · 앓는 기간 · 치명률 · 옮김 배율 · 어린 나이 · 굶주림 배율
+    ROW("사람 값", "hum_imm_tau_y", "eq", 0.1, arms=_HUM),
+    ROW("사람 값", "hum_sick_y", "eq", 0.0238, arms=_HUM),
+    ROW("사람 값", "hum_sick_cfr", "eq", 0.002, arms=_HUM),
+    ROW("사람 값", "hum_sick_inf_mult", "eq", 32.5, arms=_HUM),
+    ROW("사람 값", "hum_sick_juv_y", "eq", 0.0, arms=_HUM),
+    ROW("사람 값", "hum_sick_hunger", "eq", 8.7, arms=_HUM),
+    ROW("사람 값", "hum_juv_solid", "on", arms=_HUM),               # 젖먹이는 고형식을 거의 못 먹는다
+    ROW("사람 값", "hum_orexin", "eq", 0.22, arms=_HUM),            # 굶주림 각성
+    ROW("사람 값", "brain_cost", "eq", 0.00252, arms=_HUM),         # 뇌 비용(쉬는 대사의 20%)
+    ROW("사람 값", "synapse_cost", "eq", 0.000252, arms=_HUM),
+    ROW("사람 값", "brain_activity_cost", "eq", 0.00084, arms=_HUM),
+    ROW("사람 값", "max_age", "eq", 12000, arms=_HUM),              # 한 스텝 2.6일 — 85년
+    ROW("사람 값", "season_period", "eq", 141, arms=_HUM),          # 한 해 141스텝 · 겨울 42 · 가을 14
+    ROW("사람 값", "winter_len", "eq", 42, arms=_HUM),
+    ROW("사람 값", "autumn_len", "eq", 14, arms=_HUM),
+    ROW("사람 값", "pred_solo_max", "eq", 6, arms=_HUM),            # 포식자 12마리(포식 사망 사람 쪽 0 ~ 7%)
+    ROW("사람 값", "pred_pack_max", "eq", 6, arms=_HUM),
 
     # ---- 진화(EVO_SETS): 새 변이 모형 · 유성생식 · 성선택 · 중립 표지 ----
     ROW("진화", "mut_model", "eq", 1, arms=_ON_NOHUM),
-    ROW("진화", "sex_enabled", "on", arms=_ON_NOHUM),
+    ROW("진화", "sex_enabled", "on", arms=_SEX),
     ROW("진화", "orn_enabled", "on", arms=_ON_NOHUM),
     ROW("진화", "mate_choice", "eq", 1, arms=_ON_NOHUM),
     ROW("진화", "contest_enabled", "on", arms=_ON_NOHUM),
-    ROW("진화", "neutral_n", arms=_ON_NOHUM),
-    ROW("진화", "male_cost", arms=_ON_NOHUM),       # 0이면 수컷의 짝짓기 비용이 없다(EVO_SETS가 0.3으로 값을 정한 것)
+    ROW("진화", "neutral_n", arms=_SEX),
+    ROW("진화", "male_cost", arms=_SEX),            # 0이면 수컷의 짝짓기 비용이 없다(EVO_SETS가 0.3으로 값을 정한 것)
 
     # ---- 환경(ENV_SETS · 끔 팔과 공통) ----
-    ROW("환경", "conflict_enabled", "on"),
-    ROW("환경", "attack_damage"),
-    ROW("환경", "juv_enabled", "on"),
+    ROW("환경", "conflict_enabled", "on", arms=ALL),
+    ROW("환경", "attack_damage", arms=ALL),
+    ROW("환경", "juv_enabled", "on", arms=ALL),
+
+    # ---- 끔 팔(대조): 뇌 회로(BRAIN_SETS) · 성선택 · 새 변이 모형이 꺼져 있어야 한다. 켜진 채면 두 팔이 안 갈린다 ----
+    *[ROW("끔 팔", k, "off", arms=_ONLY_OFF) for k in (
+        "brain2_soc", "brain2_ctx_w3", "brain2_ctx_inh", "brain2_ctx_nm", "brain2_ctx_wmg", "brain2_ctx_prune",
+        "brain2_cb", "brain2_replay", "brain2_place", "brain2_sr", "brain2_gate_pfc_learn", "brain2_fear_dir")],
+    *[ROW("끔 팔", k, "zero", arms=_ONLY_OFF) for k in (
+        "brain2_ctx_eta_floor", "brain2_ctx_mig", "brain2_gate_elig_lambda", "brain2_amyg_ph_now")],
+    ROW("끔 팔", "mut_model", "eq", 0, arms=_ONLY_OFF),
+    ROW("끔 팔", "mate_choice", "eq", 0, arms=_ONLY_OFF),       # 0 = 암컷이 후보 가운데 균등 무작위(대조)
+    ROW("끔 팔", "orn_enabled", "off", arms=_ONLY_OFF),
+    ROW("끔 팔", "contest_enabled", "off", arms=_ONLY_OFF),
 ]
+
+# 끔 팔에서 0 언저리여야 하는 유전자 칸: 해마 → 행동 출력. 뇌 바탕(해마)은 끔 팔에도 켜져 있어, 켬 팔이 써 넣은 값(0.5 ~ 2.0)이
+# 산 개체에 남아 있으면 기억 회로가 끔 팔에서도 돈다. 팔을 가르기 전 세계의 값은 0 언저리(평균 |값| 0.03 아래)였다.
+OFF_ZERO_GENES = ("hp_out.strike.aver", "hp_out.fwd.aver", "hp_out.strike.fam")
+OFF_ZERO_TOL = 0.25
 
 # ====================================================================================================
 # 유전자 검사표. 팔 설정이 --b2g-set으로 산 개체에 써 넣는 칸(am_out · hp_out · soc_out · ctx_gain · ctx_prune · ctx_wm_m)과
@@ -236,7 +281,7 @@ def _fmt(v) -> str:
 
 def _check_arm(profile: str) -> None:
     if profile not in ALL:
-        raise ValueError(f"모르는 팔: {profile}(있는 것: {', '.join(ALL)} — off는 검사하지 않는다)")
+        raise ValueError(f"모르는 팔: {profile}(있는 것: {', '.join(ALL)})")
 
 
 def config_rows(profile: str = "on") -> list[Row]:
@@ -255,15 +300,18 @@ def check_config(cfg, profile: str = "on") -> list[str]:
         if r.kind == "on":
             if not bool(v):
                 out.append(f"{r.group}: {r.key} 꺼짐")
+        elif r.kind == "off":
+            if bool(v):
+                out.append(f"{r.group}: {r.key} 켜짐 (이 팔은 꺼져 있어야)")
         elif r.kind == "nz":
             if not (isinstance(v, (int, float)) and not isinstance(v, bool) and float(v) != 0.0):
                 out.append(f"{r.group}: {r.key} = {_fmt(v)}")
         elif r.kind == "eq":
             if v != r.want:
-                out.append(f"{r.group}: {r.key} = {_fmt(v)} (켬 팔은 {_fmt(r.want)})")
+                out.append(f"{r.group}: {r.key} = {_fmt(v)} (이 팔은 {_fmt(r.want)})")
         elif r.kind == "zero":
             if float(v) != 0.0:
-                out.append(f"{r.group}: {r.key} = {_fmt(v)} (켬 팔은 0)")
+                out.append(f"{r.group}: {r.key} = {_fmt(v)} (이 팔은 0)")
         else:
             raise ValueError(f"모르는 검사 종류: {r.kind}")
     return out
@@ -315,6 +363,12 @@ def check_genes(src, profile: str = "on", cfg=None) -> list[str]:
         nz = int(np.count_nonzero(np.any(g_alive[:, sel] != 0.0, axis=1)))
         if nz == 0:
             out.append(f"{r.group}: 유전자 {r.key} 산 개체 {n_alive}마리 가운데 0 아닌 개체 0마리")
+    if profile == "off" and bool(cfg.brain2_hipp):
+        for key in OFF_ZERO_GENES:
+            _, sel, _, _ = b2.resolve_gene_key(cfg, key)
+            m = float(np.mean(np.abs(g_alive[:, sel])))
+            if m > OFF_ZERO_TOL:
+                out.append(f"끔 팔: 유전자 {key} 산 개체 평균 |값| {m:.2f} (이 팔은 0 언저리 — --b2g-set {key}=0)")
     return out
 
 
@@ -324,6 +378,8 @@ def n_items(cfg, profile: str = "on", genes: bool = True) -> int:
     n = len(config_rows(profile))
     if genes:
         n += sum(1 for r in GENE_ROWS if profile in r.arms and bool(getattr(cfg, r.when)))
+        if profile == "off" and bool(cfg.brain2_hipp):
+            n += len(OFF_ZERO_GENES)
     return n
 
 
@@ -337,7 +393,7 @@ def _infer_arm(path: Path) -> str | None:
         name = name[5:]
     if name.startswith("d-"):
         arm = name[2:]
-        if arm in ALL or arm == "off":
+        if arm in ALL:
             return arm
     return None
 
@@ -388,14 +444,11 @@ def main(argv=None) -> int:
     ap.add_argument("--from", dest="src", type=Path, help="갈래 따기 전 마른 검사: 바탕 체크포인트(또는 실행 폴더). --set · --b2g-set은 run branch와 같다")
     ap.add_argument("--set", action="append", default=[], metavar="key=value")
     ap.add_argument("--b2g-set", action="append", default=[], metavar="블록.통로.열=값")
-    ap.add_argument("--arm", choices=ALL + ("off",), default=None, help="팔(기본: 폴더 이름이 d-<팔>이면 그 팔, 아니면 on). off는 검사하지 않고 통과")
+    ap.add_argument("--arm", choices=ALL, default=None, help="팔(기본: 폴더 이름이 d-<팔>이면 그 팔, 아니면 on)")
     args = ap.parse_args(argv)
     if bool(args.target) == bool(args.src):
         ap.error("실행 폴더 · config.json · 체크포인트 중 하나, 또는 --from 중 하나만 준다")
     arm = args.arm or _infer_arm(args.target or args.src) or "on"
-    if arm == "off":
-        print("preflight 건너뜀: 끔 팔은 검사 대상이 아니다")
-        return 0
 
     if args.src:
         cfg, alive, b2g = _dry_branch(args.src, args.set, args.b2g_set)
