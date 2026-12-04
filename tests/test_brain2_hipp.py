@@ -253,6 +253,38 @@ def test13_oxytocin_zero_writes_nothing(seed):
 
 
 # =====================================================================================================================
+# 꺼림 쪽 쓰기는 옥시토신 곱을 안 받는다(brain2_hipp_aver_free)
+# =====================================================================================================================
+@pytest.mark.parametrize("seed", SEEDS)
+def test_aver_free_writes_the_hitter_without_oxytocin(seed):
+    """켜면 개체 칸 값의 −쪽 몫과 맞은 개체 칸의 세기가 옥시토신 곱 없이(곱 1) 적힌다. +쪽 몫 · 낯익음은 그대로 옥시토신 곱이고,
+    옥시토신 1에서는 꺼진 것과 비트까지 같다."""
+    giver, hitter = two_sigs(seed)
+
+    def run(oxt, sw):
+        lab = mk(seed, oxt=oxt, brain2_hipp_aver_free=sw)
+        for _ in range(2):
+            meet(lab, giver, 6, ate=0.2)
+            idle(lab, 8)
+            trial(lab, hitter)
+            idle(lab, 8)
+        return lab
+
+    on0, off0 = run(0.0, True), run(0.0, False)             # 옥시토신 0 · 바닥 0: 켜면 친 개체만 적힌다(값 −) · 준 개체는 안 적힌다 · 끄면 아무것도 안 적힌다
+    assert not off0.block("hp_ca")[0].any()
+    g, h = probe(on0, giver), probe(on0, hitter)
+    assert hp(on0)[b2.HO_NCA] == 1 and h[F_VAL] < -0.4 and h[F_FAM] == 0.0
+    assert g[F_VAL] == 0.0 and g[F_FAM] == 0.0
+    on3, off3 = run(0.3, True), run(0.3, False)             # 옥시토신 0.3: 친 개체의 값이 꺼진 쪽보다 더 − · 준 개체의 값은 같다
+    h_on, h_off = probe(on3, hitter)[F_VAL], probe(off3, hitter)[F_VAL]
+    assert h_off < 0.0 and h_on < h_off - 0.1
+    g_on, g_off = probe(on3, giver)[F_VAL], probe(off3, giver)[F_VAL]
+    assert g_on > 0.0 and g_on == pytest.approx(g_off, abs=0.05)
+    on1, off1 = run(1.0, True), run(1.0, False)             # 옥시토신 1: 곱이 이미 1이라 비트까지 같다
+    assert np.array_equal(on1.b, off1.b)
+
+
+# =====================================================================================================================
 # 시험 13 ⑤ 시야에서 사라졌다 돌아와도 값 · 낯익음이 남아 있다
 # =====================================================================================================================
 @pytest.mark.parametrize("seed", SEEDS)

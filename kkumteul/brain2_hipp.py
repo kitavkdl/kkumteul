@@ -24,7 +24,7 @@ from .brain2 import (AO_FEAR, AO_FOCUS, AO_SURP, AO_US0, BI_NM0, BQ_AM_FACE_ON, 
                      HO_SINCE, HO_VAL, HO_WROTE, HP_ID_CTX, HP_ID_CX, HP_STR_MIN, HPP_CA_GAIN, HPP_FAM_GAIN, HPP_OXT_FLOOR,
                      HPP_THETA, K_AM_OUT, K_AM_ZCTX, K_AM_ZS, K_GATE, K_HP_CA, K_HP_CKEY, K_HP_EV, K_HP_OUT, K_HP_XBAR, K_NM_BURST,
                      K_PERSIST, K_REW, K_X, L_H, L_NX, L_SW_HIPP, L_SW_PLACE, L_SW_SR, N_CA, N_CTX, N_HEV, N_HEV_CH, N_HEV_X, N_HO, N_SIG, N_US, N_ZS,
-                     NM_NA, NM_OXT, PS_FEAR, R_TOT, SENS_PER, US_OTHER, US_PAIN, US_TOUCH, BQ_SR_MIN, BQ_PL_SIG_ONLY)
+                     NM_NA, NM_OXT, PS_FEAR, R_TOT, SENS_PER, US_OTHER, US_PAIN, US_TOUCH, BQ_SR_MIN, BQ_PL_SIG_ONLY, BQ_HP_AVER_FREE)
 from .brain2_amyg import _sig_code_m
 from .brain2_place import place_clear, place_fix, place_store, sr_clear, sr_step
 
@@ -490,11 +490,14 @@ def hipp_step(b, g, L, P, body, groups, sens, ex, memo):
         dw += sr_step(b, g, L, P, s_cur)
 
     # ---- ⑤ 개체 칸 쓰기: 알아본 개체마다 US의 부호 × 크기를 값에 쌓고 낯익음 · 세기를 올린다(옥시토신 곱) ----
-    if m_w > 0.0 and npers > 0:
+    aver_sw = P[BQ_HP_AVER_FREE] > 0.5                              # brain2_hipp_aver_free: 값의 −쪽 몫 · 맞은 개체 칸의 세기는 옥시토신 곱을 안 받는다(곱 1)
+    if (m_w > 0.0 or aver_sw) and npers > 0:
         ca_near = P[BQ_HP_CA_NEAR]
         for j in range(npers):
             enc = pcl[j] >= ca_near or ppain[j] > 0.0 or ptouch[j] > 0.0       # 가깝게 만난 개체 · 맞은 · 닿은 방위의 개체만 쓴다
             if not enc:
+                continue
+            if m_w <= 0.0 and ppain[j] <= 0.0:                      # 옥시토신 곱이 0이면 맞은 개체만 쓴다(적을 것 없는 쓰기로 칸을 덮지 않게 · 스위치가 꺼져 있으면 여기 오지 않는다)
                 continue
             slot = pslot[j]
             if slot < 0:                                            # 처음 보는 개체: 빈 칸 또는 가장 약한 칸에 열쇠를 적는다
@@ -517,6 +520,7 @@ def hipp_step(b, g, L, P, body, groups, sens, ex, memo):
                 pslot[j] = slot
             base = kca + slot * CA_W
             delta = 0.0
+            dneg = 0.0
             for u in range(N_US):
                 us = b[ka + AO_US0 + u]
                 if us <= 0.0:
@@ -529,15 +533,22 @@ def hipp_step(b, g, L, P, body, groups, sens, ex, memo):
                     share = pw[j] * (1.0 - pface[j])
                 else:
                     share = pw[j]                                   # 먹이 · 뺏김: 곁에 있던 개체(주목 1 · 양옆 0.5)
-                delta += g[gus + u] * us * share
+                term = g[gus + u] * us * share
+                delta += term
+                if term < 0.0:
+                    dneg += term
             old_v = b[base + CA_VAL]
-            new_v = min(max(old_v + ca_gain * m_w * delta, -1.0), 1.0)
+            if aver_sw:                                             # −쪽 몫은 곱 1 · +쪽 몫은 옥시토신 곱
+                new_v = min(max(old_v + ca_gain * (m_w * delta + (1.0 - m_w) * dneg), -1.0), 1.0)
+            else:
+                new_v = min(max(old_v + ca_gain * m_w * delta, -1.0), 1.0)
             b[base + CA_VAL] = new_v
             fam = b[base + CA_FAM]
             new_f = min(fam + fam_gain * m_w * pw[j] * (1.0 - fam), 1.0)
             b[base + CA_FAM] = new_f
             st = b[base + CA_STR]
-            new_s = min(1.0, st + m_w * (1.0 if (ppain[j] > 0.0 or ptouch[j] > 0.0) else pw[j]))
+            m_s = 1.0 if (aver_sw and ppain[j] > 0.0) else m_w
+            new_s = min(1.0, st + m_s * (1.0 if (ppain[j] > 0.0 or ptouch[j] > 0.0) else pw[j]))
             b[base + CA_STR] = new_s
             dw += abs(new_v - old_v) + abs(new_f - fam) + abs(new_s - st)
 

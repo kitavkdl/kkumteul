@@ -913,6 +913,40 @@ def test_pain_amount_scales_with_loss_and_default_stays_flat():
     assert not s.pain_new.any() and s.pain[0] == 0.0
 
 
+def test_orient_hit_turns_to_face_a_striker_outside_the_view():
+    """향하기 반사(body_orient_hit): 시야 밖(옆 · 뒤)에서 맞으면 스텝 끝에 맞은 쪽으로 돌아봐 맞은 방위가 시야 가운데 칸에 적히고 다음 스텝에 때린 개체가
+    그 칸에 보인다. 시야 안에서 맞으면 안 돈다(꺼진 세계와 같다). body_dir 없이는 못 켠다."""
+    with pytest.raises(ValueError, match="body_orient_hit"):
+        hand_world(2, body_orient_hit=True)
+    for theta_deg, behind in ((40.0, False), (180.0, True), (-100.0, True), (75.0, True)):
+        ws = []
+        for sw in (False, True):
+            w = _hit_world(body_orient_hit=sw)
+            th = _setup_hit(w, theta_deg)
+            w.step()
+            ws.append(w)
+        off, on = ws[0].s, ws[1].s
+        nsec = ws[1].cfg.vision_sectors
+        fov = float(ws[1].cfg.vision_fov)
+        assert on.lost[0] > 0 and on.lost[0] == off.lost[0]
+        if not behind:                                            # 시야 안: 아무것도 안 바뀐다
+            assert on.heading[0] == off.heading[0] and (on.hit_in == off.hit_in).all() and (on.ctc_bear == off.ctc_bear).all()
+            continue
+        mid = nsec // 2
+        assert off.hit_in[0][nsec] > 0 and on.hit_in[0][nsec] == 0.0
+        assert on.hit_in[0][mid] == pytest.approx(float(on.lost[0]), rel=1e-5) and on.hit_in[0].sum() == pytest.approx(float(on.lost[0]), rel=1e-5)
+        assert on.touch_in[0][mid] == 1.0 and on.touch_in[0].sum() == 1.0
+        want = fov / 2 / nsec                                     # 가운데 칸의 한가운데
+        rel = th - float(on.heading[0])
+        rel = (rel + np.pi) % (2 * np.pi) - np.pi
+        assert rel == pytest.approx(want, abs=0.05) and _bin(rel, fov, nsec) == mid
+        assert on.ctc_bear[0][2] == pytest.approx(np.cos(want), abs=1e-5) and on.ctc_bear[0][3] == pytest.approx(np.sin(want), abs=1e-5)
+        assert on.heading[1] == off.heading[1] and (on.x == off.x).all() and (on.energy == off.energy).all()    # 돈 것은 맞은 개체의 방향뿐
+        on.bout[1, ACT_ATTACK] = 0.0
+        ws[1].step()                                              # 다음 스텝: 때린 개체가 가운데 칸에 보인다
+        assert mid in set(np.flatnonzero(on.see_slot[0] == 1).tolist())
+
+
 def test_dir_without_amount_and_amount_without_dir_each_write_their_own_fields():
     w = hand_world(2, body_dir=True)
     s = w.s

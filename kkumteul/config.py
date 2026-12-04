@@ -514,6 +514,7 @@ class Config:
     # 개체별 세계 상태 배열에만 쓰고 뇌 입력(obs)에는 넣지 않는다(뇌 배선은 뇌 2.0이 한다). 비용도 에너지 이동도 없다. 숫자는 모두 임시 결정이다
     body_sig: bool = False            # 무늬 서명(유전되는 8차원 · 평생 고정)과 방위 칸마다 가장 가까운 개체의 서명을 보는 것
     body_dir: bool = False            # 닿음 · 아픔의 방위(시야 S칸 + 시야 밖 1칸)
+    body_orient_hit: bool = False     # 향하기 반사(기본 꺼짐 = 옛과 같다 · body_dir가 필요하다): 시야 밖(옆 · 뒤)에서 맞으면 그 스텝 끝에 몸 방향을 맞은 쪽으로 돌린다(맞은 방위가 시야 가운데 칸의 한가운데에 오게). 다음 스텝의 눈이 때린 것을 보고, 맞은 방위 칸(hit_in)도 그 칸에 적힌다 — 뇌가 아픔을 보이는 개체에 묶을 수 있다. 근거: 아픈 자극 쪽으로 머리 · 몸을 돌리는 향하기 반응은 타고난 것(상구가 살갗 감각도 받는다)이고, 한 스텝은 사람 시간으로 2.6일쯤이라 뒤에서 맞고도 누가 쳤는지 모르는 일은 드물다. 꺼져 있으면 시야 밖에서 맞은 아픔은 어느 개체에도 안 묶인다(잰 값: 맞은 일의 58 ~ 65%). 무엇을 할지는 정하지 않는다(다가갈지 · 물러날지 · 칠지는 뇌 몫)
     body_face: bool = False           # 표정 색(통증 · 두려움 · 공격 각성 — 남이 본다)
     body_amount: bool = False         # 통증의 양(맞아 잃은 에너지에 비례해 아프다)
     body_own: bool = False            # 에너지 변화 · 든 것의 값 · 든 것의 값 변화
@@ -738,6 +739,7 @@ class Config:
     brain2_hipp_out_fwd: float = 0.0      # 꺼림 → 앞 통로 문턱(양수면 값이 −인 개체에게 다가가기를 삼감)
     brain2_hipp_out_like_fwd: float = 0.0   # 호감(= +값) → 앞 통로 문턱(음수면 값이 +인 개체에게 다가감)
     brain2_hipp_out_fam_strike: float = 0.0   # 낯익음 → 치기 통로 문턱(양수면 낯익은 개체는 덜 침)
+    brain2_hipp_aver_free: bool = False   # 꺼림 쪽 쓰기를 옥시토신 곱에서 뗀다(기본 꺼짐 = 옛과 비트까지 같다): 개체 칸 값의 −쪽 몫(맞음 · 남의 아픔)과 맞은 개체 칸의 세기를 곱 1로 쓴다. +쪽 몫과 낯익음은 그대로 옥시토신 곱. 근거: 나쁜 사회 기억을 쓰는 데 옥시토신이 꼭 있어야 한다는 자료가 없다(패배 기억 굳히기는 각성 · 편도체 길 — Gray 외 2015 · docs/research/raw/2026-12-04-negativity-weight.md 4절). 크기는 아픔 US가 이미 싣는다. 꺼져 있으면 옥시토신이 낮은 개체는 맞은 일도 그 곱만큼만 적는다(잰 값: 맞은 스텝의 쓰기 곱 가운데값 0.43)
     brain2_hipp_out_lock: bool = False    # 해마 출력 유전자(hp_out — 위 넷이 처음 값인 칸)의 변이를 묶는다(σ 0 — 처음 값 그대로 대물림). 기본 꺼짐(꺼지면 옛과 비트까지 같다). 뇌 회로 묶음을 끈 대조 팔에서 진화를 켠 채 이 출력이 0에서 떠돌지 않게 하려는 것
     # 상구(시개 — 설계 5.2 · "나" 단계 조각 9): 방위 칸마다 두드러짐 · 겨루기 + 되돌아오기 억제 · 향하기 반사. 켜려면 brain2_amyg가 필요하다. 숫자는 모두 임시 결정이다
     brain2_sc: bool = False               # 상구 스위치(기본 꺼짐 — 꺼지면 주목 칸은 조각 8의 임시 대역(가장 가까운 것 + 맞은 · 닿은 방위 +1) 그대로, 비트까지 같다)
@@ -1763,6 +1765,8 @@ class Config:
                      "body_arousal_cort", "body_oxt_cort", "body_oxt_social", "body_da_gain", "body_reflex_sigma"):
             if getattr(self, name) < 0:
                 raise ValueError(f"{name}은 0 이상이어야 한다(음수 비용은 에너지를 만든다)")
+        if self.body_orient_hit and not self.body_dir:
+            raise ValueError("body_orient_hit는 맞은 방위 body_dir가 켜져 있어야 쓸 수 있다")
         if not (0.0 <= self.body_jaw_reflex <= 1.0):
             raise ValueError("body_jaw_reflex는 0 ~ 1이어야 한다")
         if self.body_since_scale <= 0 or self.body_reflex_clip <= 0:

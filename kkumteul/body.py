@@ -51,7 +51,8 @@ BP_HITTR = BP_DN0 + N_NM
 BP_HITTR_KEEP = BP_HITTR + 1
 BP_SEE_HIT = BP_HITTR + 2
 BP_JAW_REFLEX = BP_HITTR + 3       # 뇌줄기 섭식 반사의 에너지 문턱(저장 상한의 몫 · 0 = 꺼짐)
-N_BP = BP_HITTR + 4
+BP_ORIENT_HIT = BP_HITTR + 4      # 향하기 반사(body_orient_hit): 시야 밖에서 맞으면 맞은 쪽으로 돌아본다(0 = 꺼짐)
+N_BP = BP_HITTR + 5
 
 _TWO_PI = 6.283185307179586
 _PI = 3.141592653589793
@@ -91,6 +92,7 @@ def pack_body_params(cfg) -> np.ndarray:
     # 물결 1.5: 스위치는 body_enabled가 켜져 있을 때만 뜻이 있다
     bp[BP_SIG], bp[BP_DIR], bp[BP_FACE] = float(on and cfg.body_sig), float(on and cfg.body_dir), float(on and cfg.body_face)
     bp[BP_AMOUNT], bp[BP_OWN] = float(on and cfg.body_amount), float(on and cfg.body_own)
+    bp[BP_ORIENT_HIT] = float(on and cfg.body_dir and cfg.body_orient_hit)
     bp[BP_SIG_INIT], bp[BP_SIG_SIGMA], bp[BP_SIG_NOISE0] = cfg.body_sig_init, cfg.body_sig_sigma, cfg.body_sig_noise0
     bp[BP_SIG_NOISE_SIGMA], bp[BP_SIG_NOISE_MAX], bp[BP_SIG_BLUR] = cfg.body_sig_noise_sigma, cfg.body_sig_noise_max, cfg.body_sig_blur
     bp[BP_PAIN_REF] = cfg.body_pain_ref
@@ -662,6 +664,7 @@ def body_inherit(step, s, fp, ip, basal_mult):
     dir_sw = bp[BP_DIR] != 0.0
     amt_sw = bp[BP_AMOUNT] != 0.0
     own_sw = bp[BP_OWN] != 0.0
+    orient_sw = bp[BP_ORIENT_HIT] != 0.0
     half = 0.5 * fp[P_FOV]
     nsec = ip[Q_SECTORS]
     for i in range(n):
@@ -720,6 +723,13 @@ def body_inherit(step, s, fp, ip, basal_mult):
                     if hdx != 0.0 or hdy != 0.0:
                         th = math.atan2(hdy, hdx) - hd
                         th -= _TWO_PI * math.floor((th + _PI) / _TWO_PI)
+                        if orient_sw and amt > 0.0 and (th < -half or th > half):
+                            # 향하기 반사: 시야 밖에서 맞았으면 맞은 쪽으로 돌아본다. 맞은 방위가 가운데 칸(nsec ÷ 2)의 한가운데에 오게 돌려
+                            # 다음 스텝의 눈이 때린 것을 그 칸에서 본다(칸 경계에 걸리지 않게 반 칸 비낀다)
+                            th = half / nsec
+                            hd = math.atan2(hdy, hdx) - th
+                            hd -= _TWO_PI * math.floor(hd / _TWO_PI)
+                            s.heading[i] = hd
                         hbin = _bearing_bin(th, half, nsec)
                         s.ctc_bear[i, 2] = math.cos(th)
                         s.ctc_bear[i, 3] = math.sin(th)
