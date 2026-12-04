@@ -81,7 +81,7 @@ def test_config_defaults_pack_and_checks():
     cfg = small("stage4", "conflict", human_enabled=True, **DEVICES)
     assert on[human_eat.HU_SICK_STEPS] == pytest.approx(human.years(cfg, 0.1)) and on[human_eat.HU_NUT_C_STEPS] == pytest.approx(human.years(cfg, 1.0))
     assert on[human_eat.HU_CONTACT_R2] == pytest.approx((2 * cfg.agent_radius + 0.5) ** 2)
-    assert not on[human.HU_BODY0:human.HU_ENV0].any()                              # 다른 가지 칸을 안 건드린다
+    assert not on[human.HU_REPRO0:human.HU_ENV0].any()                             # 번식 · 호르몬 칸을 안 건드린다(몸 구간은 몸 가지가 설정값으로 채운다)
     for bad in (dict(hum_night_frac=1.0), dict(hum_night_vis=0.0), dict(hum_beta=1.5), dict(hum_sick_y=0.0), dict(hum_nut_low=0.0),
                 dict(hum_sick_cfr=1.0), dict(hum_heat_spd=1.0), dict(hum_tnz=-1.0), dict(hum_nut_ref=0.0)):
         with pytest.raises(ValueError):

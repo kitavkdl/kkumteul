@@ -46,7 +46,7 @@ def test_layout_defaults_and_rng():
     assert k.N_FP == 87 and k.N_LEDGER == 8
     # 켜진 장치 없음 = 세계 구간은 0(뼈대 시험의 "장치 칸 없음"과 같은 모양)
     p = human.pack_human_params(cfg_of(human_enabled=True))
-    assert not p[human.HU_BODY0:].any()
+    assert not p[hw.HW_NEAR_ON:hw.HW_END].any() and not p[human.HU_REPRO0:human.HU_ENV0].any()   # 몸 · 환경 구간은 그 가지가 설정값으로 채운다
     p = human.pack_human_params(cfg_of(human_enabled=True, hum_life_stat=True))
     assert p[hw.HW_NEAR_ON] == 1.0 and p[hw.HW_STAT_ON] == 1.0 and p[hw.HW_NEAR_R] == c.hum_pred_r
 
