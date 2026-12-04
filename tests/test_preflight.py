@@ -43,7 +43,8 @@ HUMVAL_SETS = ["hum_fecund=0.22", "hum_puberty_y=14.8", "hum_subfec_y=5", "hum_s
                "hum_env_inf_y=5.4", "hum_imm_tau_y=0.1", "hum_sick_y=0.0238", "hum_sick_cfr=0.002", "hum_sick_inf_mult=32.5",
                "hum_sick_juv_y=0", "hum_sick_hunger=8.7", "hum_juv_solid=1", "hum_orexin=0.22", "hum_walk_exp=0.17", "body_jaw_reflex=0.9",
                "brain_cost=0.00252", "synapse_cost=0.000252", "brain_activity_cost=0.00084", "max_age=12000",
-               "season_period=141", "winter_len=42", "autumn_len=14", "pred_solo_max=6", "pred_pack_max=6"]
+               "season_period=141", "winter_len=42", "autumn_len=14", "pred_solo_max=6", "pred_pack_max=6",
+               "vision_range=32", "body_orient_hit=1", "brain2_hipp_aver_free=1"]
 # 끔 팔: 켬 팔에서 뇌 회로만 끄고 해마 출력 유전자의 변이를 묶은 것(진화 · 암수 · 중립 표지 · 몸 · 환경 재료는 그대로)
 OFF_SETS = ["brain2_soc=0", "brain2_soc_out_strike=0", "brain2_soc_out_fwd=0", "brain2_ctx_w3=0", "brain2_ctx_eta_floor=0",
             "brain2_ctx_inh=0", "brain2_ctx_nm=0", "brain2_ctx_wmg=0", "brain2_ctx_prune=0", "brain2_ctx_mig=0",

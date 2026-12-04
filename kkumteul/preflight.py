@@ -187,6 +187,9 @@ CONFIG_ROWS: list[Row] = [
     ROW("사람 값", "hum_orexin", "eq", 0.22, arms=_HUM),            # 굶주림 각성
     ROW("사람 값", "hum_walk_exp", "eq", 0.17, arms=_HUM),          # 걷는 힘 지수(걷는 빠르기 ∝ 몸무게^0.17 · 설정 기본값 1.0 = 옛 꼴)
     ROW("사람 값", "body_jaw_reflex", "eq", 0.9, arms=_HUM),        # 뇌줄기 섭식 반사(배가 차면 멈춤 · 뇌의 닫기 명령이 이긴다 · 설정 기본값 0 = 꺼짐)
+    ROW("사람 값", "vision_range", "eq", 32, arms=_HUM),             # 시야 거리(16 → 32 · 12/04 맛보기에서 15세 생존 0.547 → 0.568 · 임시값 · 설정 기본값 16)
+    ROW("사람 값", "body_orient_hit", "on", arms=_HUM),             # 향하기 반사(시야 밖에서 맞으면 맞은 쪽으로 돌아본다 · 설정 기본값 꺼짐)
+    ROW("사람 값", "brain2_hipp_aver_free", "on", arms=_HUM),       # 꺼림 쪽 기억 쓰기는 옥시토신 곱을 안 받는다(설정 기본값 꺼짐)
     ROW("사람 값", "brain_cost", "eq", 0.00252, arms=_HUM),         # 뇌 비용(쉬는 대사의 20%)
     ROW("사람 값", "synapse_cost", "eq", 0.000252, arms=_HUM),
     ROW("사람 값", "brain_activity_cost", "eq", 0.00084, arms=_HUM),
