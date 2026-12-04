@@ -552,7 +552,8 @@ def _hp_out_default(c):
 
 G_HP_PAR = _gene_block("hp_par", "4", _hp_par, _hp_par, 0.05, 0.0, 3.0)          # 쓰기 문턱 · 개체 칸 옥시토신 바닥 · 값 쓰기 크기 · 낯익음 쓰기 크기
 G_HP_US = _gene_block("hp_us", "5", _hp_us, _hp_us, 0.05, -3.0, 3.0)             # US 통로가 개체 칸 값에 싣는 부호 · 크기
-G_HP_OUT = _gene_block("hp_out", "NC*3", _hp_out_default, _hp_out_default, 0.1, -3.0, 3.0)   # 꺼림 · 호감 · 낯익음 → 통로 문턱
+_hp_out_sigma = lambda c: 0.0 if c.brain2_hipp_out_lock else 0.1                 # noqa: E731 — brain2_hipp_out_lock: 변이를 묶는다(처음 값 그대로 대물림)
+G_HP_OUT = _gene_block("hp_out", "NC*3", _hp_out_default, _hp_out_default, _hp_out_sigma, -3.0, 3.0)   # 꺼림 · 호감 · 낯익음 → 통로 문턱
 
 # ---- 조각 9: 상구(시개 — 설계 5.2). 새 블록은 끝에만 덧붙인다(버전 3 · 4 · 5 줄이 버전 6 줄의 앞머리) ----
 N_SCO = 16                    # K_SC_OUT 길이

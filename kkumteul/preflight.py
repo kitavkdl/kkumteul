@@ -7,8 +7,8 @@
   - ROW(묶음, 설정 이름, 종류, [값], 팔 목록):  종류 on = 켜져 있어야 · off = 꺼져 있어야 · nz = 0이 아니어야 · eq = 값이 같아야 · zero = 0이어야
   - GENE(묶음, 유전자 칸 이름, 이 스위치가 켜진 때만, 팔 목록): 산 개체 가운데 그 칸이 0이 아닌 개체가 하나도 없으면 문제
 팔(profile): on = 켬 팔 전체 · off = 끔 팔(대조) · nohum = 인간 재료만 뺀 팔 · brain = 뇌 회로 + 환경만.
-몸 · 환경 재료(인간 재료 · 사람 값 · 환경)는 켬 팔과 끔 팔에 똑같이 걸린다. 끔 팔은 거기에 더해 뇌 회로 · 성선택 · 새 변이 모형이 꺼져 있어야 통과한다
-(켜진 채면 두 팔이 안 갈린다). 암수 · 짝짓기 값(sex_enabled · male_cost)과 중립 표지는 몸 · 잼 쪽이라 두 팔 공통이다(hum_inbreed가 sex_enabled를 요구한다).
+몸 · 환경 재료(인간 재료 · 사람 값 · 환경)는 켬 팔과 끔 팔에 똑같이 걸린다. 진화(새 변이 모형 · 유성생식 · 성선택 · 중립 표지)도 두 팔 공통이다(12/04 — 두 팔의 차이는 뇌 회로 묶음뿐).
+끔 팔은 거기에 더해 뇌 회로가 꺼져 있고 해마 출력 유전자의 변이가 묶여 있어야(brain2_hipp_out_lock) 통과한다(켜진 채면 두 팔이 안 갈린다 · 안 묶으면 0으로 둔 출력이 진화로 떠돈다).
 "값이 0이면 안 되는 이유"는 코드에서 그 값을 읽는 자리를 확인한 것이다(줄마다 주석).
 
 쓰는 법:
@@ -34,6 +34,7 @@ _HUM = ("on", "off")                   # 몸 · 환경 재료를 싣는 팔(D �
 _ON_NOHUM = ("on", "nohum")
 _SEX = ("on", "off", "nohum")          # 암수가 있는 팔
 _ONLY_OFF = ("off",)
+_NOT_OFF = ("on", "nohum", "brain")
 
 
 class Row(NamedTuple):
@@ -196,12 +197,13 @@ CONFIG_ROWS: list[Row] = [
     ROW("사람 값", "pred_solo_max", "eq", 6, arms=_HUM),            # 포식자 12마리(포식 사망 사람 쪽 0 ~ 7%)
     ROW("사람 값", "pred_pack_max", "eq", 6, arms=_HUM),
 
-    # ---- 진화(EVO_SETS): 새 변이 모형 · 유성생식 · 성선택 · 중립 표지 ----
-    ROW("진화", "mut_model", "eq", 1, arms=_ON_NOHUM),
+    # ---- 진화(EVO_SETS): 새 변이 모형 · 유성생식 · 성선택 · 중립 표지 — 끔 팔에도 똑같이(12/04) ----
+    ROW("진화", "mut_model", "eq", 1, arms=_SEX),
     ROW("진화", "sex_enabled", "on", arms=_SEX),
-    ROW("진화", "orn_enabled", "on", arms=_ON_NOHUM),
-    ROW("진화", "mate_choice", "eq", 1, arms=_ON_NOHUM),
-    ROW("진화", "contest_enabled", "on", arms=_ON_NOHUM),
+    ROW("진화", "orn_enabled", "on", arms=_SEX),
+    ROW("진화", "mate_choice", "eq", 1, arms=_SEX),
+    ROW("진화", "contest_enabled", "on", arms=_SEX),
+    ROW("진화", "brain2_hipp_out_lock", "off", arms=_NOT_OFF),   # 해마 출력 유전자의 변이 묶기는 끔 팔만(다른 팔에서 켜면 써 넣은 기억 출력이 진화하지 못한다)
     ROW("진화", "neutral_n", arms=_SEX),
     ROW("진화", "male_cost", arms=_SEX),            # 0이면 수컷의 짝짓기 비용이 없다(EVO_SETS가 0.3으로 값을 정한 것)
 
@@ -210,16 +212,13 @@ CONFIG_ROWS: list[Row] = [
     ROW("환경", "attack_damage", arms=ALL),
     ROW("환경", "juv_enabled", "on", arms=ALL),
 
-    # ---- 끔 팔(대조): 뇌 회로(BRAIN_SETS) · 성선택 · 새 변이 모형이 꺼져 있어야 한다. 켜진 채면 두 팔이 안 갈린다 ----
+    # ---- 끔 팔(대조): 뇌 회로(BRAIN_SETS)가 꺼져 있어야 한다. 켜진 채면 두 팔이 안 갈린다. 진화는 켬 팔과 같다(위 "진화" 줄) ----
     *[ROW("끔 팔", k, "off", arms=_ONLY_OFF) for k in (
         "brain2_soc", "brain2_ctx_w3", "brain2_ctx_inh", "brain2_ctx_nm", "brain2_ctx_wmg", "brain2_ctx_prune",
         "brain2_cb", "brain2_replay", "brain2_place", "brain2_sr", "brain2_gate_pfc_learn", "brain2_fear_dir")],
     *[ROW("끔 팔", k, "zero", arms=_ONLY_OFF) for k in (
         "brain2_ctx_eta_floor", "brain2_ctx_mig", "brain2_gate_elig_lambda", "brain2_amyg_ph_now")],
-    ROW("끔 팔", "mut_model", "eq", 0, arms=_ONLY_OFF),
-    ROW("끔 팔", "mate_choice", "eq", 0, arms=_ONLY_OFF),       # 0 = 암컷이 후보 가운데 균등 무작위(대조)
-    ROW("끔 팔", "orn_enabled", "off", arms=_ONLY_OFF),
-    ROW("끔 팔", "contest_enabled", "off", arms=_ONLY_OFF),
+    ROW("끔 팔", "brain2_hipp_out_lock", "on", arms=_ONLY_OFF),   # 0으로 둔 해마 출력 유전자(OFF_ZERO_GENES)가 변이로 떠돌지 않게 σ 0
 ]
 
 # 끔 팔에서 0 언저리여야 하는 유전자 칸: 해마 → 행동 출력. 뇌 바탕(해마)은 끔 팔에도 켜져 있어, 켬 팔이 써 넣은 값(0.5 ~ 2.0)이

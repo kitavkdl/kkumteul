@@ -44,11 +44,11 @@ HUMVAL_SETS = ["hum_fecund=0.22", "hum_puberty_y=14.8", "hum_subfec_y=5", "hum_s
                "hum_sick_juv_y=0", "hum_sick_hunger=8.7", "hum_juv_solid=1", "hum_orexin=0.22", "hum_walk_exp=0.17", "body_jaw_reflex=0.9",
                "brain_cost=0.00252", "synapse_cost=0.000252", "brain_activity_cost=0.00084", "max_age=12000",
                "season_period=141", "winter_len=42", "autumn_len=14", "pred_solo_max=6", "pred_pack_max=6"]
-# 끔 팔: 켬 팔에서 뇌 회로 · 성선택 · 새 변이 모형만 끈 것(암수 · 중립 표지 · 몸 · 환경 재료는 그대로)
+# 끔 팔: 켬 팔에서 뇌 회로만 끄고 해마 출력 유전자의 변이를 묶은 것(진화 · 암수 · 중립 표지 · 몸 · 환경 재료는 그대로)
 OFF_SETS = ["brain2_soc=0", "brain2_soc_out_strike=0", "brain2_soc_out_fwd=0", "brain2_ctx_w3=0", "brain2_ctx_eta_floor=0",
             "brain2_ctx_inh=0", "brain2_ctx_nm=0", "brain2_ctx_wmg=0", "brain2_ctx_prune=0", "brain2_ctx_mig=0",
             "brain2_cb=0", "brain2_replay=0", "brain2_place=0", "brain2_sr=0", "brain2_gate_pfc_learn=0", "brain2_fear_dir=0",
-            "brain2_gate_elig_lambda=0", "brain2_amyg_ph_now=0", "mut_model=0", "orn_enabled=0", "mate_choice=0", "contest_enabled=0"]
+            "brain2_gate_elig_lambda=0", "brain2_amyg_ph_now=0", "brain2_hipp_out_lock=1"]
 OFF_B2G = ["hp_out.strike.aver=0", "hp_out.fwd.aver=0", "hp_out.strike.fam=0", "hp_out.fwd.like=0"]
 B2G_FIXED = B2G_SETS + ["am_flee=default"]      # arms.sh에는 없다: v17 이상 체크포인트(am_flee 칸이 있고 0)에서 갈라 따면 이것 없이는 산 개체의 물러나기 세기가 0인 채다
 BASE_ON = ["carry_enabled=1", "prey_enabled=1", "season_enabled=1"]      # 바탕 체크포인트(ON-s12)가 이미 켜 둔 것 가운데 인간 재료 · 사람 값이 기대는 장치(안김 = 들기 · 큰 사냥감 = 사냥감 · 가을 = 계절)
@@ -132,17 +132,19 @@ def test_arm_profiles_skip_groups():
 
 
 def test_off_arm_needs_materials_on_and_circuits_off():
-    """끔 팔: 몸 · 환경 재료와 사람 값은 켬 팔과 같아야 하고, 뇌 회로 · 성선택 · 새 변이 모형은 꺼져 있어야 한다."""
+    """끔 팔: 몸 · 환경 재료 · 사람 값 · 진화는 켬 팔과 같아야 하고, 뇌 회로는 꺼져 있고 해마 출력 유전자의 변이는 묶여 있어야 한다."""
     on = on_cfg()
     p = pf.check_config(on, "off")                                      # 켬 팔 설정 그대로는 끔 팔이 아니다
     assert p and all(line.startswith("끔 팔:") for line in p)
-    assert "끔 팔: brain2_replay 켜짐 (이 팔은 꺼져 있어야)" in p and "끔 팔: mut_model = 1 (이 팔은 0)" in p
+    assert "끔 팔: brain2_replay 켜짐 (이 팔은 꺼져 있어야)" in p and "끔 팔: brain2_hipp_out_lock 꺼짐" in p
     off = on_cfg(OFF_SETS)
     assert pf.check_config(off, "off") == []
     assert pf.check_config(off, "on") != []
     assert pf.check_config(tweak(off, "hum_fecund", 1.0), "off") == ["사람 값: hum_fecund = 1 (이 팔은 0.22)"]
     assert pf.check_config(tweak(off, "hum_disease", False), "off") == ["인간 재료: hum_disease 꺼짐"]
     assert pf.check_config(tweak(off, "sex_enabled", False), "off") == ["진화: sex_enabled 꺼짐"]
+    assert pf.check_config(tweak(off, "mut_model", 0), "off") == ["진화: mut_model = 0 (이 팔은 1)"]      # 진화는 끔 팔에도 켜져 있어야 한다
+    assert pf.check_config(tweak(on, "brain2_hipp_out_lock", True), "on") == ["진화: brain2_hipp_out_lock 켜짐 (이 팔은 꺼져 있어야)"]
 
 
 @pytest.mark.parametrize("row", [r for r in pf.CONFIG_ROWS if "off" in r.arms], ids=lambda r: r.key)

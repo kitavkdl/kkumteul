@@ -215,3 +215,29 @@ def test_old_genome_new_rule_only_mu_cells_change_and_variance_matches():
     mu = min(1.0, wn.cfg.mut_rate * mult)
     assert abs(np.mean(chg) - mu) < 0.3 * mu                                 # 칸 몫이 μ 안팎만 변이
     assert abs(np.mean(vn) / np.mean(vo) - mult) < 0.35 * mult               # 분산 = 나이 배율 × 옛 분산
+
+
+def test_hipp_out_lock_freezes_only_hp_out_cells():
+    """brain2_hipp_out_lock: 해마 출력 유전자(hp_out) 칸만 σ 0 — 변이 뒤에도 처음 값 그대로이고, 다른 칸은 끈 세계와 비트까지 같다(두 변이 모형 모두)."""
+    off = small("stage4", "conflict", "brain2_hipp", mut_model=1)
+    on = small("stage4", "conflict", "brain2_hipp", mut_model=1, brain2_hipp_out_lock=True)
+    names = [e[0] for e in b2.GENE_BLOCKS]
+    cuts = b2.gene_cuts(off)
+    a, z = int(cuts[names.index("hp_out")]), int(cuts[names.index("hp_out") + 1])
+    assert z > a and (b2.gene_cuts(on) == cuts).all()
+    gt_off, gt_on = b2.brain_tables(off)[0], b2.brain_tables(on)[0]
+    hp = np.zeros(gt_off.shape[1], dtype=bool)
+    hp[a:z] = True
+    assert (gt_off[1, hp] == np.float32(0.1)).all() and (gt_on[1, hp] == 0.0).all()
+    assert np.array_equal(gt_off[:, ~hp], gt_on[:, ~hp]) and np.array_equal(gt_off[[0, 2, 3, 4, 5]], gt_on[[0, 2, 3, 4, 5]])
+    P = b2.pack_brain_params(on)
+    assert np.array_equal(P, b2.pack_brain_params(off))
+    src = np.zeros(gt_on.shape[1], dtype=np.uint8)
+    for fn in (lambda gg, gt, key: b2.mutate_genes_v2(gg, gt, 3, key, P, src, 0, -1), lambda gg, gt, key: b2.mutate_genes(gg, gt, 3, key)):
+        g_off, g_on = gt_off[0].copy(), gt_on[0].copy()
+        g_off[hp] = g_on[hp] = 0.7                       # 써 넣은 값(--b2g-set)도 그대로 대물림되는가
+        for t in range(400):
+            fn(g_off, gt_off, 5000 + t)
+            fn(g_on, gt_on, 5000 + t)
+        assert (g_on[hp] == np.float32(0.7)).all() and (g_off[hp] != np.float32(0.7)).any()
+        assert np.array_equal(g_on[~hp], g_off[~hp]) and (g_on[~hp] != gt_on[0][~hp]).any()
