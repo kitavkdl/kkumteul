@@ -18,7 +18,7 @@
    - 23:55 엔진 d9d1269(합침 69c1c59): 23:1x diff와 로직 같음(주석만) · 시험 146/147 + test_human_repro 따로 28 통과(엔진 말). 엔진이 지금 보는 것: 포식이 사망의 31~54%(사람 0~7%) → 포식자 12마리 판 st-pred12(23:54). 00:0x 보냄: 지금 잉태는 조건 맞는 스텝마다 · 수유 중에도 한 달 ≈70% → 주기당 0.22 = 스텝당 ≈0.022, 수유 곱 0.1과 같이 바꾸면 수유 중 한 달 ≈2.5%. 다음: st-pred12 결과 · 잉태 손잡이 커밋 대조.
    - 02:2x 엔진 b39cf7c(hum_fecund 주기당 잉태 · rng 85 · counters를 sex_enabled면 확장 길이 — 세그폴트 원인) 대조: 지적 없음. 남은 확인: arms.sh 켬 팔에 hum_fecund=0.22를 넣었는지(기본 1 = 꺼짐).
    - 다음 한 걸음(옛):  엔진이 고친 커밋 해시를 보내면 위 넷이 코드에 있는지 + 고친 뒤 맛보기 첫해·15세 생존 · reseed 0 · 성비 ≈ 1 · 수명 암 ≥ 수(결과값 목표 — plan-human.md 4단계)를 확인. 숫자는 max_age 3000 기본값으로 셈했음(D 판은 12000).
-2. **D 판(24시간) 띄우기 전 확인** — 20:1x 보냄: [중요] off 팔이 ENV_SETS만이라 HUM_SETS(환경·몸)가 on에만 있음(arms.sh · launch-d.sh:12-15) → 환경·몸을 공통으로, 뇌 회로·진화만 on에 두라고 권함 · off는 preflight 건너뜀(사소). 엔진 답·고친 arms.sh를 대조할 것. 원래 항목: — 켬·끔 팔이 환경·몸 값을 똑같이 쓰는지(엔진 worktree `runs/wk/arms.sh`) · ① 판정은 사다리 3 + "누구를 꺼리는지가 배워졌나"(사다리 2는 써 넣은 회로가 만듦 — plan-evo-brain.md:44) · reseed가 판을 덮지 않는지.
+2. **D 판(24시간) 띄우기 전 확인** — 02:25 엔진: "값 굳히기 묶음"(포식자 상한 6·6 · hum_fecund=0.22 · 뇌 값 0.42배 · 계절 141/42/14 · hum_juv_solid=1)은 바탕이 1만 5천 스텝 버티면 arms.sh·preflight에 같이 넣음 → D 전에 이 여섯이 켬·끔 팔에 다 있는지 대조할 것. 그 전 내용: 20:1x 보냄: [중요] off 팔이 ENV_SETS만이라 HUM_SETS(환경·몸)가 on에만 있음(arms.sh · launch-d.sh:12-15) → 환경·몸을 공통으로, 뇌 회로·진화만 on에 두라고 권함 · off는 preflight 건너뜀(사소). 엔진 답·고친 arms.sh를 대조할 것. 원래 항목: — 켬·끔 팔이 환경·몸 값을 똑같이 쓰는지(엔진 worktree `runs/wk/arms.sh`) · ① 판정은 사다리 3 + "누구를 꺼리는지가 배워졌나"(사다리 2는 써 넣은 회로가 만듦 — plan-evo-brain.md:44) · reseed가 판을 덮지 않는지.
 3. 문서 자리(엔진 worktree): `runs/wk/plan-human.md` · `spec-hum-{body,repro,horm,env}.md` · `plan-evo-brain.md` · `report-*.md` — 필요한 절만 grep. 큰 diff 대조는 서브에이전트에(이번에 그렇게 함).
 
 ## 결정 대기 (사용자)
