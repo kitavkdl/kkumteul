@@ -1633,3 +1633,13 @@ LLM 마을은 정지 그대로(유료 호출 0 · 결재 0). engine이 맡긴 �
 - 띄우는 틀(R = 원래 폴더 `runs` · W = 작업 폴더): `NUMBA_NUM_THREADS=2 ~/.local/bin/memcap --bg <이름> --log $R/<폴더>/<출력>.txt --max 3G -E NUMBA_NUM_THREADS -- bash -c "nice -n 10 <원래 폴더>/.venv/bin/python $W/scripts/<도구>.py <체크포인트> --code $R/code-<해시> … --out $R/<폴더>/<출력>.json && touch $R/<폴더>/<출력>.done"` · 1분 뒤 `is-active` · 실패하면 `systemctl --user reset-failed <이름>`.
 - 읽기 도구(전부 `--code <코드 사본>` · 2스레드 · memcap 3G): meetwatch(`--age-bins`) · witnesswatch · stealwatch · commonswatch · ownwatch · quellwatch(`--arm base|top|ctrl --k K [--sched]`) · ctxwatch · hitwatch · bushwatch · clonevillage · hearwatch(`--third` · `--intent`) · eggwatch · rejectwatch · `runs/valley/read_bush.py` · `kin_bush.py`(git 밖).
 - engine에 보낸 결과(engine이 기록): 청 1 ~ 6 전부 약하게 없음 · 친족도(한 덤불 = 한 핏줄) · 청 7 차례 46 장치 → #BJ1 · #BI1 · #BH1.
+
+## 엔진 인수인계 본문(2026-12-03 23시에 옮김 — D 판 전에 올릴 것 · 막다른 길 · 엔진 교훈(2026-12-03))
+- D 판 전에 announcement에 올릴 것: ① 호르몬 — 돌봄 보상(도파민) · 울음 각성(노르아드레날린)이 몸 2.0의 `body_gain_*` 길로 다리 · 치기 힘에 간접으로 닿음 · 울음이 진화하는 신호 채널 하나를 같이 씀 ② 세계 — `hum_patchy`가 평균 섭취를 4.30 → 5.03으로 올림 · `hum_pred_group`은 끔 · 큰 사냥감은 같은 스텝에 여럿이 쳐야 함 ③ 환경 — 영양 고갈 시간을 사람 값의 4배로 · 병의 바깥 유입은 평상 비율 ④ 이음 — 쥐기 반사 · 늙으면 병이 옮기 쉬움(최대 1.8배) · 영양이 모자라면 상처가 더디 나음 ⑤ 몸 — 근육 암수비(1.57)를 맞추려 시간 상수를 명세와 다르게 · `hum_growth_store`는 끔 ⑥ 안긴 갓난이가 어미 자리에서 제 입으로 먹이를 먹음(젖보다 큼 · 사람과 다름).
+- 갓난이 고침(`2cecd4a`)만으로 버티리라 → 안 됨(553 → 207 · 3,800스텝). 스위치 하나씩 끄기(낮밤 · 기온 · 영양 · 뭉친 먹이 · 큰 사냥감 · 근육 · 호르몬 · 병 · 갓난이 무력함) · 쥐기 반사 길게 · 갓난이 속도 · 계절 141스텝 → 전부 차이 없음(값 하나의 문제가 아니다).
+- `hum_store`를 켠 채 먹이 알 수 상한 · 알 크기 비율을 키워 살리기 → 안 됨(통 자체가 원인). `hum_store`만 끄면 버티리라 → 안 됨.
+- 수컷의 짝짓기 값(`male_cost`)으로 성비 맞추기 → 안 됨(뿌리는 암컷이 새끼에게 에너지를 한 번에 내는 구조 — 임신 · 수유로 바꿈).
+- 맛보기가 무너지면 긴 판을 다시 띄우지 말고 `bash runs/wk/budget.sh`(나이 칸별 먹음 · 씀 · 사망률 · 배부름/바닥 몫 · 2 ~ 5분) + `python runs/wk/budsum.py`로 가른다 · 평균 수지가 음수여도 어른 절반이 배부르면 굶는 게 아니다(바닥 몫을 본다) · 재주입 뒤 구간은 생애 표에서 뺀다(`lifetable.py <폴더> 0 4500`) → 작업 폴더 `runs/wk/handoff-engine-draft.md` "☆☆☆☆☆☆"
+- 부위 파일(`human_body.py` 등)을 고치면 `NUMBA_CACHE_DIR` 캐시는 안 지워진다 → 새 캐시 폴더(지금 `nbc-m6`) · 새 캐시 첫 컴파일은 메모리 상한 6G → 같은 파일 "☆☆☆☆☆"
+- 바탕 세계의 시간 눈금은 옛 것이다(계절 4,000스텝 = 사람 28년 · 잠 주기 400스텝) — 사람 값을 넣을 때 한 해 141스텝과 견준다 → 같은 파일 "☆☆☆☆☆☆"
+- 가지를 합칠 때 충돌 푸는 법 · 겹친 설정 이름 · 곱 칸은 스텝 머리에서만 · 서브에이전트는 보고 파일을 못 쓴다 → 같은 파일 "☆☆☆" · "☆☆" · "☆" · "교훈"
