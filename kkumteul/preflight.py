@@ -184,6 +184,8 @@ CONFIG_ROWS: list[Row] = [
     ROW("사람 값", "hum_sick_hunger", "eq", 8.7, arms=_HUM),
     ROW("사람 값", "hum_juv_solid", "on", arms=_HUM),               # 젖먹이는 고형식을 거의 못 먹는다
     ROW("사람 값", "hum_orexin", "eq", 0.22, arms=_HUM),            # 굶주림 각성
+    ROW("사람 값", "hum_walk_exp", "eq", 0.17, arms=_HUM),          # 걷는 힘 지수(걷는 빠르기 ∝ 몸무게^0.17 · 설정 기본값 1.0 = 옛 꼴)
+    ROW("사람 값", "body_jaw_reflex", "eq", 0.9, arms=_HUM),        # 뇌줄기 섭식 반사(배가 차면 멈춤 · 뇌의 닫기 명령이 이긴다 · 설정 기본값 0 = 꺼짐)
     ROW("사람 값", "brain_cost", "eq", 0.00252, arms=_HUM),         # 뇌 비용(쉬는 대사의 20%)
     ROW("사람 값", "synapse_cost", "eq", 0.000252, arms=_HUM),
     ROW("사람 값", "brain_activity_cost", "eq", 0.00084, arms=_HUM),
@@ -222,7 +224,7 @@ CONFIG_ROWS: list[Row] = [
 
 # 끔 팔에서 0 언저리여야 하는 유전자 칸: 해마 → 행동 출력. 뇌 바탕(해마)은 끔 팔에도 켜져 있어, 켬 팔이 써 넣은 값(0.5 ~ 2.0)이
 # 산 개체에 남아 있으면 기억 회로가 끔 팔에서도 돈다. 팔을 가르기 전 세계의 값은 0 언저리(평균 |값| 0.03 아래)였다.
-OFF_ZERO_GENES = ("hp_out.strike.aver", "hp_out.fwd.aver", "hp_out.strike.fam")
+OFF_ZERO_GENES = ("hp_out.strike.aver", "hp_out.fwd.aver", "hp_out.strike.fam", "hp_out.fwd.like")
 OFF_ZERO_TOL = 0.25
 
 # ====================================================================================================
@@ -236,6 +238,7 @@ GENE_ROWS: list[GeneRow] = [
     GENE("기억", "hp_out.strike.aver", "brain2_hipp"),
     GENE("기억", "hp_out.fwd.aver", "brain2_hipp"),
     GENE("기억", "hp_out.strike.fam", "brain2_hipp"),
+    GENE("기억", "hp_out.fwd.like", "brain2_hipp"),     # 호감 → 다가감(꺼림 → 다가가기 삼감의 거울 값 −1.0 · 임시)
     GENE("기억", "hp_par.2", "brain2_hipp"),            # 개체 칸 값 쓰기 크기
     GENE("기억", "hp_par.3", "brain2_hipp"),            # 낯익음 쓰기 크기
     GENE("기억", "rp_par.0", "brain2_replay"),

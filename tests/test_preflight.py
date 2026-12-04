@@ -30,7 +30,7 @@ BRAIN_SETS = ["brain2_soc=1", "brain2_soc_out_strike=1.0", "brain2_soc_out_fwd=0
               "brain2_cb=1", "brain2_replay=1", "brain2_place=1", "brain2_sr=1", "brain2_gate_pfc_learn=1", "brain2_fear_dir=1",
               "brain2_gate_elig_lambda=0.8", "brain2_amyg_ph_now=0.5"]
 B2G_SETS = ["am_out.strike.fear=2.0", "am_out.fwd.fear=1.0", "am_out.back.fear=1.0", "am_out.left.fear=1.0", "am_out.right.fear=1.0",
-            "hp_out.strike.aver=2.0", "hp_out.fwd.aver=1.0", "hp_out.strike.fam=0.5", "soc_out.strike=1.0", "soc_out.fwd=0.5",
+            "hp_out.strike.aver=2.0", "hp_out.fwd.aver=1.0", "hp_out.strike.fam=0.5", "hp_out.fwd.like=-1.0", "soc_out.strike=1.0", "soc_out.fwd=0.5",
             "ctx_gain=default", "ctx_prune=default", "ctx_wm_m=draw"]
 EVO_SETS = ["mut_model=1", "sex_enabled=1", "orn_enabled=1", "mate_choice=1", "contest_enabled=1", "neutral_n=16", "male_cost=0.3"]
 HUM_SETS = ["human_enabled=1", "hum_horm_enabled=1",
@@ -41,7 +41,7 @@ HUM_SETS = ["human_enabled=1", "hum_horm_enabled=1",
 # 사람 값(두 팔 공통 · 사람 실측): 판을 가를 때 --set으로 싣는 값
 HUMVAL_SETS = ["hum_fecund=0.22", "hum_puberty_y=14.8", "hum_subfec_y=5", "hum_subfec_lo=0.15", "hum_nut_death=0",
                "hum_env_inf_y=5.4", "hum_imm_tau_y=0.1", "hum_sick_y=0.0238", "hum_sick_cfr=0.002", "hum_sick_inf_mult=32.5",
-               "hum_sick_juv_y=0", "hum_sick_hunger=8.7", "hum_juv_solid=1", "hum_orexin=0.22",
+               "hum_sick_juv_y=0", "hum_sick_hunger=8.7", "hum_juv_solid=1", "hum_orexin=0.22", "hum_walk_exp=0.17", "body_jaw_reflex=0.9",
                "brain_cost=0.00252", "synapse_cost=0.000252", "brain_activity_cost=0.00084", "max_age=12000",
                "season_period=141", "winter_len=42", "autumn_len=14", "pred_solo_max=6", "pred_pack_max=6"]
 # 끔 팔: 켬 팔에서 뇌 회로 · 성선택 · 새 변이 모형만 끈 것(암수 · 중립 표지 · 몸 · 환경 재료는 그대로)
@@ -49,7 +49,7 @@ OFF_SETS = ["brain2_soc=0", "brain2_soc_out_strike=0", "brain2_soc_out_fwd=0", "
             "brain2_ctx_inh=0", "brain2_ctx_nm=0", "brain2_ctx_wmg=0", "brain2_ctx_prune=0", "brain2_ctx_mig=0",
             "brain2_cb=0", "brain2_replay=0", "brain2_place=0", "brain2_sr=0", "brain2_gate_pfc_learn=0", "brain2_fear_dir=0",
             "brain2_gate_elig_lambda=0", "brain2_amyg_ph_now=0", "mut_model=0", "orn_enabled=0", "mate_choice=0", "contest_enabled=0"]
-OFF_B2G = ["hp_out.strike.aver=0", "hp_out.fwd.aver=0", "hp_out.strike.fam=0"]
+OFF_B2G = ["hp_out.strike.aver=0", "hp_out.fwd.aver=0", "hp_out.strike.fam=0", "hp_out.fwd.like=0"]
 B2G_FIXED = B2G_SETS + ["am_flee=default"]      # arms.sh에는 없다: v17 이상 체크포인트(am_flee 칸이 있고 0)에서 갈라 따면 이것 없이는 산 개체의 물러나기 세기가 0인 채다
 BASE_ON = ["carry_enabled=1", "prey_enabled=1", "season_enabled=1"]      # 바탕 체크포인트(ON-s12)가 이미 켜 둔 것 가운데 인간 재료 · 사람 값이 기대는 장치(안김 = 들기 · 큰 사냥감 = 사냥감 · 가을 = 계절)
 ARM_ON = BASE_ON + ENV_SETS + BRAIN_SETS + EVO_SETS + HUM_SETS + HUMVAL_SETS
