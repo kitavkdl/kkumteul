@@ -16,7 +16,7 @@ from .config import (ACT_ATTACK, ACT_CARRY, ACT_DEPOSIT, ACT_GIVE, ACT_REPRO, AC
                      N_TASTE_IN, N_TASTE_VIS, SOC_BLIND, SOC_INERT, SOC_MODES, SOC_WHAT, TASTE_VAL, TASTE_VIS,
                      TEACH_ANY, TEACH_COSTONLY, TEACH_DRIFT, TEACH_KNOWER, TEACH_MODES, TEACH_WHENS, WHEN_MEAL)
 from .human_eat import HU_DIS_ON, HU_NUT_ON, N_DN, eat_hook as _hum_eat_hook, milk_fill as _hum_milk_fill      # 인간 재료 — 환경: 먹을 때의 갈고리(kernels를 안 불러온다)
-from .human import HE_DEFAULTS, HT_BASAL_AD, HT_BASAL_JUV, HT_BRAIN_AD, HT_BRAIN_JUV, HU_ADULT_AGE, HU_BIRTH_GIFT, HU_FECUND, HU_GRASP_K, HU_HORM0, HU_JUV_SOLID, HU_ON, N_HE, N_HT, pack_human_params   # 인간 재료 뼈대(kernels를 안 불러온다)
+from .human import HE_DEFAULTS, HT_BASAL_AD, HT_BASAL_JUV, HT_BRAIN_AD, HT_BRAIN_JUV, HU_ADULT_AGE, HU_BIRTH_GIFT, HU_FECUND, HU_GRASP_K, HU_HORM0, HU_JUV_SOLID, HU_ON, HU_WALK_EXP, N_HE, N_HT, pack_human_params   # 인간 재료 뼈대(kernels를 안 불러온다)
 from .human_repro import (HU_CARRY_AGE, HU_CARRY_ON, HU_CARRY_REACH, HU_DROP_WOUND, HU_DRY, HU_GEST, HU_INBREED_AGE, HU_INBREED_K, HU_INBREED_ON, HU_INFANT_LOAD,   # 인간 재료 번식(kernels를 안 불러온다)
                           HU_LACT_AMEN, HU_LACT_ON, HU_LACT_PRL, HU_MILK1, HU_MILK2, HU_MILK_LOSS, HU_MILK_SWITCH, HU_MISC_HIT, HU_MISCARRY, HU_PREG_LOSS,
                           HU_PREG_ON, HU_PREG_STARVE, HU_RMR_BRAIN, HU_TRI1, HU_TRI2, HU_TRI3, HU_WEAN, N_HRT, HRT_BIRTH, HRT_CONCEIVE, HRT_FATE_MISC,
@@ -1418,6 +1418,8 @@ def move(s, fp, ip, basal_mult=1.0):
     follow = fp[P_JUV_FOLLOW]
     follow_r = fp[P_JUV_FOLLOW_R]
     adult_age = s.hum_p[HU_ADULT_AGE]
+    walk_exp = s.hum_p[HU_WALK_EXP]
+    walk_on = walk_exp > 0.0 and walk_exp != 1.0      # 꺼짐(0 또는 1) = 옛 식 그대로
     for i in range(n):
         if not s.alive[i]:
             continue
@@ -1431,7 +1433,10 @@ def move(s, fp, ip, basal_mult=1.0):
         hd = s.heading[i] + turn * fp[P_MAX_TURN]
         hd = hd - 6.283185307179586 * math.floor(hd / 6.283185307179586)
         s.heading[i] = hd
-        f = thrust * fp[P_THRUST] * s.hm_frc[i]     # 인간 재료: 힘 곱
+        frc = s.hm_frc[i]
+        if walk_on and frc > 0.0:
+            frc = frc ** walk_exp      # 걷는 빠르기는 힘 · 몸 크기에 약하게만 따른다(hum_walk_exp · 치기 피해는 그대로 정비례)
+        f = thrust * fp[P_THRUST] * frc     # 인간 재료: 힘 곱
         if thrust < 0.0:
             f *= fp[P_BACK]
         vx = (s.vx[i] + f * math.cos(hd)) * keep

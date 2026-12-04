@@ -58,7 +58,8 @@ def test_layout_config_rng():
     assert not any((c.hum_growth, c.hum_growth_store, c.hum_fertile, c.hum_senesce, c.hum_muscle, c.hum_wound)) and c.hum_sen_h0 == 0.0
     p = hu_of(**{k_: v for k_, v in ALL.items() if k_ != "human_enabled"})
     assert int(p[hb.HU_SW]) == 63 and p[hb.HU_SPY] == pytest.approx(spy())
-    assert not p[human.HU_REPRO0:human.HU_ENV0].any() and not p[6:human.HU_BODY0].any()      # 번식 · 호르몬 구간은 그대로 0(환경 구간부터는 그 가지가 설정값으로 채운다)
+    assert not p[human.HU_REPRO0:human.HU_ENV0].any() and not p[6:human.HU_WALK_EXP].any()      # 번식 · 호르몬 구간은 그대로 0(환경 구간부터는 그 가지가 설정값으로 채운다)
+    assert human.HU_WALK_EXP == human.HU_BODY0 - 1 and p[human.HU_WALK_EXP] == 1.0             # 뼈대 예비 칸 9 = 걷는 힘 지수(기본 1 = 옛 식)
 
 
 def test_config_checks():
@@ -461,3 +462,40 @@ def test_attack_hit_becomes_wound_at_step_end():
     heal = 1.0 / (0.25 * spy(w.cfg))
     assert float(w.s.hm_wound[4]) == pytest.approx(min(1.0, 20.0 * lost / w.cfg.e_max) - heal, rel=1e-4)
     assert float(w.s.hm_wound[0]) == 0.0
+
+
+def test_walk_exp_softens_thrust_only():
+    """걷는 힘 지수(hum_walk_exp): 추력 = 명령 × 힘 곱^지수. 1(기본) = 옛 식과 비트까지 같다 · 1/6이면 힘 곱이 작은 아이도 어른에 가깝게 걷는다.
+    힘 곱 자체(치기 피해가 읽는 값)와 이동 값은 그대로다."""
+    def go(**kw):
+        w = hand_world(human_enabled=True, hum_growth=True, hum_wound=True, **kw)
+        s = w.s
+        s.hm_wound[5] = 0.8
+        s.age[:] = (np.array([0.5, 2.0, 5.0, 9.0, 30.0, 30.0, 30.0, 30.0]) * spy(w.cfg)).astype(np.int32)
+        s.energy[:] = 1.0
+        s.vx[:] = 0.0
+        s.vy[:] = 0.0
+        s.act[:] = 0
+        s.act[:, cfgmod.ACT_THRUST] = 0.1
+        _head(w)
+        e0 = s.energy.astype(np.float64).copy()
+        k.move(s, w.fp, w.ip)
+        return np.hypot(s.vx, s.vy).astype(np.float64), s.hm_frc.astype(np.float64).copy(), e0 - s.energy.astype(np.float64)
+
+    v1, f1, d1 = go()
+    v0, f0, d0 = go(hum_walk_exp=1.0)
+    assert Config_default_walk_exp() == 1.0 and np.array_equal(v1, v0) and np.array_equal(d1, d0)
+    assert np.allclose(v1 / v1[-1], f1 / f1[-1], rtol=1e-4)                     # 옛 식: 걷는 빠르기 ∝ 힘 곱
+    x = 1.0 / 6.0
+    v6, f6, d6 = go(hum_walk_exp=x)
+    assert np.array_equal(f6, f1) and np.array_equal(d6, d1)                    # 힘 곱 · 이동 값은 그대로
+    assert np.allclose(v6 / v6[-1], (f1 / f1[-1]) ** x, rtol=1e-4)              # 걷는 빠르기 ∝ 힘 곱^(1/6)
+    assert v6[2] / v6[-1] > 0.75 > v1[2] / v1[-1]                               # 5세: 어른의 0.8배쯤(사람 0.82 — Voss 2020) · 옛 식은 그 아래
+    assert v6[5] / v6[-1] > 0.85 > v1[5] / v1[-1]                               # 다친 어른도 조금만 느리다
+    for bad in (0.0, -0.5, 1.5):
+        with pytest.raises(ValueError):
+            cfg_of(human_enabled=True, hum_walk_exp=bad)
+
+
+def Config_default_walk_exp():
+    return cfgmod.Config().hum_walk_exp

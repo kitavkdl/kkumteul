@@ -78,6 +78,7 @@ def pack(cfg, p) -> None:
     p[HU_MUSC_STARVE], p[HU_MUSC_COST] = cfg.hum_musc_starve, cfg.hum_musc_cost
     p[HU_WOUND_GAIN], p[HU_WOUND_HEAL_Y] = cfg.hum_wound_gain, cfg.hum_wound_heal_y
     p[HU_WOUND_SPD], p[HU_WOUND_MET] = cfg.hum_wound_spd, cfg.hum_wound_met
+    p[human.HU_WALK_EXP] = cfg.hum_walk_exp       # 뼈대 예비 칸(몸 구간 10 ~ 39가 꽉 참)
 
 
 # ---- 순수 함수(njit · 다른 가지와 커널이 불러 쓴다) ----

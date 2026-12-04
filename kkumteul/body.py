@@ -22,7 +22,7 @@ from .config import (ACT_ATTACK, ACT_CARRY, ACT_REPRO, ACT_SIG0, ACT_THRUST, ACT
                      M_VOICE1, N_INTERNAL, N_MUSCLE, N_NM, N_REFLEX_IN, NM_5HT, NM_CORT, NM_DA, NM_NA, NM_OXT, RS_ATE,
                      RS_COLD, RS_FATIGUE, RS_HUNGER, RS_PAIN, RS_TOUCH, FACE_ANGER, FACE_FEAR, FACE_PAIN, N_FACE, N_SIG)
 from .kernels import (mut_age_mult, BP_JAW, BP_JAW_BIAS, BP_JAW_OUT, BP_ON, BP_REFLEX0, L_BASAL, L_BRAIN, L_MOVE, N_BP_HEAD, P_A_RAD,
-                      P_BASAL, P_E_REPRO, P_FOV, P_INV_CELL, P_H, P_MAX_TURN, P_VMAX, P_VRANGE, P_W, Q_GH, Q_GW, Q_MUT,
+                      P_BASAL, P_E_MAX, P_E_REPRO, P_FOV, P_INV_CELL, P_H, P_MAX_TURN, P_VMAX, P_VRANGE, P_W, Q_GH, Q_GW, Q_MUT,
                       Q_SECTORS, Q_SEED, TOUCH_HIT, _wdiff)
 from .human_body import size_mult as _hum_size   # 인간 재료 — 몸 크기 곱(human_body는 kernels · body를 안 불러온다)
 from .rng import S_BODY_BLUR, S_BODY_GENE, S_BODY_SIG, normal
@@ -50,7 +50,8 @@ BP_DN0 = BP_UP0 + N_NM            # 호르몬 다섯의 내림
 BP_HITTR = BP_DN0 + N_NM
 BP_HITTR_KEEP = BP_HITTR + 1
 BP_SEE_HIT = BP_HITTR + 2
-N_BP = BP_HITTR + 3
+BP_JAW_REFLEX = BP_HITTR + 3       # 뇌줄기 섭식 반사의 에너지 문턱(저장 상한의 몫 · 0 = 꺼짐)
+N_BP = BP_HITTR + 4
 
 _TWO_PI = 6.283185307179586
 _PI = 3.141592653589793
@@ -79,6 +80,7 @@ def pack_body_params(cfg) -> np.ndarray:
     bp[BP_G_LEG_DA], bp[BP_G_LEG_NA], bp[BP_G_STRIKE_NA] = cfg.body_gain_leg_da, cfg.body_gain_leg_na, cfg.body_gain_strike_na
     bp[BP_S_5HT], bp[BP_S_CORT], bp[BP_REPRO_CORT] = cfg.body_strike_5ht, cfg.body_strike_cort, cfg.body_repro_cort
     bp[BP_JAW_THETA] = cfg.body_jaw_theta
+    bp[BP_JAW_REFLEX] = cfg.body_jaw_reflex if (on and cfg.body_jaw and cfg.body_muscle) else 0.0
     bp[BP_C_JAW], bp[BP_C_GRIP], bp[BP_C_GLAND] = cfg.body_cost_jaw, cfg.body_cost_grip, cfg.body_cost_gland
     bp[BP_A_NA], bp[BP_A_CORT] = cfg.body_arousal_na, cfg.body_arousal_cort
     bp[BP_OXT_CORT], bp[BP_OXT_SOCIAL] = cfg.body_oxt_cort, cfg.body_oxt_social
@@ -436,6 +438,7 @@ def body_act(step, s, fp, ip, basal_mult):
     basal = fp[P_BASAL] * basal_mult
     floor = bp[BP_FLOOR]
     theta = bp[BP_JAW_THETA]
+    jaw_ref = bp[BP_JAW_REFLEX] * fp[P_E_MAX]      # 뇌줄기 섭식 반사: 에너지가 이 값 × 저장 상한 곱 아래이고 뇌의 턱 출력이 음수가 아니면 턱 문을 연다(0 = 꺼짐)
     has_carry = n_out > ACT_CARRY
     tot = s.body_tot
     face_sw = bp[BP_FACE] != 0.0
@@ -462,6 +465,7 @@ def body_act(step, s, fp, ip, basal_mult):
             sg1 = -1.0 if s.act[i, ACT_SIG0 + 1] < 0.0 else 1.0
             for m in range(N_MUSCLE):
                 cmd[m] = 0.0
+            jv = 0.0
             if not asleep:
                 cmd[M_LEG_FWD] = thrust if thrust > 0.0 else 0.0
                 cmd[M_LEG_BACK] = -thrust if thrust < 0.0 else 0.0
@@ -537,6 +541,8 @@ def body_act(step, s, fp, ip, basal_mult):
             # 턱: 힘이 문턱을 넘어야 먹는다
             if jaw_sw:
                 s.jaw_ok[i] = 1 if force[M_JAW] >= theta else 0
+                if s.jaw_ok[i] == 0 and jaw_ref > 0.0 and not asleep and jv >= 0.0 and s.energy[i] < jaw_ref * s.hm_cap[i]:
+                    s.jaw_ok[i] = 1         # 뇌줄기 섭식 반사: 배가 차지 않은 몸은 뇌의 턱 명령이 없어도(문이 안 열렸거나 턱이 지쳤어도) 닿은 먹이를 씹는다. 뇌가 닫기 명령(턱 출력 음수)을 내면 반사는 눌린다(앞뇌의 거부권)
                 if s.jaw_ok[i] == 0:
                     tot[BT_JAW_SHUT] += 1.0
             else:

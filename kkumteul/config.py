@@ -472,6 +472,7 @@ class Config:
     body_repro_cort: float = 1.0      # 번식 명령 −= 이 값 × 코르티솔
     body_jaw_theta: float = 0.3       # 턱 힘(일하는 몫)이 이 문턱을 넘어야 먹는다
     body_jaw_bias: float = 1.5        # 턱 출력의 처음 편향(늘 물고 있는 쪽에서 출발 — 옛 뇌가 굶지 않게)
+    body_jaw_reflex: float = 0.0      # 뇌줄기 섭식 반사(0 = 꺼짐 = 옛과 같다): 깬 개체의 에너지가 이 값 × 저장 상한 아래(= 배가 차지 않음)이고 뇌의 턱 출력이 음수(닫기 명령)가 아니면, 뇌의 턱 명령이 문턱에 못 미쳐도 턱 문이 열린다(문은 먹이가 닿았을 때만 읽히므로 '닿은 먹이 × 배 안 참 → 씹기'와 같다). 근거: 대뇌를 떼어 낸 쥐도 입에 닿은 먹이를 삼키고 위가 차면 멈춘다 — 다만 오래 굶은 것(몸 저장량)에는 먹는 양을 안 늘리므로 사람 쪽 값은 높은 쪽(0.9 ~ 1.0 = 배부르지 않으면 늘)이다(Grill & Norgren 1978 · Grill & Kaplan 2002). 배운 맛 기피는 대뇌가 있어야 선다(같은 1978 논문) = 앞뇌는 이 반사를 누를 수 있다 → 턱 출력 음수면 반사 없음. 값은 임시
     # 값(모두 에너지 장부에 적는다)
     body_cost_jaw: float = 0.0003     # 턱 활성 × 이 값(장부의 이동 칸)
     body_cost_grip: float = 0.0003    # 쥐기 활성 × 이 값(장부의 이동 칸)
@@ -999,6 +1000,7 @@ class Config:
     hum_wound_gain: float = 2.0    # 맞아 잃은 에너지 ÷ e_max × 이 값만큼 쌓인다(상한 1). 임시
     hum_wound_heal_y: float = 0.25  # 한 번에 1이 쌓였다 다 낫는 데 걸리는 시간(년 · 곧게). 회복 시간 [미확인 · 임시]
     hum_wound_spd: float = 0.5     # 속도 상한 · 힘이 줄어드는 몫(× hm_wound). 임시 · 미확인
+    hum_walk_exp: float = 1.0      # 걷는 힘이 힘 곱(hm_frc = 몸 크기 × 근육 × 늙음 × 상처 × 영양)을 따르는 지수. 1 = 정비례(옛 · 비트까지 같다). 사람 값은 1/6쯤: 걷는 빠르기 ∝ √다리 길이 ≈ 몸무게^0.17(아이 2 ~ 6세의 Froude 수가 같다) · 여/남 0.90 ~ 0.99(Bohannon & Andrews 2011 · 23,111명) · 5 ~ 6세/어른 0.82(Voss 2020) · 근력은 약한 쪽 문턱 아래에서만 빠르기를 깎는다(Buchner 1996). 치기 피해는 힘 곱 그대로 — 임시
     hum_wound_met: float = 0.2     # 상처로 늘어나는 대사(× hm_wound). 임시 · 미확인
     # ---- 인간 재료 — 번식(hum-repro가 이 아래에 덧붙인다 · hum_p 칸 40 ~ 69) ----
     # 번식 묶음(임신 · 안김 · 수유 · 근친의 값). 모두 human_enabled가 켜져야 돌고, 하위 스위치 넷은 기본 꺼짐(꺼지면 난수를 안 뽑고 옛과 비트까지 같다).
@@ -1633,6 +1635,8 @@ class Config:
                      "hum_wound_gain", "hum_wound_spd", "hum_wound_met"):
             if getattr(self, name) < 0.0:
                 raise ValueError(f"{name}은 0 이상이어야 한다")
+        if not (0.0 < self.hum_walk_exp <= 1.0):
+            raise ValueError("hum_walk_exp는 (0, 1]이어야 한다")
         if self.hum_musc_T_half <= 0.0:
             raise ValueError("hum_musc_T_half는 0보다 커야 한다")
         if self.hum_wound_spd > 1.0:
@@ -1758,6 +1762,8 @@ class Config:
                      "body_arousal_cort", "body_oxt_cort", "body_oxt_social", "body_da_gain", "body_reflex_sigma"):
             if getattr(self, name) < 0:
                 raise ValueError(f"{name}은 0 이상이어야 한다(음수 비용은 에너지를 만든다)")
+        if not (0.0 <= self.body_jaw_reflex <= 1.0):
+            raise ValueError("body_jaw_reflex는 0 ~ 1이어야 한다")
         if self.body_since_scale <= 0 or self.body_reflex_clip <= 0:
             raise ValueError("body_since_scale·body_reflex_clip은 양수여야 한다")
         for name in ("body_sig_init", "body_face_up", "body_face_decay"):

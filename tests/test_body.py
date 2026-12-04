@@ -280,6 +280,32 @@ def test_closed_jaw_cannot_eat_even_when_touching_food():
     assert w.summary()["body_jaw_shut_frac"] == 0.5
 
 
+def test_jaw_reflex_opens_gate_for_the_hungry_only():
+    """뇌줄기 섭식 반사(body_jaw_reflex): 에너지가 이 값 × 저장 상한 아래인 깬 개체는 뇌의 턱 명령이 0이어도 닿은 먹이를 먹는다.
+    0(기본) = 옛과 같다 · 문턱 위(배부른 쪽)면 반사가 없다 · 뇌가 닫기 명령(턱 출력 음수)을 내면 반사는 눌린다(앞뇌의 거부권)."""
+    def world(**kw):
+        w = _jaw_world(**kw)
+        w.s.bout[0, w.cfg.body_out0 + BOUT_JAW] = 0.0       # 턱 명령 없음(음수 아님): 턱 힘은 문턱 아래
+        return w
+    w = world()                                             # 기본 0: 닫힌 쪽은 못 먹는다
+    w.step()
+    assert Config().body_jaw_reflex == 0.0 and list(w.s.jaw_ok) == [0, 1] and w.s.ate[0] == 0.0
+    w = world(body_jaw_reflex=0.5)                          # 에너지 3 < 0.5 × 8: 반사로 먹는다
+    e0 = float(w.s.energy[0])
+    assert e0 < 0.5 * w.cfg.e_max
+    w.step()
+    assert list(w.s.jaw_ok) == [1, 1] and w.s.ate[0] == 1.0 and w.s.ate[1] == 1.0 and w.s.f_alive.sum() == 0
+    w = world(body_jaw_reflex=0.2)                          # 에너지 3 > 0.2 × 8: 반사 없음
+    w.step()
+    assert list(w.s.jaw_ok) == [0, 1] and w.s.ate[0] == 0.0
+    w = _jaw_world(body_jaw_reflex=0.5)                     # 뇌의 닫기 명령(턱 출력 −5): 배고파도 반사가 안 열린다
+    w.step()
+    assert list(w.s.jaw_ok) == [0, 1] and w.s.ate[0] == 0.0
+    for bad in (-0.1, 1.5):
+        with pytest.raises(ValueError):
+            body_cfg(body_jaw_reflex=bad)
+
+
 def test_jaw_gate_can_be_switched_off():
     w = _jaw_world(body_jaw=False)
     w.step()
