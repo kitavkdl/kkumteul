@@ -121,6 +121,13 @@ def test_sex_world_lives_conserves_energy_and_repeats():
     assert np.all(s.father_age[kids] >= 0)
 
 
+def test_sex_world_without_ext_has_room_for_mating_counter():
+    # 암수는 확장 크기 없이도 켤 수 있다. 번식 커널이 counters[C_MATINGS]에 쓰니 계수기는 그만큼 길어야 한다(짧으면 배열 밖 힙을 덮어쓴다)
+    w = World(small("stage4", "conflict", **SEX))
+    assert not w.cfg.ext_size and len(w.s.counters) > k.C_MATINGS
+    assert len(World(small("stage4", "conflict")).s.counters) == k.N_COUNTERS_BASE      # 암수가 꺼진 기본 크기 세계는 그대로
+
+
 def test_mothers_are_female_and_fathers_exist():
     w = World(sex_cfg())
     w.run(800)

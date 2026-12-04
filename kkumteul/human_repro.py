@@ -51,10 +51,15 @@ assert HU_REPRO_USED_END <= human.HU_REPRO_END
 N_HRT = 12
 
 
+CYCLE_DAYS = 29.5      # 월경 주기(일)
+
+
 def pack(cfg, p) -> None:
     """hum_p의 번식 구간(40 ~ 69)을 채운다. 시간 설정은 년 → 스텝(human.years)."""
     p[human.HU_JUV_SOLID] = float(bool(cfg.hum_juv_solid))       # 하위 스위치와 무관(먹기 커널이 읽는다)
     p[human.HU_BIRTH_GIFT] = cfg.hum_birth_gift if cfg.hum_preg else 0.0
+    # 주기당 잉태 확률 → 스텝당: 한 스텝 = 365.25 ÷ (한 해 스텝 수) 일, 주기 = CYCLE_DAYS일. 1이면 안 씀(옛) — 칸은 0으로 둔다(기본 설정이면 hum_p가 0 그대로)
+    p[human.HU_FECUND] = 0.0 if cfg.hum_fecund >= 1.0 else 1.0 - (1.0 - cfg.hum_fecund) ** (365.25 / (CYCLE_DAYS * human.years(cfg, 1.0)))
     if not (cfg.hum_preg or cfg.hum_carry_infant or cfg.hum_lact or cfg.hum_inbreed):
         return          # 하위 스위치가 모두 꺼졌으면 번식 구간은 0 그대로(켜면 set_config가 다시 싣는다)
 

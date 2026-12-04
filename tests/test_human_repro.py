@@ -586,6 +586,36 @@ def test_lactational_amenorrhea_cuts_conception():
     assert 0.04 * 400 < c < 0.18 * 400                         # 확률 × (1 − 0.9)
 
 
+def test_fecundability_per_cycle_becomes_per_step_probability():
+    """hum_fecund: 주기당 잉태 확률을 스텝당으로 옮겨 조건이 맞는 스텝에 그 확률로만 잉태한다. 1이면 옛 그대로(난수도 안 뽑는다) · 수유 무월경과 곱."""
+    def count(steps=400, **kw):
+        w = setup(hum_preg=True, **kw)
+        s = w.s
+        s.ids[2] = 102
+        n = 0
+        for t in range(steps):
+            s.hm_lsuck[0] = 100
+            s.energy[:2] = 0.9 * w.cfg.e_max
+            births(w, 10 + t)
+            j = fetus_slots(w)
+            if j.size:
+                n += 1
+                k._release_fetus(s, int(j[0]), 0)
+        return n, w
+    n1, w1 = count()
+    assert n1 == 400 and w1.s.hum_p[human.HU_FECUND] == 0.0     # 기본값 1 = 옛(스텝마다) · 칸은 0(안 씀)
+    n2, w2 = count(steps=2000, hum_fecund=0.22)
+    p = w2.s.hum_p[human.HU_FECUND]
+    assert p == pytest.approx(1.0 - 0.78 ** (365.25 / (R.CYCLE_DAYS * human.years(w2.cfg, 1.0))))
+    assert 0.0 < p < 1.0 and 0.75 * p * 2000 < n2 < 1.25 * p * 2000
+    n3, _ = count(steps=2000, hum_fecund=0.22, hum_lact=True, hum_lact_amen=0.5)
+    assert 0.3 * n2 < n3 < 0.7 * n2                              # 수유 무월경과 곱(× 0.5)
+    assert rng.S_HUM_FECUND == 85
+    for bad in (0.0, 1.5):
+        with pytest.raises(ValueError):
+            Config.from_dict({**w1.cfg.to_dict(), "hum_fecund": bad})
+
+
 # ======================= 근친의 값 =======================
 def test_kin_f_table():
     w = setup(hum_inbreed=True)

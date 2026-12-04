@@ -111,6 +111,7 @@ S_HUM_WORLD_SPARE_1 = 81      # 세계 가지 예비(아직 안 씀 — 번호�
 S_HUM_WORLD_SPARE_2 = 82
 S_HUM_WORLD_SPARE_3 = 83
 S_HUM_WORLD_SPARE_4 = 84
+S_HUM_FECUND = 85         # 주기당 잉태 확률의 동전(hum_fecund < 1일 때만): (스텝, 암컷 id) — 잉태 조건(에너지 · 나이 · 뇌 출력 · 번식 창)을 채운 스텝에만 뽑는다
 
 # 인간 재료 — 몸(hum-body · 62 ~ 65). 번식 62 ~ 69 · 호르몬 70 ~ 74 등 다른 가지의 번호는 계획서의 구간표를 따른다
 S_HUM_FERT = 62            # 번식 창의 확률: (스텝, 개체 id) — 번식력 0 < f < 1일 때만 뽑는다

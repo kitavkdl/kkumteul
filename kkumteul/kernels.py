@@ -16,7 +16,7 @@ from .config import (ACT_ATTACK, ACT_CARRY, ACT_DEPOSIT, ACT_GIVE, ACT_REPRO, AC
                      N_TASTE_IN, N_TASTE_VIS, SOC_BLIND, SOC_INERT, SOC_MODES, SOC_WHAT, TASTE_VAL, TASTE_VIS,
                      TEACH_ANY, TEACH_COSTONLY, TEACH_DRIFT, TEACH_KNOWER, TEACH_MODES, TEACH_WHENS, WHEN_MEAL)
 from .human_eat import HU_DIS_ON, HU_NUT_ON, N_DN, eat_hook as _hum_eat_hook, milk_fill as _hum_milk_fill      # 인간 재료 — 환경: 먹을 때의 갈고리(kernels를 안 불러온다)
-from .human import HE_DEFAULTS, HT_BASAL_AD, HT_BASAL_JUV, HT_BRAIN_AD, HT_BRAIN_JUV, HU_ADULT_AGE, HU_BIRTH_GIFT, HU_GRASP_K, HU_HORM0, HU_JUV_SOLID, HU_ON, N_HE, N_HT, pack_human_params   # 인간 재료 뼈대(kernels를 안 불러온다)
+from .human import HE_DEFAULTS, HT_BASAL_AD, HT_BASAL_JUV, HT_BRAIN_AD, HT_BRAIN_JUV, HU_ADULT_AGE, HU_BIRTH_GIFT, HU_FECUND, HU_GRASP_K, HU_HORM0, HU_JUV_SOLID, HU_ON, N_HE, N_HT, pack_human_params   # 인간 재료 뼈대(kernels를 안 불러온다)
 from .human_repro import (HU_CARRY_AGE, HU_CARRY_ON, HU_CARRY_REACH, HU_DROP_WOUND, HU_DRY, HU_GEST, HU_INBREED_AGE, HU_INBREED_K, HU_INBREED_ON, HU_INFANT_LOAD,   # 인간 재료 번식(kernels를 안 불러온다)
                           HU_LACT_AMEN, HU_LACT_ON, HU_LACT_PRL, HU_MILK1, HU_MILK2, HU_MILK_LOSS, HU_MILK_SWITCH, HU_MISC_HIT, HU_MISCARRY, HU_PREG_LOSS,
                           HU_PREG_ON, HU_PREG_STARVE, HU_RMR_BRAIN, HU_TRI1, HU_TRI2, HU_TRI3, HU_WEAN, N_HRT, HRT_BIRTH, HRT_CONCEIVE, HRT_FATE_MISC,
@@ -25,7 +25,7 @@ from .human_body import HU_SW, SW_FERT, fertility, size_mult as _hum_size   # �
 from .rng import (S_MUT_OLD, laplace, S_BIRTH_ORDER, S_BIRTH_POS, S_ENERGY_NOISE, S_FOOD, S_KIND, S_INIT_AGE, S_INIT_GENOME, S_INIT_POS, S_MUT_GENE,
                   S_MUT_W, S_NOISE, S_PASSIVE, S_PATCH, S_RESEED, S_SOC_BLIND, S_CROSS, S_CROSS_B2, S_NEUTRAL, S_ORNAMENT, S_SEX, S_SEX_SPARE, S_HUM_FERT,
                   S_SOC_GENE, S_TASTE_GENE, S_TEACH_GENE, S_FEED_GENE, normal,
-                  S_HUM_GRASP, S_HUM_INBREED, S_HUM_LACT, S_HUM_MISCARRY, S_HUM_TRAUMA,
+                  S_HUM_FECUND, S_HUM_GRASP, S_HUM_INBREED, S_HUM_LACT, S_HUM_MISCARRY, S_HUM_TRAUMA,
                   soc_pair_key, u01)
 
 # ---- 상태 묶음 ----
@@ -769,7 +769,8 @@ def alloc_state(cfg) -> State:
         d[name] = np.zeros(cfg.max_animals, dtype=dt)    # 모두 0: 산 동물이 없다
     ncell = cfg.grid_w * cfg.grid_h
     ext = cfg.ext_size
-    d["counters"] = np.zeros(N_COUNTERS_EXT if ext else N_COUNTERS_BASE, dtype=np.int64)
+    # 암수(sex_enabled)는 확장 입출력 없이도 켤 수 있는데 번식 커널이 C_MATINGS(30)에 쓴다 — 기본 길이(24)면 배열 밖 힙을 덮어쓴다(시험 프로세스가 아무 데서나 죽던 원인 · 2026-12-04)
+    d["counters"] = np.zeros(N_COUNTERS_EXT if (ext or cfg.sex_enabled) else N_COUNTERS_BASE, dtype=np.int64)
     d["ledger"] = np.zeros(N_LEDGER, dtype=np.float64)
     d["budget"] = np.zeros(N_BUDGET_EXT if ext else N_BUDGET_BASE, dtype=np.float64)
     d["trail"] = np.zeros(ncell, dtype=np.float64)
@@ -3669,6 +3670,8 @@ def process_births(step, s, fp, ip):
     start = int(u01(ip[Q_SEED], S_BIRTH_ORDER, step, 0) * n)
     hu = s.hum_p
     hum_fert = hu[HU_ON] != 0.0 and (int(hu[HU_SW]) & SW_FERT) != 0     # 인간 재료 — 몸의 번식 창(hum_fertile)
+    fec = hu[HU_FECUND]
+    fec_on = hu[HU_ON] != 0.0 and 0.0 < fec < 1.0                       # 인간 재료 — 주기당 잉태 확률(hum_fecund < 1일 때만 · 스텝당 값으로 실려 온다)
     for q in range(n):
         i = start + q
         if i >= n:
@@ -3690,6 +3693,8 @@ def process_births(step, s, fp, ip):
                 continue
             if fert < 1.0 and u01(ip[Q_SEED], S_HUM_FERT, step, s.ids[i]) >= fert:
                 continue
+        if fec_on and u01(ip[Q_SEED], S_HUM_FECUND, step, s.ids[i]) >= fec:
+            continue                # 이 스텝에는 잉태가 안 된다(주기당 잉태 확률 · 번식 창 · 수유 무월경과 곱)
         if lact_on and s.hm_lsuck[i] > 0 and hu[HU_LACT_AMEN] > 0.0:
             # 수유 중 번식력↓(수유 무월경): 지난 hum_dry_y 안에 젖을 물렸으면 잉태 확률 × (1 − hum_lact_amen). 난수 rng 69
             # 이음: 몸 가지의 번식 창(위)과 곱 — 따로 뽑은 난수 둘이라 잉태 확률 = 번식력 × (1 − hum_lact_amen)
