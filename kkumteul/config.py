@@ -1009,6 +1009,8 @@ class Config:
     hum_miscarry: float = 0.153    # 잉태 때 이 임신이 앞 1/3 안에 끝나기로 정해질 확률. Quenby 2021 [V] 15.3%
     hum_miscarry_hit: float = 4.0  # 외상 유산 확률 = (임신 중 한 스텝에 맞아 잃은 에너지 ÷ e_max) × 이 값, 상한 0.5. 둔상 뒤 태아 사망 3.4 ~ 38% · 중증 40 ~ 50% [2차]
     hum_preg_starve: float = 0.1   # 임신 중 어미 에너지가 이 × e_max 아래면 유산. 임시 결정 [미확인]
+    hum_birth_gift: float = 0.0    # 출산 때 어미가 제 에너지의 이 몫을 갓난이에게 한 번에 건넨다(옮김 — 새 에너지 아님). 0 = 사람(태아 저장고뿐). 옛 세계의 child_frac(0.5)에서 0으로 서서히 옮기는 판의 손잡이(hum_preg 필요)
+    hum_juv_solid: bool = False    # 미숙기 먹이 효율(juv_ramp)을 사체 · 고기에도 곱한다(꺼짐 = 옛: 들판 알에만). 젖먹이는 고형식을 거의 못 먹는다(human_enabled · juv_enabled 필요)
     hum_rmr_brain: float = 0.25    # 쉬는 대사 어림 RMR = 기초대사 × hm_met × (1 + 이 값)(뇌 몫 20%면 뇌 ÷ 기초 = 0.25). 계절 배율 · 개체별 뇌 값은 안 넣음. 임시 결정
     hum_carry_infant: bool = False # 안김: 갓난이는 거의 못 움직이고 · 나이 < hum_carry_y인 개체는 들릴 수 있다(carry_enabled 필요). 누가 들지는 뇌 몫
     hum_walk_y: float = 1.0        # 이 나이(년) 전의 갓난이는 속도 상한이 hum_infant_spd배. 사람 아기 첫 걸음 약 1세 [2차]
@@ -1518,6 +1520,8 @@ class Config:
                      "hum_infant_load", "hum_drop_wound", "hum_lact_prl", "hum_milk", "hum_milk2", "hum_milk_loss", "hum_lact_amen", "hum_inbreed_k"):
             if getattr(self, name) < 0.0:
                 raise ValueError(f"{name}은 0 이상이어야 한다")
+        if not (0.0 <= self.hum_birth_gift < 1.0):
+            raise ValueError("hum_birth_gift는 0 이상 1 미만이어야 한다")
         for name in ("hum_preg_loss", "hum_preg_slow", "hum_miscarry", "hum_milk_loss", "hum_lact_amen", "hum_infant_spd"):
             if getattr(self, name) > 1.0:
                 raise ValueError(f"{name}은 1 이하여야 한다")

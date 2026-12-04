@@ -16,7 +16,7 @@ from .config import (ACT_ATTACK, ACT_CARRY, ACT_DEPOSIT, ACT_GIVE, ACT_REPRO, AC
                      N_TASTE_IN, N_TASTE_VIS, SOC_BLIND, SOC_INERT, SOC_MODES, SOC_WHAT, TASTE_VAL, TASTE_VIS,
                      TEACH_ANY, TEACH_COSTONLY, TEACH_DRIFT, TEACH_KNOWER, TEACH_MODES, TEACH_WHENS, WHEN_MEAL)
 from .human_eat import HU_DIS_ON, HU_NUT_ON, N_DN, eat_hook as _hum_eat_hook, milk_fill as _hum_milk_fill      # 인간 재료 — 환경: 먹을 때의 갈고리(kernels를 안 불러온다)
-from .human import HE_DEFAULTS, HT_BASAL_AD, HT_BASAL_JUV, HT_BRAIN_AD, HT_BRAIN_JUV, HU_ADULT_AGE, HU_GRASP_K, HU_HORM0, HU_ON, N_HE, N_HT, pack_human_params   # 인간 재료 뼈대(kernels를 안 불러온다)
+from .human import HE_DEFAULTS, HT_BASAL_AD, HT_BASAL_JUV, HT_BRAIN_AD, HT_BRAIN_JUV, HU_ADULT_AGE, HU_BIRTH_GIFT, HU_GRASP_K, HU_HORM0, HU_JUV_SOLID, HU_ON, N_HE, N_HT, pack_human_params   # 인간 재료 뼈대(kernels를 안 불러온다)
 from .human_repro import (HU_CARRY_AGE, HU_CARRY_ON, HU_CARRY_REACH, HU_DROP_WOUND, HU_DRY, HU_GEST, HU_INBREED_AGE, HU_INBREED_K, HU_INBREED_ON, HU_INFANT_LOAD,   # 인간 재료 번식(kernels를 안 불러온다)
                           HU_LACT_AMEN, HU_LACT_ON, HU_LACT_PRL, HU_MILK1, HU_MILK2, HU_MILK_LOSS, HU_MILK_SWITCH, HU_MISC_HIT, HU_MISCARRY, HU_PREG_LOSS,
                           HU_PREG_ON, HU_PREG_STARVE, HU_RMR_BRAIN, HU_TRI1, HU_TRI2, HU_TRI3, HU_WEAN, N_HRT, HRT_BIRTH, HRT_CONCEIVE, HRT_FATE_MISC,
@@ -1689,6 +1689,7 @@ def eat(step, s, fp, ip):
     bp = s.body_p
     body_on = bp[BP_ON] != 0.0
     jaw_gate = body_on and bp[BP_JAW] != 0.0
+    juv_solid = s.hum_p[HU_JUV_SOLID] != 0.0       # 미숙기 효율을 사체 · 고기에도(hum_juv_solid)
     hum_env = s.hum_p[HU_NUT_ON] != 0.0 or s.hum_p[HU_DIS_ON] != 0.0       # 인간 재료 환경: 영양소 · 상한 먹이 갈고리를 쓰는가(꺼져 있으면 아래 호출이 없다)
     hum_after = float(ip[Q_SPOIL_AFTER])
     for i in range(n):
@@ -1797,7 +1798,7 @@ def eat(step, s, fp, ip):
                         continue
                     # 들판 알은 미숙기 효율 m을 곱해 얻고 못 얻은 몫은 L_LOST로 간다(장부). 사체·고기는 효율 1
                     gain = s.f_energy[j]
-                    if not always_edible(fk):
+                    if juv_solid or not always_edible(fk):
                         gain = s.f_energy[j] * m
                     s.energy[i] += gain
                     s.eaten[i] += gain
@@ -3306,6 +3307,17 @@ def _deliver(s, j, m, step, fp, ip, hu, nb):
             s.n_sire[f] += 1
     _log_birth(s, nb, cid, s.ids[m], step, s.gen[j], s.n_hidden[j], BIRTH_NATURAL)
     s.hm_rtot[HRT_BIRTH] += 1.0
+    gift = hu[HU_BIRTH_GIFT]
+    if gift > 0.0:
+        # 출산 때 한 번에 건넴(hum_birth_gift — 옛 세계의 child_frac 길을 닮은 옮김 · 장부에 안 적는다: 사라지는 것이 없다). 어른 저장 상한(P_E_MAX)까지만 —
+        # hum_growth_store를 같이 켜려면 상한을 e_max × max(size_mult(0), hum_store_floor)로 바꿔야 한다(지금은 갓난이 상한을 넘겨 받는다 · hm_cap도 다음 _head에서야 정해짐)
+        amt = s.energy[m] * gift
+        room = fp[P_E_MAX] - s.energy[j]
+        if amt > room:
+            amt = room
+        if amt > 0.0:
+            s.energy[m] -= amt
+            s.energy[j] += amt
     _postpartum(s, m, j, hu)
 
 

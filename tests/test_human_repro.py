@@ -13,6 +13,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from test_harsh import _eat_once, _place  # noqa: E402
 from test_norm import hand_world, regrid  # noqa: E402
 from test_stages import rel_residual, small  # noqa: E402
 from kkumteul import checkpoint as ckpt  # noqa: E402
@@ -193,6 +194,41 @@ def test_gestation_energy_follows_trimesters_then_birth():
     w.check_sane()
     births(w, 10 + G + 1)
     assert s.hm_birth[0] == 0.0                                                          # 표지는 한 스텝만
+
+
+def test_birth_gift_moves_a_share_of_mothers_energy_at_delivery():
+    """hum_birth_gift: 출산 스텝에 어미 에너지의 그 몫이 갓난이에게 옮겨 간다(합은 그대로 · 상한까지만). 0이면 옛 그대로."""
+    out = {}
+    for gift in (0.0, 0.4):
+        w = setup(hum_preg=True, hum_miscarry=0.0, hum_miscarry_hit=0.0, hum_birth_gift=gift)
+        s = w.s
+        j = conceive(w)
+        G = int(s.hum_p[R.HU_GEST])
+        tot0 = tot_energy(w)
+        for t in range(1, G + 1):
+            births(w, 10 + t)
+        assert s.alive[j] and tot_energy(w) == pytest.approx(tot0, rel=1e-12)
+        out[gift] = (float(s.energy[0]), float(s.energy[j]))
+    (m0, c0), (m1, c1) = out[0.0], out[0.4]
+    assert c1 - c0 == pytest.approx(0.4 * m0, rel=1e-9) and m1 == pytest.approx(0.6 * m0, rel=1e-9)
+    with pytest.raises(ValueError):
+        Config.from_dict({**w.cfg.to_dict(), "hum_birth_gift": 1.0})
+
+
+def test_juv_solid_applies_juvenile_efficiency_to_carcass_and_meat():
+    """hum_juv_solid: 미숙기 효율이 사체 · 고기에도 걸린다(꺼지면 들판 알에만 — 옛)."""
+    for on, want in ((False, 1.0), (True, None)):
+        w = hand_world("stage4", n=2, juv_enabled=True, juv_steps=100, juv_eat_floor=0.1, human_enabled=True, hum_juv_solid=on)
+        s = w.s
+        s.age[:] = 1
+        s.energy[:] = 1.0
+        _place(w, e=1.0, kind=k.KIND_CORPSE, x=float(s.x[0]), y=float(s.y[0]))
+        e0 = float(s.energy[0])
+        _eat_once(w)
+        got = float(s.energy[0]) - e0
+        if want is None:
+            want = 0.1                              # 나이 0의 효율 = juv_eat_floor
+        assert got == pytest.approx(want, rel=1e-6)
 
 
 def test_miscarriage_baseline_trauma_starvation_and_mother_death():

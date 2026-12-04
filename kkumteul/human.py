@@ -19,7 +19,8 @@ import numpy as np
 
 # ---- 설정 묶음 hum_p(저장 안 하는 세계 배열, float64) 칸 구간. 서로 번호가 안 겹치게 미리 나눠 둔다 ----
 #   0 ~ 9 뼈대 · 시험용 | 10 ~ 39 몸 | 40 ~ 69 번식 | 70 ~ 99 호르몬 | 100 ~ 139 환경 · 세계 | 140 ~ 159 환경 가지 덧구간(hum-env가 100 ~ 124만으로 모자라 더함)
-(HU_ON, HU_TEST_MET, HU_TEST_SPD, HU_TEST_FRC, HU_TEST_BRN, HU_ADULT_AGE) = range(6)      # 6 ~ 9는 뼈대 예비
+(HU_ON, HU_TEST_MET, HU_TEST_SPD, HU_TEST_FRC, HU_TEST_BRN, HU_ADULT_AGE) = range(6)      # 8 ~ 9는 뼈대 예비
+HU_BIRTH_GIFT, HU_JUV_SOLID = 6, 7     # 번식 구간(40 ~ 69)이 차서 여기 둔다: 출산 때 한 번에 건넴 몫 · 미숙기 효율을 사체 · 고기에도(human_repro.pack이 싣는다)
 HU_BODY0, HU_BODY_END = 10, 40
 HU_REPRO0, HU_REPRO_END = 40, 70
 HU_HORM0, HU_HORM_END = 70, 100
