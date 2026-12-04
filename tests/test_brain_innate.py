@@ -102,6 +102,27 @@ def test_set_b2g_writes_named_cells_only():
             w.set_b2g([bad])
 
 
+def test_set_b2g_reaches_unborn_slots():
+    """태아(egg_t = −1) · 알(egg_t > 0) 칸은 alive가 False지만 유전자를 지녔다 — 갈래 때 빼먹으면 태어나서 옛 값을 퍼뜨린다(12/04 끔 팔 맛보기에서 2 ~ 5%)."""
+    w = _evolved_world()
+    s = w.s
+    a = np.flatnonzero(s.alive)
+    free = np.flatnonzero(~s.alive & (s.egg_t == 0))
+    assert len(a) >= 2 and len(free) >= 3
+    fetus, egg, dead = int(free[0]), int(free[1]), int(free[2])
+    for j in (fetus, egg, dead):
+        s.b2g[j] = s.b2g[a[0]]                          # 유전자를 지닌 칸으로 만든다(죽은 칸은 견줄 대조)
+    s.egg_t[fetus], s.egg_t[egg] = -1, 5
+    before = s.b2g.copy()
+    edits = w.set_b2g(["hp_out.strike.aver=1.5"])
+    col = b2.block_table(w.cfg, genes=True)["hp_out"][0] + 3 * b2.CH_STRIKE
+    assert s.b2g[fetus, col] == np.float32(1.5) and s.b2g[egg, col] == np.float32(1.5)
+    assert (s.b2g[a, col] == np.float32(1.5)).all()
+    assert np.array_equal(s.b2g[dead], before[dead])                       # 빈(죽은) 칸은 그대로
+    assert "태아 · 알 2칸" in edits[0]
+    s.egg_t[fetus], s.egg_t[egg] = 0, 0
+
+
 def test_set_b2g_ctx_draw_and_feed_g():
     w = _evolved_world(brain2_ctx_mig=1.0, juv_enabled=True, feed_enabled=True)
     gt = b2.block_table(w.cfg, genes=True)

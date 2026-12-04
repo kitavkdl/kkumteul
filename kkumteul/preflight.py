@@ -347,10 +347,27 @@ def _gene_arrays(src, cfg=None) -> tuple:
     return cfg, alive, b2g
 
 
+def _unborn_mask(src) -> "np.ndarray | None":
+    """아직 안 태어난 칸(태아 egg_t = −1 · 알 egg_t > 0 — alive는 False지만 유전자를 지녔다)의 마스크. egg_t가 없는 옛 체크포인트면 None."""
+    if hasattr(src, "s") and hasattr(src, "cfg"):
+        s = src.s
+        if not hasattr(s, "egg_t"):
+            return None
+        return ~np.asarray(s.alive, dtype=bool) & (np.asarray(s.egg_t) != 0)
+    path = Path(src)
+    if path.is_dir():
+        path = _latest_ckpt(path)
+    with np.load(path) as z:
+        if "egg_t" not in z.files:
+            return None
+        return ~np.asarray(z["alive"], dtype=bool) & (np.asarray(z["egg_t"]) != 0)
+
+
 def check_genes(src, profile: str = "on", cfg=None) -> list[str]:
     """뇌 유전자의 문제를 한 줄씩. src = World · 체크포인트(.npz) · 실행 폴더. 표의 칸마다 산 개체의 0 아닌 비율을 보고, 0이면 문제."""
     _check_arm(profile)
     cfg, alive, b2g = _gene_arrays(src, cfg)
+    unborn = _unborn_mask(src)
     if not cfg.brain2_enabled:
         return ["뇌 바탕: 뇌 2.0이 꺼져 있어 유전자 칸이 없다"]
     from . import brain2 as b2
@@ -375,6 +392,10 @@ def check_genes(src, profile: str = "on", cfg=None) -> list[str]:
             m = float(np.mean(np.abs(g_alive[:, sel])))
             if m > OFF_ZERO_TOL:
                 out.append(f"끔 팔: 유전자 {key} 산 개체 평균 |값| {m:.2f} (이 팔은 0 언저리 — --b2g-set {key}=0)")
+            if unborn is not None and unborn.any():             # 태아 · 알 칸에 옛 값이 남으면 갈래 뒤에 태어나 퍼진다(12/04: 태아 18칸에서 140년 뒤 산 개체의 2 ~ 5%)
+                k = int(np.count_nonzero(np.any(b2g[unborn][:, sel] != 0.0, axis=1)))
+                if k:
+                    out.append(f"끔 팔: 유전자 {key} 태아 · 알 칸 {k}개에 0 아닌 값 (이 팔은 0 — --b2g-set {key}=0이 안 태어난 칸에도 닿아야 한다)")
     return out
 
 
@@ -405,7 +426,7 @@ def _infer_arm(path: Path) -> str | None:
 
 
 def _dry_branch(src: Path, sets: list[str], b2g_sets: list[str]):
-    """run branch가 만들 세계를 만들지 않고 (설정 · 산 개체 마스크 · 유전자 배열)을 낸다. run branch와 같은 인자.
+    """run branch가 만들 세계를 만들지 않고 (설정 · 산 개체 마스크 · 유전자 배열 · 태아/알 표지 egg_t)를 낸다. run branch와 같은 인자.
     World.set_b2g를 배열만 든 껍데기에 그대로 불러(복사본을 안 둔다) 산 개체에 쓰는 일을 똑같이 한다."""
     from . import brain2 as b2
     from . import checkpoint as ckpt
@@ -420,6 +441,7 @@ def _dry_branch(src: Path, sets: list[str], b2g_sets: list[str]):
         ids = np.asarray(z["ids"])
         b2g = np.asarray(z["b2g"]).copy() if "b2g" in z.files else np.zeros((len(alive), 1), np.float32)
         feed_g = np.asarray(z["feed_g"]).copy() if "feed_g" in z.files else np.zeros(len(alive), np.float32)
+        egg_t = np.asarray(z["egg_t"]) if "egg_t" in z.files else np.zeros(len(alive), np.int32)      # 태아(−1) · 알(> 0) 칸 — set_b2g가 이 칸에도 쓴다
     if cfg.brain2_enabled:
         ng = b2.brain_layout(cfg)[2]
         if b2g.shape[1] < ng:                               # 옛 배치: World.load_arrays가 하듯 뒤를 넘어온 개체의 기본값으로 채운다
@@ -429,9 +451,9 @@ def _dry_branch(src: Path, sets: list[str], b2g_sets: list[str]):
             full[alive, ng_old:] = b2.gene_defaults(cfg, False)[ng_old:]
             b2g = full
         if b2g_sets:
-            s = SimpleNamespace(alive=alive, b2g=b2g, ids=ids, feed_g=feed_g, b2_l=b2.brain_layout(cfg)[0])
+            s = SimpleNamespace(alive=alive, b2g=b2g, ids=ids, feed_g=feed_g, egg_t=egg_t, b2_l=b2.brain_layout(cfg)[0])
             World.set_b2g(SimpleNamespace(cfg=cfg, s=s), b2g_sets)
-    return cfg, alive, b2g
+    return cfg, alive, b2g, egg_t
 
 
 def _report(problems: list[str], n: int) -> int:
@@ -457,9 +479,9 @@ def main(argv=None) -> int:
     arm = args.arm or _infer_arm(args.target or args.src) or "on"
 
     if args.src:
-        cfg, alive, b2g = _dry_branch(args.src, args.set, args.b2g_set)
+        cfg, alive, b2g, egg_t = _dry_branch(args.src, args.set, args.b2g_set)
         problems = check_config(cfg, arm)
-        problems += check_genes(SimpleNamespace(s=SimpleNamespace(alive=alive, b2g=b2g), cfg=cfg), arm)
+        problems += check_genes(SimpleNamespace(s=SimpleNamespace(alive=alive, b2g=b2g, egg_t=egg_t), cfg=cfg), arm)
         return _report(problems, n_items(cfg, arm))
 
     t = args.target

@@ -248,6 +248,27 @@ def test_cli_off_arm_is_checked(world, tmp_path, capsys):
     assert capsys.readouterr().out.strip().startswith("preflight 통과")
 
 
+def test_off_arm_unborn_slots_must_be_zero_too(world):
+    """태아 칸(alive False · egg_t −1)에 해마 출력 값이 남으면 끔 팔 검사가 잡는다 — set_b2g가 그 칸까지 0으로 쓰면 통과(12/04: 태아 18칸이 140년 뒤 2 ~ 5%로 퍼짐)."""
+    s = world.s
+    g0, e0 = s.b2g.copy(), s.egg_t.copy()
+    try:
+        a = np.flatnonzero(s.alive)
+        j = int(np.flatnonzero(~s.alive & (s.egg_t == 0))[0])
+        s.b2g[j] = s.b2g[a[0]]                              # 켬 값을 지닌 태아
+        s.egg_t[j] = -1
+        for key in pf.OFF_ZERO_GENES:
+            _, sel, _, _ = b2.resolve_gene_key(world.cfg, key)
+            s.b2g[np.ix_(a, sel)] = 0.0                     # 산 개체만 0(옛 set_b2g가 하던 일)
+        p = [line for line in pf.check_genes(world, "off") if line.startswith("끔 팔")]
+        assert len(p) == len(pf.OFF_ZERO_GENES) and all("태아 · 알 칸 1개" in line for line in p), p
+        world.set_b2g(OFF_B2G)
+        assert [line for line in pf.check_genes(world, "off") if line.startswith("끔 팔")] == []
+    finally:
+        s.b2g[:] = g0
+        s.egg_t[:] = e0
+
+
 def test_cli_dry_branch_matches_arm_sets(tmp_path, capsys):
     """갈래를 따기 전 마른 검사: 바탕 체크포인트 + 팔 설정 + --b2g-set. 팔 설정이 빠지면 실패한다."""
     base = World(small(*BASE_PRESETS))
