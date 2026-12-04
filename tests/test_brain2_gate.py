@@ -10,6 +10,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -569,3 +570,34 @@ def test_motor_writes_proposal_per_channel():
     assert abs(m[b2.CH_BACK] - 0.6) < 1e-6 and m[b2.CH_FWD] == 0.0
     assert abs(m[b2.CH_LEFT] - 0.3) < 1e-6 and m[b2.CH_RIGHT] == 0.0
     assert m[b2.CH_STRIKE] == 0.0 and (m[b2.CH_WM0:] == 1.0).all()
+
+
+# ======================= 겨루기를 겉질이 청한 통로끼리만(12/04) =======================
+def _fwd_gate_with_loud_back(r: float, thrust: float) -> tuple:
+    """뒤 통로의 Go 가중치를 크게 키워 활성 A를 높여 두고(겉질은 뒤를 청하지 않는다) 앞 문을 본다. 돌려주는 값 = (앞 문, 뒤 문, 뒤 활성)."""
+    lab = _bare_lab(brain2_gate_req=r, brain2_gate_explore=0.0, brain2_gate_explore_na=0.0)
+    lab.gene("gate")[:, b2.GT_ALPHA_G] = 0.0                        # 배움 없이 겨루기만 본다
+    lab.gene("gate")[:, b2.GT_ALPHA_N] = 0.0
+    lab.gene("gate")[:, b2.GT_KAPPA] = 1.0
+    nx = lab.block("go").shape[1] // b2.N_CH
+    lab.block("go")[0, b2.CH_BACK * nx:(b2.CH_BACK + 1) * nx] = 6.0
+    u = np.zeros((1, lab.cfg.n_out), dtype=np.float32)
+    u[0, ACT_THRUST] = thrust
+    lab.u_fixed = u
+    rng = np.random.default_rng(5)
+    for _ in range(40):
+        lab.step(ctx_obs(lab, rng), body_of(), rew=np.array([0.0]))
+    return gate(lab, b2.CH_FWD), gate(lab, b2.CH_BACK), float(lab.block("ch_a")[0, b2.CH_BACK])
+
+
+def test_gate_req_unrequested_channel_cannot_close_the_requested_one():
+    """`brain2_gate_req` 1: 겉질이 앞만 청하면(뒤 제안 0) 뒤 통로의 활성이 높아도 앞 문을 못 닫는다. 0(옛 꼴)은 닫는다.
+    겉질이 뒤를 청하면(제안 1) 켠 쪽에서도 뒤 활성이 앞을 누른다 — 겨루기 자체는 남는다."""
+    f0, b0, a0 = _fwd_gate_with_loud_back(0.0, 0.9)
+    f1, b1, a1 = _fwd_gate_with_loud_back(1.0, 0.9)
+    fb, bb, ab = _fwd_gate_with_loud_back(1.0, -1.0)
+    print(f"\n[청한 통로끼리] 뒤 활성 {a0:.2f} · 앞 문: 옛 꼴 {f0:.3f} → 켬 {f1:.3f} · 뒤를 청하면(켬) 앞 문 {fb:.3f} · 뒤 문 {bb:.3f}")
+    assert a0 > 1.0 and a1 == pytest.approx(a0)                     # 활성은 겨루기 앞의 값 — 두 꼴에서 같다
+    assert f1 > f0 + 0.2                                            # 청하지 않은 통로가 누르던 문이 풀린다
+    assert fb < f1 - 0.2                                            # 청한 통로는 여전히 딴 통로를 누른다
+

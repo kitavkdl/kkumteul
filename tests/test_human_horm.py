@@ -67,7 +67,7 @@ def test_layout_and_rng_untouched():
         assert info[n][1] == np.float64 and info[n][3] is False
     assert names.index("hm_win") < names.index("hm_imprint") < names.index("b2")
     assert (cfgmod.BIN_GONAD, cfgmod.BIN_KIN, cfgmod.BIN_MOM_C, cfgmod.BIN_MOM_S) == (42, 44, 45, 46) and cfgmod.N_BODY_IN == 48
-    assert b2.N_BI == b2.BI_CARE + 1 and b2.BI_RFX_C == b2.BI_AGE + 1
+    assert b2.N_BI == b2.BI_ORX + 1 and b2.BI_ORX == b2.BI_CARE + 1 and b2.BI_RFX_C == b2.BI_AGE + 1
 
 
 # ---- 꺼짐 = 옛과 같음 ----
@@ -350,12 +350,12 @@ def test_kin_cue_is_similarity_only():
 
 
 # ---- 뇌 2.0: 보상은 아편계로만 · 어미 냄새 충동은 문 문턱으로만 ----
-def _lab_step(care=0.0, rfx_c=0.0, rfx_s=0.0):
+def _lab_step(care=0.0, rfx_c=0.0, rfx_s=0.0, orx=0.0):
     lab = Lab(n=1)
     obs = np.zeros((1, lab.cfg.n_in), dtype=np.float32)
     bd = np.zeros((1, b2.N_BI))
     bd[0, b2.BI_ENERGY] = 1.0
-    bd[0, b2.BI_CARE], bd[0, b2.BI_RFX_C], bd[0, b2.BI_RFX_S] = care, rfx_c, rfx_s
+    bd[0, b2.BI_CARE], bd[0, b2.BI_RFX_C], bd[0, b2.BI_RFX_S], bd[0, b2.BI_ORX] = care, rfx_c, rfx_s, orx
     act = lab.step(obs, bd)
     return lab, act
 
@@ -392,6 +392,48 @@ def test_reflex_push_goes_through_gate_threshold_and_can_lose():
     lw.g[0, lw.L[b2.G_THETA] + b2.CH_FWD] += 3.0
     lw.step(obs, np.where(np.arange(b2.N_BI) == b2.BI_RFX_C, 1.0, bd))
     assert lw.block("gate")[0, b2.CH_FWD] < g0[b2.CH_FWD]
+
+
+# ---- 굶주림 각성(오렉신 → 걷기 중추): 깨어 있고 배고플 때만 · 앞 통로 문턱으로만 ----
+def test_orexin_scales_with_hunger_and_is_zero_asleep_or_off():
+    from kkumteul.kernels import P_E_REPRO
+    w = hw(hum_orexin=0.8)
+    s = w.s
+    er = float(w.fp[P_E_REPRO])
+    s.age[:] = int(yrs(w, 30))
+    s.energy[:] = 2.0 * er                                                                      # 배부름
+    s.energy[0] = 0.25 * er                                                                     # 굶주림 0.75 · 깨어 있음
+    s.energy[1] = 0.25 * er                                                                     # 굶주림 0.75 · 잠
+    s.asleep[1] = 1.0
+    s.energy[2] = 0.0                                                                           # 바닥
+    stepn(w, 1)
+    o = s.hm_out[:, hh.HO_ORX]
+    assert o[0] == pytest.approx(0.8 * 0.75, rel=1e-6) and o[1] == 0.0 and o[2] == pytest.approx(0.8) and not o[3:].any()
+    assert not s.hm_out[:3, [hh.HO_RFX_C, hh.HO_RFX_S]].any()                                   # 어미 냄새 충동과 다른 칸
+    w0 = hw()                                                                                   # 기본값(0)이면 없음
+    w0.s.energy[:] = 0.0
+    stepn(w0, 1)
+    assert Config().hum_orexin == 0.0 and not w0.s.hm_out[:, hh.HO_ORX].any()
+    with pytest.raises(ValueError):
+        small("stage4", "conflict", **ON, hum_orexin=-0.1)
+
+
+def test_orexin_push_lowers_only_forward_threshold():
+    l0, a0 = _lab_step()
+    lo, ao = _lab_step(orx=1.0)
+    g0, go = l0.block("gate")[0], lo.block("gate")[0]
+    assert go[b2.CH_FWD] > g0[b2.CH_FWD]                                                        # 앞 문이 열린다
+    rest = [c for c in range(b2.N_CH) if c != b2.CH_FWD]
+    assert np.array_equal(go[rest], g0[rest])                                                   # 다른 통로의 문은 그대로(뒤 · 돌기 · 치기 · 턱)
+    lg = Lab(n=1)                                                                               # 같은 길: 앞 문턱 유전자를 1 낮춘 것과 같다(근육 직결이 아니다)
+    lg.g[0, lg.L[b2.G_THETA] + b2.CH_FWD] -= 1.0
+    obs = np.zeros((1, lg.cfg.n_in), dtype=np.float32)
+    bd = np.zeros((1, b2.N_BI))
+    bd[0, b2.BI_ENERGY] = 1.0
+    lg.step(obs, bd)
+    assert lg.block("gate")[0, b2.CH_FWD] == pytest.approx(go[b2.CH_FWD], rel=1e-5)
+    ln, _ = _lab_step(orx=-3.0)                                                                 # 음수는 0으로 자른다(닫는 쪽으로는 안 쓴다)
+    assert np.array_equal(ln.block("gate")[0], g0)
 
 
 # ---- 세계에 끼운 모습 ----

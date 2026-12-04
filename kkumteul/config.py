@@ -654,6 +654,8 @@ class Config:
     brain2_gate_elig_floor: float = 0.1   # 배움의 적격 흔적 e = max(문, 이 값) × x̂ ÷ ‖x̂‖². 0이면 닫힌 문은 아무것도 못 배워 영영 닫힌 채 굳는다(설계 시험 · 조각 6 실측)
     brain2_gate_elig_act: float = 0.0     # 적격 흔적에 "그 통로로 실제 한 일"을 곱하는 몫 k: e_c × [(1 − k) + k × min(앞 스텝의 제안 크기 u_c, 1)]. 0 = 옛 꼴(문 값만 — 열린 통로가 모두 같은 공 · 벌을 받는다 · 차례 21 실측:
                                           # 세계에서 운동 통로 열둘의 문이 0.965 ~ 0.975로 한 덩어리). 1 = 한 통로만 배운다(겉질 → 선조체의 "한 일" 사본 — 3인자 규칙의 뒤 항). 임시 결정
+    brain2_gate_req: float = 0.0          # 기저핵 겨루기를 "겉질이 청한 통로끼리만": 딴 통로의 활성 A'에 그 통로의 앞 스텝 제안 크기 u(0 ~ 1)를 곱한 평균을 이 몫만큼 섞는다. 0 = 옛 꼴(청하지 않은 통로의 활성도 딴 통로를 누른다 —
+                                          # 12/04 실측: 뒤 통로(제안 0.03)의 활성이 배고픈 맥락에서 2.0으로 올라 앞 통로의 문을 0.67 → 0.30으로 닫는다). 1 = 청한 통로끼리만(Gurney · Prescott · Redgrave 2001: 통로의 현저성은 겉질 입력에서 온다). 임시 결정
     brain2_gate_pfc_learn: bool = False   # 앞이마 통로(작업 기억 칸 넷)의 문도 Go/NoGo · 깔린 도파민 · 되먹임으로 셈하는가. 꺼짐 = 조각 5의 타고난 꼴(터짐이 문턱을 내려 연다) 그대로. 켠 판은 "다" 단계에서 본다
     # 작업 기억(7.3): 읽기 가중치의 개체별 표준편차 · 잊힘 d₀ · 도파민 벗어남의 세기 · 도파민 최적
     brain2_wm_sigma: float = 0.5
@@ -1064,6 +1066,7 @@ class Config:
     hum_reflex_y: float = 0.46         # 손 쥐기 반사가 사라지는 나이(년) — 약 5 ~ 6개월 AAP [2차](grasp_reflex가 낸다)
     # 어미 냄새 쪽 돌기 반사가 사라지는 나이 = 위 번식 묶음의 hum_wean_y(젖 떼기 · 2.5년)를 같이 쓴다 — 이 세계 아기는 일찍 움직이므로 젖 떼기까지(임시)
     hum_reflex_gain: float = 1.0       # 어미 냄새 쪽 돌기가 문 문턱을 미는 크기(r(나이) × 이 값 × 가까움 × 방위 성분) — 임시 · 두려움 방향(brain2_fear_flee 1.0)과 같은 크기
+    hum_orexin: float = 0.0            # 굶주림 각성(오렉신 → 중뇌 걷기 중추): 깨어 있는 개체의 앞 통로 문턱을 이 값 × 굶주림(1 − 에너지 ÷ e_repro · 0 ~ 1)만큼 내린다. 0 = 꺼짐(옛과 같다). 값 · 출처는 docs/research/raw/2026-12-04-hunger-orexin-locomotion.md — 임시
     hum_smell_r: float = 6.0           # 냄새 거리(월드 단위 · 닿는 거리 2 × agent_radius의 3배쯤) — 임시
     hum_smell_tol: float = 0.8         # 각인한 서명과 이만큼 이내로 닮은 서명이면 어미 냄새로 침(서명 거리 · 발생 잡음 0.15 × √8 쯤) — 임시
     # N. 친족 단서
@@ -1543,7 +1546,7 @@ class Config:
                 raise ValueError(f"{name}은 0보다 커야 한다")
         for name in ("hum_T_pre", "hum_T_male", "hum_T_female", "hum_T_win", "hum_T_infant", "hum_T_sick", "hum_T_cort",
                      "hum_oxt_birth", "hum_oxt_suck", "hum_oxt_infant", "hum_prl_up", "hum_prl_birth", "hum_care_reward",
-                     "hum_cort_immune", "hum_cry_na", "hum_reflex_gain"):
+                     "hum_cort_immune", "hum_cry_na", "hum_reflex_gain", "hum_orexin"):
             if getattr(self, name) < 0.0:
                 raise ValueError(f"{name}은 0 이상이어야 한다")
         for name in ("hum_T_male", "hum_T_female", "hum_T_pre", "hum_prl_birth", "hum_T_infant", "hum_T_sick", "hum_T_cort",

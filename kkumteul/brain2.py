@@ -58,7 +58,8 @@ BI_AGE = BI_NM0 + 5
 BI_RFX_C = BI_AGE + 1
 BI_RFX_S = BI_AGE + 2
 BI_CARE = BI_AGE + 3
-N_BI = BI_CARE + 1
+BI_ORX = BI_AGE + 4       # 굶주림 각성(오렉신 → 걷기 중추): 앞 통로의 문턱을 내리는 크기(호르몬 가지가 셈 · 꺼져 있으면 0)
+N_BI = BI_ORX + 1
 
 # ---- 세계 배열 b2_tot(저장하지 않는 누계) 칸: 뇌 값을 갈래별로 ----
 BT2_REST, BT2_ACT, BT2_PLAST, N_BT2 = range(4)
@@ -291,6 +292,7 @@ BQ_MUT_AGE_M = _bq("mut_age_slope")           # 어미 쪽 부모 나이 기울�
 BQ_MUT_AGE_F = _bq("mut_age_slope_f")         # 아비 쪽 부모 나이 기울기
 BQ_MUT_LOF = _bq("mut_lof_bias")              # 기능 상실 쪽 쏠림 확률
 BQ_MUT_RMIN = _bq("repro_min_age")            # 부모 나이 배율의 기준(번식 시작 나이)
+BQ_GATE_REQ = _bq("brain2_gate_req")          # 기저핵 겨루기에서 딴 통로의 활성을 앞 스텝의 겉질 제안 크기로 무게 주는 몫(0 = 옛 꼴)
 
 # ---- 상태 · 유전자 블록 목록(조각마다 제 블록을 뒤에 덧붙인다) ----
 STATE_BLOCKS: list[tuple[str, str]] = []
@@ -1090,7 +1092,8 @@ def agent_pre_s(b, g, L, P, obs, body, groups, key_id, step, sens, ex):
 @njit(cache=True)
 def agent_post(b, g, L, P, h, n_hidden, act, out_map, body, key_id, step):
     """겉질 뒤: ⑦ 기저핵 → ⑧ 조절물질 핵 → ⑩ 운동핵(act를 문 지난 명령으로 덮음). 돌려주는 값 = 이번 스텝의 뇌 값(에너지)."""
-    _core.bg_step(b, g, L, P, h, n_hidden, key_id, step, min(max(body[BI_RFX_C], -5.0), 5.0), min(max(body[BI_RFX_S], -5.0), 5.0))   # 인간 재료 — 호르몬: 어미 냄새 쪽 돌기 충동(0이면 옛과 같다)
+    _core.bg_step(b, g, L, P, h, n_hidden, key_id, step, min(max(body[BI_RFX_C], -5.0), 5.0), min(max(body[BI_RFX_S], -5.0), 5.0),
+                  min(max(body[BI_ORX], 0.0), 5.0))   # 인간 재료 — 호르몬: 어미 냄새 쪽 돌기 충동 · 굶주림 각성(0이면 옛과 같다)
     _replay.replay_step(b, g, L, P)                    # 되돌려 틀기(조각 11): 느린파 잠이면 사건 칸 하나를 비평가 · 문에 다시 틀어 준다(K_DW에 배움 값을 더한다 — bg_step 뒤)
     _hipp.cortex_key(b, L, h, n_hidden)                # 해마의 사건 칸 열쇠: 이번 스텝 겉질의 가장 센 8칸(다음 스텝의 해마가 읽는다)
     _core.nm_step(b, g, L, P, body)
@@ -1213,6 +1216,7 @@ def _fill_one(body, energy, musc_f, temp_ref, pain, ate, touch, nm, age, hurt_la
     body[BI_CARE] = hmo[5]                                # 인간 재료 — 호르몬(꺼져 있으면 hm_out이 0)
     body[BI_RFX_C] = hmo[6]
     body[BI_RFX_S] = hmo[7]
+    body[BI_ORX] = hmo[9]
 
 
 @njit(cache=True)

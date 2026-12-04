@@ -7,11 +7,11 @@ human_enabled와 hum_horm_enabled 둘 다 켜져야 돈다. 꺼져 있으면 난
 스텝 머리(감각 앞)에 step이 저장 칸에서 모든 것을 다시 셈한다(그 뒤 스텝 안에서 쌓이는 일 — 이김 · 아기와 닿음 · 젖 물림 — 은 저장 칸에 적히고 다음 머리가 읽는다):
 - 저장 칸 쓰기: hm_T(테스토스테론 0 ~ 1) · hm_prl(프로락틴 0 ~ 1) · hm_win(읽고 0으로) · hm_imprint(낳아 준 개체의 서명 사본 — 태어난 뒤 IMPRINT_WINDOW스텝 안에 한 번).
   읽기: hm_win(stages.attack이 쓴다) · hm_inf · hm_suck · hm_birth(번식 가지가 쓴다) · hm_sick(환경 가지가 쓴다).
-- 저장 안 하는 칸(스텝 머리에 다시 셈): s.hm_out(9) = [분비 반사 가산 항 다섯(도파민 · 세로토닌 · 노르아드레날린 · 옥시토신 · 코르티솔) · 돌봄 보상 · 어미 냄새 충동 cos · sin · 들은 울음]
+- 저장 안 하는 칸(스텝 머리에 다시 셈): s.hm_out(10) = [분비 반사 가산 항 다섯(도파민 · 세로토닌 · 노르아드레날린 · 옥시토신 · 코르티솔) · 돌봄 보상 · 어미 냄새 충동 cos · sin · 들은 울음 · 굶주림 각성(오렉신 — 앞 통로 문턱)]
   s.hm_sns(3) = [친족 단서 · 어미 냄새 방위 cos · sin × 가까움].
   읽는 곳: body.body_act(분비 반사 가산) · body.body_sense(뇌 입력 빈칸 BIN_GONAD · BIN_KIN · BIN_MOM_C · BIN_MOM_S) · brain2._fill_one(BI_CARE · BI_RFX_C · BI_RFX_S → nm_step의 아편계 터짐 · bg_step의 문 문턱).
 - 울음은 옛 신호 채널(s.sig)에 max로 싣는다(스텝 머리에서 · 비용 없음 · 감출 수 없는 몸의 사실). after_think가 매 스텝 act에서 sig를 새로 쓰므로 저장된 sig에는 안 남는다.
-- hum_p 칸 70 ~ 98(HU_HORM0 ~)만 쓴다.
+- hum_p 칸 70 ~ 99(HU_HORM0 ~)만 쓴다.
 
 한계(보고에도 적음): ① 어미 냄새 반사는 body_sig(서명)와 brain2가 켜져 있어야 뜻이 있다(서명이 없으면 각인이 0) ② 도파민 · 노르아드레날린 수치는 몸 2.0이 이미 다리 힘 · 치기 힘 이득(body_gain_*)에 쓴다 — 호르몬이 거기를 거쳐 힘에 간접으로 닿는다(새 길은 아님)
 ③ 표정(face)에 앓음을 실을 빈자리가 없어 앓음 표정은 안 넣었다.
@@ -23,7 +23,7 @@ from numba import njit
 
 from .config import NM_CORT, NM_OXT
 from .human import HU_ADULT_AGE, HU_GRASP_K, HU_HORM0, years
-from .kernels import P_E_MAX, P_H, P_INV_CELL, P_W, Q_GH, Q_GW, _wdiff
+from .kernels import P_E_MAX, P_E_REPRO, P_H, P_INV_CELL, P_W, Q_GH, Q_GW, _wdiff
 
 # ---- hum_p 칸(호르몬 구간 70 ~ 99) ----
 HU_HORM_ON = HU_HORM0
@@ -31,11 +31,12 @@ HU_HORM_ON = HU_HORM0
  HU_OXT_BIRTH, HU_OXT_SUCK, HU_OXT_INF, HU_PRL_UP, HU_PRL_TAU, HU_PRL_BIRTH, HU_REWARD, HU_CORT_IMM,
  HU_CRY_STEPS, HU_CRY_HUNGER, HU_CRY_CH, HU_CRY_NA, HU_GRASP_STEPS, HU_WEAN_STEPS, HU_RFX_GAIN, HU_SMELL_R,
  HU_SMELL_TOL, HU_KIN_REF, HU_HEAR_R) = range(HU_HORM0 + 1, HU_HORM0 + 29)
+HU_OREXIN = HU_HORM0 + 29                  # 굶주림 각성(오렉신)이 앞 통로 문턱을 내리는 크기(호르몬 구간의 마지막 칸 99)
 assert HU_GRASP_STEPS == HU_GRASP_K        # kernels의 안김(쥐기 반사 이음)이 human.HU_GRASP_K로 이 칸을 읽는다
 
 IMPRINT_WINDOW = 3          # 태어난 뒤 이 스텝 안에 낳아 준 개체의 서명을 한 번 각인한다(부모가 곁에 없으면 못 한다)
 # hm_out 칸 번호
-HO_CARE, HO_RFX_C, HO_RFX_S, HO_HEARD = 5, 6, 7, 8
+HO_CARE, HO_RFX_C, HO_RFX_S, HO_HEARD, HO_ORX = 5, 6, 7, 8, 9
 
 
 def pack(cfg, p) -> None:
@@ -71,6 +72,7 @@ def pack(cfg, p) -> None:
     p[HU_SMELL_TOL] = cfg.hum_smell_tol
     p[HU_KIN_REF] = cfg.hum_kin_ref
     p[HU_HEAR_R] = cfg.hear_range
+    p[HU_OREXIN] = cfg.hum_orexin
 
 
 # ======================= 값 함수(다른 가지가 읽는다) =======================
@@ -271,7 +273,7 @@ def step(t, s, hu, fp, ip) -> None:
     oxt = s.nm[:, NM_OXT].astype(f64)
     contact = np.maximum(inf, suck)
     care = hu[HU_REWARD] * (oxt + prl) * contact                        # 보상 신호(뇌 신호까지만)
-    buf = np.zeros((n, 9), dtype=f64)
+    buf = np.zeros((n, 10), dtype=f64)
     buf[:, 0] = care                                                    # 도파민
     buf[:, 2] = hu[HU_CRY_NA] * np.minimum(nb[:, 0], 1.0)               # 노르아드레날린(울음을 들음 — 각성)
     buf[:, 3] = hu[HU_OXT_BIRTH] * birth + hu[HU_OXT_SUCK] * suck + hu[HU_OXT_INF] * inf     # 옥시토신(출산 · 젖 물림 · 아기와 닿음)
@@ -280,6 +282,9 @@ def step(t, s, hu, fp, ip) -> None:
     buf[:, HO_RFX_C] = gain * nb[:, 2]                                  # 어미 냄새 쪽 돌기: 문 문턱을 미는 크기(brain2.BI_RFX_C · BI_RFX_S)
     buf[:, HO_RFX_S] = gain * nb[:, 3]
     buf[:, HO_HEARD] = nb[:, 0]
+    if hu[HU_OREXIN] > 0.0:                                             # 굶주림 각성(오렉신 세포 → 중뇌 걷기 중추): 에너지가 설정점(e_repro — 뇌의 충동 D와 같은 자리) 아래로 내려간 몫 × 이득 · 자는 동안 0(오렉신 세포는 잠에 조용하다)
+        hung = np.clip(1.0 - s.energy.astype(f64) / fp[P_E_REPRO], 0.0, 1.0)
+        buf[:, HO_ORX] = hu[HU_OREXIN] * hung * (s.asleep <= 0.0)
     s.hm_out[al] = buf[al]
     sns = np.zeros((n, 3), dtype=f64)
     sns[:, 0] = nb[:, 1]                                                # 친족 단서(서명 닮음)

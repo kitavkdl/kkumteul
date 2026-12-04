@@ -246,7 +246,7 @@ def test_channels_loops_and_out_map():
 
 def test_body_signal_slots():
     assert (b2.BI_ENERGY, b2.BI_FATIGUE, b2.BI_TEMP, b2.BI_HURT, b2.BI_PAIN, b2.BI_ATE, b2.BI_TOUCH, b2.BI_LOST) == tuple(range(8))
-    assert b2.BI_NM0 == 8 and b2.BI_AGE == b2.BI_NM0 + 5 and (b2.BI_RFX_C, b2.BI_RFX_S, b2.BI_CARE) == (b2.BI_AGE + 1, b2.BI_AGE + 2, b2.BI_AGE + 3) and b2.N_BI == b2.BI_CARE + 1
+    assert b2.BI_NM0 == 8 and b2.BI_AGE == b2.BI_NM0 + 5 and (b2.BI_RFX_C, b2.BI_RFX_S, b2.BI_CARE) == (b2.BI_AGE + 1, b2.BI_AGE + 2, b2.BI_AGE + 3) and b2.BI_ORX == b2.BI_AGE + 4 and b2.N_BI == b2.BI_ORX + 1
 
 
 def test_sense_groups_are_disjoint_and_skip_old_blocks():

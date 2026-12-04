@@ -220,7 +220,7 @@ AGENT_FIELDS = [
     ("hm_frc", np.float64, (), False),        # 힘 곱(추력 · 치기 피해)
     ("hm_brn", np.float64, (), False),        # 뇌 값 곱(옛 뇌 c_brain · 가소성 plast_cost · 뇌 2.0 값)
     # 호르몬 가지가 스텝 머리에 저장 칸에서 다시 셈해 두는 값(저장 안 함 · 감각 · 뇌 · 분비 단계가 같은 스텝 안에서 읽는다)
-    ("hm_out", np.float64, ("9",), False),    # 분비 반사 가산 항 다섯(도파민 · 세로토닌 · 노르아드레날린 · 옥시토신 · 코르티솔) · 돌봄 보상 · 어미 냄새 충동 cos · sin · 들은 울음
+    ("hm_out", np.float64, ("10",), False),   # 분비 반사 가산 항 다섯(도파민 · 세로토닌 · 노르아드레날린 · 옥시토신 · 코르티솔) · 돌봄 보상 · 어미 냄새 충동 cos · sin · 들은 울음 · 굶주림 각성(오렉신)
     ("hm_sns", np.float64, ("3",), False),    # 뇌 입력 빈칸 셋: 친족 단서 · 어미 냄새 방위 cos · sin(× 가까움)
     # 인간 재료 — 번식(hum-repro) 저장 칸. 뜻은 human_repro.py 머리말. 모두 저장 · 기본값이면 해시에 안 든다
     ("hm_gest", np.int32, (), True),          # 태아 칸의 남은 임신 스텝(0 = 태아 아님). 태아 칸은 alive = False · egg_t = −1
@@ -753,7 +753,7 @@ def alloc_state(cfg) -> State:
             "PI": cfg.n_in if mind else 1, "PH": cfg.h_max if mind else 1,
             "EI": cfg.n_in if perturb else 1, "EH": cfg.h_max if perturb else 1,
             "NP": cfg.n_proto if mind else 1, "ND": 2 * cfg.vision_sectors if mind else 1,
-            "9": 9, "5": 5, "6": 6, "S": cfg.vision_sectors, "S1": cfg.vision_sectors + 1, "8": 8,
+            "9": 9, "10": 10, "5": 5, "6": 6, "S": cfg.vision_sectors, "S1": cfg.vision_sectors + 1, "8": 8,
             "NU": max(1, cfg.neutral_n)}
     from .brain2 import N_BT2, brain_layout, pack_brain_params    # 지연 import: brain2.py가 이 파일의 이름을 쓰게 된다
     b2_l, nb, ng = brain_layout(cfg)
@@ -2366,7 +2366,7 @@ def _reset_body(s, j, aid, parent, gen, tag, step, px, py, hd, e):
     s.hm_win[j] = 0.0
     for q in range(8):
         s.hm_imprint[j, q] = 0.0
-    for q in range(9):
+    for q in range(10):
         s.hm_out[j, q] = 0.0
     for q in range(3):
         s.hm_sns[j, q] = 0.0

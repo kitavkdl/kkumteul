@@ -34,7 +34,7 @@ from .brain2 import (BQ_COST_ACT, BQ_COST_PLAST, BQ_COST_REST, BQ_EXPLORE, BQ_EX
                      GATE_MAX, GATE_MIN, GT_ALPHA_G, GT_ALPHA_N, GT_K_H, GT_K_RHO, GT_K_STN, GT_K_W, GT_KAPPA, GT_SLOPE,
                      GT_TAU_CH, GT_TAU_STN, K_ACT_SUM, K_CH_A, K_COST, K_CTX_ACT, K_DW, K_GATE, K_GATE_PREV, K_GO, K_NOGO,
                      K_STN, LOOP_OF, N_CH, N_LOOPS)
-from .brain2 import BQ_GATE_DA_CLIP, BQ_GATE_ELIG, BQ_GATE_ELIG_ACT, BQ_PFC_LEARN, CH_VOICE0, CH_VOICE1, K_CH_U, L_NC
+from .brain2 import BQ_GATE_DA_CLIP, BQ_GATE_ELIG, BQ_GATE_ELIG_ACT, BQ_GATE_REQ, BQ_PFC_LEARN, CH_VOICE0, CH_VOICE1, K_CH_U, L_NC
 from .brain2 import BQ_DA_BASE_CLIP, BQ_DA_BASE_TAU, K_DA_BASE
 from .brain2 import AO_ATT_C, AO_ATT_S, BQ_FEAR_DIR, BQ_GATE_ELIG_LAMBDA, G_AM_FLEE, K_GATE_E      # brain-innate: 두려움 방향 · 문 자격 흔적
 from .brain2 import AO_ATTR, AO_DW, AO_RISE, BQ_AM_NA, G_AM_OUT, K_AM_OUT, L_SW_AMYG
@@ -270,7 +270,7 @@ def _micro(y, i, nb, width):
 
 
 @njit(cache=True)
-def bg_step(b, g, L, P, h, n_hidden, key_id, step, rfx_c=0.0, rfx_s=0.0):
+def bg_step(b, g, L, P, h, n_hidden, key_id, step, rfx_c=0.0, rfx_s=0.0, orx=0.0):
     """⑦ 기저핵: 입력 x̂ · 작업 기억 칸 · 사건 시계 · 비평가 · Go/NoGo 문(설계 6.0 ~ 6.2).
 
     차례: ㉠ 앞이마 고리(작업 기억 칸 넷 — 통로 CH_WM0 ~ 3)의 문을 셈한다 — 입력은 앞 스텝의 x̂(이번 x̂는 이 칸들의 값을 품어서 아직 없다) · 터짐은
@@ -280,7 +280,8 @@ def bg_step(b, g, L, P, h, n_hidden, key_id, step, rfx_c=0.0, rfx_s=0.0):
     ㉢ δ = r + γV(지금) − V(앞)를 내고 비평가를 배운다(걸음을 앞 입력의 크기로 나눔) → 적격 흔적에 이번 입력을 더한다 →
     ㉣ 문: 앞 입력(K_X_PREV)과 그 입력으로 낸 문으로 G · N을 배운다(이번 스텝의 도파민 터짐) → 나머지 고리 다섯의 문을 이번 x̂로 셈한다.
     δ는 설계 6.0 끝 줄의 "배운 뒤 셈"과 같은 값이다(V(지금)이 필요해서 x̂를 먼저 짓는다 — 시제품의 차례).
-    rfx_c · rfx_s = 인간 재료(호르몬 가지)의 어미 냄새 쪽 돌기 반사: 방위(cos · sin) 성분 × 반사 이득이 운동 통로 문턱을 미는 크기 — 두려움 방향과 같은 자리 · 같은 길(문 경쟁에 들어가고 다른 충동이 이길 수 있다). 0이면 옛과 같다."""
+    rfx_c · rfx_s = 인간 재료(호르몬 가지)의 어미 냄새 쪽 돌기 반사: 방위(cos · sin) 성분 × 반사 이득이 운동 통로 문턱을 미는 크기 — 두려움 방향과 같은 자리 · 같은 길(문 경쟁에 들어가고 다른 충동이 이길 수 있다). 0이면 옛과 같다.
+    orx = 인간 재료(호르몬 가지)의 굶주림 각성(오렉신 → 중뇌 걷기 중추): 앞 통로의 문턱을 이만큼 내린다(같은 길 · 0이면 옛과 같다)."""
     dw0 = b[L[K_AM_OUT] + AO_DW]
     if L[L_SW_HIPP] != 0:
         dw0 += b[L[K_HP_OUT] + HO_DW]                           # 해마가 쓴 크기(개체 칸 값 · 낯익음 · 사건 칸 세기의 바뀐 몫)도 배움 값이다
@@ -307,7 +308,7 @@ def bg_step(b, g, L, P, h, n_hidden, key_id, step, rfx_c=0.0, rfx_s=0.0):
     if L[L_SW_GATE] != 0:
         if P[BQ_PFC_LEARN] >= 0.5:                              # 앞이마 고리가 Go/NoGo를 쓰는 판에서만(타고난 꼴은 합을 안 읽는다) — 입력은 앞 스텝의 x̂
             _go_nogo(b, L, CH_WM0, L[L_NC], go_a, nogo_a)
-        _gate_loop(b, g, L, P, 5, key_id, step, go_a, nogo_a, rfx_c, rfx_s)
+        _gate_loop(b, g, L, P, 5, key_id, step, go_a, nogo_a, rfx_c, rfx_s, orx)
     else:
         for c in range(L[L_NC]):
             b[kgt + c] = 1.0
@@ -424,7 +425,7 @@ def bg_step(b, g, L, P, h, n_hidden, key_id, step, rfx_c=0.0, rfx_s=0.0):
         gate_learn(b, g, L, P, _da_signal(b, g, L, P))
         _go_nogo(b, L, 0, CH_WM0, go_a, nogo_a)                 # 나머지 고리 다섯의 통로(0 ~ CH_WM0 − 1): 배운 뒤의 가중치 × 이번 x̂
         for lp in range(N_LOOPS - 1):
-            _gate_loop(b, g, L, P, lp, key_id, step, go_a, nogo_a, rfx_c, rfx_s)
+            _gate_loop(b, g, L, P, lp, key_id, step, go_a, nogo_a, rfx_c, rfx_s, orx)
     else:
         for c in range(nc):
             b[kgt + c] = 1.0
@@ -724,11 +725,13 @@ def _go_nogo(b, L, c0, c1, go_a, nogo_a):
 
 
 @njit(cache=True)
-def _gate_loop(b, g, L, P, lp, key_id, step, go_a, nogo_a, rfx_c=0.0, rfx_s=0.0):
+def _gate_loop(b, g, L, P, lp, key_id, step, go_a, nogo_a, rfx_c=0.0, rfx_s=0.0, orx=0.0):
     """고리 lp의 통로들의 문(설계 6.2). 입력은 K_X의 지금 값(㉠에서 앞이마 고리를 셈할 때는 앞 스텝의 x̂, 나머지 고리는 이번 x̂).
     a_c = (1 + ρ)·Go − (1 − ρ)·NoGo + 탐색 잡음 → 새는 적분기 A ← A + (a − A)/τ_ch → 제 문 되먹임 A_c' = A + k_h·(2g(앞) − 1) →
     시상밑핵: 같은 고리 1등 · 2등이 가까우면 갈등 = max(0, 1 − 차/폭) · θ_stn = k_stn · 갈등 · s(s는 이번 스텝에 쓰고 나서 지친다) →
-    g_c = σ(k · (A_c' − κ · 딴 통로들의 평균 A' − θ_c − θ_stn)). θ_c = 타고난 θ − 앞이마 통로의 터짐 몫 + 두려움(앞뒤 · 돌기) − 공격 각성(치기) − 버팀(k_w · 세로토닌 · V⁺ · (2g(앞) − 1))."""
+    g_c = σ(k · (A_c' − κ · 딴 통로들의 평균 A' − θ_c − θ_stn)). θ_c = 타고난 θ − 앞이마 통로의 터짐 몫 + 두려움(앞뒤 · 돌기) − 공격 각성(치기) − 버팀(k_w · 세로토닌 · V⁺ · (2g(앞) − 1)).
+    brain2_gate_req = r > 0이면 겨루기의 "딴 통로들의 평균"에서 딴 통로마다 앞 스텝의 겉질 제안 크기 u_j(K_CH_U · 0 ~ 1)를 곱한 평균을 r만큼 섞는다
+    (r = 1: 겉질이 청한 통로끼리만 겨룬다 — 청하지 않은 통로의 활성은 딴 통로를 못 누른다 · Gurney · Prescott · Redgrave 2001의 통로 현저성). 0 = 옛 꼴(비트까지 같다)."""
     nc, nx = L[L_NC], L[L_NX]
     kx, kg, kn, ka = L[K_X], L[K_GO], L[K_NOGO], L[K_CH_A]
     kgt, kgp = L[K_GATE], L[K_GATE_PREV]
@@ -769,6 +772,8 @@ def _gate_loop(b, g, L, P, lp, key_id, step, go_a, nogo_a, rfx_c=0.0, rfx_s=0.0)
     pfc = P[BQ_PFC_BURST] * (max(b[kb + NM_NA], 0.0) + P[BQ_WM_DA_W] * abs(b[kb + NM_DA]))
     seed = int(P[BQ_SEED])
     width = max(P[BQ_GATE_WIDTH], 1e-3)
+    k_req = min(max(P[BQ_GATE_REQ], 0.0), 1.0)
+    kuq = L[K_CH_U]
     if lp == 5 and P[BQ_PFC_LEARN] < 0.5:
         # 앞이마 고리(작업 기억 칸)의 타고난 꼴(조각 5의 문): g = σ(k · (−θ_c + 세기 × (NA 터짐 + 도파민 몫 × |DA 터짐|))) — Go/NoGo · 되먹임 · 겨루기 없이
         # 터짐이 문을 연다. 앞이마 문의 배움은 brain2_gate_pfc_learn을 켠 판에서 본다(설계 7.3 — "다" 단계)
@@ -793,6 +798,7 @@ def _gate_loop(b, g, L, P, lp, key_id, step, go_a, nogo_a, rfx_c=0.0, rfx_s=0.0)
     top1 = -1e30
     top2 = -1e30
     tot = 0.0
+    totw = 0.0                                                  # Σ 제안 크기 × A'(brain2_gate_req가 켜졌을 때만 읽는다)
     for c in range(nc):
         if LOOP_OF[c] != lp:
             continue
@@ -801,6 +807,8 @@ def _gate_loop(b, g, L, P, lp, key_id, step, go_a, nogo_a, rfx_c=0.0, rfx_s=0.0)
             gp = 0.5                                            # 앞 스텝이 없으면 반쯤 열린 것으로 친다
         a_eff = b[ka + c] + k_h * (2.0 * gp - 1.0)
         tot += a_eff
+        if k_req > 0.0:
+            totw += min(max(b[kuq + c], 0.0), 1.0) * a_eff
         if a_eff > top1:
             top2 = top1
             top1 = a_eff
@@ -830,6 +838,9 @@ def _gate_loop(b, g, L, P, lp, key_id, step, go_a, nogo_a, rfx_c=0.0, rfx_s=0.0)
         others = 0.0
         if n > 1:
             others = (tot - a_eff) / (n - 1)
+            if k_req > 0.0:                                     # 겉질이 청한 통로끼리만: 딴 통로의 활성을 그 통로의 앞 스텝 제안 크기로 무게 준다
+                ow = (totw - min(max(b[kuq + c], 0.0), 1.0) * a_eff) / (n - 1)
+                others = (1.0 - k_req) * others + k_req * ow
         th = g[gth + c]
         if c >= CH_WM0:
             th -= pfc
@@ -859,6 +870,7 @@ def _gate_loop(b, g, L, P, lp, key_id, step, go_a, nogo_a, rfx_c=0.0, rfx_s=0.0)
                             th -= hr_b * b[kq + hr_k * N_HR_A + ai]
             if c == CH_FWD:                                     # 인간 재료 — 호르몬: 어미 냄새 쪽 돌기(타고난 충동). 어미가 앞(cos > 0)이면 앞을 열고 뒤를 닫고 · 왼쪽(sin > 0)이면 왼쪽 돌기를 연다. 문 문턱을 밀 뿐이다
                 th -= rfx_c
+                th -= orx                                       # 굶주림 각성(오렉신 → 걷기 중추): 앞 통로의 문턱만 내린다 · 깨어 있을 때만(human_horm이 셈) · 문 경쟁은 그대로 거친다
             elif c == CH_BACK:
                 th += rfx_c
             elif c == CH_LEFT:
