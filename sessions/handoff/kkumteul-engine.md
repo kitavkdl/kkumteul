@@ -6,7 +6,7 @@
 0. 사용자 최근 말(원문, 자동 — announcement가 옮긴 결정은 메모리와 초안에 있다)
 - (이 세션에 사용자가 친 말 없음 — 자동 교대 · 알림으로만 진행) → 처리됨(답할 말 없음)
 1. **★ D 판이 돌고 있다(12/04 16:51 띄움 · 유닛 `kk-d-on` · `kk-d-off` · 폴더 `<레포>/runs/wk/d-on` · `d-off` · 코드 사본 `<레포>/runs/code-a85b7a3`)**: 멈추는 스텝 없이 돈다 · 체크포인트 10만 스텝마다. **available 1GB 아래로 떨어지면 멈추고 보고**(announcement 16:45 · 두 팔 합 보통 5GB 안팎 · 꼭대기 6 ~ 7GB · 유닛 꼭대기는 `journalctl --user | grep "memory peak"`). 판을 멈추거나 설정을 바꾸는 일은 먼저 보고한다.
-2. **작업 폴더의 `runs/wk/handoff-engine-draft.md`를 읽고(10KB 안쪽 유지 — 고쳐 쓰고, 밀려나는 것은 `runs/wk/handoff-engine-archive.md` 끝에 · 시험/판 대기에 서브에이전트를 붙이지 않는다) 초안 2번 = D 볼 것**: 첫 체크포인트(켬 20:1x · 끔 19:0x쯤)에서 끔 팔의 해마 출력 유전자가 0인지(`runs/wk/genes_an.py` — 평균이 아니라 0 아닌 산 개체 수) · 재주입 0인지 · 생명표(`runs/wk/lifetable.py`)로 두 팔을 견줌 → status에 관찰 · announcement에 보고.
+2. **작업 폴더의 `runs/wk/handoff-engine-draft.md`를 읽고(10KB 안쪽 유지 — 고쳐 쓰고, 밀려나는 것은 `runs/wk/handoff-engine-archive.md` 끝에 · 시험/판 대기에 서브에이전트를 붙이지 않는다) 초안 2번 = D 볼 것**: 첫 체크포인트(절대 스텝 90700000 — 끔 18:05쯤 · 켬 18:55쯤 · 그 뒤 10만 스텝마다)에서 끔 팔의 해마 출력 유전자가 0인지(`runs/wk/genes_an.py` — 평균이 아니라 0 아닌 산 개체 수) · 재주입 0인지 · 생명표(`runs/wk/lifetable.py`)로 두 팔을 견줌 → status에 관찰 · announcement에 보고.
 3. 판정은 두 팔끼리만 · 앞 몇천 스텝은 빼고 · 머릿수는 근거로 안 쓴다. 맞은 기억 측정값(engine2 16:53)은 status의 12/04 16:5x 줄에 적었다.
 4. 원칙: 서두르지 않는다 · 사람 몸 · 뇌라는 재료 + 평상의 환경만 · 특정 행동을 끌어내는 장치 · 사건 · 각본 금지 · 값은 사람 실측과 출처.
 
