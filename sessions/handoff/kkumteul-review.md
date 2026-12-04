@@ -11,7 +11,7 @@
    - [사소] human_env.py:285 fill_nutrients를 부르는 곳 없음(서브에이전트 grep · 미확인).
    - 20:0x 대조함(엔진 작업 폴더의 커밋 전 diff): 치명1(마른 젖 물림 kernels.py:3477-3508) · 중요2(이동·턱/쥐기 hm_frc, 분비샘 hm_met) · 사소(milk_fill로 대체) 반영 확인. 중요3은 diff에 없음. 새 사소 둘 보냄: a) 이동 값에 hm_frc를 곱해서 상처·노화가 오히려 값을 줄임(실제는 +15~30%) b) 따름 끌림 속도는 hm_frc를 안 곱함(원래 있던 것). 시험은 안 돌림.
    - 다음 한 걸음: 엔진이 고친 커밋 해시를 보내면 위 넷이 코드에 있는지 + 고친 뒤 맛보기 첫해·15세 생존 · reseed 0 · 성비 ≈ 1 · 수명 암 ≥ 수(결과값 목표 — plan-human.md 4단계)를 확인. 숫자는 max_age 3000 기본값으로 셈했음(D 판은 12000).
-2. **D 판(24시간) 띄우기 전 확인** — 켬·끔 팔이 환경·몸 값을 똑같이 쓰는지(엔진 worktree `runs/wk/arms.sh`) · ① 판정은 사다리 3 + "누구를 꺼리는지가 배워졌나"(사다리 2는 써 넣은 회로가 만듦 — plan-evo-brain.md:44) · reseed가 판을 덮지 않는지.
+2. **D 판(24시간) 띄우기 전 확인** — 20:1x 보냄: [중요] off 팔이 ENV_SETS만이라 HUM_SETS(환경·몸)가 on에만 있음(arms.sh · launch-d.sh:12-15) → 환경·몸을 공통으로, 뇌 회로·진화만 on에 두라고 권함 · off는 preflight 건너뜀(사소). 엔진 답·고친 arms.sh를 대조할 것. 원래 항목: — 켬·끔 팔이 환경·몸 값을 똑같이 쓰는지(엔진 worktree `runs/wk/arms.sh`) · ① 판정은 사다리 3 + "누구를 꺼리는지가 배워졌나"(사다리 2는 써 넣은 회로가 만듦 — plan-evo-brain.md:44) · reseed가 판을 덮지 않는지.
 3. 문서 자리(엔진 worktree): `runs/wk/plan-human.md` · `spec-hum-{body,repro,horm,env}.md` · `plan-evo-brain.md` · `report-*.md` — 필요한 절만 grep. 큰 diff 대조는 서브에이전트에(이번에 그렇게 함).
 
 ## 결정 대기 (사용자)
