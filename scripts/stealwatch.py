@@ -75,12 +75,15 @@ def replay_attack(sn: dict) -> dict:
     lt = sn["loot_t"].astype(np.int64).copy()
     mk = sn["mark_t"].astype(np.int64).copy()
     imp = sn["imp"]
+    frc = sn.get("frc")                     # 힘 곱 hm_frc(친 개체 것) — 엔진 stages.attack: dmg = attack_damage × a × hm_frc[i]
     cand = np.flatnonzero(alive & (a > 0.0) & (en0 > 0.0))
     out = {"turn_slot": [], "turn_a": [], "turn_cost": [], "turn_imp": [], "hit_att": [], "hit_vic": [], "hit_dmg": [], "hit_got": [],
            "hit_rob": [], "hit_nb": [], "hit_imp": []}
     if len(cand):
         order = cand[np.argsort((cand - int(sn["start"])) % n, kind="stable")]
-        al = np.flatnonzero(alive & (en0 > 0.0))
+        # 엔진의 이웃 훑기는 격자(a_items)만 본다. 안긴 아기(hum_carry_infant · hm_by != 0)는 충돌 격자에서 빠져 있어 공격에도 안 보인다
+        ig = sn.get("in_grid")
+        al = np.flatnonzero(alive & (en0 > 0.0) & (True if ig is None else ig))
         dx = hw.wdiff(sn["x"][al][None, :] - sn["x"][cand][:, None], P["W"])
         dy = hw.wdiff(sn["y"][al][None, :] - sn["y"][cand][:, None], P["H"])
         d2 = dx * dx + dy * dy
@@ -113,7 +116,7 @@ def replay_attack(sn: dict) -> dict:
             if best < 0:
                 continue
             marked_t = bool(on and mk[best] >= 0 and step - mk[best] <= tau)
-            dmg = P["dmg"] * ai
+            dmg = P["dmg"] * ai * (1.0 if frc is None else float(frc[i]))
             if dmg > en[best]:
                 dmg = en[best]
             got = dmg * P["gain"]
@@ -461,6 +464,8 @@ def _params(st, fs, isp):
         raise ValueError("fight_extra(맞공격 추가 손실)는 다시 셈하지 못한다")
     if on and (isp[st.I_NORM_BLOCK] >= 0 or isp[st.I_NORM_BLOCK3] >= 0):
         raise ValueError("norm_block_tag(벌주기 막기)는 다시 셈하지 못한다")
+    if getattr(st, "I_ATK_TEAM", None) is not None and isp[st.I_ATK_TEAM] > 0:
+        raise ValueError("attack_team_steps(함께 쳐야 먹히는 치기)는 다시 셈하지 못한다")
     reach = 2.0 * float(fs[st.F_A_RAD]) + 0.5            # stages._reach2와 같은 식
     return {"W": float(fs[st.F_W]), "H": float(fs[st.F_H]), "reach2": reach * reach, "dmg": float(fs[st.F_ATK_DMG]),
             "gain": float(fs[st.F_ATK_GAIN]), "cost": float(fs[st.F_ATK_COST]), "on": on,
@@ -479,6 +484,16 @@ def _fear_col(s):
     except (ImportError, AttributeError, IndexError, KeyError, TypeError):
         pass
     return None
+
+
+def _grid_members(s):
+    """격자(a_start · a_items)에 든 칸의 bool 배열. 못 읽으면 None(옛 코드)."""
+    try:
+        m = np.zeros(len(s.alive), dtype=bool)
+        m[s.a_items[:int(s.a_start[-1])]] = True
+        return m
+    except (AttributeError, IndexError, TypeError):
+        return None
 
 
 def _install(st, box):
@@ -500,6 +515,8 @@ def _install(st, box):
               "parent": s.parent.copy(),               # 친척 분류용(meetwatch)
               "age": (None if getattr(s, "age", None) is None else s.age.copy()),   # 나이 칸 분류용(meetwatch) — 복사만, 옛 코드에 없으면 None
               "fear": _fear_col(s),                    # 두려움 칸(PS_FEAR) 복사(witnesswatch) — 공격 단계 직전 값, 옛 코드 · 뇌 2.0이 없으면 None
+              "in_grid": _grid_members(s),             # 공격 단계가 보는 격자에 든 칸(안긴 아기는 빠진다) — 공격 단계 직전 값
+              "frc": s.hm_frc.astype(np.float64),     # 힘 곱(인간 재료 · 꺼져 있으면 모두 1.0) — 공격 단계 직전 값
               "start": int(u01(isp[st.I_SEED], st.S_ATTACK_ORDER, step, 0) * n)}
         orig(step, s, fs, isp)
         sn.update(post_energy=s.energy.copy(), hit_t=s.hit_t.copy(), hit_amt=s.hit_amt.copy(), hitby_id=s.hitby_id.copy(),
