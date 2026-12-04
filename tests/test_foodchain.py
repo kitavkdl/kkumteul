@@ -115,6 +115,23 @@ def test_branch_grows_animal_arrays(tmp_path):
     assert rel_residual(w2) < 1e-9
 
 
+def test_branch_grows_food_arrays(tmp_path):
+    # 먹이 알 상한을 올린 설정으로 읽는다(알이 작아지는 갈래): 있던 먹이는 그대로, 뒤는 빈 칸. 줄여 읽기는 여전히 막힌다
+    w = World(small("harsh")); w.run(300)
+    n0, cap0 = w.s.fx.shape[0], w.cfg.food_cap
+    alive0 = int(w.s.f_alive.sum())
+    assert alive0 > 0
+    path = ckpt.save(w, tmp_path)
+    w2, _ = ckpt.load(path, small("harsh", food_cap=cap0 * 3))
+    assert w2.cfg.food_cap == cap0 * 3 and w2.s.fx.shape[0] == n0 + cap0 * 2
+    assert (w2.s.fx[:n0] == w.s.fx).all() and (w2.s.f_energy[:n0] == w.s.f_energy).all()
+    assert int(w2.s.f_alive.sum()) == alive0 and not w2.s.f_alive[n0:].any() and (w2.s.f_holder[n0:] == -1).all()
+    w2.run(200)
+    assert rel_residual(w2) < 1e-9
+    with pytest.raises(ValueError):
+        ckpt.load(path, small("harsh", food_cap=cap0 // 2))
+
+
 def test_old_checkpoint_without_foodchain_fields_loads_exact(tmp_path):
     w = World(small("harsh", prey_enabled=True)); w.run(300)
     path = ckpt.save(w, tmp_path)

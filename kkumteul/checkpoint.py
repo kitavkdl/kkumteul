@@ -105,6 +105,7 @@ def load(path: Path, cfg: Config | None = None, verify: bool = True) -> tuple[Wo
         cd["n_spare_in"] = max(cd["n_spare_in"], cfg.n_spare_in)
         cd["n_spare_out"] = max(cd["n_spare_out"], cfg.n_spare_out)
         cd["max_animals"] = max(cd.get("max_animals", cfg.max_animals), cfg.max_animals)    # 먹이사슬 갈래는 동물 칸을 늘려 읽는다
+        cd["food_cap"] = max(cd["food_cap"], cfg.food_cap)    # 먹이 알 상한은 늘려 읽을 수 있다(뒤는 빈 칸): 알이 작아지는 갈래(hum_store)가 서 있는 먹이 에너지를 지키려고 올린다
     upgraded = cd != meta["config"]
     saved_cfg = Config.from_dict(cd)
     world = World(saved_cfg, populate=False)

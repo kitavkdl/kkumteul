@@ -25,6 +25,7 @@ NEW_SINCE_STAGE1 = frozenset({"rw", "eta", "alpha", "horm", "mod", "exp_r", "e_p
                               "epost", "epre_h", "epre_in", "Hin", "Hrec", "proto", "link", "last_proto",
                               "sig", "trail", "soil", "f_kind", "f_born", "a_held", "f_holder", "f_dropped"})
 
+FOOD_NAMES = frozenset(f[0] for f in k.FOOD_FIELDS)
 BIRTH_DTYPE = np.dtype([("id", "<i8"), ("parent", "<i8"), ("step", "<i8"),
                         ("gen", "<i4"), ("n_hidden", "<i4"), ("kind", "<i4")])
 DEATH_DTYPE = np.dtype([("id", "<i8"), ("step", "<i8"), ("cause", "<i4"), ("age", "<i4"),
@@ -819,6 +820,10 @@ class World:
                 dst[...] = k.HASH_DEFAULTS.get(name, 0)
                 dst[:src.shape[0]] = src
                 exact = was_exact
+            elif name in FOOD_NAMES and src.ndim == 1 and src.shape[0] < dst.shape[0]:
+                # 먹이 배열을 늘려 읽는다(갈래가 food_cap을 올림): 앞은 그대로, 뒤는 빈 칸(f_alive 거짓). 빈 칸을 훑어 찾으므로(_place_food) 차례가 안 바뀐다
+                dst[...] = k.HASH_DEFAULTS.get(name, 0)
+                dst[:src.shape[0]] = src
             elif name == "bush_tot" and src.ndim == 1 and src.shape[0] > dst.shape[0]:
                 dst[...] = src[:dst.shape[0]]       # 두 열쇠를 끄고 이어 읽는다: 꼬리 계수는 버린다(해시에서도 빠진 칸)   # 늘어난 꼬리는 0이고 해시가 0 꼬리를 넣지 않으므로 저장 때와 같다
             else:
