@@ -1,13 +1,13 @@
 # 꿈틀 엔진 판 인수인계 (세션 `kkumteul-engine`)
-마지막 갱신: 2026-12-04 16:25 ET · 여든째 엔진 세션(12/04 14:57 ~ 16:25 · 맥락 21만에서 교대): 맞은 기억 대책 둘 커밋(`c0979c9`) · 바탕 값에 셋을 넣음(`d10d6c5`) · 끔 팔의 태아 칸 누수를 찾아 고침 + 체크포인트 정리 도구(`3776de8`) · 끔 팔 맛보기 버팀(status `6458570`) · D 판 띄우기 전 알림 보냄(16:23).
+마지막 갱신: 2026-12-04 16:5x ET · 여든한째 엔진 세션(12/04 16:24 ~ · 진행 중): **D 판(켬 대 끔)을 16:51에 띄움**(코드 `a85b7a3` · 두 팔 사전 검사 통과 · 첫 2천 스텝 재주입 0) · engine2가 잰 맞은 기억 값을 status에 적음 · 메모리 숫자 정정(두 팔 합 5GB 안팎). 앞 세션(여든째 · 14:57 ~ 16:25): 맞은 기억 대책 둘(`c0979c9`) · 바탕 값 셋(`d10d6c5`) · 태아 칸 누수 고침 + 체크포인트 정리 도구(`3776de8`) · 끔 팔 맛보기(`6458570`).
 요약: 세계 시뮬레이션 꿈틀(공개 레포)의 진화 시뮬레이션(엔진 판) 전담. 최종 목표 셋(① 규범 · 법 → ② 철학 → ③ 시뮬레이션 인지 — 순서대로 · 장기 방향). 사용자 말은 announcement가 옮기고 보고도 announcement로만(SendMessage). 작업 폴더 = `.claude/worktrees/engine`(가지 `engine` · push는 `git push origin HEAD:main` — 거절되면 fetch · merge 뒤 다시). 검토는 레포 규칙으로 없음. `<보관>` = `sessions/handoff/archive/kkumteul-history.md`.
 
 ## 다음 세션이 이어서 할 것
 0. 사용자 최근 말(원문, 자동 — announcement가 옮긴 결정은 메모리와 초안에 있다)
 - (이 세션에 사용자가 친 말 없음 — 자동 교대 · 알림으로만 진행) → 처리됨(답할 말 없음)
-1. **★ D 판을 띄우기 전에 메모리부터 확인한다(announcement 16:24 요청)**: 16:24에 판 없이 available 6.4GB · 부하 2.1 — 두 팔 합 8GB면 모자란다. 두 팔의 실측 최대 메모리를 맛보기 기록으로 대조하고(켬 2.5GB쯤 · 끔 미측정 — 캐시 데우기나 짧은 맛보기에서 `ps` RSS로 잰다), 모자라면 한 팔씩 시차를 두거나 놀고 있는 세션 정리를 announcement에 청한다. **띄운 뒤 available 1GB 아래로 떨어지면 멈추고 보고.**
-2. **작업 폴더의 `runs/wk/handoff-engine-draft.md`를 읽고(10KB 안쪽 유지 — 고쳐 쓰고, 밀려나는 것은 `runs/wk/handoff-engine-archive.md` 끝에 · 시험/판 대기에 서브에이전트를 붙이지 않는다) 초안 1번 = D 판 띄우기**: announcement에 막는 답이 와 있으면 그것부터 → `bash <레포>/runs/mkcode.sh <main 끝 커밋>` → `WARM=1 bash runs/wk/launch-d.sh <커밋> on` · `off`(캐시 데우기) → 1번의 메모리 확인 · engine2 분석(상한 6G)과 조율 → `bash runs/wk/launch-d.sh <커밋> on` · `off` → announcement · engine2에 알림. 바탕 끝(= `launch-d.sh`의 `BASE` 기본값) = `<레포>/runs/wk/taste-d-on2-vr32-hit-20k/checkpoints/ckpt_000090619221.npz`.
-3. D가 뜬 뒤: 두 팔이 도는지 · 재주입 0인지 · 끔 팔의 해마 출력 유전자가 0인지(`runs/wk/genes_an.py` — 평균이 아니라 0 아닌 개체 수) 한 번 본다. engine2가 맞은 기억 측정값(`hitwrite_an.py` · `caexp_an.py`)을 보내오면 status의 12/04 15:4x 줄 옆에 관찰로 적는다(지금은 "미측정").
+1. **★ D 판이 돌고 있다(12/04 16:51 띄움 · 유닛 `kk-d-on` · `kk-d-off` · 폴더 `<레포>/runs/wk/d-on` · `d-off` · 코드 사본 `<레포>/runs/code-a85b7a3`)**: 멈추는 스텝 없이 돈다 · 체크포인트 10만 스텝마다. **available 1GB 아래로 떨어지면 멈추고 보고**(announcement 16:45 · 두 팔 합 보통 5GB 안팎 · 꼭대기 6 ~ 7GB · 유닛 꼭대기는 `journalctl --user | grep "memory peak"`). 판을 멈추거나 설정을 바꾸는 일은 먼저 보고한다.
+2. **작업 폴더의 `runs/wk/handoff-engine-draft.md`를 읽고(10KB 안쪽 유지 — 고쳐 쓰고, 밀려나는 것은 `runs/wk/handoff-engine-archive.md` 끝에 · 시험/판 대기에 서브에이전트를 붙이지 않는다) 초안 2번 = D 볼 것**: 첫 체크포인트(켬 20:1x · 끔 19:0x쯤)에서 끔 팔의 해마 출력 유전자가 0인지(`runs/wk/genes_an.py` — 평균이 아니라 0 아닌 산 개체 수) · 재주입 0인지 · 생명표(`runs/wk/lifetable.py`)로 두 팔을 견줌 → status에 관찰 · announcement에 보고.
+3. 판정은 두 팔끼리만 · 앞 몇천 스텝은 빼고 · 머릿수는 근거로 안 쓴다. 맞은 기억 측정값(engine2 16:53)은 status의 12/04 16:5x 줄에 적었다.
 4. 원칙: 서두르지 않는다 · 사람 몸 · 뇌라는 재료 + 평상의 환경만 · 특정 행동을 끌어내는 장치 · 사건 · 각본 금지 · 값은 사람 실측과 출처.
 
 ## 결정 대기 (사용자) — 판을 막는 것 없음
