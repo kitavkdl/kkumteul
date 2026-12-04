@@ -171,6 +171,7 @@ CONFIG_ROWS: list[Row] = [
 
     # ---- 사람 값(두 팔 공통): 사람 실측으로 정한 값. 판을 가를 때 하나라도 빠지면(기본값으로 돌아가면) 실패한다. 출처는 config.py의 각 줄 주석 ----
     ROW("사람 값", "hum_fecund", "eq", 0.22, arms=_HUM),            # 월경 주기당 잉태 확률
+    ROW("사람 값", "hum_puberty_y", "eq", 14.8, arms=_HUM),         # 초경 나이(Walker 2006 표 평균 · 설정 기본값은 14.0)
     ROW("사람 값", "hum_subfec_y", "eq", 5.0, arms=_HUM),           # 사춘기 불임기(년)
     ROW("사람 값", "hum_subfec_lo", "eq", 0.15, arms=_HUM),         # 초경 때 번식력 몫
     ROW("사람 값", "hum_nut_death", "eq", 0.0, arms=_HUM),          # 영양 바닥 직접 사망(사람 값 0)

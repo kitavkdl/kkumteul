@@ -39,7 +39,7 @@ HUM_SETS = ["human_enabled=1", "hum_horm_enabled=1",
             "hum_day=1", "hum_temp=1", "hum_disease=1", "hum_nutri=1",
             "hum_biggame=1", "hum_patchy=1", "hum_life_stat=1"]
 # 사람 값(두 팔 공통 · 사람 실측): 판을 가를 때 --set으로 싣는 값
-HUMVAL_SETS = ["hum_fecund=0.22", "hum_subfec_y=5", "hum_subfec_lo=0.15", "hum_nut_death=0",
+HUMVAL_SETS = ["hum_fecund=0.22", "hum_puberty_y=14.8", "hum_subfec_y=5", "hum_subfec_lo=0.15", "hum_nut_death=0",
                "hum_env_inf_y=5.4", "hum_imm_tau_y=0.1", "hum_sick_y=0.0238", "hum_sick_cfr=0.002", "hum_sick_inf_mult=32.5",
                "hum_sick_juv_y=0", "hum_sick_hunger=8.7", "hum_juv_solid=1", "hum_orexin=0.22",
                "brain_cost=0.00252", "synapse_cost=0.000252", "brain_activity_cost=0.00084", "max_age=12000",
