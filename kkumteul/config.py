@@ -1169,7 +1169,7 @@ class Config:
     hum_food_frac: float = 0.125   # 먹이 한 알(한 입)의 에너지 food_energy = 이 비율 × 저장 상한(옛 1 ÷ 8). 알이 작아지는 만큼 알 수가 는다(food_inflow ÷ 알 크기). 임시 결정
     hum_birth_frac: float = 0.0375  # 번식 때 사라지는 에너지 birth_cost = 이 비율 × 저장 상한(옛 0.3 ÷ 8). 임시 결정
     hum_biggame: bool = False      # 큰 사냥감은 여럿이: 사냥감 가죽 (hum_game_n − 0.5) × attack_damage 미만의 한 스텝 피해는 체력을 못 깎는다. prey_enabled가 켜져 있어야 한다
-    hum_game_n: int = 3            # 쓰러뜨리는 데 같은 스텝에 쳐야 하는 최소 개체 수(조사 2절 제안 2 ~ 5개체 · prey_sat_n 이하). 임시 결정
+    hum_game_n: float = 3          # 쓰러뜨리는 데 같은 스텝에 쳐야 하는 최소 개체 수 — 소수도 됨(1.5면 가죽 0.2: 도구 든 혼자는 느리게 · 맨손 혼자는 불가 · 12/05)(조사 2절 제안 2 ~ 5개체 · prey_sat_n 이하). 임시 결정
     hum_game_ttk: float = 30.0     # 정확히 hum_game_n마리가 칠 때 쓰러지는 데 걸리는 스텝 → 사냥감 체력 = ttk × 0.5 × attack_damage. 임시 결정
     hum_game_meals: float = 0.0    # > 0이면 유입에서 생기는 사냥감(prey_breed 꺼짐)의 고기 총량 = 저장 상한의 이 배(조사 2절 추정 20 ~ 50배 [미확인]). 0이면 안 바꾼다.
                                    # prey_breed 켜짐이면 고기는 초식 동물 몸 에너지(prey_breed_*)에서 나와 이 칸이 안 쓰인다
