@@ -101,6 +101,20 @@ def test_cross_unequal_hidden_takes_larger_and_keeps_owner():
         assert np.all(s.Win[j, :, 3:5] == -1.0)             # 아비에게만 있는 뉴런은 아비에게서
 
 
+def test_cross_hidden_inherit_picks_one_parent_unbiased():
+    """hidden_inherit = 1: 새끼의 뇌 크기는 한쪽 부모의 것(반반) — 큰 쪽으로 밀리지 않는다."""
+    w = World(sex_cfg(mutation_enabled=False, hidden_inherit=1))
+    j = setup_parents(w, 1.0, -1.0)
+    s = w.s
+    s.n_hidden[0], s.n_hidden[1] = 3, 5
+    got = []
+    for cid in range(5000, 5400):
+        k.copy_genome(s, 0, j, cid, w.fp, w.ip, 1)
+        got.append(int(s.n_hidden[j]))
+    assert set(got) == {3, 5}
+    assert 0.4 < got.count(5) / len(got) < 0.6
+
+
 # ======================= 켜진 세계 =======================
 def test_sex_world_lives_conserves_energy_and_repeats():
     cfg = sex_cfg(orn_enabled=True, mate_choice=1, contest_enabled=True, neutral_n=8)

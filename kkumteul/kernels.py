@@ -555,7 +555,8 @@ DEATH_PREDATED = 6       # 포식자에게 붙잡혀 죽음(animals.pred_kill)
  P_MUT_MODEL, P_MUT_RATE, P_MUT_BASE_M, P_MUT_AGE_M,
  P_MUT_BASE_F, P_MUT_AGE_F,      # 아비 쪽 배율(유성생식 — 아비에게서 온 칸만)
  P_FOVEA, P_FACE_ECC,            # 시야 칸을 사람 눈처럼 가르는 값(vision_fovea) · 표정이 읽히는 이심각 한계(body_face_ecc) — 0이면 옛과 같다
- N_FP) = range(90)
+ P_HID_INHERIT,                  # 유성생식에서 새끼의 뇌 크기(hidden_inherit): 0 큰 부모 쪽(옛) · 1 한쪽 부모를 반반으로
+ N_FP) = range(91)
 
 # ---- 정수 설정 칸 ----
 (Q_SEED, Q_GW, Q_GH, Q_FOOD_CAP, Q_N_PATCH, Q_PATCH_LIFE, Q_MAX_AGE, Q_MIN_AGENTS,
@@ -702,6 +703,7 @@ def pack_params(cfg):
     fp[P_BIRTH_P] = cfg.birth_patch_p
     fp[P_FEED_G_INIT] = cfg.feed_g_init if cfg.feed_enabled else 0.0
     fp[P_MUT_MODEL] = float(cfg.mut_model)
+    fp[P_HID_INHERIT] = float(cfg.hidden_inherit)
     fp[P_MUT_RATE] = cfg.mut_rate
     fp[P_MUT_BASE_M] = cfg.mut_base_m
     fp[P_MUT_AGE_M] = cfg.mut_age_slope
@@ -2829,7 +2831,10 @@ def copy_genome(s, i, j, cid, fp, ip, f=-1):
     pm = i
     if f >= 0:
         nh_f = s.n_hidden[f]
-        if nh_f > nh_p:
+        if fp[P_HID_INHERIT] != 0.0:
+            # 한쪽 부모의 크기를 반반으로(위쪽 편향 없음 · 섞여 묽어지지도 않음). 작은 쪽을 받으면 큰 부모에게만 있던 뉴런은 값만 실려 오고 꺼져 있다
+            nh_p = s.n_hidden[_pick(seed, cid, 1001, i, f)]
+        elif nh_f > nh_p:
             nh_p = nh_f
         for k in range(hm):
             if k < nh_i and k < nh_f:
