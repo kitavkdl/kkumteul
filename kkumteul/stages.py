@@ -1243,6 +1243,8 @@ def attack(step, s, fs, isp):
                     _count_opp(s, tab, ri, i, nm)
                 else:
                     tab[ri, NT_OPP_PLAIN] += 1.0
+        if s.thr[i, 0] >= 0 or s.thr[i, 1] >= 0:
+            continue        # 던진 스텝에는 근접 치기를 하지 않는다(치기 비용은 tool.throw_pass가 한 번 냈다)
         a = float(s.act[i, ACT_ATTACK])
         # 1. 떨리는 손: 충동 구간이면 출력을 max(a, 1)로 강제한다(이 변수만; 뇌 출력 s.act는 안 바뀌어 뇌는 못 말린다).
         #    자는 개체는 강제하지 않는다(after_think가 끈 출력을 우회하지 않게). 꺼져 있으면 난수도 안 부른다

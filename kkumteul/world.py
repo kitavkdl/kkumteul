@@ -18,7 +18,7 @@ from . import pile as pl
 from . import tool as tl
 from . import kernels as k
 from . import stages as st
-from .config import (ACT_ATTACK, ACT_CARRY, BOUT_JAW, EXT_CARRY, EXT_PRED, EXT_PREY, EXT_SEASON, N_NM, N_REFLEX_IN, WHEN_NEAR, Config,
+from .config import (ACT_ATTACK, ACT_CARRY, BIN_HELD2, BOUT_JAW, BOUT_SPARE, EXT_CARRY, EXT_PRED, EXT_PREY, EXT_SEASON, N_NM, N_REFLEX_IN, WHEN_NEAR, Config,
                      N_REWARD)
 
 # 2~4단계에서 새로 생긴 저장 필드. 옛 체크포인트에는 없어도 된다(그 밖의 필드가 없으면 깨진 것이다)
@@ -161,6 +161,10 @@ class World:
             pl.pile_off(self.s)     # 끈다: 남은 더미는 사체로, 흩어 돌려줄 쌓인 몫은 L_LOST로(장부가 닫히게)
         self.s.bush_p[:] = bl.pack_bush_params(cfg)      # 저장 안 하는 덤불 설정 묶음(bush.py가 읽는다)
         self.s.tool_p[:] = k.pack_tool_params(cfg)       # 저장 안 하는 도구 설정 묶음(tool.py · 치기 · 이동이 읽는다)
+        if cfg.hand2_enabled and not old.hand2_enabled:
+            self.s.bout[self.s.alive, cfg.body_out0 + BOUT_SPARE] = -1.0     # 둘째 손을 새로 켠다: 쥐기 명령은 새 개체와 같게 놓은 쪽에서 출발(첫째 손의 calm_new_outputs와 같다)
+        if old.hand2_enabled and not cfg.hand2_enabled:
+            self.release_hand2()                                              # 끈다: 둘째 손의 물건은 든 개체의 자리에 내려놓는다
         if old.bush_enabled and old.bush_single and not (cfg.bush_enabled and cfg.bush_single and cfg.bush_arm == old.bush_arm):
             bl.bush_single_off(self.s)     # 한 마리만 뜯기를 끈다: 주인 표지를 지운다(덤불을 끄는 길보다 먼저)
         if old.bush_enabled and (old.bush_twokey_steps > 0) != (cfg.bush_twokey_steps > 0):
@@ -421,6 +425,17 @@ class World:
         s.fy[items] = s.y[holders]
         s.f_holder[:] = -1
         s.a_held[:] = -1
+        s.a_held2[:] = -1
+
+    def release_hand2(self) -> None:
+        """둘째 손만 푼다(hand2_enabled를 끌 때). 든 물건은 든 개체의 자리에 내려놓는다."""
+        s = self.s
+        h = np.flatnonzero(s.a_held2 >= 0)
+        j = s.a_held2[h]
+        s.fx[j] = s.x[h]
+        s.fy[j] = s.y[h]
+        s.f_holder[j] = -1
+        s.a_held2[:] = -1
 
     def calm_new_outputs(self, old_n_out: int) -> list[str]:
         """크기를 올려 읽어 새로 생긴 출력 자리(old_n_out부터)의 편향을 새로 만든 개체의 기본값으로 맞춘다.
@@ -610,6 +625,8 @@ class World:
                 human_body.sense(s)                 # 인간 재료 — 몸: 빈칸 BIN_INJURY에 상처를 싣는다
             if hum:
                 human_env.sense_tail(t, s, s.hum_p, fp, ip)     # 인간 재료 환경: 몸 블록 빈칸(빛 · 멜라토닌 · 앓음 · 영양 모자람) — k.sense가 obs를 비운 뒤에 써야 남는다
+            if cfg.hand2_enabled:
+                k.write_held2(s.alive, s.a_held2, s.f_kind, s.obs, cfg.body_in0 + BIN_HELD2)   # 둘째 손 감각(몸 블록 빈칸 · 첫째 손과 같은 값 규칙)
             if egg_vis:
                 k.build_grid(s.x, s.y, s.alive, inv_cell, gw, gh, s.a_start, s.a_items, s.cursor)
         if mind:
@@ -671,6 +688,10 @@ class World:
         k.collide(s, fp, ip)
         if cfg.carry_enabled:
             k.carry(t, s, fp, ip)
+            if cfg.hand2_enabled:
+                k.carry2(t, s, fp, ip)              # 둘째 손: 첫째 손이 집은 뒤라 같은 물건을 두 손이 집지 않는다
+            if cfg.throw_enabled:
+                tl.throw_pass(t, s, fp, ip, self.fa, self.ia)     # 던지기: 이번 스텝에 놓은 도구 가운데 치기 출력이 > 0인 손의 것을 날린다(맞히면 피해)
         k.eat(t, s, fp, ip)
         if cfg.bush_enabled and cfg.bush_arm != "scatter":
             bl.bush_eat(t, s, fp, ip)               # 덤불: 곁의 n마리가 각자 bush_bite / n씩 뜯는다(juv_pass · watch_meals 앞)
@@ -909,6 +930,8 @@ class World:
             c = c[:k.N_COUNTERS_BASE]
         elif not c[k.N_COUNTERS_HARSH:].any():
             c = c[:k.N_COUNTERS_HARSH]      # 먹이사슬 꼬리가 모두 0이면 넣지 않는다(먹이사슬 앞 해시와 같게)
+        elif not c[k.N_COUNTERS_EXT_OLD:].any():
+            c = c[:k.N_COUNTERS_EXT_OLD]    # 던지기 꼬리(C_THROWS · C_THROW_HITS)가 모두 0이면 넣지 않는다(던지기 앞 해시와 같게)
         m.update(c.tobytes())
         m.update(s.ledger.tobytes())
         b = s.budget
@@ -1193,7 +1216,7 @@ class World:
         if self.cfg.sync_prey_enabled:
             out["sync_bites"] = int(c[k.C_SYNC_BITES])              # 값을 얻은 울림 수
             out["sync_take"] = float(s.sync_tot[an.ST_TAKE])        # 얻은 한 입의 합(이 프로세스가 본 것만 — 저장 안 함)
-        if self.cfg.tool_enabled:
+        if self.cfg.tool_enabled or self.cfg.hand2_enabled:
             out.update(tl.tool_stats(s))                            # 도구를 켠 세계에만 적는다(꺼진 세계의 통계 줄은 그대로)
         return out
 

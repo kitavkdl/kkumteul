@@ -494,7 +494,7 @@ class Recorder:
         order = np.argsort(idx)
         a, idx = a[order], idx[order]
         flags = np.where(s.asleep[a] > 0, F_ASLEEP, 0).astype(np.uint8)
-        flags[s.a_held[a] >= 0] |= F_CARRY
+        flags[(s.a_held[a] >= 0) | (s.a_held2[a] >= 0)] |= F_CARRY
         if self._acc_good or self._acc_poison or self._acc_gave or self._acc_hit:
             for n, i in enumerate(idx.tolist()):
                 f = min(self._acc_good.get(i, 0), 3) | (min(self._acc_poison.get(i, 0), 3) << 2)

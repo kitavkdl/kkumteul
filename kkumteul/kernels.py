@@ -12,7 +12,7 @@ from collections import namedtuple
 import numpy as np
 from numba import njit, prange
 
-from .config import (ACT_ATTACK, ACT_CARRY, ACT_DEPOSIT, ACT_GIVE, ACT_REPRO, ACT_SIG0, ACT_SIG1, ACT_THRUST, ACT_TURN, FIRST_MEALS, N_NORM_IN, N_REWARD,
+from .config import (ACT_ATTACK, ACT_CARRY, ACT_DEPOSIT, BOUT_SPARE, ACT_GIVE, ACT_REPRO, ACT_SIG0, ACT_SIG1, ACT_THRUST, ACT_TURN, FIRST_MEALS, N_NORM_IN, N_REWARD,
                      N_TASTE_IN, N_TASTE_VIS, SOC_BLIND, SOC_INERT, SOC_MODES, SOC_WHAT, TASTE_VAL, TASTE_VIS,
                      TEACH_ANY, TEACH_COSTONLY, TEACH_DRIFT, TEACH_KNOWER, TEACH_MODES, TEACH_WHENS, WHEN_MEAL)
 from .human_eat import HU_DIS_ON, HU_NUT_ON, N_DN, eat_hook as _hum_eat_hook, milk_fill as _hum_milk_fill      # 인간 재료 — 환경: 먹을 때의 갈고리(kernels를 안 불러온다)
@@ -82,6 +82,7 @@ AGENT_FIELDS = [
     ("elig_in", np.float32, ("EI", "EH"), True),
     ("elig_rec", np.float32, ("EH", "EH"), True),
     ("a_held", np.int32, (), True),           # 든 물건의 먹이 칸 번호(-1이면 빈손)
+    ("a_held2", np.int32, (), True),          # 둘째 손(hand2_enabled)이 든 물건의 먹이 칸 번호(-1이면 빈손). 물건만 든다(아기는 첫째 손만)
     ("taste_m", np.float32, ("2",), True),    # 맛 기억: +로 보이는 먹이, -로 보이는 먹이(-1~+1, 태어날 때 0)
     ("taste_g", np.float32, (), True),        # 맛 배움 속도 유전자: taste_rate에서 벗어난 몫(물려받음, 장치 꺼지면 안 쓰임)
     ("soc_g", np.float32, (), True),          # 보고 배우기 속도 유전자: 0이면 안 배움(물려받음, 장치 꺼지면 안 쓰임)
@@ -177,6 +178,7 @@ AGENT_FIELDS = [
     ("sync_want", np.float64, (), False),     # 이번 스텝에 바란 한 입(sync_bite × 값, 빈 자리·몸에 잘리기 전)
     ("sync_take", np.float64, (), False),     # 이번 스텝에 얻은 한 입
     ("sync_take_id", np.int64, (), False),    # 그 한 입을 얻은 개체의 id(−1이면 없음 — 같은 스텝에 죽고 칸이 다시 쓰여도 가릴 수 있게)
+    ("thr", np.int32, ("2",), False),         # 던지기(throw_enabled): 이번 스텝에 (첫째 · 둘째) 손에서 던져진 도구의 먹이 칸(−1이면 없음). carry · carry2가 적고 tool.throw_pass가 읽는다
     ("hand_sig", np.float32, ("2",), False),  # 손 신호 칸: 다음 스텝에 낼 신호(NaN이면 뇌 출력 그대로). sig_hand_enabled일 때만 읽는다
     ("jaw_ok", np.int8, (), False),           # 이번 스텝 턱 문이 열렸는가(body_act가 적는다, 기본 1). 안 저장: 매 스텝 body_act가 다시 정한다
     # 맞은 기록 긁개(안 저장: 같은 스텝 안에서 attack · attack_animals가 적고 스텝 끝 body_inherit가 저장 필드로 옮긴다). note_hit 참고
@@ -274,6 +276,8 @@ ANIMAL_FIELDS = [
     ("an_tid", np.int64, True),       # 그 대상의 신원(개체 id, 동물이면 an_born) — 칸이 다시 쓰였는지 가린다. 없으면 −1
     ("an_natt", np.int32, False),     # 이번 스텝의 공격자 수
     ("an_dmg", np.float64, False),    # 이번 스텝에 받은 피해
+    ("an_thr_n", np.int32, False),    # 던져 맞은 도구 수(throw_enabled — tool.throw_pass가 적고 attack_animals가 an_natt · an_dmg에 합친 뒤 비운다)
+    ("an_thr_d", np.float64, False),  # 그 피해의 합
     ("an_sync_n", np.int32, False),   # 때 맞춤: 이번 스텝의 곁 인원
     ("an_sync_k", np.int32, False),   # 그 가운데 울린 수
     ("an_sync_dem", np.float64, False),   # 이번 스텝에 이 몸에서 바란 양의 합(빈 자리에 자른 뒤)
@@ -317,7 +321,7 @@ LIFETIME_FLEX = ("epost", "epre_h", "epre_in", "Hin", "Hrec", "proto", "link", "
 PERTURB_FLEX = ("elig_in", "elig_rec")
 # 나중에 생긴 저장 필드의 기본값. 값이 모두 기본값이면 상태 해시에 넣지 않고(그 필드가 생기기 전 해시와 같게),
 # 이 필드가 없는 옛 체크포인트를 읽으면 기본값으로 둔다(alloc_state가 이 값으로 채운다). 새 저장 필드는 여기에 더한다.
-HASH_DEFAULTS = {"elig_in": 0, "elig_rec": 0, "a_held": -1, "f_holder": -1, "f_dropped": 0, "taste_m": 0, "taste_g": 0, "soc_g": 0,
+HASH_DEFAULTS = {"elig_in": 0, "elig_rec": 0, "a_held": -1, "a_held2": -1, "f_holder": -1, "f_dropped": 0, "taste_m": 0, "taste_g": 0, "soc_g": 0,
                  "show_g": 0, "feed_g": 0, "know_age": -1, "mark_t": -1, "pun_t": -1, "mem": 0,
                  "loot": 0, "loot_t": -1,
                  "musc_a": 0, "musc_f": 0, "nm": 0, "reflex": 0, "pain": 0, "hurt": 0, "temp_ref": 0, "bal": 0, "since": 0,
@@ -332,7 +336,7 @@ HASH_DEFAULTS = {"elig_in": 0, "elig_rec": 0, "a_held": -1, "f_holder": -1, "f_d
                  "hm_gest": 0, "hm_mom": -1, "hm_link": 0, "hm_mc": 0, "hm_lact": 0, "hm_lsuck": 0, "hm_hold": 0, "hm_by": 0, "hm_gp": -1, "hm_F": 0,
                  "hm_imm": 0, "hm_nut": 0, "hm_soc": 0, "hm_scar": 0}
 # 저장하지 않는 필드 가운데 기본값이 0이 아닌 것(alloc_state가 채운다)
-UNSAVED_DEFAULTS = {"mark_vslot": -2, "mark_vid": -2, "pun_role": -1, "hitby_id": -1, "hitby_t": -1, "hitby_own": -1,
+UNSAVED_DEFAULTS = {"thr": -1, "mark_vslot": -2, "mark_vid": -2, "pun_role": -1, "hitby_id": -1, "hitby_t": -1, "hitby_own": -1,
                     "own_sig_id": -1, "sync_near": -1, "sync_take_id": -1, "hand_sig": np.nan, "jaw_ok": 1, "hit_t": -1,
                     "hm_met": 1.0, "hm_spd": 1.0, "hm_frc": 1.0, "hm_brn": 1.0, "hm_cap": 1.0}
 OTHER_SCRATCH = ["a_start", "a_items", "f_start", "f_items", "cursor", "bbuf", "dbuf", "dbuf_f", "grad_tab",
@@ -452,9 +456,12 @@ C_FC_PACK_PREDATED = 52  # 우리 생물 가운데 무리 포식자에게 죽은
 C_FC_AGED = 53          # 포식자가 늙어 사라진 수
 C_NTOOL = 54            # 지금 놓인 도구 칸 수(돌 · 막대기, 든 것 포함). _place_food · _drop_food_slot이 맞춘다. 저장 칸 수 셈에서 뺀다(tool_enabled일 때만 0이 아니다)
 C_TOOL_HITS = 55        # 도구를 든 채 맞힌 횟수(사람 대 사람 · 사람 대 동물 합, tool_enabled일 때만 센다)
+C_THROWS = 56           # 던진 도구 수(throw_enabled일 때만 센다)
+C_THROW_HITS = 57       # 던진 도구가 맞은 수(사람 · 동물 합)
 N_COUNTERS_BASE = 24    # 번호는 이 파일에만 둔다. 기본 크기 세계의 계수기 길이
 N_COUNTERS_HARSH = 40   # 먹이사슬 앞 확장 세계의 계수기 길이(해시에서 꼬리를 자르는 자리)
-N_COUNTERS_EXT = 56     # 확장 크기 세계(Config.ext_size)의 계수기 길이
+N_COUNTERS_EXT = 58     # 확장 크기 세계(Config.ext_size)의 계수기 길이
+N_COUNTERS_EXT_OLD = 56  # 던지기 앞의 확장 길이(해시에서 꼬리를 자르는 자리 — 던지기를 안 쓴 세계의 해시는 옛 그대로)
 N_COUNTERS = N_COUNTERS_BASE    # 바깥 코드 호환용 이름
 N_BUDGET_BASE = 2       # [0] 보통 먹이, [1] 거름 땅에 날 먹이
 N_BUDGET_EXT = 3        # 확장 크기 세계는 한 칸이 더 있다
@@ -945,7 +952,9 @@ def tool_mask(kinds):
 
 # 도구 설정 묶음 tool_p(저장 안 하는 세계 배열) 칸. kernels의 P_* · stages의 F_* · animals의 AF_* 칸 수는 시험이 고정하므로 따로 둔다.
 # 치기(stages.attack · animals.attack_animals)와 이동(move)이 읽는다. 꺼져 있으면 배수 1 · 닿음 0이라 옛 동작과 같다
-(TP_ON, TP_STRIKE, TP_REACH, TP_LOAD, TP_STONE_N, TP_STICK_N, N_TP) = range(7)
+# 둘째 손(TP_H2_COL = 쥐기 명령을 읽는 출력 칸, −1이면 꺼짐)과 던지기(TP_THROW …)도 여기에 둔다: carry2 · tool.throw_pass · 이동이 읽는다
+(TP_ON, TP_STRIKE, TP_REACH, TP_LOAD, TP_STONE_N, TP_STICK_N, TP_H2_COL, TP_THROW, TP_T_RANGE, TP_T_NEAR, TP_T_FAR,
+ TP_ATK_DMG, TP_ATK_COST, TP_A_RAD, TP_PREY_RAD, TP_PRED_RAD, N_TP) = range(17)
 
 
 def pack_tool_params(cfg):
@@ -959,16 +968,27 @@ def pack_tool_params(cfg):
         p[TP_LOAD] = cfg.tool_load
         p[TP_STONE_N] = cfg.tool_stone_n
         p[TP_STICK_N] = cfg.tool_stick_n
+    p[TP_H2_COL] = float(cfg.body_out0 + BOUT_SPARE) if cfg.hand2_enabled else -1.0
+    if cfg.tool_enabled and cfg.throw_enabled:
+        p[TP_THROW] = 1.0
+        p[TP_T_RANGE], p[TP_T_NEAR], p[TP_T_FAR] = cfg.throw_range, cfg.throw_hit_near, cfg.throw_hit_far
+        p[TP_ATK_DMG], p[TP_ATK_COST], p[TP_A_RAD] = cfg.attack_damage, cfg.attack_cost, cfg.agent_radius
+        p[TP_PREY_RAD], p[TP_PRED_RAD] = cfg.prey_radius, cfg.pred_radius
     return p
 
 
 @njit(cache=True, inline="always")
 def held_tool(s, i):
-    """개체 i가 든 도구의 종류(KIND_STONE · KIND_STICK). 도구를 안 들었으면 -1."""
+    """개체 i가 든 도구의 종류(KIND_STONE · KIND_STICK). 도구를 안 들었으면 -1. 두 손을 다 본다: 어느 손이든 도구면 치기 피해 배수가 한 번 걸리고,
+    막대기가 한 손이라도 있으면 막대기로 돌려준다(닿는 거리가 늘어난다)."""
+    kk = -1
     j = s.a_held[i]
     if j >= 0 and is_tool(s.f_kind[j]):
-        return s.f_kind[j]
-    return -1
+        kk = s.f_kind[j]
+    j = s.a_held2[i]
+    if j >= 0 and is_tool(s.f_kind[j]) and (kk < 0 or s.f_kind[j] == KIND_STICK):
+        kk = s.f_kind[j]
+    return kk
 
 
 def always_edible_mask(kinds):
@@ -1020,7 +1040,10 @@ def _drop_food_slot(s, j, field_cap):
     든 개체가 있으면 손을 풀고, field_cap이고 들판 알이면 들판 알 수도 줄인다. 에너지 장부는 부르는 쪽이 쓴다."""
     h = s.f_holder[j]
     if h >= 0:
-        s.a_held[h] = -1
+        if s.a_held[h] == j:
+            s.a_held[h] = -1
+        if s.a_held2[h] == j:
+            s.a_held2[h] = -1
         s.f_holder[j] = -1
     if field_cap != 0 and is_field(s, j):
         s.counters[C_NFIELD] -= 1
@@ -1401,6 +1424,22 @@ def write_ext2(alive, obs, col, a, b):
 
 
 @njit(cache=True)
+def write_held2(alive, a_held2, f_kind, obs, col):
+    """둘째 손 감각(몸 입력 빈칸 BIN_HELD2): write_held와 같은 값 규칙 — 먹이 1 · 돌 0.5 · 막대기 −0.5 · 빈손 0."""
+    for i in range(alive.shape[0]):
+        if alive[i]:
+            v = 0.0
+            j = a_held2[i]
+            if j >= 0:
+                v = 1.0
+                if f_kind[j] == KIND_STONE:
+                    v = 0.5
+                elif f_kind[j] == KIND_STICK:
+                    v = -0.5
+            obs[i, col] = v
+
+
+@njit(cache=True)
 def write_held(alive, a_held, f_kind, obs, col):
     """살아 있는 개체의 입력 칸 col에 손 감각을 쓴다: 먹이를 들고 있으면 1, 돌이면 0.5, 막대기면 −0.5, 빈손이면 0."""
     for i in range(alive.shape[0]):
@@ -1537,13 +1576,21 @@ def move(s, fp, ip, basal_mult=1.0):
         c_move = fp[P_THRUST_COST] * abs(thrust) + fp[P_TURN_COST] * abs(turn)
         if thrust < 0.0:
             c_move += fp[P_THRUST_COST] * abs(thrust) * (fp[P_BACK_COST] - 1.0)
+        mult = 1.0
         if s.a_held[i] >= 0:
             if is_tool(s.f_kind[s.a_held[i]]):
-                c_move *= 1.0 + (fp[P_CARRY_COST] - 1.0) * s.tool_p[TP_LOAD]     # 도구: 짐 몸무게 몫만큼만 더 든다(먹이를 들 때의 통째가 아니다)
+                mult = 1.0 + (fp[P_CARRY_COST] - 1.0) * s.tool_p[TP_LOAD]     # 도구: 짐 몸무게 몫만큼만 더 든다(먹이를 들 때의 통째가 아니다)
             else:
-                c_move *= fp[P_CARRY_COST]      # 들고 있으면 이동·회전이 더 든다. 든 물건의 자리는 carry가 맞춘다
+                mult = fp[P_CARRY_COST]      # 들고 있으면 이동·회전이 더 든다. 든 물건의 자리는 carry가 맞춘다
         elif s.hm_hold[i] > 0:
-            c_move *= 1.0 + (fp[P_CARRY_COST] - 1.0) * s.hum_p[HU_INFANT_LOAD]      # 인간 재료 안김: 든 아기의 몸 크기 몫만큼 더 든다
+            mult = 1.0 + (fp[P_CARRY_COST] - 1.0) * s.hum_p[HU_INFANT_LOAD]      # 인간 재료 안김: 든 아기의 몸 크기 몫만큼 더 든다
+        if s.a_held2[i] >= 0:
+            # 둘째 손: 손마다 짐 몫의 초과분(배수 − 1)을 더한다(곱하지 않는다). 먹이 알은 carry_cost_mult 통째, 도구는 tool_load 몫
+            if is_tool(s.f_kind[s.a_held2[i]]):
+                mult += (fp[P_CARRY_COST] - 1.0) * s.tool_p[TP_LOAD]
+            else:
+                mult += fp[P_CARRY_COST] - 1.0
+        c_move *= mult
         c_move += c_follow
         c_move *= _hum_size(s.age[i], s.hum_p)      # 인간 재료: 이동 값은 몸 크기를 따른다(갓난이 0.06 → 어른 1 · 자람이 꺼져 있으면 1.0). age는 아직 안 올렸다
         c_brain = fp[P_BRAIN] * nh / h_max + fp[P_SYN] * (nh * nh + nh * n_io - s.syn_off[i]) / syn_max    # 잘린 시냅스는 유지비를 안 낸다(syn_off는 가지치기가 꺼져 있으면 0)
@@ -1656,11 +1703,15 @@ def carry(step, s, fp, ip):
     n = s.x.shape[0]
     hu = s.hum_p
     cinf = hu[HU_ON] != 0.0 and hu[HU_CARRY_ON] != 0.0      # 인간 재료 안김: 아기도 손에 든다
+    throw = s.tool_p[TP_THROW] != 0.0
     for i in range(n):
         j = s.a_held[i]
         if j >= 0:
             s.fx[j] = s.x[i]
             s.fy[j] = s.y[i]
+        if throw:
+            s.thr[i, 0] = -1        # 이번 스텝의 던지기 표시를 비운다(둘째 손 표시도 carry2 앞에서 같이)
+            s.thr[i, 1] = -1
     if cinf:
         _infant_follow(s, hu, step, ip[Q_SEED])
     gw = ip[Q_GW]
@@ -1683,6 +1734,8 @@ def carry(step, s, fp, ip):
             if j >= 0:
                 s.f_holder[j] = -1
                 s.a_held[i] = -1
+                if throw and is_tool(s.f_kind[j]) and s.act[i, ACT_ATTACK] > 0.0 and s.energy[i] > 0.0:
+                    s.thr[i, 0] = j     # 던지기: 도구를 놓는 스텝에 치기 출력이 0보다 크면 날아간다(tool.throw_pass가 처리)
             if cinf and s.hm_hold[i] > 0:
                 q = s.hm_hold[i] - 1
                 if not _grasp_holds(s, q, hu, step, ip[Q_SEED]):     # 손 쥐기 반사: 갓난이는 놓여도 붙어 있을 수 있다
@@ -1731,6 +1784,81 @@ def carry(step, s, fp, ip):
             s.counters[C_NFIELD] -= 1
             s.f_dropped[best] = 1
         s.a_held[i] = best
+        s.f_holder[best] = i
+        s.counters[C_CARRIES] += 1
+
+
+@njit(cache=True)
+def carry2(step, s, fp, ip):
+    """둘째 손(hand2_enabled): carry 바로 뒤에 부른다. 쥐기 명령은 몸 출력의 빈칸(act[TP_H2_COL]) — 값 > 0이면 쥐고(빈손이고 닿는 거리 안에 물건이 있으면)
+    ≤ 0이면 놓는다(첫째 손과 같은 규칙. 자는 개체는 든 채로). 물건만 든다(아기는 첫째 손만 — 한 손에 아기, 다른 손에 돌이 된다).
+    첫째 손이 이미 든 물건(f_holder ≥ 0)은 못 집으므로 두 손이 같은 물건을 집지 않는다. f_holder는 든 개체 칸 그대로(어느 손인지는 a_held2로 안다)."""
+    n = s.x.shape[0]
+    col = int(s.tool_p[TP_H2_COL])
+    throw = s.tool_p[TP_THROW] != 0.0
+    for i in range(n):
+        j = s.a_held2[i]
+        if j >= 0:
+            s.fx[j] = s.x[i]
+            s.fy[j] = s.y[i]
+    gw = ip[Q_GW]
+    gh = ip[Q_GH]
+    w = fp[P_W]
+    hgt = fp[P_H]
+    inv_cell = fp[P_INV_CELL]
+    r = fp[P_A_RAD] + fp[P_F_RAD]
+    r2 = r * r
+    field_cap = ip[Q_FIELD_CAP]
+    start = step % n
+    for q in range(n):
+        i = start + q
+        if i >= n:
+            i -= n
+        if not s.alive[i] or s.asleep[i] > 0.0:
+            continue
+        if s.act[i, col] <= 0.0:
+            j = s.a_held2[i]
+            if j >= 0:
+                s.f_holder[j] = -1
+                s.a_held2[i] = -1
+                if throw and is_tool(s.f_kind[j]) and s.act[i, ACT_ATTACK] > 0.0 and s.energy[i] > 0.0:
+                    s.thr[i, 1] = j
+            continue
+        if s.a_held2[i] >= 0:
+            continue
+        xi = s.x[i]
+        yi = s.y[i]
+        cx = int(xi * inv_cell)
+        cy = int(yi * inv_cell)
+        if cx >= gw:
+            cx = gw - 1
+        if cy >= gh:
+            cy = gh - 1
+        best = -1
+        bd = r2
+        for oy in range(-1, 2):
+            yy = (cy + oy) % gh
+            for ox in range(-1, 2):
+                xx = (cx + ox) % gw
+                c = yy * gw + xx
+                for p in range(s.f_start[c], s.f_start[c + 1]):
+                    j = s.f_items[p]
+                    if not s.f_alive[j] or s.f_holder[j] >= 0 or s.f_kind[j] == KIND_BUSH:
+                        continue
+                    ddx = _wdiff(s.fx[j] - xi, w)
+                    ddy = _wdiff(s.fy[j] - yi, hgt)
+                    d2 = ddx * ddx + ddy * ddy
+                    if d2 <= bd and (best < 0 or d2 < bd):
+                        best = j
+                        bd = d2
+        if best < 0:
+            continue
+        if is_field(s, best):
+            if not store_room(s, field_cap):
+                continue
+            s.counters[C_NFIELD] -= 1
+            s.f_dropped[best] = 1
+        s.a_held2[i] = best
         s.f_holder[best] = i
         s.counters[C_CARRIES] += 1
 
@@ -2378,6 +2506,7 @@ def _reset_body(s, j, aid, parent, gen, tag, step, px, py, hd, e):
         for k in range(s.elig_rec.shape[2]):
             s.elig_rec[j, a, k] = 0.0
     s.a_held[j] = -1
+    s.a_held2[j] = -1
     s.taste_m[j, 0] = 0.0
     s.taste_m[j, 1] = 0.0
     s.taste_g[j] = 0.0
@@ -2556,6 +2685,9 @@ def random_genome(s, j, aid, fp, ip):
     s.bout[j, ACT_DEPOSIT] = -1.0
     if n_out > ACT_CARRY:            # 기본 크기(9칸)에서는 쓰지 않는다: numba는 범위를 검사하지 않아 다음 개체를 덮는다
         s.bout[j, ACT_CARRY] = -1.0
+    h2 = int(s.tool_p[TP_H2_COL])
+    if h2 >= 0 and h2 < n_out:
+        s.bout[j, h2] = -1.0         # 둘째 손의 쥐기 명령도 처음에는 놓은 쪽으로 기울여 둔다(첫째 손과 같다)
     s.n_hidden[j] = ip[Q_H_INIT]
     s.sigma[j] = fp[P_SIGMA_INIT]
     for c in range(3):
@@ -2949,6 +3081,12 @@ def _remove(s, i, cause, step, recycle, nd, field_cap):
         s.fy[j] = s.y[i]
         s.f_holder[j] = -1
         s.a_held[i] = -1
+    j = s.a_held2[i]
+    if j >= 0:
+        s.fx[j] = s.x[i]      # 둘째 손의 물건도 같다
+        s.fy[j] = s.y[i]
+        s.f_holder[j] = -1
+        s.a_held2[i] = -1
     e = s.energy[i]
     # 사체는 들판 아닌 물건이다. 들판 알만 세는 세계에서는 저장 칸에 자리가 있어야 남는다
     if (recycle and e > 0.0 and (field_cap == 0 or store_room(s, field_cap))

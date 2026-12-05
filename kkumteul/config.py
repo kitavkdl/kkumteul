@@ -209,6 +209,16 @@ class Config:
     tool_load: float = 0.05         # 도구를 들었을 때 이동 비용 곱 = 1 + (carry_cost_mult − 1) × 이 값(hum_infant_load와 같은 꼴 — 도구 몸무게 몫).
                                     # 근거: 짐이 몸무게 1% 늘 때 걷기 비용 약 1.1 ~ 1.3% 증가(Schertzer & Riemer 2014, Appl Ergon 45:1422 ·
                                     # Wall-Scheffler 2022, Evol Hum Sci 4:e36 · docs/research/raw/2026-12-05-hands-and-tools-physical-values.md). 임시 결정
+    # ---- 도구 2단계: 둘째 손 · 던지기. 물리 성질만 — 줍기 · 던지기 · 쓰기를 끌어내는 행동 규칙 · 보상 · 반사는 없다. 꺼져 있으면 옛과 비트까지 같다 ----
+    hand2_enabled: bool = False   # 켜면 둘째 손(a_held2)이 생긴다: 물건(먹이 알 · 돌 · 막대기)만 든다(아기는 첫째 손만 — 한 손에 아기, 다른 손에 돌).
+                                  # 쥐기 명령은 몸 출력의 빈칸 BOUT_SPARE 첫 칸(> 0 쥠 · ≤ 0 놓음 · 첫째 손과 같은 규칙), 감각은 몸 입력의 빈칸 BIN_HELD2(먹이 1 · 돌 0.5 · 막대기 −0.5 · 빈손 0).
+                                  # 이동 비용은 손마다 짐 몫의 초과분을 더하고(곱하지 않는다), 어느 손이든 도구를 쥐면 치기 피해 배수가 한 번 걸린다. carry_enabled · body_enabled가 필요하다
+    throw_enabled: bool = False   # 켜면 도구(돌 · 막대기)를 쥔 손이 놓는 스텝에 그 개체의 치기 출력(근육이 덮어쓴 뒤 값) > 0이면 도구가 머리 방향 앞으로 날아간다(먹이 알은 안 날린다).
+                                  # 던진 스텝에는 근접 치기를 하지 않는다(치기 한 번의 비용은 던질 때 한 번만). tool_enabled가 필요하다
+    throw_range: float = 20.0     # 날아가는 거리 = 이 값 × min(1, 치기 출력)(세계 단위). 숙련자 돌 최대 사거리 25 ~ 35 m ≈ 키의 15 ~ 20배(Wilson 2016) ·
+                                  # 이 세계에서 팔 0.44H ≈ 0.5단위 → H ≈ 1.14단위 → 17 ~ 23단위. 임시 결정
+    throw_hit_near: float = 0.58  # 맞을 확률: 던진 자리에서 throw_range / 4 안의 후보(Milks 2019 창 던지기 5 m 58%를 돌에 빌림). 임시 결정
+    throw_hit_far: float = 0.17   # 후보가 throw_range만큼 멀 때(같은 실험 20 m 17%). 둘 사이는 직선으로 잇는다(미숙련자는 절반쯤이라는 2차 자료). 임시 결정
     meat_spoil_mult: float = 3.0  # 고기는 부패 속도에 이 배수를 곱한다. 지구: 씨앗·견과 ≪ 과일 ≪ 고기
                                   # (DeVault et al. 2004 [2차]). 임시 결정
     prey_enabled: bool = False    # 큰 사냥감: 유입의 prey_inflow_frac 몫에서 태어나 먹이 자리를 떠돈다.
@@ -1319,6 +1329,20 @@ class Config:
                 raise ValueError("tool_load는 0 ~ 1이어야 한다")
             if 2.0 * self.agent_radius + 0.5 + self.tool_stick_reach > self.cell:
                 raise ValueError("막대기로 닿는 거리(2 · agent_radius + 0.5 + tool_stick_reach)가 cell을 넘으면 이웃 격자(3 × 3칸)가 놓친다")
+        if self.hand2_enabled:
+            if not self.carry_enabled:
+                raise ValueError("hand2_enabled는 carry_enabled(들기 장치)가 켜져 있어야 쓸 수 있다")
+            if not self.body_enabled:
+                raise ValueError("hand2_enabled는 body_enabled가 켜져 있어야 쓸 수 있다(쥐기 명령 · 감각이 몸 블록의 빈칸 BOUT_SPARE · BIN_HELD2다)")
+            if self.hum_nutri:
+                raise ValueError("hand2_enabled와 hum_nutri는 함께 못 쓴다(둘째 손 감각 칸 BIN_HELD2 = 47을 영양 모자람이 쓴다)")
+        if self.throw_enabled:
+            if not self.tool_enabled:
+                raise ValueError("throw_enabled는 tool_enabled(도구)가 켜져 있어야 쓸 수 있다")
+            if self.throw_range <= 0.0:
+                raise ValueError("throw_range는 0보다 커야 한다")
+            if not (0.0 <= self.throw_hit_far <= self.throw_hit_near <= 1.0):
+                raise ValueError("throw_hit_near · throw_hit_far는 0 ≤ far ≤ near ≤ 1이어야 한다(멀수록 덜 맞는다)")
         if self.meat_spoil_mult < 1.0 or self.spoil_rate * self.meat_spoil_mult > 1.0:
             raise ValueError("meat_spoil_mult는 1 이상이고 spoil_rate * meat_spoil_mult는 1 이하여야 한다(에너지가 음수가 되지 않게)")
         for name in ("stats_every", "frame_every", "frames_per_segment", "frame_ring_segments",
@@ -2161,6 +2185,7 @@ BIN_CPG = 40         # 걷기 리듬 위상 둘(물결 3)
 BIN_GONAD = 42       # 생식 수치(물결 2)
 BIN_SEE_HIT = 43     # 곁 개체의 최근 침(body_see_hit — 보이는 개체의 침 흔적 × 가까움의 최대. 꺼져 있으면 0)
 BIN_SPARE = 44       # 남김 넷(44~47) — 호르몬 가지가 44 · 45 · 46을 아래 이름으로 쓴다
+BIN_HELD2 = 47       # 둘째 손 감각(hand2_enabled — 먹이 1 · 돌 0.5 · 막대기 −0.5 · 빈손 0). hum_nutri가 47을 쓰므로 둘은 함께 못 쓴다(validate)
 BIN_KIN = 44         # 친족 단서: 가장 가까운 개체와 서명 닮음(인간 재료 — 호르몬)
 BIN_MOM_C = 45       # 어미 냄새의 방위 cos × 가까움(인간 재료 — 호르몬)
 BIN_MOM_S = 46       # 어미 냄새의 방위 sin × 가까움(인간 재료 — 호르몬)

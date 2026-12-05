@@ -394,6 +394,8 @@ def attack_animals(step, s, fa, ia):
         act = float(s.act[i, ACT_ATTACK])
         if act <= 0.0 or s.energy[i] <= 0.0:
             continue
+        if s.thr[i, 0] >= 0 or s.thr[i, 1] >= 0:
+            continue        # 던진 스텝에는 근접 치기를 하지 않는다(치기 비용은 tool.throw_pass가 한 번 냈다)
         tk = k.held_tool(s, i)      # 든 도구(없으면 −1): 돌 · 막대기는 피해 배수, 막대기는 닿는 거리도 늘린다
         r2_i = reach2
         pr2_i = preach2
@@ -425,6 +427,10 @@ def attack_animals(step, s, fa, ia):
             s.an_dmg[best] += dmg1 * act * mi
             if tk >= 0:
                 s.counters[k.C_TOOL_HITS] += 1
+    for j in range(n_an):
+        if s.an_thr_n[j] > 0:
+            s.an_natt[j] += s.an_thr_n[j]      # 던져 맞은 도구(tool.throw_pass)도 이 스텝의 공격으로 합친다: 포화 · 쓰러짐 · 아물기 멈춤이 한 길이다
+            s.an_dmg[j] += s.an_thr_d[j]
     cap = ia[AI_SAT_N] * dmg1
     armor = fa[AF_HW_ARMOR]
     for j in range(n_an):
@@ -468,7 +474,7 @@ def attack_animals(step, s, fa, ia):
         j = s.a_hit[i]
         if j < 0 or s.an_kind[j] != ANIMAL_PREY:
             continue
-        loss = strike / s.an_natt[j]
+        loss = strike / (s.an_natt[j] - s.an_thr_n[j])      # 반격은 가까이서 친 개체들만 나눠 맞는다(던진 쪽은 멀다)
         s.energy[i] -= loss
         s.ledger[k.L_LOST] += loss
         k.note_hit(s, i, step, k._wdiff(s.an_x[j] - s.x[i], w), k._wdiff(s.an_y[j] - s.y[i], h), loss)    # 몸 쪽 감각: 반격이 온 쪽
@@ -501,6 +507,9 @@ def attack_animals(step, s, fa, ia):
                     s.ledger[k.L_SPAWN] += add
     if ia[AI_PRED_ON]:
         _hit_predators(step, s, fa, ia, cap)
+    for j in range(n_an):
+        s.an_thr_n[j] = 0        # 던져 맞은 몫은 이 스텝에서 다 썼다
+        s.an_thr_d[j] = 0.0
     return killed
 
 
@@ -1161,7 +1170,7 @@ def _hit_predators(step, s, fa, ia, cap):
         j = s.a_hit[i]
         if j < 0 or not _is_pred(s.an_kind[j]):
             continue
-        loss = strike / s.an_natt[j]
+        loss = strike / (s.an_natt[j] - s.an_thr_n[j])
         s.energy[i] -= loss
         s.ledger[k.L_LOST] += loss
         k.note_hit(s, i, step, k._wdiff(s.an_x[j] - s.x[i], w), k._wdiff(s.an_y[j] - s.y[i], h), loss)
