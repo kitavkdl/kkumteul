@@ -25,7 +25,7 @@ from numba import njit
 
 from . import kernels as k
 from .config import ACT_ATTACK, SYNC_SHAPES
-from .rng import S_ANIMAL_POS, S_FC_MEAT, S_HUM_WORLD_PRED_GROUP, S_MEAT, S_PRED, S_PREY_BREED, S_WANDER, normal, u01
+from .rng import S_ANIMAL_POS, S_FC_MEAT, S_HUM_WORLD_PRED_GROUP, S_MEAT, S_PRED, S_PRED_IMMIG, S_PREY_BREED, S_WANDER, normal, u01
 
 # ---- 동물 종류 (an_kind) ----
 ANIMAL_PREY = 0
@@ -41,7 +41,8 @@ ANIMAL_PACK = 3      # 먹이사슬의 무리 포식자(ANIMAL_PRED는 혼자 �
  AF_PS_SPEED, AF_PS_HP, AF_AMBUSH, AF_PP_SPEED, AF_PP_HP, AF_PACK_R, AF_SHARE_R, AF_PW_SPEED, AF_PVISION, AF_PRADIUS,
  AF_P_E0, AF_P_SPLIT, AF_P_FULL, AF_P_BASAL, AF_P_EFF, AF_P_STRIKE, AF_P_REGEN, AF_P_REACH,
  AF_HW_ARMOR, AF_HW_PRED_P,      # 인간 재료 세계: 큰 사냥감 가죽(스텝당 피해 하한) · 무리 앞에서도 덤비는 확률
- N_FA) = range(51)
+ AF_P_IMMIG, AF_P_HHUNGRY,       # 포식자 느린 유입 확률(0 = 0마리면 바로) · 사람을 겨누는 몸 에너지 문턱(음수 = 늘 겨눔)
+ N_FA) = range(53)
 
 # ---- 정수 설정 칸 ----
 (AI_SEED, AI_N_PREY, AI_REST, AI_SAT_N, AI_MEAT, AI_LIFE, AI_STAY, AI_CONFLICT, AI_N_PATCH,
@@ -140,6 +141,8 @@ def pack_animal_params(cfg):
     ia[AI_P_GIVEUP] = cfg.pred_giveup
     ia[AI_P_MEAT] = cfg.pred_meat
     ia[AI_P_LIFE] = cfg.pred_life
+    fa[AF_P_IMMIG] = cfg.pred_immig_p
+    fa[AF_P_HHUNGRY] = cfg.pred_human_hungry
     fa[AF_HW_ARMOR] = hw.game_armor(cfg0)
     me = hw.game_meat_energy(cfg0)
     if me > 0.0:
@@ -682,6 +685,7 @@ def _new_animal(s, j, kind, x, y, heading, hp, e, step, rest):
 def fc_inject(step, s, fa, ia):
     """종마다 산 것이 0이면 들여온다(몸 에너지는 장부의 L_INJECT). 들여온 종 수를 돌려준다. 순차 커널이다.
     초식 동물: prey_breed_init마리를 세계 안 균등한 자리에(S_PREY_BREED, a = 스텝, b = 8 × 칸 + 0·1, 목적지 b0 = 8 × 칸 + 2).
+    pred_immig_p > 0이면 포식자 종은 0마리인 스텝마다 그 확률로만 들여온다(S_PRED_IMMIG, a = 스텝, b = 종 0 혼자 · 1 무리).
     혼자 다니는 포식자: pred_solo_n마리를 균등한 자리에(S_PRED, b = 8 × 칸 + 0·1, 머리 + 4).
     무리 포식자: 한 점(S_PRED, b = 8 × 칸 수 + 0·1) 둘레 4 × 정규(b = 8 × 칸 + 2·3)에 pred_pack_n마리. 칸이 모자라면 들어가는 만큼."""
     seed = ia[AI_SEED]
@@ -706,7 +710,8 @@ def fc_inject(step, s, fa, ia):
         done += 1
     if ia[AI_PRED_ON]:
         e = fa[AF_P_E0]
-        if ia[AI_PS_N] > 0 and count_kind(s, ANIMAL_PRED) == 0:
+        pim = fa[AF_P_IMMIG]
+        if ia[AI_PS_N] > 0 and count_kind(s, ANIMAL_PRED) == 0 and (pim <= 0.0 or u01(seed, S_PRED_IMMIG, step, 0) < pim):
             for q in range(ia[AI_PS_N]):
                 j = _free_slot(s)
                 if j < 0:
@@ -717,7 +722,7 @@ def fc_inject(step, s, fa, ia):
                 _new_animal(s, j, ANIMAL_PRED, x, y, hd, fa[AF_PS_HP], e, step, ia[AI_REST])
                 s.ledger[k.L_INJECT] += e
             done += 1
-        if ia[AI_PP_N] > 0 and count_kind(s, ANIMAL_PACK) == 0:
+        if ia[AI_PP_N] > 0 and count_kind(s, ANIMAL_PACK) == 0 and (pim <= 0.0 or u01(seed, S_PRED_IMMIG, step, 1) < pim):
             cx = u01(seed, S_PRED, step, 8 * n_slots) * w
             cy = u01(seed, S_PRED, step, 8 * n_slots + 1) * h
             for q in range(ia[AI_PP_N]):
@@ -920,7 +925,7 @@ def pred_move(step, s, fa, ia):
     - 쫓는 중(대상 있음, an_timer ≤ 0): 대상이 사라졌거나 시야 1.25배 밖이거나 최대 쫓기 스텝을 넘었으면 그만두고 pred_giveup 쉰다.
       아니면 종의 속도로 다가가고, 닿으면(pred_radius + agent_radius + 0.5) 붙잡는다(an_timer = pred_grab, C_FC_GRABS).
     - 쉬지도 쫓지도 않음: 배부르면(pred_full) 걷는다. 아니면 무리 종은 pred_pack_r 안의 같은 종이 쫓거나 붙잡은 대상을 함께 쫓고,
-      없으면 시야(pred_vision, 사방) 안의 가장 가까운 산 개체 · 초식 동물을 고른다(무리 종은 초식 동물이 보이면 그쪽 먼저). 혼자 다니는 종은 그것이 pred_ambush_r 안일 때만 덮치고
+      없으면 시야(pred_vision, 사방) 안의 가장 가까운 산 개체 · 초식 동물을 고른다(pred_human_hungry ≥ 0이고 몸이 그 이상이면 개체는 후보가 아니고 이어받기도 안 한다)(무리 종은 초식 동물이 보이면 그쪽 먼저). 혼자 다니는 종은 그것이 pred_ambush_r 안일 때만 덮치고
       밖이면 걷는 속도로 살금살금 다가간다(쫓기 스텝을 안 센다). 대상이 없으면 무리 종은 2 × pred_pack_r 안의 같은 종 무게중심 쪽으로(4보다 멀 때) 가고, 가까우면 그들의 평균 머리 쪽으로 함께 걷는다.
       쫓기 시작은 C_CHASES에 센다. 난수: 걷기 S_PRED (칸, 4 × 스텝)."""
     w = fa[AF_W]
@@ -991,6 +996,7 @@ def pred_move(step, s, fa, ia):
         if s.an_energy[j] >= fa[AF_P_FULL]:
             _wander(step, s, j, wv, w, h, seed)
             continue
+        no_h = fa[AF_P_HHUNGRY] >= 0.0 and s.an_energy[j] >= fa[AF_P_HHUNGRY]     # 배부르면 사람(개체)은 후보가 아니다
         if pack:
             jt = -1
             jd = pack_r
@@ -1001,7 +1007,7 @@ def pred_move(step, s, fa, ia):
                 if d < jd:
                     jd = d
                     jt = m
-            if jt >= 0:
+            if jt >= 0 and not (no_h and s.an_tgt[jt] >= 0):
                 ok, vx, vy = _tgt_xy(s, s.an_tgt[jt], s.an_tid[jt])
                 if ok:
                     s.an_tgt[j] = s.an_tgt[jt]
@@ -1016,7 +1022,7 @@ def pred_move(step, s, fa, ia):
         best = -2
         bd = vision
         btid = -1
-        for i in range(n):
+        for i in range(0 if no_h else n):
             if not s.alive[i]:
                 continue
             d = math.hypot(k._wdiff(s.x[i] - x, w), k._wdiff(s.y[i] - y, h))

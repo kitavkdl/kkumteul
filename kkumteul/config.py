@@ -274,6 +274,8 @@ class Config:
     pred_regen: float = 0.02          # 쉰 뒤(prey_rest스텝 안 맞으면) 스텝당 아무는 체력. 임시 결정
     pred_meat: int = 6                # 쓰러지면 남기는 고기 알 수(몸 에너지를 나눈다). 임시 결정
     pred_life: int = 30000            # 포식자 수명(스텝, 다하면 L_LOST). 임시 결정
+    pred_immig_p: float = 0.0         # 느린 유입: 0이면 한 종이 0마리인 스텝에 바로 들여온다(옛 동작). 0보다 크면 0마리인 스텝마다 이 확률로만(종마다 따로 · 스텝당). 임시 결정
+    pred_human_hungry: float = -1.0   # 음수면 늘 사람(개체)도 겨눈다(옛 동작). 0 이상이면 새 대상을 고를 때 포식자 몸 에너지가 이 값 미만일 때만 사람이 후보(이어받기 포함). 임시 결정
     sig_hand_enabled: bool = False    # 손 신호 칸(측정 도구용): 도구가 스텝 사이에 hand_sig에 적은 값이 깬 개체의 신호 출력을 덮어쓴다
                                       # (신호 기록 직전 — 이웃이 듣는 값·신호 비용·울림 판정이 모두 손 값을 본다). 빈 칸(NaN)은 뇌 출력 그대로
     huddle_enabled: bool = False  # 뭉쳐 자기: 겨울에만 닿은(중심 거리 2 * agent_radius + 0.5 안) 다른 개체 수 n으로
@@ -1359,6 +1361,8 @@ class Config:
                 raise ValueError(f"{name}는 0 이상이어야 한다")
         if not (0.0 < self.pred_eff <= 1.0):
             raise ValueError("pred_eff는 0보다 크고 1 이하여야 한다")
+        if not (0.0 <= self.pred_immig_p <= 1.0):
+            raise ValueError("pred_immig_p는 0 이상 1 이하여야 한다")
         if self.pred_grab < 1 or self.pred_meat < 1 or self.pred_life < 1:
             raise ValueError("pred_grab, pred_meat, pred_life는 1 이상이어야 한다")
         if self.pred_solo_speed > 1.5 or self.pred_pack_speed > 1.5 or self.pred_wander_speed > 1.5:

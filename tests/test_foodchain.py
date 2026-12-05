@@ -333,3 +333,57 @@ def test_predator_sense_writes_ext_pred():
     s.heading[i] = math.pi                                  # 등 뒤면 안 보인다
     an.sense_animals2(s.alive, s.x, s.y, s.heading, s.obs, col, *args)
     assert s.obs[i, col] == 0.0 and s.obs[i, col + 1] == 0.0
+
+
+# ---- 스위치: 느린 유입 pred_immig_p · 배고플 때만 사람을 겨눔 pred_human_hungry ----
+def _immig_world(p):
+    return World(small("ext", prey_enabled=True, n_prey=0, predator_enabled=True, pred_solo_n=2, pred_pack_n=0,
+                       init_agents=0, min_agents=0, food_inflow=0.0, pred_immig_p=p))
+
+
+def test_pred_immig_p_slows_reintroduction():
+    w = _immig_world(1e-9)                                  # 거의 안 들어온다: 0마리로 남는다
+    for t in range(50):
+        an.fc_inject(t, w.s, w.fa, w.ia)
+    assert _n(w.s, an.ANIMAL_PRED) == 0 and w.s.counters[k.C_FC_INJECT] == 0
+    w = _immig_world(1.0)                                   # 1이면 바로
+    an.fc_inject(0, w.s, w.fa, w.ia)
+    assert _n(w.s, an.ANIMAL_PRED) == 2
+    with pytest.raises(ValueError):
+        small("ext", pred_immig_p=1.5)
+
+
+def _hungry_tgt(hungry, herb):
+    w = _arena(1, pred_human_hungry=hungry)
+    s = w.s
+    i = int(np.flatnonzero(s.alive)[0])
+    s.x[i], s.y[i] = 100.0, 100.0
+    j = _put_pred(w, 104.0, 100.0)                          # 사람은 4 · 사냥감은 5 떨어져 있다
+    if herb:
+        _put_herb(w, 109.0, 100.0, 3.0)
+    an.pred_move(w.step_no, s, w.fa, w.ia)
+    return int(s.an_tgt[j])
+
+
+def test_pred_human_hungry_gates_human_targets():
+    assert _hungry_tgt(-1.0, True) == 0                     # 꺼짐: 가까운 사람
+    assert _hungry_tgt(1e9, True) == 0                      # 아주 크게(늘 배고픔): 옛과 같다
+    assert _hungry_tgt(0.0, True) <= -2                     # 늘 배부름: 사냥감
+    assert _hungry_tgt(0.0, False) == -1                    # 사냥감이 없으면 대상 없음
+    for hungry, want in ((0.0, -1), (1e9, 0)):              # 무리 종: 동료가 쫓는 사람을 이어받는가
+        w = _arena(1, pred_human_hungry=hungry)
+        s = w.s
+        i = int(np.flatnonzero(s.alive)[0])
+        s.x[i], s.y[i] = 100.0, 100.0
+        a = _put_pred(w, 104.0, 100.0, kind=an.ANIMAL_PACK)
+        b = _put_pred(w, 110.0, 100.0, kind=an.ANIMAL_PACK)
+        s.an_tgt[a], s.an_tid[a], s.an_timer[a] = i, s.ids[i], -1
+        an.pred_move(w.step_no, s, w.fa, w.ia)
+        assert s.an_tgt[b] == want
+
+
+def test_pred_switches_keep_ledger_closed():
+    w = _fc_world(pred_immig_p=0.02, pred_human_hungry=8.0)
+    w.run(1500)
+    w.check_sane()
+    assert rel_residual(w) < 1e-9
