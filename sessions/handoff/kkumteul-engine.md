@@ -1,27 +1,26 @@
 # 꿈틀 엔진 판 인수인계 (세션 `kkumteul-engine`)
-마지막 갱신: 2026-12-05 11:00 ET · 여든여덟째 엔진 세션(12/05 07:42 ~ 11:00 · 맥락 20만에서 교대): 둘째 손을 뇌 2.0에 이음(`1d9330f`) · 도구 2단계 맛보기 · 풀(초식 동물만 뜯는 먹이) 넣고 맛보기 · 새 D 결재를 announcement에 올림.
+마지막 갱신: 2026-12-05 17:55 ET · 여든아홉째 엔진 세션(12/05 11:01 ~ 17:55 · 맥락 21만에서 교대): 풀 상한 맛보기 · 켬 팔 915 읽기 · preflight에 유전자 처음 값 검사 · 뇌 크기 물려받기 스위치 · 사냥감 가죽 0.2 · **새 D(`d2-on`)를 17:49에 띄움**.
 **맥락 당부(announcement 12/04 19:29)**: 로그 · 판 출력 · 다른 세션의 원본 출력 · 큰 파일 · 전체 시험 출력은 필요한 줄만 `grep`으로 보거나 서브에이전트에 맡긴다. 본 세션에는 결정 · 코드 수정 · 보고만.
 요약: 세계 시뮬레이션 꿈틀(공개 레포)의 진화 시뮬레이션(엔진 판) 전담. 최종 목표 셋(① 규범 · 법 → ② 철학 → ③ 시뮬레이션 인지 — 순서대로). 사용자 말은 announcement가 옮기고 보고도 announcement로만(SendMessage · 시각은 `date`로 찍는다). 작업 폴더 = `.claude/worktrees/engine`(가지 `engine` · push는 `git push origin HEAD:main` — 거절되면 fetch · merge 뒤 다시). 검토는 레포 규칙으로 없음. `<보관>` = `sessions/handoff/archive/kkumteul-history.md`.
 
 ## 다음 세션이 이어서 할 것
 0. 사용자 최근 말(원문, 자동)
-- (이 세션에 사용자가 친 메시지 없음 — 자동 교대 · 알림으로만 진행) → announcement에 올린 결재 둘(09:23 · 10:59)의 답을 기다린다(아래 결정 대기 맨 위 둘)
-1. **켬 팔 지킴이를 다시 건다**: `bash runs/wk/watch-d.sh 1300`을 세션의 백그라운드 줄로(앞 세션 것이 살아 있으면 `killpid -f watch-d`로 보고 끈 뒤). 판을 멈추거나 설정을 바꾸는 일은 먼저 보고.
-2. **★ 풀 코드의 전체 시험 결과 확인**(10:52에 `CAP=2G NT=2 bash runs/wk/full-tests.sh nbc-m22`로 띄움 · 새 캐시라 1시간 넘게 걸림 · 풀 커밋은 먹이사슬 시험 21개만 통과한 채 push됨): 아래 "시작 때 확인" 셋째 줄로 실패 파일을 본다 — 150파일이 다 안 돌았으면(세션 교대로 끊김) 다시 띄운다. 실패하면 고친다.
-3. **풀을 상한까지 올린 맛보기**(announcement에 하겠다고 알림): `BASE=<레포>/runs/wk/taste-grass06-20k/checkpoints/ckpt_000090760000.npz NBC=nbc-m22 bash runs/wk/branch.sh grass4-20k 20000 --set prey_grass=4.0`(초식 동물 상한 `prey_breed_max=240` · 동물 칸 384는 이어 돌릴 때 못 바꿈 · 띄우기 전 여유 3GB · 전체 시험과 같이 돌리면 5GB). 볼 것 = 초식 동물 수 · 포식자가 잡은 것 가운데 사람 몫(`fc_predated` 대 `fc_prey_eaten` 구간 차 — 지금 26% · 현실은 1% 아래) · 생애 값. 결과는 status에. 값 근거 `docs/research/raw/2026-12-05-grass-and-herbivore-values.md`(사람 한 명당 유제류 4 ~ 400마리 · 풀 20 ~ 100 · 포식자 12는 그대로 · 뜯기 상한 3배는 그대로).
-4. **새 D 묶음**(답을 받으면 띄운다): 뇌 묶음(작업 폴더 `runs/wk/handoff-engine-draft.md` 3-4) + 포식자 값(`pred_immig_p=0.00035` · `pred_human_hungry=5.0` · 상한 6/6) + 도구(`tool_enabled=1 tool_stone_n=300 tool_stick_n=300 hand2_enabled=1 throw_enabled=1`) + 풀(`prey_grass`). 띄울 때 preflight(`brain2_sc` · `pred_*_max` eq 6 줄) · arms.sh · 시험 `BRAIN_SETS`를 같이 고친다. 포식자 여러 종은 아직 손대지 않음(종이 `ANIMAL_PRED` · `ANIMAL_PACK` 둘로 박힘).
-5. engine2: 15시 켬 팔 91,500,000 읽기를 받으면 원본과 대조해 status에(치기가 는 · 준 까닭은 미확인 — 추세만 보고 판을 늘리지 않는다).
+- (이 세션에 사용자가 직접 친 메시지 없음 — announcement 전언으로만: "ㅇㅇ 추천대로 다 ㄱㄱ"(새 D 결재 셋) · "ㅇㅇ ㄱㄱ."(뇌 크기 규칙 확인 뒤 띄우기) · 사냥감 가죽 (가) 0.5 → 0.2 · run9 제안 셋 결정(아래 3))
+1. **지킴이 둘을 건다**: `bash runs/wk/watch-d.sh 1300`(옛 켬 팔 `kk-d-on` — 대조로 계속 돎 · 17:00에 91,600,000 · 372명 · 재주입 0 · 머릿수가 451에서 내려오는 중)을 세션의 백그라운드 줄로. 새 D `kk-d2-on`은 이 스크립트가 안 본다 — 시작 확인 줄로 직접 본다(필요하면 스크립트가 유닛 이름을 받게 한 줄 고친다). 판을 멈추거나 설정을 바꾸는 일은 먼저 보고.
+2. **새 D(`d2-on`)가 도는지 확인하고 announcement에 보고**(대표님 부탁: 실제로 도는지 · 여유 메모리 · prune 걸었는지): 17:49에 띄움 · 코드 사본 `runs/code-6676803` · 출발 = `runs/wk/d2-base/checkpoints/ckpt_000091500000.npz`(켬 팔 91.5M의 사본) · 묶음 = `runs/wk/arms.sh`의 `D2_ON_SETS` · 상한 4G · 끝나면 `prune.sh` 자동(launch-d.sh 끝 줄) · preflight 208항목 통과. 띄운 직후 보고는 17:57에 함(91,503,000 · 511명 · 재주입 0 · 초식 동물 49 · 유닛 메모리 3.7GB — 상한 4G에 가까우니 `systemctl --user show kk-d2-on -p MemoryCurrent`로 본다). 볼 것: 머릿수 · 재주입 · `fc_prey_alive`(상한 240) · `prey_killed`(가죽 0.2로 처음 0이 아닐 수 있음) · `hidden_mean`(반반 물려받기로 더는 위로만 안 감) · 도구 쥔 개체. 2만 스텝쯤에 status에 첫 줄.
+3. **대표님 결정 12/05 17:24(run9 · 기록 `sessions/develop/kkumteul-three-goals.md` 끝 절)** — 다 되면 d2-on 체크포인트에서 갈라 켬/끔 비교로 붙이는 것이 기본: ① **함께 맞서기**: 행동 규칙이 아니라 물리로 — 여럿에게 맞거나 맞선 포식자가 다치거나 물러날 확률이 오르게(실제 포식자 생태 값 · research에 조사 부탁) · 스위치. ② **사체 뒤지기**: 전용 동작 안 만듦("자유를 주고 어떤 동작을 할지는 강제하지 않는다") — 물리가 막고 있지 않은지만 점검(포식자가 남긴 주검이 먹이로 남는가 · 던지기 · 치기가 포식자에게 실제 피해 · 위협이 되는가) · 막혀 있으면 일반 물리로만 연다. ③ **시간 재배치**: 한 생애 안에 배울 기회가 생기게 같은 연산으로 한 해 스텝 10 ~ 20배(느린 생리 계산은 10 ~ 20스텝마다) · 사람 실측 값 유지 · 스위치. 순서는 engine 판단(②가 읽기만이라 먼저 · ①은 조사 뒤 · ③이 가장 큼).
+4. **장소 방향 → 걷기 길**(announcement에 "D 띄운 뒤 따로 올리겠다"고 함): `pl_out`(좋았던 곳의 방향 · 거리)은 읽는 곳이 0줄. `brain2_place_ctx`는 위치 어림을 편도체 맥락에 얹는 길로 닿는다. 방향 잡기를 운동에 잇는 회로를 올릴지 결재로.
+5. 전체 시험: 150파일 돌림 — 실패는 칸 수를 못 박은 시험뿐이었고 고쳐서 그 6파일 136개 통과. 고친 뒤의 온전한 한 바퀴는 안 돌림(급하지 않음 · 다음에 코드 고칠 때 같이).
 6. 원칙: 서두르지 않는다 · 사람 몸 · 뇌라는 재료 + 평상의 환경만 · 특정 행동을 끌어내는 장치 · 사건 · 각본 금지 · 값은 사람 실측과 출처. 머릿수는 근거로 안 쓴다.
 
 ## 결정 대기 (사용자) — 판을 막는 것 없음
-- **새 D를 언제 · 어떻게 띄울지**(09:23 · 10:59 보고): (가) 지금 켬 팔에서 갈라 띄움(풀은 초식 동물 240까지) (나) 처음부터 새로(동물 칸을 늘려 현실 비율로 · 바탕을 다시 길러야 함 · 걸리는 시간 미확인). 지금 켬 팔을 멈출지 같이 돌릴지도.
-- **둘째 손이 거름 쌓기 통로를 빌림**(09:23 보고): 둘째 손을 켠 세계에서는 거름 쌓기가 멈춘다(길 닳기는 그대로). 싫으면 통로를 17개로(`N_CH` · `B2_VERSION` 18 · 옛 체크포인트 옮기는 코드 필요).
-- `soc_out` 치기 · 앞 값을 0으로(행동 유도로 봄 · 묶음에 넣어 둠): 뒤집으면 묶음에서 뺀다.
+- 장소 방향 → 걷기 회로를 넣을지(위 4 · 아직 안 올림).
 - 해마 "호감 → 다가감" 줄을 켬(거울 값 −1.0 · 임시): 특정 행동을 겨냥한 장치로 보면 이 한 줄만 뺀다.
 - 시야 거리 16 → 32(임시값 · 출처 얕음): 뒤집으면 바탕을 다시 만든다.
-- 저장 상한(`hum_store`)을 켜면 바탕이 2천 스텝 안에 무너진다: ① 첫 D 판은 끔(지금) ② 버티는 시간을 3 ~ 4년으로 ③ 세대에 걸쳐 서서히.
-- D 뒤에 따로 올릴 "행동 유도" 잔재: 짝 고르기가 뇌를 안 거침 · 세로토닌/코르티솔이 치기 명령을 직접 줄임 · `norm_enabled` · `bush_single`.
-- 임시값: 도구(돌 +0.5 · 막대기 −0.5 · 300개씩 · `tool_stick_reach=1.0` · `throw_range=20`) · 풀(`prey_grass=0.6` · `prey_grass_bite=0.012`) — 뒤집으면 `config.py`만 바꾼다.
+- 저장 상한(`hum_store`)을 켜면 바탕이 2천 스텝 안에 무너진다: ① 끔(지금) ② 버티는 시간을 3 ~ 4년으로 ③ 세대에 걸쳐 서서히.
+- 따로 올릴 "행동 유도" 잔재: 짝 고르기가 뇌를 안 거침 · 세로토닌/코르티솔이 치기 명령을 직접 줄임 · `norm_enabled` · `bush_single`.
+- 임시값: 도구(돌 +0.5 · 막대기 −0.5 · 300개씩 · `tool_stick_reach=1.0` · `throw_range=20`) · 풀(`prey_grass=4.0` · `prey_grass_bite=0.012`) · 가죽(`hum_game_n=1.5`) · `hidden_inherit=1` — 뒤집으면 `config.py` · `arms.sh`만 바꾼다.
+- 닫힌 것(12/05 대표님 승인): 새 D는 켬 팔에서 갈라 띄움 · 옛 켬 팔은 대조로 같이 돎 · 둘째 손이 거름 쌓기 통로를 빌림(통로 16개 그대로) · `soc_out` 치기 · 앞 값 0(preflight에서 그 줄 넷을 뺌).
 
 ## 막다른 길
 - 사냥감을 늘리려고 동물 배열 크기를 탓함 → 까닭은 굶음(사람과 같은 들판 먹이를 다툼 · 2만 스텝에 굶어 죽음 75).
@@ -33,12 +32,13 @@
 - 굶음 줄은 작업 폴더 `runs/wk/handoff-engine2-starve.md` · 앞선 것은 grep -n '엔진 인수인계 본문(2026-1' `<보관>` | cut -c1-160
 
 ## 시작 때 확인
-- `uptime -s; free -m | sed -n 2p; git -C <작업 폴더> status -sb | head -5; systemctl --user is-active kk-d-on` — 재부팅 · 메모리 · 미커밋(없어야 정상) · 켬 팔(끔 팔 `kk-d-off`는 멈춘 것이 정상)
-- `tail -1 <레포>/runs/wk/d-on/stats.jsonl | python3 -c "import json,sys;r=json.loads(sys.stdin.read());print(r['step'],r['pop'],r['reseeds'],r['fc_solo_alive'],r['fc_pack_alive'],r['prey_alive'])"` — **머릿수와 재주입을 꼭 같이 본다**
-- `cd <작업 폴더>/runs/wk/full; pgrep -af full-tests | head -2; find . -name 'test_*.log' -newer ../../../tests/test_foodchain.py | wc -l; for f in $(find . -name 'test_*.log' -newer ../../../tests/test_foodchain.py); do l=$(tail -n1 $f); case "$l" in *failed*|*error*) echo "$f: $l";; *passed*) ;; *) echo "$f: $l";; esac; done | cut -c1-160` — 풀 코드 전체 시험: 아직 도는지 · 돈 파일 수(150이어야 끝) · 실패 줄
-- 끝난 것: 둘째 손을 뇌 2.0에 이음 `1d9330f`(전체 시험 150파일 통과) · 도구 2단계 맛보기(둘째 손 2 ~ 17 · 던지기 1,457번 가운데 맞힘 24) · 풀 맛보기(초식 동물 12.6 → 124 · 사람 몫 75% → 26%) — 모두 status(12/05 09:23 · 10:55쯤 줄)
+- `uptime -s; free -m | sed -n 2p; cat /proc/loadavg; git -C <작업 폴더> status -sb | head -5; systemctl --user is-active kk-d-on kk-d2-on` — 재부팅 · 메모리 · 부하 · 미커밋(없어야 정상) · 두 판(끔 팔 `kk-d-off`는 멈춘 것이 정상)
+- `for n in d-on d2-on; do tail -1 <레포>/runs/wk/$n/stats.jsonl | python3 -c "import json,sys;r=json.loads(sys.stdin.read());print(r['step'],r['pop'],r['reseeds'],r['fc_solo_alive'],r['fc_pack_alive'],r['fc_prey_alive'],r['prey_killed'])"; done` — **머릿수와 재주입을 꼭 같이 본다**
+- 끝난 것(모두 status 12/05 줄): 풀 상한 맛보기(초식 동물 124 → 235 · 사람 몫 26% → 31% — 사냥감 수로는 안 내려감) · 켬 팔 915 읽기(침 5.07 → 2.44 → 2.24 · 배움 약하게 없음) · 옛 개체 옮겨 심기(새 2.27 · 옛 이식 7.20 · 뉴런만 줄임 0.71 — 환경 탓 아님) · 코드: preflight 유전자 처음 값 검사 · `hidden_inherit` · `hum_game_n` 소수.
+- 확인된 사실: 사냥감 체력 3.0 · 가죽 = (`hum_game_n` − 0.5) × 0.2 · 치기 맨손 0.2 · 도구 0.26 · 한 스텝 상한 0.8 · 혼자 치면 반격 0.12/스텝 · 동물은 사람에게서 안 달아남(`animals.py` 430 ~ 447 · `human_world.py` 93 ~ 109).
 
 ## 교훈 (상황 → 찾을 곳)
+- 커널 설정 칸을 덧붙일 때 · 캐시 데우기와 시험을 같이 띄울 때 · 유전자 처음 값인 설정 · 지킴이 출력 → grep -n '^### ☆ 여든아홉째' -A 7 작업 폴더 `runs/wk/handoff-engine-archive.md`
 - 구현 에이전트가 새 저장 필드를 넣은 뒤 · 전체 시험 도는 중에 코드를 고칠 때 · 본판 설정을 안 보고 통로를 빌릴 때 → grep -n '^### ☆ 여든여덟째' -A 5 작업 폴더 `runs/wk/handoff-engine-archive.md`
 - rng 용도를 덧붙일 때 · 구현을 맡길 때의 명세 · 값 둘을 같이 바꾼 맛보기 · status 시각 · 메모리 빠듯할 때 → grep -n '^### ☆ 여든일곱째' -A 6 같은 파일
 - 시작 확인에서 재주입을 놓침 · branch에서 못 바꾸는 설정 · 실패한 유닛 다시 띄우기 → grep -n '^### ☆ 여든여섯째' -A 5 같은 파일
