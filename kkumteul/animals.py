@@ -51,7 +51,8 @@ ANIMAL_PACK = 3      # 먹이사슬의 무리 포식자(ANIMAL_PRED는 혼자 �
  AI_GW, AI_GH, AI_FIELD_CAP, AI_PB_ON, AI_PB_INIT, AI_PB_MAX, AI_PRED_ON, AI_PS_N, AI_PS_MAX, AI_PS_CHASE,
  AI_PP_N, AI_PP_MAX, AI_PP_CHASE, AI_P_GRAB, AI_P_EAT, AI_P_RETREAT, AI_P_GIVEUP, AI_P_MEAT, AI_P_LIFE,
  AI_HW_PRED_N, AI_HW_ADULT,      # 인간 재료 세계: 무리 앞에서 물러나는 최소 어른 수(0 = 꺼짐) · 어른 나이
- N_IA) = range(33)
+ AI_P_CARCASS, AI_P_THR_REL,     # 포식자가 먹다 남긴 몫을 주검으로 남김 · 던져 맞혀도 붙잡은 것을 놓음(둘 다 0 = 꺼짐)
+ N_IA) = range(35)
 
 # ---- 때 맞춤의 누적 칸 (sync_tot) ----
 (ST_WANT, ST_ROOM_CUT, ST_BODY_CUT, ST_TAKE) = range(4)
@@ -143,6 +144,8 @@ def pack_animal_params(cfg):
     ia[AI_P_RETREAT] = cfg.pred_retreat
     ia[AI_P_GIVEUP] = cfg.pred_giveup
     ia[AI_P_MEAT] = cfg.pred_meat
+    ia[AI_P_CARCASS] = cfg.pred_carcass
+    ia[AI_P_THR_REL] = cfg.pred_throw_release
     ia[AI_P_LIFE] = cfg.pred_life
     fa[AF_P_IMMIG] = cfg.pred_immig_p
     fa[AF_P_HHUNGRY] = cfg.pred_human_hungry
@@ -1175,6 +1178,8 @@ def _hit_predators(step, s, fa, ia, cap):
     for j in range(n_an):
         if not s.an_alive[j] or not _is_pred(s.an_kind[j]) or s.an_natt[j] == 0:
             continue
+        if ia[AI_P_THR_REL] != 0 and s.an_thr_n[j] > 0:
+            other[j] = True     # ponytail: 던진 이가 누구인지는 안 가린다(붙잡힌 이가 던져 맞혀도 놓는다) — 가려야 하면 throw_pass가 던진 이를 남기게
         d = s.an_dmg[j]
         wound(s, j, cap if d > cap else d)
         if other[j] and s.an_tgt[j] != -1 and s.an_timer[j] > 0:
@@ -1253,7 +1258,7 @@ def pred_kill(step, s, fa, ia):
             e = s.energy[tgt]
             take = eff * e if e > 0.0 else 0.0
             s.energy[tgt] -= take
-            k._remove(s, tgt, k.DEATH_PREDATED, step, False, nd, ia[AI_FIELD_CAP])
+            k._remove(s, tgt, k.DEATH_PREDATED, step, ia[AI_P_CARCASS] != 0, nd, ia[AI_FIELD_CAP])   # 켜면 못 먹은 몫이 주검으로 남는다
             nd += 1
             s.counters[k.C_DEATH_PREDATED] += 1
             if pack:
@@ -1262,7 +1267,10 @@ def pred_kill(step, s, fa, ia):
             a = -(tgt + 2)
             e = s.an_energy[a]
             take = eff * e if e > 0.0 else 0.0
-            s.ledger[k.L_LOST] += e - take
+            rest = e - take
+            if not (ia[AI_P_CARCASS] != 0 and rest > 0.0 and k.store_room(s, 1)
+                    and k._place_food(s, s.an_x[a], s.an_y[a], rest, k.KIND_MEAT, step, 1)):
+                s.ledger[k.L_LOST] += rest
             _kill_slot(s, a)
             s.counters[k.C_FC_PREY_EATEN] += 1
         if pack:

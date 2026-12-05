@@ -401,3 +401,35 @@ def test_grass_feeds_only_herbivores_shared_and_capped_and_ledger_closes():
     assert s.an_energy[b] == pytest.approx(5.0 + 0.01 / 3 - cfg.prey_breed_basal, rel=1e-12)
     assert s.ledger[k.L_SPAWN] == pytest.approx(0.008 + 2 * 0.01 / 3, rel=1e-12)                # 배부른 c는 안 뜯었다(그 뒤 나뉘는 것은 옛 동작)
     assert rel_residual(w) < 1e-9
+
+
+def test_pred_carcass_leaves_uneaten_share():
+    """pred_carcass=1: 포식자가 못 먹은 몫(1 − pred_eff)이 주검으로 남고 장부가 닫힌다. 0이면 옛 동작(안 남음)."""
+    left = {}
+    for on in (0, 1):
+        w = _arena(1, energy=6.0, pred_carcass=on)
+        s, cfg = w.s, w.cfg
+        i = int(np.flatnonzero(s.alive)[0])
+        s.x[i], s.y[i] = 100.0, 100.0
+        _put_pred(w, 104.0, 100.0)
+        assert _pred_steps(w, cfg.pred_grab + 2, idx=[i]) == 1
+        m = s.f_alive & (s.f_kind == k.KIND_CORPSE)
+        left[on] = float(s.f_energy[m].sum())
+        assert rel_residual(w) < 1e-9
+    assert left[0] == 0.0 and left[1] > 0.5
+
+
+def test_pred_throw_release_switch():
+    """pred_throw_release=1: 던져 맞은 포식자도 붙잡은 것을 놓는다. 0이면 안 놓는다."""
+    for on in (0, 1):
+        w = _arena(1, pred_throw_release=on)
+        s, cfg = w.s, w.cfg
+        vic = int(np.flatnonzero(s.alive)[0])
+        s.x[vic], s.y[vic] = 100.0, 100.0
+        j = _put_pred(w, 103.5, 100.0)
+        _pred_steps(w, 2, idx=[vic])
+        assert s.an_tgt[j] == vic and s.an_timer[j] > 0
+        s.an_thr_n[j] = 1
+        s.an_thr_d[j] = 0.2
+        _pred_steps(w, 1, idx=[vic])
+        assert (s.an_tgt[j] == -1) == bool(on) and s.counters[k.C_RESCUES] == on
