@@ -52,7 +52,7 @@ OFF_SETS = ["brain2_soc=0", "brain2_soc_out_strike=0", "brain2_soc_out_fwd=0", "
             "brain2_cb=0", "brain2_replay=0", "brain2_place=0", "brain2_sr=0", "brain2_gate_pfc_learn=0", "brain2_fear_dir=0",
             "brain2_gate_elig_lambda=0", "brain2_amyg_ph_now=0", "brain2_hipp_out_lock=1"]
 OFF_B2G = ["hp_out.strike.aver=0", "hp_out.fwd.aver=0", "hp_out.strike.fam=0", "hp_out.fwd.like=0"]
-B2G_FIXED = B2G_SETS + ["am_flee=default"]      # arms.sh에는 없다: v17 이상 체크포인트(am_flee 칸이 있고 0)에서 갈라 따면 이것 없이는 산 개체의 물러나기 세기가 0인 채다
+B2G_FIXED = B2G_SETS + ["sr_gain.0=0.5", "am_flee=default"]      # arms.sh에는 없다: v17 이상 체크포인트(am_flee 칸이 있고 0)에서 갈라 따면 이것 없이는 산 개체의 물러나기 세기가 0인 채다
 BASE_ON = ["carry_enabled=1", "prey_enabled=1", "season_enabled=1"]      # 바탕 체크포인트(ON-s12)가 이미 켜 둔 것 가운데 인간 재료 · 사람 값이 기대는 장치(안김 = 들기 · 큰 사냥감 = 사냥감 · 가을 = 계절)
 ARM_ON = BASE_ON + ENV_SETS + BRAIN_SETS + EVO_SETS + HUM_SETS + HUMVAL_SETS
 ARM_OFF = ARM_ON + OFF_SETS
@@ -297,7 +297,9 @@ def test_cli_dry_branch_matches_arm_sets(tmp_path, capsys):
 
     # arms.sh 그대로(am_flee 없음)는 am_flee가 0인 바탕(v17 이상 체크포인트)에서 fear_dir가 산 개체에 안 먹는다 — 검사가 잡는다
     assert main(argv(ARM_ON, B2G_SETS)) == 1
-    assert "배움: 유전자 am_flee" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "배움: 유전자 am_flee" in out
+    assert "기억: 유전자 sr_gain.0" in out      # 설정(--set)만 올리고 유전자는 옛 값 — 유전자 처음 값인 설정의 함정
     assert main(argv(ARM_ON, B2G_FIXED)) == 0
     assert capsys.readouterr().out.strip().startswith("preflight 통과")
     # --b2g-set이 빠지면 산 개체의 그 칸이 0인 채 — 설정이 맞아도 실패

@@ -422,6 +422,15 @@ def check_genes(src, profile: str = "on", cfg=None) -> list[str]:
         nz = int(np.count_nonzero(np.any(g_alive[:, sel] != 0.0, axis=1)))
         if nz == 0:
             out.append(f"{r.group}: 유전자 {r.key} 산 개체 {n_alive}마리 가운데 0 아닌 개체 0마리")
+    # 설정이 "유전자 처음 값"인 칸: 갈래 때 --set만 주면 설정만 바뀌고 산 개체 유전자는 옛 값 그대로다(12/05 — 0에서 떠돈 값이라 위의 "0 아닌 개체" 검사로는 안 잡힌다)
+    # ponytail: 지금은 brain2_sr_gain 하나만 본다 — 같은 함정이 다른 칸에서 나오면 여기에 (설정 이름, 유전자 열쇠)를 덧붙인다
+    for name, key in (("brain2_sr_gain", "sr_gain.0"),):
+        want = float(getattr(cfg, name))
+        if want > 0.0:
+            _, sel, _, _ = b2.resolve_gene_key(cfg, key)
+            m = float(np.mean(g_alive[:, sel]))
+            if m < 0.25 * want:
+                out.append(f"기억: 유전자 {key} 산 개체 평균 {m:.3f} — 설정 {name}={want:g}가 산 개체에 안 실렸다(--b2g-set {key}={want:g})")
     if profile == "off" and bool(cfg.brain2_hipp):
         for key in OFF_ZERO_GENES:
             _, sel, _, _ = b2.resolve_gene_key(cfg, key)
