@@ -59,6 +59,14 @@ ARM_OFF = ARM_ON + OFF_SETS
 BASE_PRESETS = ("stage4", "conflict", "brain2_hipp")       # 체크포인트가 이미 켜 둔 몸 · 뇌 틀(편도체 · 해마)
 
 
+# 시험 세계는 상구 · 말 회로가 꺼져 있다 — 꺼진 회로 검사를 지나려면 까닭을 적는다(띄우기 스크립트의 --off-why와 같은 꼴)
+WHY = ["--off-why", "brain2_sc=시험 세계", "--off-why", "brain2_lang=시험 세계"]
+
+
+def main(argv):
+    return pf.main(list(argv) + WHY)
+
+
 def on_cfg(extra=()) -> Config:
     """켬 팔 설정(작은 세계 위). 작은 세계가 돌릴 수 있는 뇌 틀 위에 팔 설정을 덧씌운다."""
     return small(*BASE_PRESETS).with_overrides(list(ARM_ON) + list(extra))
@@ -218,13 +226,13 @@ def test_genes_from_checkpoint_file_and_run_dir(world, tmp_path):
 def test_cli_run_dir_pass_and_fail(world, tmp_path, capsys):
     ckpt.save(world, tmp_path / "checkpoints")
     world.cfg.save(tmp_path / "config.json") if hasattr(world.cfg, "save") else None
-    assert pf.main([str(tmp_path)]) == 0
+    assert main([str(tmp_path)]) == 0
     assert capsys.readouterr().out.startswith("preflight 통과: ")
     # 설정이 꺼진 실행 폴더는 문제를 한 줄씩 찍고 1
     bad = small(*BASE_PRESETS)
     w = World(bad)
     ckpt.save(w, tmp_path / "bad" / "checkpoints")
-    assert pf.main([str(tmp_path / "bad")]) == 1
+    assert main([str(tmp_path / "bad")]) == 1
     out = capsys.readouterr().out
     assert "기억: brain2_replay 꺼짐" in out and "사회: brain2_soc 꺼짐" in out
 
@@ -233,7 +241,7 @@ def test_cli_off_arm_is_checked(world, tmp_path, capsys):
     """폴더 이름이 d-off면 끔 팔로 검사한다: 켬 팔 세계를 그대로 두면 실패, 끔 묶음 + 해마 출력 유전자 0이면 통과."""
     run = tmp_path / "d-off"
     ckpt.save(world, run / "checkpoints")
-    assert pf.main([str(run)]) == 1
+    assert main([str(run)]) == 1
     out = capsys.readouterr().out
     assert "끔 팔: brain2_soc 켜짐" in out and "끔 팔: 유전자 hp_out.strike.aver" in out
     npz = ckpt.latest(run / "checkpoints")
@@ -241,10 +249,10 @@ def test_cli_off_arm_is_checked(world, tmp_path, capsys):
     def argv(b2g):
         return ["--from", str(npz), "--arm", "off"] + [a for s in OFF_SETS for a in ("--set", s)] + [a for s in b2g for a in ("--b2g-set", s)]
 
-    assert pf.main(argv([])) == 1                         # 설정만 끄면 산 개체의 해마 출력 유전자가 남는다
+    assert main(argv([])) == 1                         # 설정만 끄면 산 개체의 해마 출력 유전자가 남는다
     out = capsys.readouterr().out
     assert "끔 팔: 유전자 hp_out.fwd.aver" in out and "켜짐" not in out
-    assert pf.main(argv(OFF_B2G)) == 0
+    assert main(argv(OFF_B2G)) == 0
     assert capsys.readouterr().out.strip().startswith("preflight 통과")
 
 
@@ -287,16 +295,16 @@ def test_cli_dry_branch_matches_arm_sets(tmp_path, capsys):
         return ["--from", str(npz)] + [a for s in sets for a in ("--set", s)] + [a for s in b2g for a in ("--b2g-set", s)]
 
     # arms.sh 그대로(am_flee 없음)는 am_flee가 0인 바탕(v17 이상 체크포인트)에서 fear_dir가 산 개체에 안 먹는다 — 검사가 잡는다
-    assert pf.main(argv(ARM_ON, B2G_SETS)) == 1
+    assert main(argv(ARM_ON, B2G_SETS)) == 1
     assert "배움: 유전자 am_flee" in capsys.readouterr().out
-    assert pf.main(argv(ARM_ON, B2G_FIXED)) == 0
+    assert main(argv(ARM_ON, B2G_FIXED)) == 0
     assert capsys.readouterr().out.strip().startswith("preflight 통과")
     # --b2g-set이 빠지면 산 개체의 그 칸이 0인 채 — 설정이 맞아도 실패
-    assert pf.main(argv(ARM_ON, [])) == 1
+    assert main(argv(ARM_ON, [])) == 1
     out = capsys.readouterr().out
     assert "유전자 ctx_wm_m" in out and "유전자 soc_out.strike" in out
     # 학습률 하나가 0이면 실패
-    assert pf.main(argv([s for s in ARM_ON if not s.startswith("brain2_ctx_eta_floor")] + ["brain2_ctx_eta_floor=0"], B2G_FIXED)) == 1
+    assert main(argv([s for s in ARM_ON if not s.startswith("brain2_ctx_eta_floor")] + ["brain2_ctx_eta_floor=0"], B2G_FIXED)) == 1
     assert "배움: brain2_ctx_eta_floor = 0" in capsys.readouterr().out
 
 
@@ -307,6 +315,39 @@ def test_n_items_counts_rows_and_active_genes():
     d = Config()                                                          # 장치가 꺼져 있으면 그 유전자 줄은 안 센다
     assert pf.n_items(d, "on") == len(pf.config_rows("on")) + sum(1 for r in pf.GENE_ROWS if getattr(d, r.when))
     assert pf.n_items(d, "on") < pf.n_items(cfg, "on")
+
+
+# ----------------------------------------------------------------------------- 꺼진 실제 뇌 회로
+def test_every_brain2_switch_is_classified():
+    """brain2_* 불리언은 회로(REAL_CIRCUITS)거나 회로 아님(NOT_CIRCUIT) 가운데 꼭 한 곳에 — 새 스위치가 검사 밖으로 빠지지 않게."""
+    d = Config().to_dict()
+    switches = {k for k, v in d.items() if k.startswith("brain2_") and isinstance(v, bool)}
+    assert set(pf.REAL_CIRCUITS) | set(pf.NOT_CIRCUIT) == switches
+    assert not set(pf.REAL_CIRCUITS) & set(pf.NOT_CIRCUIT)
+
+
+def test_circuit_off_blocks_unless_reason_given():
+    all_on = on_cfg([f"{k}=1" for k in pf.REAL_CIRCUITS])
+    assert pf.check_circuits(all_on, "on") == []
+    cfg = on_cfg()                                                        # 시험 세계: 상구 · 말 회로 꺼짐
+    out = pf.check_circuits(cfg, "on")
+    assert [p.split()[2] for p in out] == ["brain2_sc", "brain2_lang"] and all(p.startswith("뇌 회로: ") for p in out)
+    assert pf.check_circuits(cfg, "on", {"brain2_sc": "까닭", "brain2_lang": "까닭"}) == []
+    assert len(pf.check_circuits(cfg, "on", {"brain2_sc": "까닭"})) == 1
+    # 끔 팔: 검사표가 꺼져 있어야 한다고 적은 회로 묶음은 까닭 없이 지나가고, 표에 없는 상구는 끔 팔에서도 막힌다
+    off = on_cfg(OFF_SETS)
+    assert len(pf.check_circuits(off, "on")) > 2
+    assert [p.split()[2] for p in pf.check_circuits(off, "off")] == ["brain2_sc", "brain2_lang"]
+
+
+def test_cli_off_why(world, tmp_path, capsys):
+    ckpt.save(world, tmp_path / "checkpoints")
+    assert pf.main([str(tmp_path)]) == 1
+    assert "뇌 회로: brain2_sc 꺼짐" in capsys.readouterr().out
+    assert pf.main([str(tmp_path)] + WHY) == 0
+    for bad in ("brain2_sc=", "vision_range=까닭"):                        # 빈 까닭 · 회로가 아닌 이름
+        with pytest.raises(SystemExit):
+            pf.main([str(tmp_path), "--off-why", bad])
 
 
 # ----------------------------------------------------------------------------- 판 직전 시험

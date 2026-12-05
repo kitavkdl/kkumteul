@@ -224,6 +224,16 @@ CONFIG_ROWS: list[Row] = [
     ROW("끔 팔", "brain2_hipp_out_lock", "on", arms=_ONLY_OFF),   # 0으로 둔 해마 출력 유전자(OFF_ZERO_GENES)가 변이로 떠돌지 않게 σ 0
 ]
 
+# 실제 뇌에 있는 회로의 스위치. 하나라도 꺼져 있으면 띄우기를 막는다(상구 brain2_sc가 바탕에서 꺼진 채 D 두 팔이 돈 일 · 12/04).
+# 일부러 끈 것은 까닭이 적혀 있어야 통과한다: ① 그 팔의 검사표가 "꺼져 있어야"라고 적은 것(끔 팔의 회로 묶음 = 대조) ② 띄우기 스크립트의 --off-why 이름=까닭.
+REAL_CIRCUITS = (
+    "brain2_enabled", "brain2_stem", "brain2_nm", "brain2_thal", "brain2_critic", "brain2_gate", "brain2_stn", "brain2_clock",
+    "brain2_wm", "brain2_sleep", "brain2_gate_pfc_learn", "brain2_amyg", "brain2_hipp", "brain2_sc", "brain2_replay", "brain2_cb",
+    "brain2_soc", "brain2_place", "brain2_sr", "brain2_ctx_w3", "brain2_ctx_inh", "brain2_ctx_nm", "brain2_ctx_wmg", "brain2_ctx_prune",
+    "brain2_lang", "brain2_fear_dir")
+# brain2_* 불리언 가운데 회로가 아닌 것(값 · 대조 장치 · 재는 방식 · 자리만 있는 것). 새 스위치는 둘 중 한 곳에 넣어야 시험이 지나간다.
+NOT_CIRCUIT = ("brain2_hipp_aver_free", "brain2_hipp_out_lock", "brain2_replay_rem", "brain2_soc_track", "brain2_place_sig_only")
+
 # 끔 팔에서 0 언저리여야 하는 유전자 칸: 해마 → 행동 출력. 뇌 바탕(해마)은 끔 팔에도 켜져 있어, 켬 팔이 써 넣은 값(0.5 ~ 2.0)이
 # 산 개체에 남아 있으면 기억 회로가 끔 팔에서도 돈다. 팔을 가르기 전 세계의 값은 0 언저리(평균 |값| 0.03 아래)였다.
 OFF_ZERO_GENES = ("hp_out.strike.aver", "hp_out.fwd.aver", "hp_out.strike.fam", "hp_out.fwd.like")
@@ -321,6 +331,29 @@ def check_config(cfg, profile: str = "on") -> list[str]:
         else:
             raise ValueError(f"모르는 검사 종류: {r.kind}")
     return out
+
+
+def parse_off_why(items) -> dict:
+    """--off-why 이름=까닭 줄들을 {이름: 까닭}으로. 까닭이 비었거나 회로 이름이 아니면 오류."""
+    out = {}
+    for it in items or ():
+        k, _, why = str(it).partition("=")
+        k, why = k.strip(), why.strip()
+        if k not in REAL_CIRCUITS:
+            raise ValueError(f"--off-why: 회로 스위치가 아니다: {k}")
+        if not why:
+            raise ValueError(f"--off-why: 끈 까닭이 비었다: {k}")
+        out[k] = why
+    return out
+
+
+def check_circuits(cfg, profile: str = "on", off_why=None) -> list[str]:
+    """꺼진 실제 뇌 회로를 한 줄씩. 그 팔의 검사표가 꺼져 있어야 한다고 적었거나 off_why에 까닭이 있으면 넘어간다."""
+    cfg = _as_cfg(cfg)
+    off_why = off_why or {}
+    table_off = {r.key for r in config_rows(profile) if r.kind == "off"}
+    return [f"뇌 회로: {k} 꺼짐 (실제 뇌에 있는 회로 — 켜거나 --off-why {k}=까닭)"
+            for k in REAL_CIRCUITS if not bool(getattr(cfg, k)) and k not in table_off and k not in off_why]
 
 
 def _latest_ckpt(run: Path) -> Path:
@@ -472,17 +505,23 @@ def main(argv=None) -> int:
     ap.add_argument("--from", dest="src", type=Path, help="갈래 따기 전 마른 검사: 바탕 체크포인트(또는 실행 폴더). --set · --b2g-set은 run branch와 같다")
     ap.add_argument("--set", action="append", default=[], metavar="key=value")
     ap.add_argument("--b2g-set", action="append", default=[], metavar="블록.통로.열=값")
+    ap.add_argument("--off-why", action="append", default=[], metavar="이름=까닭", help="일부러 끈 뇌 회로 스위치와 끈 까닭(없으면 꺼진 회로에서 실패)")
     ap.add_argument("--arm", choices=ALL, default=None, help="팔(기본: 폴더 이름이 d-<팔>이면 그 팔, 아니면 on)")
     args = ap.parse_args(argv)
     if bool(args.target) == bool(args.src):
         ap.error("실행 폴더 · config.json · 체크포인트 중 하나, 또는 --from 중 하나만 준다")
     arm = args.arm or _infer_arm(args.target or args.src) or "on"
+    try:
+        off_why = parse_off_why(args.off_why)
+    except ValueError as e:
+        ap.error(str(e))
+    nc = len(REAL_CIRCUITS)
 
     if args.src:
         cfg, alive, b2g, egg_t = _dry_branch(args.src, args.set, args.b2g_set)
-        problems = check_config(cfg, arm)
+        problems = check_config(cfg, arm) + check_circuits(cfg, arm, off_why)
         problems += check_genes(SimpleNamespace(s=SimpleNamespace(alive=alive, b2g=b2g, egg_t=egg_t), cfg=cfg), arm)
-        return _report(problems, n_items(cfg, arm))
+        return _report(problems, n_items(cfg, arm) + nc)
 
     t = args.target
     problems: list[str] = []
@@ -491,7 +530,7 @@ def main(argv=None) -> int:
         ck = _latest_ckpt(t)
         cfgs = ([Config.load(t / "config.json")] if (t / "config.json").exists() else []) + [ckpt.read_config(ck)]
         for c in cfgs:
-            for p in check_config(c, arm):
+            for p in check_config(c, arm) + check_circuits(c, arm, off_why):
                 if p not in problems:
                     problems.append(p)
         problems += check_genes(ck, arm)
@@ -499,13 +538,13 @@ def main(argv=None) -> int:
     elif t.suffix == ".npz":
         from . import checkpoint as ckpt
         cfg = ckpt.read_config(t)
-        problems = check_config(cfg, arm) + check_genes(t, arm, cfg)
+        problems = check_config(cfg, arm) + check_circuits(cfg, arm, off_why) + check_genes(t, arm, cfg)
         n = n_items(cfg, arm)
     else:
         cfg = Config.load(t)
-        problems = check_config(cfg, arm)
+        problems = check_config(cfg, arm) + check_circuits(cfg, arm, off_why)
         n = n_items(cfg, arm, genes=False)
-    return _report(problems, n)
+    return _report(problems, n + nc)
 
 
 if __name__ == "__main__":
