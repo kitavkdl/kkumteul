@@ -18,7 +18,7 @@ from . import pile as pl
 from . import tool as tl
 from . import kernels as k
 from . import stages as st
-from .config import (ACT_ATTACK, ACT_CARRY, BIN_HELD2, BOUT_JAW, BOUT_SPARE, EXT_CARRY, EXT_PRED, EXT_PREY, EXT_SEASON, N_NM, N_REFLEX_IN, WHEN_NEAR, Config,
+from .config import (ACT_ATTACK, ACT_CARRY, BOUT_JAW, BOUT_SPARE, EXT_CARRY, EXT_PRED, EXT_PREY, EXT_SEASON, N_NM, N_REFLEX_IN, WHEN_NEAR, Config,
                      N_REWARD)
 
 # 2~4단계에서 새로 생긴 저장 필드. 옛 체크포인트에는 없어도 된다(그 밖의 필드가 없으면 깨진 것이다)
@@ -626,7 +626,7 @@ class World:
             if hum:
                 human_env.sense_tail(t, s, s.hum_p, fp, ip)     # 인간 재료 환경: 몸 블록 빈칸(빛 · 멜라토닌 · 앓음 · 영양 모자람) — k.sense가 obs를 비운 뒤에 써야 남는다
             if cfg.hand2_enabled:
-                k.write_held2(s.alive, s.a_held2, s.f_kind, s.obs, cfg.body_in0 + BIN_HELD2)   # 둘째 손 감각(몸 블록 빈칸 · 첫째 손과 같은 값 규칙)
+                k.write_held2(s.alive, s.a_held2, s.f_kind, s.obs, cfg.hand2_in)   # 둘째 손 감각(몸 블록 빈칸 · 첫째 손과 같은 값 규칙)
             if egg_vis:
                 k.build_grid(s.x, s.y, s.alive, inv_cell, gw, gh, s.a_start, s.a_items, s.cursor)
         if mind:

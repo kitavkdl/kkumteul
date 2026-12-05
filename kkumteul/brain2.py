@@ -22,7 +22,7 @@ from numba import njit, prange
 from .rng import S_B2_GENE as _S_B2_GENE, S_MUT_B2 as _S_MUT_B2, laplace as _rng_laplace, normal as _rng_normal, u01 as _rng_u01
 
 from .config import (ACT_ATTACK, ACT_CARRY, ACT_DEPOSIT, ACT_GIVE, ACT_REPRO, ACT_SIG0, ACT_THRUST, ACT_TURN, BIN_PAIN,
-                     BIN_SPIN, BIN_FATIGUE, BIN_TEMP, BOUT_JAW, IN_HEAR, N_INTERNAL, N_TASTE_IN,
+                     BIN_SPIN, BIN_FATIGUE, BIN_TEMP, BOUT_JAW, BOUT_SPARE, IN_HEAR, N_INTERNAL, N_TASTE_IN,
                      TASTE_VAL, TASTE_VIS, N_TASTE_VIS, N_BRAIN_IN, NM_5HT, NM_CORT, NM_DA, NM_NA, NM_OXT)
 from .lexicon import LEX_GAIN as _LEX_GAIN, N_WORDS
 
@@ -1016,6 +1016,8 @@ def out_map_of(cfg) -> np.ndarray:
             CH_STRIKE: (ACT_ATTACK, 1), CH_GRIP: (ACT_CARRY, 1), CH_GIVE: (ACT_GIVE, 1), CH_DEPOSIT: (ACT_DEPOSIT, 1),
             CH_JAW: (cfg.body_out0 + BOUT_JAW, 1), CH_VOICE0: (ACT_SIG0, 1), CH_VOICE1: (ACT_SIG0 + 1, 1),
             CH_REPRO: (ACT_REPRO, 1)}           # 앞이마 통로(작업 기억 칸)는 출력이 없다
+    if cfg.hand2_enabled:      # 둘째 손 쥐기: 손 고리의 쌓기 통로를 빌린다 — 이 세계에서는 쌓기 출력(ACT_DEPOSIT)이 0에 머물러 거름 쌓기가 멈춘다(길 닳기는 그대로 · 더미 pile_enabled는 validate가 막는다).
+        rows[CH_DEPOSIT] = (cfg.body_out0 + BOUT_SPARE, 1)     # ponytail: 통로를 따로 내려면 N_CH 17 · B2_VERSION 18 + 옛 체크포인트 옮기기가 든다 — 쌓기와 둘째 손을 같이 써야 할 때
     for ch, (col, sign) in rows.items():
         m[ch, 0], m[ch, 1] = col, sign
     return m

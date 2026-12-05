@@ -210,7 +210,7 @@ class Config:
                                     # 근거: 짐이 몸무게 1% 늘 때 걷기 비용 약 1.1 ~ 1.3% 증가(Schertzer & Riemer 2014, Appl Ergon 45:1422 ·
                                     # Wall-Scheffler 2022, Evol Hum Sci 4:e36 · docs/research/raw/2026-12-05-hands-and-tools-physical-values.md). 임시 결정
     # ---- 도구 2단계: 둘째 손 · 던지기. 물리 성질만 — 줍기 · 던지기 · 쓰기를 끌어내는 행동 규칙 · 보상 · 반사는 없다. 꺼져 있으면 옛과 비트까지 같다 ----
-    hand2_enabled: bool = False   # 켜면 둘째 손(a_held2)이 생긴다: 물건(먹이 알 · 돌 · 막대기)만 든다(아기는 첫째 손만 — 한 손에 아기, 다른 손에 돌).
+    hand2_enabled: bool = False   # (뇌 2.0에서는 쥐기 명령이 쌓기 통로 CH_DEPOSIT를 빌리고 감각은 뇌 블록 빈칸 hand2_in — 거름 쌓기는 멈춘다) 켜면 둘째 손(a_held2)이 생긴다: 물건(먹이 알 · 돌 · 막대기)만 든다(아기는 첫째 손만 — 한 손에 아기, 다른 손에 돌).
                                   # 쥐기 명령은 몸 출력의 빈칸 BOUT_SPARE 첫 칸(> 0 쥠 · ≤ 0 놓음 · 첫째 손과 같은 규칙), 감각은 몸 입력의 빈칸 BIN_HELD2(먹이 1 · 돌 0.5 · 막대기 −0.5 · 빈손 0).
                                   # 이동 비용은 손마다 짐 몫의 초과분을 더하고(곱하지 않는다), 어느 손이든 도구를 쥐면 치기 피해 배수가 한 번 걸린다. carry_enabled · body_enabled가 필요하다
     throw_enabled: bool = False   # 켜면 도구(돌 · 막대기)를 쥔 손이 놓는 스텝에 그 개체의 치기 출력(근육이 덮어쓴 뒤 값) > 0이면 도구가 머리 방향 앞으로 날아간다(먹이 알은 안 날린다).
@@ -1240,6 +1240,11 @@ class Config:
         return self.body_in0 + N_BODY_IN
 
     @property
+    def hand2_in(self) -> int:
+        """둘째 손 감각의 입력 칸(절대 번호). 뇌 2.0이면 뇌 블록의 빈칸 BIN2_HELD2(몸 블록 47은 hum_nutri가 쓴다), 아니면 몸 블록의 BIN_HELD2."""
+        return self.brain_in0 + BIN2_HELD2 if self.brain2_enabled else self.body_in0 + BIN_HELD2
+
+    @property
     def body_out0(self) -> int:
         """몸 2.0 블록의 첫 출력 번호(확장 출력 바로 뒤)."""
         return N_ACTIONS + N_STAGE_OUT + N_EXT_OUT
@@ -1334,8 +1339,10 @@ class Config:
                 raise ValueError("hand2_enabled는 carry_enabled(들기 장치)가 켜져 있어야 쓸 수 있다")
             if not self.body_enabled:
                 raise ValueError("hand2_enabled는 body_enabled가 켜져 있어야 쓸 수 있다(쥐기 명령 · 감각이 몸 블록의 빈칸 BOUT_SPARE · BIN_HELD2다)")
-            if self.hum_nutri:
-                raise ValueError("hand2_enabled와 hum_nutri는 함께 못 쓴다(둘째 손 감각 칸 BIN_HELD2 = 47을 영양 모자람이 쓴다)")
+            if self.hum_nutri and not self.brain2_enabled:
+                raise ValueError("hand2_enabled와 hum_nutri는 뇌 2.0 없이는 함께 못 쓴다(둘째 손 감각 칸 BIN_HELD2 = 47을 영양 모자람이 쓴다 — 뇌 2.0이면 뇌 블록 빈칸을 쓴다)")
+            if self.brain2_enabled and self.pile_enabled:
+                raise ValueError("뇌 2.0에서 hand2_enabled는 pile_enabled와 함께 못 쓴다(둘째 손 쥐기가 쌓기 통로 CH_DEPOSIT를 빌려 쓴다 — 더미를 쌓을 출력이 없다)")
         if self.throw_enabled:
             if not self.tool_enabled:
                 raise ValueError("throw_enabled는 tool_enabled(도구)가 켜져 있어야 쓸 수 있다")
@@ -2186,6 +2193,7 @@ BIN_GONAD = 42       # 생식 수치(물결 2)
 BIN_SEE_HIT = 43     # 곁 개체의 최근 침(body_see_hit — 보이는 개체의 침 흔적 × 가까움의 최대. 꺼져 있으면 0)
 BIN_SPARE = 44       # 남김 넷(44~47) — 호르몬 가지가 44 · 45 · 46을 아래 이름으로 쓴다
 BIN_HELD2 = 47       # 둘째 손 감각(hand2_enabled — 먹이 1 · 돌 0.5 · 막대기 −0.5 · 빈손 0). hum_nutri가 47을 쓰므로 둘은 함께 못 쓴다(validate)
+BIN2_HELD2 = 38      # 뇌 2.0일 때 둘째 손 감각: 뇌 블록 입력의 빈칸(brain2.BIN2_USED = 38 뒤 첫 칸 — 뇌가 채우지 않는다). Config.hand2_in
 BIN_KIN = 44         # 친족 단서: 가장 가까운 개체와 서명 닮음(인간 재료 — 호르몬)
 BIN_MOM_C = 45       # 어미 냄새의 방위 cos × 가까움(인간 재료 — 호르몬)
 BIN_MOM_S = 46       # 어미 냄새의 방위 sin × 가까움(인간 재료 — 호르몬)

@@ -884,3 +884,23 @@ def test_old_checkpoint_without_hand2_continues_with_hand2(tmp_path):
     alt_run(w2, 30)
     assert int(w2.s.counters[k.C_CARRIES]) > 0 and rel_residual(w2) < 1e-6
     w2.check_sane()
+
+
+def test_hand2_reaches_brain2_by_borrowed_channel_and_brain_block_slot():
+    """뇌 2.0: 둘째 손 쥐기 = 쌓기 통로(CH_DEPOSIT)가 몸 출력 빈칸으로, 감각 = 뇌 블록 빈칸(hum_nutri의 47과 안 겹친다)."""
+    from kkumteul import brain2 as b2
+    from kkumteul.config import ACT_DEPOSIT, BIN2_HELD2
+    base = dict(body_enabled=True, brain2_enabled=True, prey_enabled=True, init_agents=2, min_agents=0, food_inflow=0.0)
+    off = small("stage4", "conflict", "brain2_size", **base)
+    on = small("stage4", "conflict", "brain2_size", **{**base, **H2})
+    assert BIN2_HELD2 == b2.BIN2_USED < 40 and on.hand2_in == on.brain_in0 + BIN2_HELD2
+    assert tuple(b2.out_map_of(off)[b2.CH_DEPOSIT]) == (ACT_DEPOSIT, 1)
+    assert tuple(b2.out_map_of(on)[b2.CH_DEPOSIT]) == (on.body_out0 + BOUT_SPARE, 1)
+    with pytest.raises(ValueError):
+        small("stage4", "conflict", "brain2_size", **{**base, **H2, "pile_enabled": True, "niche_enabled": False})
+    w = World(on)
+    i, _ = pair(w, 50.0)
+    stone = put(w, k.KIND_STONE, 100.4, 100.0)
+    hold2(w, i, stone)
+    w.step()
+    assert w.s.obs[i, on.hand2_in] == 0.5 and w.s.obs[i, on.body_in0 + BIN_HELD2] == 0.0
