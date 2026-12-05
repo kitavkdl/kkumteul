@@ -42,7 +42,8 @@ ANIMAL_PACK = 3      # 먹이사슬의 무리 포식자(ANIMAL_PRED는 혼자 �
  AF_P_E0, AF_P_SPLIT, AF_P_FULL, AF_P_BASAL, AF_P_EFF, AF_P_STRIKE, AF_P_REGEN, AF_P_REACH,
  AF_HW_ARMOR, AF_HW_PRED_P,      # 인간 재료 세계: 큰 사냥감 가죽(스텝당 피해 하한) · 무리 앞에서도 덤비는 확률
  AF_P_IMMIG, AF_P_HHUNGRY,       # 포식자 느린 유입 확률(0 = 0마리면 바로) · 사람을 겨누는 몸 에너지 문턱(음수 = 늘 겨눔)
- N_FA) = range(53)
+ AF_PB_GRASS, AF_PB_GBITE,       # 풀(초식 동물만 뜯는다): 세계 전체의 스텝당 생산 · 한 마리가 한 스텝에 뜯는 상한
+ N_FA) = range(55)
 
 # ---- 정수 설정 칸 ----
 (AI_SEED, AI_N_PREY, AI_REST, AI_SAT_N, AI_MEAT, AI_LIFE, AI_STAY, AI_CONFLICT, AI_N_PATCH,
@@ -104,6 +105,8 @@ def pack_animal_params(cfg):
     fa[AF_PB_REACH] = cfg.prey_breed_reach
     fa[AF_PB_SEEK] = cfg.prey_breed_seek
     fa[AF_PB_FLEE] = cfg.prey_breed_flee
+    fa[AF_PB_GRASS] = cfg.prey_grass
+    fa[AF_PB_GBITE] = cfg.prey_grass_bite
     fa[AF_PS_SPEED] = cfg.pred_solo_speed * cfg.v_max
     fa[AF_PS_HP] = cfg.pred_solo_hp
     fa[AF_AMBUSH] = cfg.pred_ambush_r
@@ -805,11 +808,23 @@ def prey_breed_pass(step, s, fa, ia):
     flee = fa[AF_PB_FLEE]
     tv = fa[AF_TRAVEL_V]
     n_an = s.an_alive.shape[0]
+    # 풀(prey_grass > 0): 이 스텝의 풀 생산을 산 초식 동물이 똑같이 나눠 뜯는다(한 마리 상한 prey_grass_bite · 남은 풀은 세계에 안 들어온다 — 장부 줄 없음).
+    # ponytail: 풀이 세계 어디나 고르게 난다고 본 한 덩이 셈 — 무리가 어디에 모이는지가 중요해지면 격자 칸마다 자라는 풀로 바꾼다.
+    grass = 0.0
+    if fa[AF_PB_GRASS] > 0.0:
+        n_prey = count_kind(s, ANIMAL_PREY)
+        if n_prey > 0:
+            grass = fa[AF_PB_GRASS] / n_prey
+            if grass > fa[AF_PB_GBITE]:
+                grass = fa[AF_PB_GBITE]
     for j in range(n_an):
         if not s.an_alive[j] or s.an_kind[j] != ANIMAL_PREY:
             continue
         s.an_energy[j] -= basal
         s.ledger[k.L_BASAL] += basal
+        if grass > 0.0 and s.an_energy[j] < full:
+            s.an_energy[j] += grass             # 풀을 뜯는다: 먹기로 세계에 들어온 에너지(L_SPAWN)
+            s.ledger[k.L_SPAWN] += grass
         x = s.an_x[j]
         y = s.an_y[j]
         if flee > 0.0:

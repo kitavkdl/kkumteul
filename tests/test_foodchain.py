@@ -387,3 +387,17 @@ def test_pred_switches_keep_ledger_closed():
     w.run(1500)
     w.check_sane()
     assert rel_residual(w) < 1e-9
+
+
+def test_grass_feeds_only_herbivores_shared_and_capped_and_ledger_closes():
+    w = _arena(0, prey_breed=True, prey_breed_init=0, prey_breed_flee=0.0, prey_grass=0.01, prey_grass_bite=0.008)
+    s, cfg = w.s, w.cfg
+    a = _put_herb(w, 60.0, 60.0, 5.0)
+    an.prey_breed_pass(1, s, w.fa, w.ia)
+    assert s.an_energy[a] == pytest.approx(5.0 + 0.008 - cfg.prey_breed_basal, rel=1e-12)     # 혼자면 상한까지
+    b = _put_herb(w, 20.0, 20.0, 5.0)
+    c = _put_herb(w, 90.0, 90.0, cfg.prey_breed_full + 1.0)                                          # 배부른 것은 안 뜯는다(몫은 그대로 셋으로 나뉜다)
+    an.prey_breed_pass(2, s, w.fa, w.ia)
+    assert s.an_energy[b] == pytest.approx(5.0 + 0.01 / 3 - cfg.prey_breed_basal, rel=1e-12)
+    assert s.ledger[k.L_SPAWN] == pytest.approx(0.008 + 2 * 0.01 / 3, rel=1e-12)                # 배부른 c는 안 뜯었다(그 뒤 나뉘는 것은 옛 동작)
+    assert rel_residual(w) < 1e-9

@@ -266,6 +266,8 @@ class Config:
     prey_breed_full: float = 24.0     # 몸이 이만큼이면 더 뜯지 않는다. 임시 결정
     prey_breed_reach: float = 3.5     # 중심 거리 이 안의 들판 먹이 한 알을 스텝마다 하나 뜯는다(덤불 · 사체 · 고기 · 더미 · 든 알은 안 먹는다). 임시 결정
     prey_breed_seek: float = 8.0      # 배가 덜 찼으면 이 안의 가장 가까운 들판 먹이 쪽으로 머리를 돌린다(0이면 안 찾는다). 임시 결정
+    prey_grass: float = 0.0           # 풀: 세계 전체에서 스텝마다 자라는 양(에너지). 초식 동물만 뜯는다(사람은 풀을 못 삭인다) — 산 초식 동물이 똑같이 나눠 먹어 수가 늘면 한 마리 몫이 준다(버틸 수 ≈ prey_grass ÷ prey_breed_basal). 0이면 풀 없음(옛 동작). 임시 결정
+    prey_grass_bite: float = 0.012    # 한 마리가 한 스텝에 뜯는 풀의 상한(기초 대사 0.004의 3배 — 넉넉해도 몸이 두 배 되는 데 1,000스텝). 임시 결정
     prey_breed_flee: float = 10.0     # 이 안에 포식자가 있으면 떠도는 걸음에 더해 옮겨 가는 속도로 달아난다(0이면 안 달아난다). 임시 결정
     predator_enabled: bool = False    # 육식 포식자(먹이 알 · 덤불은 못 먹고 우리 생물과 초식 동물만 사냥). 두 종은 마릿수 0이면 꺼진 것과 같다
     pred_solo_n: int = 4              # 혼자 다니는 빠른 종: 산 것이 0이면 이만큼 들여온다(L_INJECT). 0이면 이 종 없음. 임시 결정
@@ -1410,7 +1412,7 @@ class Config:
                      "pred_split", "pred_full", "pred_wander_speed"):
             if not getattr(self, name) > 0.0:
                 raise ValueError(f"{name}는 0보다 커야 한다")
-        for name in ("prey_breed_basal", "prey_breed_seek", "prey_breed_flee", "pred_ambush_r", "pred_pack_r",
+        for name in ("prey_grass", "prey_grass_bite", "prey_breed_basal", "prey_breed_seek", "prey_breed_flee", "pred_ambush_r", "pred_pack_r",
                      "pred_share_r", "pred_basal", "pred_strike", "pred_regen"):
             if getattr(self, name) < 0.0:
                 raise ValueError(f"{name}는 0 이상이어야 한다")
