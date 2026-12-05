@@ -269,6 +269,7 @@ BQ_LG_HR_WIN = _bq("lang_hear_reward_win")    # 보상 배움의 흔적 창(스�
 BQ_LG_HR_GAIN = _bq("lang_hear_reward_gain")  # 배운 Q가 문 문턱을 미는 세기(0 = 배우기만 하고 안 쓴다)
 BQ_LG_HR_ACT = _bq("lang_hear_reward_act")    # "그 행동을 했다"의 문턱(문 지난 명령 크기)
 BQ_LG_HR_BAR = _bq("lang_hear_reward_bar")    # 평소 이득 이동 평균의 스텝당 걸음
+BQ_LG_FOVEA = _bq("vision_fovea")             # 시야 칸을 사람 눈처럼 가르는 값(0 = 같은 폭 = 옛과 같다)
 BQ_LG_FOV = _bq("vision_fov")                 # 시야각(떠올림이 말한 쪽 방위의 시야 칸을 고를 때)
 BQ_LG_HEAR_R = _bq("hear_range")              # 듣는 반경(옛 신호와 같은 값)
 BQ_LG_VRANGE = _bq("vision_range")            # 덤불이 보이는 거리
@@ -1187,7 +1188,7 @@ def expand_table(cfg) -> np.ndarray:
     """펼침 층 · 맥락 층의 고정된 성긴 연결 표(float64 1차원, 저장 안 함): 세계 전체가 함께 쓰고 씨앗(cfg.seed)에서 다시 만든다."""
     nsec = int(cfg.vision_sectors)
     nci = int(sense_groups(cfg)[2:, 1].sum())
-    return _amyg.build_table(int(cfg.seed), nsec, nci, int(cfg.brain2_amyg_fan), int(cfg.brain2_amyg_ctx_fan), float(cfg.vision_fov))
+    return _amyg.build_table(int(cfg.seed), nsec, nci, int(cfg.brain2_amyg_fan), int(cfg.brain2_amyg_ctx_fan), float(cfg.vision_fov), float(cfg.vision_fovea))
 
 
 def refuse_brain2(cfg, who: str = "") -> None:

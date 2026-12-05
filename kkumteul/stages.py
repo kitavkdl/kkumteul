@@ -31,6 +31,7 @@ from .kernels import (AT_SOLO, AT_TEAM, BT_SLOTS, C_ATTACKS, C_FERTILE, C_GIFTS,
                       NT_ROB_PUN, NT_COAL, SX_CONTEST, ST_CONTEST_HITS, TOUCH_HIT, note_hit, _kin_class, _norm_close_episode, _norm_row, _place_food, _wdiff, _wrap, make_room, pick_kind)
 from .body import BP_HITTR, BP_HITTR_KEEP
 from .pile import PP_ON
+from .visionmap import sec_bin
 from .rng import (S_ATTACK_ORDER, S_FERTILE, S_NORM_BLIND, S_NORM_IMPULSE, S_NORM_MIX, S_NORM_NOISE, S_PERTURB,
                   normal, u01)
 
@@ -50,7 +51,7 @@ KIND_RNG_FERTILE = 1000003
  # 규범의 씨앗(뒤에만 덧붙인다)
  F_NORM_PUN_RET, F_NORM_INHIBIT, F_NORM_MEM_RATE, F_NORM_MEM_OBS, F_NORM_MEM_TAU, F_NORM_IMPULSE, F_NORM_NOISE,
  F_NORM_SIG_THETA, F_NORM_TAU, F_NORM_MIX_FRAC, F_NORM_RADIUS, F_NORM_VRANGE, F_NORM_FOV,
- F_FIGHT_EXTRA, F_NORM_COAL_KEEP, F_ATK_SOLO, N_FS) = range(64)      # 뒤에 덧붙임: F_FIGHT_EXTRA(맞공격 추가 손실) · F_NORM_COAL_KEEP(연합 할인의 몫) · F_ATK_SOLO(혼자 친 피해의 몫)
+ F_FIGHT_EXTRA, F_NORM_COAL_KEEP, F_ATK_SOLO, F_NORM_FOVEA, N_FS) = range(65)      # 뒤에 덧붙임: F_FIGHT_EXTRA(맞공격 추가 손실) · F_NORM_COAL_KEEP(연합 할인의 몫) · F_ATK_SOLO(혼자 친 피해의 몫)
 # ---- 정수 설정 칸 ----
 (I_SEED, I_GW, I_GH, I_SECTORS, I_H_MAX, I_MIND, I_SOCIAL, I_NICHE, I_FOOD_CAP, I_STAGE_IN, I_KINDS,
  I_CAP_REPLACE, I_FIELD_CAP, I_TASTE_VIS0,
@@ -102,6 +103,7 @@ def pack_stage_params(cfg):
     fs[F_NORM_IMPULSE], fs[F_NORM_NOISE] = cfg.norm_impulse, cfg.norm_mark_noise
     fs[F_NORM_SIG_THETA], fs[F_NORM_TAU], fs[F_NORM_MIX_FRAC] = cfg.norm_sig_theta, cfg.norm_mark_tau, cfg.norm_mix_frac
     fs[F_NORM_RADIUS], fs[F_NORM_VRANGE], fs[F_NORM_FOV] = cfg.soc_radius, cfg.vision_range, cfg.vision_fov
+    fs[F_NORM_FOVEA] = cfg.vision_fovea
     fs[F_FIGHT_EXTRA] = cfg.fight_extra
     isp[I_FIGHT_RULE] = FIGHT_RULES[cfg.fight_rule]
     isp[I_SYNC_CH], isp[I_SIG_HAND] = cfg.sync_channel, int(cfg.sig_hand_enabled)
@@ -1033,7 +1035,7 @@ def norm_account(step, s, fs, isp):
 
 
 @njit(cache=True, inline="always")
-def _see_norm(obs, i, col0, nsec, ddx, ddy, d, rad, hi, fov, vrange, val):
+def _see_norm(obs, i, col0, nsec, ddx, ddy, d, rad, hi, fov, vrange, val, fovea):
     """표시된 이웃 하나를 표시 시야 칸(col0부터 nsec칸)에 반영한다. 칸 범위는 kernels._see와 같은 식(복사; _see는 안 고친다).
     값 = 가까움 × val(밝기). 칸마다 최댓값만 남긴다(순서 무관). 후보가 표시된 이웃뿐이라 표시 안 된 가까운 이웃이
     가리지 않는다. 본 시야·other 채널은 건드리지 않는다(_see를 재사용하면 같은 이웃이 이미 같은 가까움으로 들어 있어
@@ -1049,8 +1051,8 @@ def _see_norm(obs, i, col0, nsec, ddx, ddy, d, rad, hi, fov, vrange, val):
     hi_a = ang + delta
     if hi_a < -half or lo > half:
         return
-    s_lo = int(math.floor((lo + half) / fov * nsec))
-    s_hi = int(math.floor((hi_a + half) / fov * nsec))
+    s_lo = sec_bin(lo, half, fov, nsec, fovea)
+    s_hi = sec_bin(hi_a, half, fov, nsec, fovea)
     if s_lo < 0:
         s_lo = 0
     if s_hi > nsec - 1:
@@ -1082,6 +1084,7 @@ def _norm_sense_par(fs, isp, t_now, alive, x, y, heading, mark_t, pun_t, mem, ob
     if nsec > N_NORM_VIS:
         nsec = N_NORM_VIS
     fov = fs[F_NORM_FOV]
+    fovea = fs[F_NORM_FOVEA]
     vrange = fs[F_NORM_VRANGE]
     vr2 = vrange * vrange
     a_rad = fs[F_A_RAD]
@@ -1124,7 +1127,7 @@ def _norm_sense_par(fs, isp, t_now, alive, x, y, heading, mark_t, pun_t, mem, ob
                     d2 = ddx * ddx + ddy * ddy
                     b = _bright(t_now, mark_t[j], tau)
                     if b > 0.0 and d2 <= vr2:
-                        _see_norm(obs, i, c0 + NORM_VIS, nsec, ddx, ddy, math.sqrt(d2), a_rad, hi, fov, vrange, b)
+                        _see_norm(obs, i, c0 + NORM_VIS, nsec, ddx, ddy, math.sqrt(d2), a_rad, hi, fov, vrange, b, fovea)
                     if d2 > h2:
                         continue
                     wgt = 1.0 - math.sqrt(d2) / hear

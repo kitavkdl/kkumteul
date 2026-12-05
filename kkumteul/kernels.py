@@ -22,6 +22,7 @@ from .human_repro import (HU_CARRY_AGE, HU_CARRY_ON, HU_CARRY_REACH, HU_DROP_WOU
                           HU_PREG_ON, HU_PREG_STARVE, HU_RMR_BRAIN, HU_TRI1, HU_TRI2, HU_TRI3, HU_WEAN, N_HRT, HRT_BIRTH, HRT_CONCEIVE, HRT_FATE_MISC,
                           HRT_GEST_LOSS, HRT_INBRED_DEATH, HRT_MILK, HRT_MILK_LOSS, HRT_MISC_BASE, HRT_MISC_HIT, HRT_MISC_STARVE, HRT_MOM_DIED)
 from .human_body import HU_SW, SW_FERT, fertility, size_mult as _hum_size   # 인간 재료 — 몸의 번식 창(human_body는 kernels를 안 불러온다)
+from .visionmap import sec_bin
 from .rng import (S_MUT_OLD, laplace, S_BIRTH_ORDER, S_BIRTH_POS, S_ENERGY_NOISE, S_FOOD, S_KIND, S_INIT_AGE, S_INIT_GENOME, S_INIT_POS, S_MUT_GENE,
                   S_MUT_W, S_NOISE, S_PASSIVE, S_PATCH, S_RESEED, S_SOC_BLIND, S_CROSS, S_CROSS_B2, S_NEUTRAL, S_ORNAMENT, S_SEX, S_SEX_SPARE, S_HUM_FERT,
                   S_SOC_GENE, S_TASTE_GENE, S_TEACH_GENE, S_FEED_GENE, normal,
@@ -541,7 +542,8 @@ DEATH_PREDATED = 6       # 포식자에게 붙잡혀 죽음(animals.pred_kill)
  # 새 변이 모형(mut_model — 옛 유전체 변이와 부모 나이 배율이 읽는다)
  P_MUT_MODEL, P_MUT_RATE, P_MUT_BASE_M, P_MUT_AGE_M,
  P_MUT_BASE_F, P_MUT_AGE_F,      # 아비 쪽 배율(유성생식 — 아비에게서 온 칸만)
- N_FP) = range(88)
+ P_FOVEA, P_FACE_ECC,            # 시야 칸을 사람 눈처럼 가르는 값(vision_fovea) · 표정이 읽히는 이심각 한계(body_face_ecc) — 0이면 옛과 같다
+ N_FP) = range(90)
 
 # ---- 정수 설정 칸 ----
 (Q_SEED, Q_GW, Q_GH, Q_FOOD_CAP, Q_N_PATCH, Q_PATCH_LIFE, Q_MAX_AGE, Q_MIN_AGENTS,
@@ -584,6 +586,8 @@ def pack_params(cfg):
     fp[P_THRUST_COST] = cfg.thrust_cost
     fp[P_TURN_COST] = cfg.turn_cost
     fp[P_FOV] = cfg.vision_fov
+    fp[P_FOVEA] = cfg.vision_fovea
+    fp[P_FACE_ECC] = cfg.body_face_ecc
     fp[P_VRANGE] = cfg.vision_range
     fp[P_VNOISE] = cfg.vision_noise
     fp[P_SMELL_LEN] = cfg.smell_length
@@ -1140,7 +1144,7 @@ def build_grid(x, y, alive, inv_cell, gw, gh, start, items, cursor):
 
 # ---- 감각 ----
 @njit(cache=True, inline="always")
-def _see(obs, i, ch, nsec, ddx, ddy, d, rad, hi, fov, vrange, sgn):
+def _see(obs, i, ch, nsec, ddx, ddy, d, rad, hi, fov, vrange, sgn, fovea):
     """물체 하나를 시야 칸에 반영한다. 칸마다 가장 가까운 것 하나만 남는다(가림).
     sgn이 -1이면 그 값을 음수로 적는다(먹이 종류 1). 가까움의 비교는 절댓값으로 한다."""
     ang = math.atan2(ddy, ddx) - hi
@@ -1154,8 +1158,8 @@ def _see(obs, i, ch, nsec, ddx, ddy, d, rad, hi, fov, vrange, sgn):
     hi_a = ang + delta
     if hi_a < -half or lo > half:
         return
-    s_lo = int(math.floor((lo + half) / fov * nsec))
-    s_hi = int(math.floor((hi_a + half) / fov * nsec))
+    s_lo = sec_bin(lo, half, fov, nsec, fovea)
+    s_hi = sec_bin(hi_a, half, fov, nsec, fovea)
     if s_lo < 0:
         s_lo = 0
     if s_hi > nsec - 1:
@@ -1191,6 +1195,7 @@ def _sense_par(step, fp, ip, alive, x, y, heading, vx, vy, energy, age, touch, a
     hgt = fp[P_H]
     inv_cell = fp[P_INV_CELL]
     fov = fp[P_FOV]
+    fovea = fp[P_FOVEA]
     vrange = fp[P_VRANGE]
     vr2 = vrange * vrange
     a_rad = fp[P_A_RAD]
@@ -1246,7 +1251,7 @@ def _sense_par(step, fp, ip, alive, x, y, heading, vx, vy, energy, age, touch, a
                             continue
                         smell += 1.0 / (1.0 + d2 / sl2)
                     _see(obs, i, 0, nsec, ddx, ddy, math.sqrt(d2), f_rad, hi, fov, vrange,
-                         np.float32(-1.0) if f_kind[j] == KIND_B else np.float32(1.0))
+                         np.float32(-1.0) if f_kind[j] == KIND_B else np.float32(1.0), fovea)
                 for p in range(a_start[c], a_start[c + 1]):
                     j = a_items[p]
                     if j == i:
@@ -1256,7 +1261,7 @@ def _sense_par(step, fp, ip, alive, x, y, heading, vx, vy, energy, age, touch, a
                     d2 = ddx * ddx + ddy * ddy
                     if d2 > vr2:
                         continue
-                    _see(obs, i, 1, nsec, ddx, ddy, math.sqrt(d2), a_rad, hi, fov, vrange, np.float32(1.0))
+                    _see(obs, i, 1, nsec, ddx, ddy, math.sqrt(d2), a_rad, hi, fov, vrange, np.float32(1.0), fovea)
         if taste:
             # 맛 블록: 먹이 시야 칸을 그 모양(부호)의 기억으로 물들인다. 잡음 전 부호로 모양을 읽는다.
             # 꺼져 있으면 위에서 0으로 비운 그대로 둔다

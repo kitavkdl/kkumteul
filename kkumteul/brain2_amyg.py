@@ -28,6 +28,7 @@ from .brain2 import CBO_LOST, CBO_PAIN_EFF, CBO_TOUCH_SHARE, K_CB_OUT, L_SW_CB, 
 from .brain2 import G_SOC_ASSOC, K_SOC_OUT, L_SW_PLACE, L_SW_SOC, SOO_GATE
 from .brain2_place import place_ctx_bias
 from .rng import S_B2_EXPAND, normal, u01
+from .visionmap import sec_center
 
 _NCELL_SIG = N_ZS
 _CTX_BIAS = 1                    # 맥락 표의 줄마다 마지막 칸 = 그 맥락 칸의 고정된 치우침(무작위 · 표준 정규)
@@ -55,7 +56,7 @@ def _fill_sparse(tbl, off, stride, n_cell, n_in, fan, seed, zone):
 
 
 @njit(cache=True)
-def _build(tbl, seed, nsec, nci, fan_sig, fan_ctx, half):
+def _build(tbl, seed, nsec, nci, fan_sig, fan_ctx, half, fovea):
     _fill_sparse(tbl, 0, N_SIG, N_ZS, N_SIG, fan_sig, seed, 0)                         # 서명 구역: 160 × 8
     o = N_ZS * N_SIG
     _fill_sparse(tbl, o, nci + _CTX_BIAS, N_CTX, nci, fan_ctx, seed, 1)               # 맥락 층: 64 × (입력 + 치우침)
@@ -63,7 +64,7 @@ def _build(tbl, seed, nsec, nci, fan_sig, fan_ctx, half):
         tbl[o + c * (nci + _CTX_BIAS) + nci] = normal(seed, S_B2_EXPAND, 3, c)
     o += N_CTX * (nci + _CTX_BIAS)
     for k in range(nsec):                                                              # 방위 칸 가운데의 (cos, sin) — 시야각 안을 칸으로 가른 것
-        th = -half + (k + 0.5) * 2.0 * half / nsec
+        th = sec_center(k, half, nsec, fovea)
         tbl[o + k] = math.cos(th)
         tbl[o + nsec + k] = math.sin(th)
 
@@ -71,13 +72,13 @@ def _build(tbl, seed, nsec, nci, fan_sig, fan_ctx, half):
 _CACHE: dict = {}
 
 
-def build_table(seed: int, nsec: int, nci: int, fan_sig: int, fan_ctx: int, fov: float) -> np.ndarray:
+def build_table(seed: int, nsec: int, nci: int, fan_sig: int, fan_ctx: int, fov: float, fovea: float = 0.0) -> np.ndarray:
     """펼침 층 · 맥락 층의 연결 표(float64 1차원): [서명 160 × 8] [맥락 64 × (nci + 1)] [방위 칸 cos nsec] [방위 칸 sin nsec]."""
-    key = (int(seed), int(nsec), int(nci), int(fan_sig), int(fan_ctx), float(fov))
+    key = (int(seed), int(nsec), int(nci), int(fan_sig), int(fan_ctx), float(fov), float(fovea))
     t = _CACHE.get(key)
     if t is None:
         t = np.zeros(N_ZS * N_SIG + N_CTX * (nci + _CTX_BIAS) + 2 * nsec)
-        _build(t, int(seed), int(nsec), int(nci), int(fan_sig), int(fan_ctx), 0.5 * float(fov))
+        _build(t, int(seed), int(nsec), int(nci), int(fan_sig), int(fan_ctx), 0.5 * float(fov), float(fovea))
         t.setflags(write=False)
         _CACHE[key] = t
     return t

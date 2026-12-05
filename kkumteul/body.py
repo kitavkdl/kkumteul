@@ -22,9 +22,10 @@ from .config import (ACT_ATTACK, ACT_CARRY, ACT_REPRO, ACT_SIG0, ACT_THRUST, ACT
                      M_VOICE1, N_INTERNAL, N_MUSCLE, N_NM, N_REFLEX_IN, NM_5HT, NM_CORT, NM_DA, NM_NA, NM_OXT, RS_ATE,
                      RS_COLD, RS_FATIGUE, RS_HUNGER, RS_PAIN, RS_TOUCH, FACE_ANGER, FACE_FEAR, FACE_PAIN, N_FACE, N_SIG)
 from .kernels import (mut_age_mult, BP_JAW, BP_JAW_BIAS, BP_JAW_OUT, BP_ON, BP_REFLEX0, L_BASAL, L_BRAIN, L_MOVE, N_BP_HEAD, P_A_RAD,
-                      P_BASAL, P_E_MAX, P_E_REPRO, P_FOV, P_INV_CELL, P_H, P_MAX_TURN, P_VMAX, P_VRANGE, P_W, Q_GH, Q_GW, Q_MUT,
+                      P_BASAL, P_E_MAX, P_E_REPRO, P_FACE_ECC, P_FOV, P_FOVEA, P_INV_CELL, P_H, P_MAX_TURN, P_VMAX, P_VRANGE, P_W, Q_GH, Q_GW, Q_MUT,
                       Q_SECTORS, Q_SEED, TOUCH_HIT, _wdiff)
 from .human_body import size_mult as _hum_size   # 인간 재료 — 몸 크기 곱(human_body는 kernels · body를 안 불러온다)
+from .visionmap import mid_center, sec_bin, sec_center
 from .rng import S_BODY_BLUR, S_BODY_CRY, S_BODY_GENE, S_BODY_SIG, normal, u01
 
 # ---- 세계 배열 body_tot(저장하지 않는 누계) 칸 ----
@@ -278,6 +279,8 @@ def _body_see_par(step, fp, ip, sig_on, face_on, blur, alive, x, y, heading, ids
     hgt = fp[P_H]
     inv_cell = fp[P_INV_CELL]
     fov = fp[P_FOV]
+    fovea = fp[P_FOVEA]
+    face_ecc = fp[P_FACE_ECC]
     vrange = fp[P_VRANGE]
     vr2 = vrange * vrange
     rad = fp[P_A_RAD]
@@ -327,8 +330,8 @@ def _body_see_par(step, fp, ip, sig_on, face_on, blur, alive, x, y, heading, ids
                     hi_a = ang + delta
                     if hi_a < -half or lo > half:
                         continue
-                    s_lo = int(math.floor((lo + half) / fov * nsec))
-                    s_hi = int(math.floor((hi_a + half) / fov * nsec))
+                    s_lo = sec_bin(lo, half, fov, nsec, fovea)
+                    s_hi = sec_bin(hi_a, half, fov, nsec, fovea)
                     if s_lo < 0:
                         s_lo = 0
                     if s_hi > nsec - 1:
@@ -354,7 +357,8 @@ def _body_see_par(step, fp, ip, sig_on, face_on, blur, alive, x, y, heading, ids
                     if far > 0.0:
                         v += far * normal(seed, S_BODY_BLUR, ids[i], (step * nsec + sec) * N_SIG + d)
                     see_sig[i, sec, d] = v
-            if face_on:
+            if face_on and (face_ecc <= 0.0 or abs(sec_center(sec, half, nsec, fovea)) <= face_ecc):
+                # 표정은 가운데 쪽 칸에서만 읽힌다(body_face_ecc > 0일 때 · 칸 가운데 각이 한계 안 · 0이면 옛과 같이 어느 칸에서나)
                 for d in range(N_FACE):
                     see_face[i, sec, d] = face[j, d]
         if hit_on:
@@ -643,11 +647,11 @@ def body_act(step, s, fp, ip, basal_mult):
 
 # ======================= 4. 출생 뒤: 반사 변이 · 평형·온도 맞춤 =======================
 @njit(cache=True, inline="always")
-def _bearing_bin(th, half, nsec):
+def _bearing_bin(th, half, nsec, fovea):
     """제 몸 기준 방위 th(−π ~ π)의 시야 칸. 시야각(±half) 안이면 0 ~ nsec−1, 밖(옆 · 뒤)이면 마지막 칸 nsec."""
     if th < -half or th > half:
         return nsec
-    q = int(math.floor((th + half) / (2.0 * half) * nsec))
+    q = sec_bin(th, half, 2.0 * half, nsec, fovea)
     if q < 0:
         q = 0
     elif q > nsec - 1:
@@ -672,6 +676,7 @@ def body_inherit(step, s, fp, ip, basal_mult):
     own_sw = bp[BP_OWN] != 0.0
     orient_sw = bp[BP_ORIENT_HIT] != 0.0
     half = 0.5 * fp[P_FOV]
+    fovea = fp[P_FOVEA]
     nsec = ip[Q_SECTORS]
     # 아픔 소리(body_pain_cry) + 소리 쪽 향하기 반사(body_orient_cry): 이번 스텝에 맞은 산 개체가 확률 p로 소리를 낸다(상태 없는 동전).
     # 꺼져 있으면 낸 개체가 0이라 아래 가지가 하나도 안 돈다(옛과 비트까지 같다)
@@ -712,7 +717,7 @@ def body_inherit(step, s, fp, ip, basal_mult):
                 th = cb - float(s.heading[i])
                 th -= _TWO_PI * math.floor((th + _PI) / _TWO_PI)
                 if th < -half or th > half:
-                    hd = cb - half / nsec
+                    hd = cb - mid_center(half, nsec, fovea)
                     hd -= _TWO_PI * math.floor(hd / _TWO_PI)
                     s.heading[i] = hd
         # 새 변이 모형(mut_model = 1): 부모 나이 배율의 sqrt를 변이 표준편차에 곱한다(변이율이 r배 = 분산이 r배). 꺼져 있으면 1.0이라 옛 식과 비트까지 같다
@@ -770,11 +775,11 @@ def body_inherit(step, s, fp, ip, basal_mult):
                         if orient_sw and amt > 0.0 and (th < -half or th > half):
                             # 향하기 반사: 시야 밖에서 맞았으면 맞은 쪽으로 돌아본다. 맞은 방위가 가운데 칸(nsec ÷ 2)의 한가운데에 오게 돌려
                             # 다음 스텝의 눈이 때린 것을 그 칸에서 본다(칸 경계에 걸리지 않게 반 칸 비낀다)
-                            th = half / nsec
+                            th = mid_center(half, nsec, fovea)
                             hd = math.atan2(hdy, hdx) - th
                             hd -= _TWO_PI * math.floor(hd / _TWO_PI)
                             s.heading[i] = hd
-                        hbin = _bearing_bin(th, half, nsec)
+                        hbin = _bearing_bin(th, half, nsec, fovea)
                         s.ctc_bear[i, 2] = math.cos(th)
                         s.ctc_bear[i, 3] = math.sin(th)
                     if hit_now and amt > 0.0:
@@ -786,7 +791,7 @@ def body_inherit(step, s, fp, ip, basal_mult):
                         if tdx != 0.0 or tdy != 0.0:
                             th = math.atan2(tdy, tdx) - hd
                             th -= _TWO_PI * math.floor((th + _PI) / _TWO_PI)
-                            tbin = _bearing_bin(th, half, nsec)
+                            tbin = _bearing_bin(th, half, nsec, fovea)
                             s.ctc_bear[i, 0] = math.cos(th)
                             s.ctc_bear[i, 1] = math.sin(th)
                         elif hit_now:

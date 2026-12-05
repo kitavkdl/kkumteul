@@ -79,6 +79,7 @@ class Config:
     # --- 감각 (T11) ---
     vision_sectors: int = 8       # 시야를 나눈 칸 수(낮은 해상도 = 흐릿함)
     vision_fov: float = 2.094     # 시야각(rad), 120도
+    vision_fovea: float = 0.0     # 시야 칸을 사람 눈처럼 가르는 값 E2(rad · 기본 0 = 같은 폭의 칸 = 옛과 같다): 0보다 크면 칸 좌표 u = sign(a)·log(1 + |a|/E2) / log(1 + (fov/2)/E2)를 같은 폭으로 갈라 가운데 칸은 좁고 가장자리 칸은 넓다(겉질 확대 M ∝ 1/(E + E2) · 주변시 붐빔). 칸 수 · 배열 모양은 그대로라 옛 체크포인트에서 이어 돈다. 식은 visionmap.py. 사람 값 0.0471(2.7도 — 시력 과제의 E2 2.72도 · 범위 0.45(붐빔) ~ 3.3도(글자 알아보기) · V1 겉질 자체는 0.75 ~ 1.0도 · 과제마다 달라 임시): vision_fov 3.49(200도) · 8칸이면 한쪽 칸 경계가 4 · 14 · 39 · 100도쯤. 근거 docs/research/raw/2026-12-04-peripheral-vision-crowding.md
     vision_range: float = 16.0
     vision_noise: float = 0.0     # 시야 값에 더하는 잡음 표준편차(기본은 끔: 흐릿함은 낮은 해상도로 만든다)
     energy_sense_noise: float = 0.0   # 제 에너지 감각 칸(에너지 ÷ e_repro, 0~2)에 더하는 잡음 표준편차. 기본은 끔(옛 동작).
@@ -517,6 +518,7 @@ class Config:
     body_orient_hit: bool = False     # 향하기 반사(기본 꺼짐 = 옛과 같다 · body_dir가 필요하다): 시야 밖(옆 · 뒤)에서 맞으면 그 스텝 끝에 몸 방향을 맞은 쪽으로 돌린다(맞은 방위가 시야 가운데 칸의 한가운데에 오게). 다음 스텝의 눈이 때린 것을 보고, 맞은 방위 칸(hit_in)도 그 칸에 적힌다 — 뇌가 아픔을 보이는 개체에 묶을 수 있다. 근거: 아픈 자극 쪽으로 머리 · 몸을 돌리는 향하기 반응은 타고난 것(상구가 살갗 감각도 받는다)이고, 한 스텝은 사람 시간으로 2.6일쯤이라 뒤에서 맞고도 누가 쳤는지 모르는 일은 드물다. 꺼져 있으면 시야 밖에서 맞은 아픔은 어느 개체에도 안 묶인다(잰 값: 맞은 일의 58 ~ 65%). 무엇을 할지는 정하지 않는다(다가갈지 · 물러날지 · 칠지는 뇌 몫)
     body_pain_cry: float = 0.0        # 아픔 소리(기본 0 = 꺼짐 = 옛과 같다): 이번 스텝에 맞은 산 개체가 이 확률로 소리를 낸다(뇌를 안 거치는 타고난 발성 · 비용 없음 · 난수 용도 S_BODY_CRY). 사람 값 0.65(아픈 자극에 소리를 낸 비율 — 신생아 채혈 · Maitre 2017 · 어른이 맞을 때의 값은 못 찾음 = 임시). 소리만으로는 아무 일도 없고 body_orient_cry가 듣는 쪽 반사다. 근거: docs/research/raw/2026-12-04-orienting-reflex-and-visual-field.md 2절
     body_cry_range: float = 0.0       # 아픔 소리가 들리는 반경(0 = hear_range를 쓴다). 사람: 외침은 트인 땅 100 m 안팎(Titze 2018) — 세계 길이의 미터 축척이 없어 임시로 말소리 반경과 같게 둔다
+    body_face_ecc: float = 0.0        # 표정이 읽히는 이심각 한계(rad · 기본 0 = 어느 칸에서나 = 옛과 같다): 0보다 크면 칸의 가운데 각이 이 값 안인 칸에서만 see_face가 채워진다(서명 · 가까움은 그대로). 사람 값 0.262(15도 — 표정 고르기는 15도에서 크게 줄고 30도면 거의 못 함 · 얼굴이 누구인지는 16도쯤에서 80% 아래 · 넉넉히 잡으면 0.524 = 30도 · 임시). 근거 docs/research/raw/2026-12-04-peripheral-vision-crowding.md · 2026-12-04-orienting-reflex-and-visual-field.md
     body_orient_cry: bool = False     # 소리 쪽 향하기 반사(기본 꺼짐 = 옛과 같다 · body_pain_cry > 0이 필요하다): 반경 안에서 난 아픔 소리 가운데 가장 가까운 것이 시야 밖(옆 · 뒤)이면 그 스텝 끝에 몸 방향을 소리 쪽으로 돌린다(소리 난 자리가 시야 가운데 칸의 한가운데에 오게 — body_orient_hit와 같은 꼴). 이번 스텝에 저도 맞은 개체는 안 돈다(제 아픔이 먼저다). 근거: 갑작스런 소리 쪽으로 머리를 돌리는 정향 반사는 태어날 때부터 있다(위둔덕 · 같은 문서 1절). 한 스텝은 사람 시간으로 2.6일쯤이라 습관화는 넣지 않는다
     body_face: bool = False           # 표정 색(통증 · 두려움 · 공격 각성 — 남이 본다)
     body_amount: bool = False         # 통증의 양(맞아 잃은 에너지에 비례해 아프다)
@@ -1299,6 +1301,8 @@ class Config:
                 raise ValueError(f"{name}은 1 이상이어야 한다")
         if self.vision_sectors < 1 or self.vision_sectors > 32:
             raise ValueError("vision_sectors는 1~32여야 한다")
+        if self.vision_fovea < 0.0 or self.body_face_ecc < 0.0:
+            raise ValueError("vision_fovea와 body_face_ecc는 0 이상이어야 한다(0 = 꺼짐)")
         if self.vision_fov <= 0.0 or self.vision_fov > 3.75:
             # 사람의 가로 시야는 200 ~ 214도(3.49 ~ 3.74 rad)라 거기까지 연다. pi를 넘으면 등 뒤(±180도)에 걸친 물체의
             # 반대쪽 끝자락을 놓치는데, 그러려면 몸 폭 반각이 pi - fov/2(214도에서 73도)를 넘어야 해서 거의 겹친 개체뿐이다.

@@ -58,7 +58,7 @@ from numba import njit, prange
 
 from .brain2 import (AO_ATTR, BI_ATE, BI_ENERGY, BI_FATIGUE, BI_PAIN, BI_TEMP, BIN2_A, BIN2_ATTR, BIN2_BURST0, BIN2_FEAR, BIN2_LANG_DIR,
                      BIN2_LANG_H0, BIN2_LANG_O0, BIN2_S, BQ_IN0, BQ_LG_ADAPT, BQ_LG_ADAPT_DECAY, BQ_LG_BAR_RATE, BQ_LG_CONTRAST, BQ_LG_DA, BQ_LG_ELIG, BQ_LG_ETA, BQ_LG_EVOKE,
-                     BQ_LG_FOV, BQ_LG_HEAR, BQ_LG_HEAR_ETA, BQ_LG_HR, BQ_LG_HR_ACT, BQ_LG_HR_BAR, BQ_LG_HR_GAIN, BQ_LG_HR_WIN, BQ_LG_HEAR_R, BQ_LG_LEARN, BQ_LG_PUSH, BQ_LG_SAY, BQ_LG_THR, BQ_LG_TURN, BQ_LG_TURN_F, BQ_LG_VRANGE, BQ_LG_ZMIN, BQ_ON, CBO_LOST,
+                     BQ_LG_FOV, BQ_LG_FOVEA, BQ_LG_HEAR, BQ_LG_HEAR_ETA, BQ_LG_HR, BQ_LG_HR_ACT, BQ_LG_HR_BAR, BQ_LG_HR_GAIN, BQ_LG_HR_WIN, BQ_LG_HEAR_R, BQ_LG_LEARN, BQ_LG_PUSH, BQ_LG_SAY, BQ_LG_THR, BQ_LG_TURN, BQ_LG_TURN_F, BQ_LG_VRANGE, BQ_LG_ZMIN, BQ_ON, CBO_LOST,
                      CH_VOICE0, G_LANG_DIR, G_LANG_IN, G_LANG_OWN, G_LANG_SAY, G_LANG_TIE, G_LANG_TRUST, G_SETPOINT, K_AM_OUT, K_CB_OUT, K_DW,
                      K_LANG_A, K_LANG_B, K_LANG_H, K_LANG_HS, K_LANG_M, K_LANG_S, K_LANG_V, K_LANG_W, K_NM_BURST, K_PERSIST, K_SLEEP, L_H, L_SW_AMYG, L_SW_CB, L_SW_LANG,
                      L_SW_NM, L_SW_SLEEP, LS_BUSH, LS_DW, LS_ELIG_A, LS_ELIG_K, LS_EV, LS_H_COS, LS_H_NEAR, LS_H_SIN, LS_HEARD, LS_HR_B, LS_HR_K, LS_HT_A, LS_HT_K, LS_MINE,
@@ -66,6 +66,7 @@ from .brain2 import (AO_ATTR, BI_ATE, BI_ENERGY, BI_FATIGUE, BI_PAIN, BI_TEMP, B
                      SL_S, BQ_LG_BIND, BQ_LG_INTENT, BQ_LG_MTAU, BQ_LG_THIRD, CH_BACK, CH_FWD, CH_GIVE, CH_JAW, CH_STRIKE, HR_L2, K_CH_U, L_SW_GATE, L2_EMA0, L2_OWN_GIVE,
                      L2_OWN_HIT, L2_SEEN, L2_TH0, LS_SB_K, LS_SB_N, N_L2)
 from .brain2_core import _da_signal
+from .visionmap import sec_bin
 from .config import ACT_ATTACK, ACT_GIVE, ACT_TURN, IN_KIN, N_BODY_IN, N_BRAIN_IN, N_INTERNAL, N_STAGE_IN, NM_DA
 from .kernels import KIND_BUSH, L_MOVE, P_E_REPRO, P_H, P_INV_CELL, P_W, Q_GH, Q_GW, _wdiff
 from .lexicon import (COLD_GAIN, EAT_REF, HIT_TOUCH, IB_ATE, IB_ENERGY, IB_SMELL, IB_TOUCH, IB_VFWD, IB_VSIDE, KIN_MIN, LB_A, LB_ATTR,
@@ -235,7 +236,7 @@ def _evoke_row(obs, word, q, e, hc, hs, P, nsec, base, i0, have):
     n_in = obs.shape[0]
     if kind == LE_VIS:
         fov = P[BQ_LG_FOV]
-        sec = int(math.floor((math.atan2(hs, hc) + 0.5 * fov) / fov * nsec))
+        sec = sec_bin(math.atan2(hs, hc), 0.5 * fov, fov, nsec, P[BQ_LG_FOVEA])
         sec = min(max(sec, 0), nsec - 1)                   # 시야 밖이면 그쪽 끝 칸
         idx = a1 * nsec + sec
         obs[idx] = min(max(obs[idx] + sc * e, -1.0), 1.0)
