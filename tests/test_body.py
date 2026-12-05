@@ -947,6 +947,64 @@ def test_orient_hit_turns_to_face_a_striker_outside_the_view():
         assert mid in set(np.flatnonzero(on.see_slot[0] == 1).tolist())
 
 
+def test_pain_cry_turns_a_bystander_outside_the_view_toward_the_cry():
+    """아픔 소리(body_pain_cry) + 소리 쪽 향하기 반사(body_orient_cry): 맞은 개체가 확률 p로 소리를 내고, 반경 안에서 그 소리가 시야 밖이던 구경꾼은
+    스텝 끝에 소리 쪽으로 돌아봐 다음 스텝에 맞은 개체를 시야 가운데 칸에서 본다. 시야 안 · 반경 밖 · p = 0 · 스위치 꺼짐은 안 돈다(꺼진 세계와 같다)."""
+    with pytest.raises(ValueError, match="body_orient_cry"):
+        hand_world(2, body_orient_cry=True)
+    with pytest.raises(ValueError, match="body_pain_cry"):
+        hand_world(2, body_pain_cry=1.5)
+
+    def run(cx, cy, chd, **kw):
+        w = _hit_world(**kw)
+        _setup_hit(w, 0.0)                       # A(0)는 (100, 100)에서 오른쪽을 보고, B(1)가 앞에서 친다(A는 시야 안에서 맞아 안 돈다)
+        _place(w, 2, cx, cy, chd)                # 구경꾼 C(2)
+        w.step()
+        return w
+
+    base = run(100.0, 110.0, np.pi / 2)                                              # C는 A의 위쪽 10에서 위를 본다 — A는 등 뒤
+    on = run(100.0, 110.0, np.pi / 2, body_pain_cry=1.0, body_orient_cry=True)
+    nsec, fov = on.cfg.vision_sectors, float(on.cfg.vision_fov)
+    mid = nsec // 2
+    assert on.s.lost[0] > 0 and on.s.lost[0] == base.s.lost[0]
+    assert base.s.heading[2] == pytest.approx(np.pi / 2)
+    rel = (-np.pi / 2 - float(on.s.heading[2]) + np.pi) % (2 * np.pi) - np.pi        # C에서 본 A의 방위(A는 C의 바로 아래)
+    assert rel == pytest.approx(fov / 2 / nsec, abs=1e-6) and _bin(rel, fov, nsec) == mid
+    for name in ("x", "y", "energy", "lost", "hit_in", "touch_in", "ctc_bear", "pain"):    # 바뀐 것은 C의 방향뿐
+        assert (getattr(on.s, name) == getattr(base.s, name)).all(), name
+    assert on.s.heading[0] == base.s.heading[0] and on.s.heading[1] == base.s.heading[1]   # 맞은 개체 · 때린 개체는 그대로
+    on.s.bout[1, ACT_ATTACK] = 0.0
+    on.step()                                                                        # 다음 스텝: 맞은 개체가 C의 가운데 칸에 보인다
+    assert mid in set(np.flatnonzero(on.s.see_slot[2] == 0).tolist())
+
+    def same(w):
+        return w.s.heading[2] == base.s.heading[2]
+    assert same(run(100.0, 110.0, np.pi / 2, body_pain_cry=1.0))                          # 소리만 나고 반사는 꺼짐
+    assert same(run(100.0, 110.0, np.pi / 2, body_pain_cry=1e-12, body_orient_cry=True))  # 동전이 안 나오면 소리가 없다
+    w = run(100.0, 110.0, -np.pi / 2 + 0.3, body_pain_cry=1.0, body_orient_cry=True)      # 소리가 시야 안: 안 돈다
+    assert float(w.s.heading[2]) % (2 * np.pi) == pytest.approx((-np.pi / 2 + 0.3) % (2 * np.pi), abs=1e-12)
+    far = run(100.0, 130.0, np.pi / 2, body_pain_cry=1.0, body_orient_cry=True)           # 반경(hear_range 24) 밖: 안 돈다
+    assert far.s.heading[2] == pytest.approx(np.pi / 2)
+    far = run(100.0, 130.0, np.pi / 2, body_pain_cry=1.0, body_orient_cry=True, body_cry_range=40.0)
+    assert abs(float(far.s.heading[2]) - np.pi / 2) > 1.0                                 # 반경을 넓히면 돈다
+    # 확률: 동전은 (스텝, 맞은 개체 id)의 상태 없는 해시 — 같은 값을 밖에서 다시 셀 수 있다
+    w = _hit_world(body_pain_cry=0.65, body_orient_cry=True)
+    seed = int(w.ip[k.Q_SEED])
+    turned = 0
+    for _ in range(40):
+        w.s.energy[:] = 3.0
+        _setup_hit(w, 0.0)
+        _place(w, 2, 100.0, 110.0, np.pi / 2)
+        t = w.step_no
+        w.step()
+        assert w.s.lost[0] > 0
+        coin = rngmod.u01(seed, rngmod.S_BODY_CRY, t, int(w.s.ids[0])) < 0.65
+        did = abs(float(w.s.heading[2]) - np.pi / 2) > 1.0
+        assert did == coin
+        turned += did
+    assert 0 < turned < 40
+
+
 def test_dir_without_amount_and_amount_without_dir_each_write_their_own_fields():
     w = hand_world(2, body_dir=True)
     s = w.s

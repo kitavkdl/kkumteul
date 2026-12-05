@@ -25,7 +25,7 @@ from .kernels import (mut_age_mult, BP_JAW, BP_JAW_BIAS, BP_JAW_OUT, BP_ON, BP_R
                       P_BASAL, P_E_MAX, P_E_REPRO, P_FOV, P_INV_CELL, P_H, P_MAX_TURN, P_VMAX, P_VRANGE, P_W, Q_GH, Q_GW, Q_MUT,
                       Q_SECTORS, Q_SEED, TOUCH_HIT, _wdiff)
 from .human_body import size_mult as _hum_size   # 인간 재료 — 몸 크기 곱(human_body는 kernels · body를 안 불러온다)
-from .rng import S_BODY_BLUR, S_BODY_GENE, S_BODY_SIG, normal
+from .rng import S_BODY_BLUR, S_BODY_CRY, S_BODY_GENE, S_BODY_SIG, normal, u01
 
 # ---- 세계 배열 body_tot(저장하지 않는 누계) 칸 ----
 BT_COST_MUSCLE, BT_COST_HORMONE, BT_COST_AROUSAL, BT_JAW_SHUT, BT_ALIVE, N_BT = range(6)
@@ -52,7 +52,10 @@ BP_HITTR_KEEP = BP_HITTR + 1
 BP_SEE_HIT = BP_HITTR + 2
 BP_JAW_REFLEX = BP_HITTR + 3       # 뇌줄기 섭식 반사의 에너지 문턱(저장 상한의 몫 · 0 = 꺼짐)
 BP_ORIENT_HIT = BP_HITTR + 4      # 향하기 반사(body_orient_hit): 시야 밖에서 맞으면 맞은 쪽으로 돌아본다(0 = 꺼짐)
-N_BP = BP_HITTR + 5
+BP_CRY_P = BP_HITTR + 5           # 아픔 소리(body_pain_cry): 맞은 개체가 소리를 낼 확률(0 = 꺼짐)
+BP_CRY_RANGE = BP_HITTR + 6       # 아픔 소리가 들리는 반경(body_cry_range · 0이면 hear_range)
+BP_ORIENT_CRY = BP_HITTR + 7      # 소리 쪽 향하기 반사(body_orient_cry): 시야 밖에서 난 아픔 소리 쪽으로 돌아본다(0 = 꺼짐)
+N_BP = BP_HITTR + 8
 
 _TWO_PI = 6.283185307179586
 _PI = 3.141592653589793
@@ -93,6 +96,9 @@ def pack_body_params(cfg) -> np.ndarray:
     bp[BP_SIG], bp[BP_DIR], bp[BP_FACE] = float(on and cfg.body_sig), float(on and cfg.body_dir), float(on and cfg.body_face)
     bp[BP_AMOUNT], bp[BP_OWN] = float(on and cfg.body_amount), float(on and cfg.body_own)
     bp[BP_ORIENT_HIT] = float(on and cfg.body_dir and cfg.body_orient_hit)
+    bp[BP_CRY_P] = cfg.body_pain_cry if on else 0.0
+    bp[BP_CRY_RANGE] = cfg.body_cry_range if cfg.body_cry_range > 0.0 else cfg.hear_range
+    bp[BP_ORIENT_CRY] = float(on and cfg.body_pain_cry > 0.0 and cfg.body_orient_cry)
     bp[BP_SIG_INIT], bp[BP_SIG_SIGMA], bp[BP_SIG_NOISE0] = cfg.body_sig_init, cfg.body_sig_sigma, cfg.body_sig_noise0
     bp[BP_SIG_NOISE_SIGMA], bp[BP_SIG_NOISE_MAX], bp[BP_SIG_BLUR] = cfg.body_sig_noise_sigma, cfg.body_sig_noise_max, cfg.body_sig_blur
     bp[BP_PAIN_REF] = cfg.body_pain_ref
@@ -667,10 +673,48 @@ def body_inherit(step, s, fp, ip, basal_mult):
     orient_sw = bp[BP_ORIENT_HIT] != 0.0
     half = 0.5 * fp[P_FOV]
     nsec = ip[Q_SECTORS]
+    # 아픔 소리(body_pain_cry) + 소리 쪽 향하기 반사(body_orient_cry): 이번 스텝에 맞은 산 개체가 확률 p로 소리를 낸다(상태 없는 동전).
+    # 꺼져 있으면 낸 개체가 0이라 아래 가지가 하나도 안 돈다(옛과 비트까지 같다)
+    cry_sw = bp[BP_ORIENT_CRY] != 0.0
+    cry_idx = np.empty(n if cry_sw else 0, np.int64)
+    ncry = 0
+    if cry_sw:
+        cry_p = bp[BP_CRY_P]
+        for i in range(n):
+            if s.alive[i] and s.birth_step[i] != step and s.hit_t[i] == step and s.hit_amt[i] > 0.0:
+                if u01(seed, S_BODY_CRY, step, s.ids[i]) < cry_p:
+                    cry_idx[ncry] = i
+                    ncry += 1
+    cry_r2 = bp[BP_CRY_RANGE] * bp[BP_CRY_RANGE]
+    ww = fp[P_W]
+    wh = fp[P_H]
     for i in range(n):
         if not s.alive[i]:
             continue
         born = s.birth_step[i] == step
+        if ncry > 0 and not born and not (s.hit_t[i] == step and s.hit_amt[i] > 0.0):
+            # 반경 안에서 가장 가까운 아픔 소리가 시야 밖이면 그쪽으로 돌아본다(제가 맞은 스텝은 건너뛴다 — 맞은 쪽 향하기가 먼저다).
+            # 아래의 닿음 방위(touch_in · ctc_bear)가 돌아본 뒤의 방향으로 적히게 이 자리(방위 칸을 적기 전)에서 돈다
+            cbest = -1.0
+            cdx = 0.0
+            cdy = 0.0
+            for c in range(ncry):
+                j = cry_idx[c]
+                ddx = _wdiff(s.x[j] - s.x[i], ww)
+                ddy = _wdiff(s.y[j] - s.y[i], wh)
+                d2 = ddx * ddx + ddy * ddy
+                if d2 > 0.0 and d2 <= cry_r2 and (cbest < 0.0 or d2 < cbest):
+                    cbest = d2
+                    cdx = ddx
+                    cdy = ddy
+            if cbest > 0.0:
+                cb = math.atan2(cdy, cdx)
+                th = cb - float(s.heading[i])
+                th -= _TWO_PI * math.floor((th + _PI) / _TWO_PI)
+                if th < -half or th > half:
+                    hd = cb - half / nsec
+                    hd -= _TWO_PI * math.floor(hd / _TWO_PI)
+                    s.heading[i] = hd
         # 새 변이 모형(mut_model = 1): 부모 나이 배율의 sqrt를 변이 표준편차에 곱한다(변이율이 r배 = 분산이 r배). 꺼져 있으면 1.0이라 옛 식과 비트까지 같다
         am = math.sqrt(mut_age_mult(fp, ip, s.page_m[i])) if born else 1.0
         if born and sig_sw:

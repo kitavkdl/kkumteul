@@ -515,6 +515,9 @@ class Config:
     body_sig: bool = False            # 무늬 서명(유전되는 8차원 · 평생 고정)과 방위 칸마다 가장 가까운 개체의 서명을 보는 것
     body_dir: bool = False            # 닿음 · 아픔의 방위(시야 S칸 + 시야 밖 1칸)
     body_orient_hit: bool = False     # 향하기 반사(기본 꺼짐 = 옛과 같다 · body_dir가 필요하다): 시야 밖(옆 · 뒤)에서 맞으면 그 스텝 끝에 몸 방향을 맞은 쪽으로 돌린다(맞은 방위가 시야 가운데 칸의 한가운데에 오게). 다음 스텝의 눈이 때린 것을 보고, 맞은 방위 칸(hit_in)도 그 칸에 적힌다 — 뇌가 아픔을 보이는 개체에 묶을 수 있다. 근거: 아픈 자극 쪽으로 머리 · 몸을 돌리는 향하기 반응은 타고난 것(상구가 살갗 감각도 받는다)이고, 한 스텝은 사람 시간으로 2.6일쯤이라 뒤에서 맞고도 누가 쳤는지 모르는 일은 드물다. 꺼져 있으면 시야 밖에서 맞은 아픔은 어느 개체에도 안 묶인다(잰 값: 맞은 일의 58 ~ 65%). 무엇을 할지는 정하지 않는다(다가갈지 · 물러날지 · 칠지는 뇌 몫)
+    body_pain_cry: float = 0.0        # 아픔 소리(기본 0 = 꺼짐 = 옛과 같다): 이번 스텝에 맞은 산 개체가 이 확률로 소리를 낸다(뇌를 안 거치는 타고난 발성 · 비용 없음 · 난수 용도 S_BODY_CRY). 사람 값 0.65(아픈 자극에 소리를 낸 비율 — 신생아 채혈 · Maitre 2017 · 어른이 맞을 때의 값은 못 찾음 = 임시). 소리만으로는 아무 일도 없고 body_orient_cry가 듣는 쪽 반사다. 근거: docs/research/raw/2026-12-04-orienting-reflex-and-visual-field.md 2절
+    body_cry_range: float = 0.0       # 아픔 소리가 들리는 반경(0 = hear_range를 쓴다). 사람: 외침은 트인 땅 100 m 안팎(Titze 2018) — 세계 길이의 미터 축척이 없어 임시로 말소리 반경과 같게 둔다
+    body_orient_cry: bool = False     # 소리 쪽 향하기 반사(기본 꺼짐 = 옛과 같다 · body_pain_cry > 0이 필요하다): 반경 안에서 난 아픔 소리 가운데 가장 가까운 것이 시야 밖(옆 · 뒤)이면 그 스텝 끝에 몸 방향을 소리 쪽으로 돌린다(소리 난 자리가 시야 가운데 칸의 한가운데에 오게 — body_orient_hit와 같은 꼴). 이번 스텝에 저도 맞은 개체는 안 돈다(제 아픔이 먼저다). 근거: 갑작스런 소리 쪽으로 머리를 돌리는 정향 반사는 태어날 때부터 있다(위둔덕 · 같은 문서 1절). 한 스텝은 사람 시간으로 2.6일쯤이라 습관화는 넣지 않는다
     body_face: bool = False           # 표정 색(통증 · 두려움 · 공격 각성 — 남이 본다)
     body_amount: bool = False         # 통증의 양(맞아 잃은 에너지에 비례해 아프다)
     body_own: bool = False            # 에너지 변화 · 든 것의 값 · 든 것의 값 변화
@@ -1767,6 +1770,10 @@ class Config:
                 raise ValueError(f"{name}은 0 이상이어야 한다(음수 비용은 에너지를 만든다)")
         if self.body_orient_hit and not self.body_dir:
             raise ValueError("body_orient_hit는 맞은 방위 body_dir가 켜져 있어야 쓸 수 있다")
+        if not (0.0 <= self.body_pain_cry <= 1.0) or self.body_cry_range < 0.0:
+            raise ValueError("body_pain_cry는 0 ~ 1의 확률이고 body_cry_range는 0 이상이어야 한다")
+        if self.body_orient_cry and self.body_pain_cry <= 0.0:
+            raise ValueError("body_orient_cry는 아픔 소리 body_pain_cry > 0이 있어야 쓸 수 있다")
         if not (0.0 <= self.body_jaw_reflex <= 1.0):
             raise ValueError("body_jaw_reflex는 0 ~ 1이어야 한다")
         if self.body_since_scale <= 0 or self.body_reflex_clip <= 0:
