@@ -29,6 +29,7 @@ BRAIN_SETS = ["brain2_soc=1", "brain2_soc_out_strike=1.0", "brain2_soc_out_fwd=0
               "brain2_ctx_inh=1", "brain2_ctx_nm=1", "brain2_ctx_wmg=1", "brain2_ctx_prune=1", "brain2_ctx_mig=1", "perturb_sigma=0",
               "brain2_cb=1", "brain2_replay=1", "brain2_place=1", "brain2_sr=1", "brain2_gate_pfc_learn=1", "brain2_fear_dir=1",
               "brain2_gate_elig_lambda=0.8", "brain2_amyg_ph_now=0.5"]
+BRAIN_SETS += ["brain2_place_ctx=0.5", "brain2_sr_gain=0.5"]     # arms.sh에는 아직 없다(값 미정 · 시험용 값): 위치 어림 · 이어짐 지도의 출력이 0이면 회로가 켜져도 안 닿는다 — 다음 바탕에서 값을 정해 싣는다
 B2G_SETS = ["am_out.strike.fear=2.0", "am_out.fwd.fear=1.0", "am_out.back.fear=1.0", "am_out.left.fear=1.0", "am_out.right.fear=1.0",
             "hp_out.strike.aver=2.0", "hp_out.fwd.aver=1.0", "hp_out.strike.fam=0.5", "hp_out.fwd.like=-1.0", "soc_out.strike=1.0", "soc_out.fwd=0.5",
             "ctx_gain=default", "ctx_prune=default", "ctx_wm_m=draw"]

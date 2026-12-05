@@ -84,6 +84,9 @@ CONFIG_ROWS: list[Row] = [
     ROW("기억", "brain2_place_pull"),               # brain2_place.py:74 — 표지로 위치를 당기는 몫(0 = 안 당김)
     ROW("기억", "brain2_sr", "on"),
     ROW("기억", "brain2_sr_alpha"),                 # brain2_place.py:225 — 이어짐 지도의 배움 빠르기
+    # 회로는 켜져 있어도 출력이 0이면 아무 데도 안 닿는다(12/05: 켬 팔에서 brain2_place를 끄나 켜나 비트까지 같았다 — 읽는 길은 이 둘뿐)
+    ROW("기억", "brain2_place_ctx"),                # brain2_place.py place_ctx_bias — 위치 어림이 편도체 맥락에 얹히는 세기(0이면 위치 어림을 아무도 안 읽는다)
+    ROW("기억", "brain2_sr_gain"),                  # brain2_core.py:455 — 이어짐 지도가 떠올린 값이 비평가 V에 더해지는 무게(유전자 처음 값 · 0이면 비평가는 모른다)
 
     # ---- 배움: 겉질 세 겹 가중치 · 억제 풀 · 조절물질 이득 · 작업 기억 이득 · 가지치기 · 기저핵 문 · 비평가 · 편도체 · 소뇌 · 두려움 방향 ----
     ROW("배움", "brain2_ctx_w3", "on"),
