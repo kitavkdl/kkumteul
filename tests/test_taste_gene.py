@@ -60,7 +60,7 @@ def test_new_rng_stream_appended():
     assert rng.S_ENERGY_NOISE == 40
     # 새 용도는 뒤에만 덧붙인다(빈 번호 없이)
     assert sorted(vals) == list(range(1, max(vals) + 1))
-    assert rng.S_HUM_WORLD_PRED_GROUP == 80 and rng.S_HUM_FECUND == 85 and rng.S_BODY_CRY == 86 and rng.S_PRED_IMMIG == 87 and max(vals) == 87
+    assert rng.S_HUM_WORLD_PRED_GROUP == 80 and rng.S_HUM_FECUND == 85 and rng.S_BODY_CRY == 86 and rng.S_PRED_IMMIG == 87 and rng.S_TOOL == 88 and max(vals) == 88
 
 
 # ---- 먹기: 실제 배움 속도 ----

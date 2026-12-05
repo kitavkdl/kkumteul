@@ -381,7 +381,7 @@ class Recorder:
                 # 들기나 사냥감이 켜진 세계(field_cap)에서는 들판 알만 치운다
                 was = np.flatnonzero(p_alive)
                 if cfg.field_cap:
-                    was = was[(p_dropped[was] == 0) & ~k.always_edible_mask(p_kind[was])]
+                    was = was[(p_dropped[was] == 0) & ~k.always_edible_mask(p_kind[was]) & ~k.tool_mask(p_kind[was])]
                 oldest = was[np.lexsort((was, p_born[was]))][:n_evicted]
                 for j in oldest.tolist():
                     self._food_gone(j, t + 1, WHY_EVICTED)
@@ -527,7 +527,7 @@ class Recorder:
         bad = 0
         if cfg.food_kinds_enabled:
             kinds = s.f_kind[fa]
-            bad = int((~k.always_edible_mask(kinds) & (kinds != self._good)).sum())
+            bad = int((~k.always_edible_mask(kinds) & ~k.tool_mask(kinds) & (kinds != self._good)).sum())
         self.per["good"].append(self._good)
         self.per["season"].append(self._season_at(max(w.step_no - 1, 0)))
         self.per["food"].append(n_food)

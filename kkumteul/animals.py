@@ -386,6 +386,7 @@ def attack_animals(step, s, fa, ia):
     dmg1 = fa[AF_ATK_DMG]
     pay = ia[AI_CONFLICT] == 0
     n = s.x.shape[0]
+    tp = s.tool_p
     for i in range(n):
         s.a_hit[i] = -1
         if not s.alive[i]:
@@ -393,6 +394,15 @@ def attack_animals(step, s, fa, ia):
         act = float(s.act[i, ACT_ATTACK])
         if act <= 0.0 or s.energy[i] <= 0.0:
             continue
+        tk = k.held_tool(s, i)      # 든 도구(없으면 −1): 돌 · 막대기는 피해 배수, 막대기는 닿는 거리도 늘린다
+        r2_i = reach2
+        pr2_i = preach2
+        if tk == k.KIND_STICK:
+            r2_i = (fa[AF_REACH] + tp[k.TP_REACH]) * (fa[AF_REACH] + tp[k.TP_REACH])
+            pr2_i = (fa[AF_P_REACH] + tp[k.TP_REACH]) * (fa[AF_P_REACH] + tp[k.TP_REACH])
+        mi = 1.0
+        if tk >= 0:
+            mi = tp[k.TP_STRIKE]
         if pay:
             cost = fa[AF_ATK_COST] * act
             s.energy[i] -= cost
@@ -405,14 +415,16 @@ def attack_animals(step, s, fa, ia):
             dx = k._wdiff(s.an_x[j] - s.x[i], w)
             dy = k._wdiff(s.an_y[j] - s.y[i], h)
             d2 = dx * dx + dy * dy
-            lim = reach2 if s.an_kind[j] == ANIMAL_PREY else preach2     # 종류마다 닿는 거리(사냥감만이면 옛 규칙과 같다)
+            lim = r2_i if s.an_kind[j] == ANIMAL_PREY else pr2_i     # 종류마다 닿는 거리(사냥감만이면 옛 규칙과 같다)
             if d2 < lim and d2 < bd:
                 bd = d2
                 best = j
         if best >= 0:
             s.a_hit[i] = best
             s.an_natt[best] += 1
-            s.an_dmg[best] += dmg1 * act
+            s.an_dmg[best] += dmg1 * act * mi
+            if tk >= 0:
+                s.counters[k.C_TOOL_HITS] += 1
     cap = ia[AI_SAT_N] * dmg1
     armor = fa[AF_HW_ARMOR]
     for j in range(n_an):
@@ -436,7 +448,10 @@ def attack_animals(step, s, fa, ia):
             applied = cap if d > cap else d
             if armor > 0.0:
                 applied = applied - armor if applied > armor else 0.0
-            share = applied * (dmg1 * float(s.act[i, ACT_ATTACK])) / d
+            mi = 1.0
+            if k.held_tool(s, i) >= 0:
+                mi = tp[k.TP_STRIKE]        # 피해 몫도 도구 배수를 따른다(an_dmg의 합과 같은 몫으로 나눈다)
+            share = applied * (dmg1 * float(s.act[i, ACT_ATTACK]) * mi) / d
             take = bite * share * per_hp
             room = e_max * s.hm_cap[i] - s.energy[i]
             if room < 0.0:
@@ -815,7 +830,7 @@ def prey_breed_pass(step, s, fa, ia):
                     c = yy * gw + xx
                     for q in range(s.f_start[c], s.f_start[c + 1]):
                         f = s.f_items[q]
-                        if not s.f_alive[f] or s.f_holder[f] >= 0 or k.always_edible(s.f_kind[f]):
+                        if not s.f_alive[f] or s.f_holder[f] >= 0 or k.always_edible(s.f_kind[f]) or k.is_tool(s.f_kind[f]):
                             continue
                         dx = k._wdiff(s.fx[f] - x, w)
                         dy = k._wdiff(s.fy[f] - y, h)

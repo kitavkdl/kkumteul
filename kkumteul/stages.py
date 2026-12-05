@@ -19,7 +19,7 @@ from .config import (COAL_MARKED, NORM_COAL_ONS, ACT_ATTACK, ACT_DEPOSIT, ACT_GI
                      OBS_BLIND, OBS_OUTCOME, SRC_SIG, SRC_TAKE, TASTE_VIS)
 from .human import HT_BASAL_AD, HT_BASAL_JUV, HT_BRAIN_AD, HT_BRAIN_JUV, HU_ADULT_AGE
 from .human_horm import HU_HORM_ON
-from .kernels import (AT_SOLO, AT_TEAM, BT_SLOTS, C_ATTACKS, C_FERTILE, C_GIFTS, C_NFIELD, C_NFOOD, KIND_A, L_BASAL, L_BRAIN, L_DISCARD, L_LOST,
+from .kernels import (C_TOOL_HITS, KIND_STICK, TP_REACH, TP_STRIKE, held_tool, AT_SOLO, AT_TEAM, BT_SLOTS, C_ATTACKS, C_FERTILE, C_GIFTS, C_NFIELD, C_NFOOD, KIND_A, L_BASAL, L_BRAIN, L_DISCARD, L_LOST,
                       L_MOVE, L_SPAWN, NT_ALIVE_STEPS, NT_ATK_COST, NT_ATK_VOL_MARKED, NT_ATK_VOL_PLAIN, NT_EXPO,
                       NT_OPP_MARKED, NT_OPP_OTHER, NT_OPP_OTHER_LINE, NT_OPP_OTHER_SIM0, NT_OPP_PLAIN, NT_OPP_SELF,
                       NT_PUN, NT_PUN_2ND, NT_PUN_3_KIN, NT_PUN_3_LINE, NT_PUN_3_SIM0, NT_PUN_3_STR, NT_PUN_COST,
@@ -611,14 +611,17 @@ def after_move(s, fs, isp, basal_mult=1.0):
 
 # =========================== 3단계: 주기 ===========================
 @njit(cache=True, inline="always")
-def _reach2(fs):
-    """건네기와 공격이 닿는 거리의 제곱. 두 장치가 같은 거리를 쓴다."""
+def _reach2(fs, extra=0.0):
+    """건네기와 공격이 닿는 거리의 제곱. 두 장치가 같은 거리를 쓴다. extra는 공격만 더하는 막대기의 몫(tool_stick_reach, 건네기는 늘 0).
+    이웃 격자는 3 × 3칸이라 2 · agent_radius + 0.5 + extra가 cell을 넘으면 놓친다(Config.validate가 막는다)."""
     reach = 2.0 * fs[F_A_RAD] + 0.5
+    if extra > 0.0:
+        reach += extra
     return reach * reach
 
 
 @njit(cache=True)
-def _nearest_touching(s, fs, isp, i, need_energy):
+def _nearest_touching(s, fs, isp, i, need_energy, extra=0.0):
     """i에게 닿아 있는(거리 안의) 가장 가까운 살아 있는 이웃의 칸. 없으면 -1.
     need_energy면 에너지가 0 이하인 이웃은 건너뛴다(빼앗을 것이 없다)."""
     gw = isp[I_GW]
@@ -635,7 +638,7 @@ def _nearest_touching(s, fs, isp, i, need_energy):
     if cy >= gh:
         cy = gh - 1
     best = -1
-    bd = _reach2(fs)
+    bd = _reach2(fs, extra)
     for oy in range(-1, 2):
         yy = (cy + oy) % gh
         for ox in range(-1, 2):
@@ -803,7 +806,7 @@ def _impulse_on(seed, step, aid, L, p):
 
 
 @njit(cache=True)
-def _scan_touching(s, fs, isp, i, t):
+def _scan_touching(s, fs, isp, i, t, extra=0.0):
     """훑기: i에게 닿는(_nearest_touching과 같은 거리·같은 순회·같은 동률 규칙, 에너지 0 이하 건너뜀) 가장 가까운 이웃 nb와
     가장 가까운 표시된 이웃 nm을 한 번에 찾는다. 없으면 -1. 노출·기회·선택성 분모는 모두 여기서 센다."""
     gw = isp[I_GW]
@@ -822,7 +825,7 @@ def _scan_touching(s, fs, isp, i, t):
         cy = gh - 1
     nb = -1
     nm = -1
-    bd = _reach2(fs)
+    bd = _reach2(fs, extra)
     bm = bd
     for oy in range(-1, 2):
         yy = (cy + oy) % gh
@@ -1196,6 +1199,7 @@ def attack(step, s, fs, isp):
     # 맞공격 쌍을 센다(읽기만 해서 동작은 같다)
     # fight_rule=hawk면 같은 스텝 맞공격 대신 "맞은 쪽의 이번 스텝 뇌 공격 출력 > 0(매)"일 때 친 쪽·맞은 쪽이 각자 fx를
     # 더 잃는다(아래 5번). 뇌 출력은 think가 모든 개체에 미리 내 둔 값이라 차례 순서와 무관하다(자는 개체는 0)
+    tp = s.tool_p
     fx = fs[F_FIGHT_EXTRA]
     hawk_rule = isp[I_FIGHT_RULE] == FIGHT_HAWK
     track = fx > 0.0 or count
@@ -1218,11 +1222,15 @@ def attack(step, s, fs, isp):
         nm = -1
         hr = -1
         hb = -1
+        tk = held_tool(s, i)        # 든 도구(없으면 −1). 도구가 꺼져 있으면 아무도 안 든다
+        ext = 0.0
+        if tk == KIND_STICK:
+            ext = tp[TP_REACH]      # 막대기를 쥐면 치기가 닿는 거리가 늘어난다(건네기 · 들기는 그대로)
         if count:
             tab[ri, NT_ALIVE_STEPS] += 1.0
             if s.energy[i] <= 0.0:
                 continue
-            nb, nm = _scan_touching(s, fs, isp, i, step)
+            nb, nm = _scan_touching(s, fs, isp, i, step, ext)
             if nb >= 0:
                 tab[ri, NT_EXPO] += 1.0
                 if on:
@@ -1253,7 +1261,7 @@ def attack(step, s, fs, isp):
             if on and not imp and aim_marked and nm >= 0:
                 best = nm
         else:
-            best = _nearest_touching(s, fs, isp, i, True)
+            best = _nearest_touching(s, fs, isp, i, True, ext)
         # 맞은 순간 대상이 표시돼 있는가(비용 앞에서 정한다: 아래 취소 점검이 쓴다. 이 차례 안에서는 안 바뀐다)
         marked_t = on and best >= 0 and _is_marked(step, s.mark_t[best], tau)
         # 2b. 벌주기 막기(겨루기 쌍둥이): 자발 공격이 표시된 대상을 겨누면 취소한다(비용·계수 없음, 대체 대상으로도 안 넘어간다).
@@ -1302,6 +1310,9 @@ def attack(step, s, fs, isp):
             # 냈고, 벌(벌주는 쪽은 삼가지 않는다)과 inert에는 곱하지 않는다
             a_hit = a * (1.0 - fs[F_NORM_INHIBIT] * s.mem[i])
         dmg = fs[F_ATK_DMG] * a_hit * s.hm_frc[i]       # 인간 재료: 친 개체의 힘 곱(꺼져 있으면 1.0)
+        if tk >= 0:
+            dmg *= tp[TP_STRIKE]        # 돌 · 막대기를 쥔 채 치면 피해가 늘어난다(얻는 몫은 아래에서 실제로 깎인 피해에 비례해 장부가 닫힌다)
+            s.counters[C_TOOL_HITS] += 1
         team_hit = True
         if team_n > 0:
             team_hit = False

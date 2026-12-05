@@ -15,6 +15,7 @@ from . import egg as eg
 from . import human
 from . import human_body, human_env, human_horm, human_repro, human_world
 from . import pile as pl
+from . import tool as tl
 from . import kernels as k
 from . import stages as st
 from .config import (ACT_ATTACK, ACT_CARRY, BOUT_JAW, EXT_CARRY, EXT_PRED, EXT_PREY, EXT_SEASON, N_NM, N_REFLEX_IN, WHEN_NEAR, Config,
@@ -90,6 +91,8 @@ class World:
         if old.bush_enabled and cfg.bush_enabled and old.bush_n > cfg.bush_n:
             # 늘리기는 된다: 자리는 (seed, k)만으로 정해져 옛 덤불은 그대로 있고, 빠진 k만 스텝 앞에서 든 양 0으로 놓인다(bush_pass)
             raise ValueError("bush_n은 켠 채로는 실행 중에 줄일 수 없다(껐다 다시 켠다)")
+        if cfg.food_slots > old.food_slots:
+            raise ValueError("도구 수(tool_stone_n + tool_stick_n)는 실행 중에 먹이 배열보다 늘릴 수 없다(체크포인트를 켠 설정으로 읽는다)")
         cfg.validate()
         if self.s.bush_tot.shape[0] < k.bush_tot_len(cfg):
             # 두 열쇠 · 짝 거절을 갈래에서 새로 켠다(옛 체크포인트를 켠 설정으로 읽는 길도 여기를 지난다): 계수 칸을 0 꼬리로 늘린다.
@@ -157,6 +160,7 @@ class World:
         if old.pile_enabled and not cfg.pile_enabled:
             pl.pile_off(self.s)     # 끈다: 남은 더미는 사체로, 흩어 돌려줄 쌓인 몫은 L_LOST로(장부가 닫히게)
         self.s.bush_p[:] = bl.pack_bush_params(cfg)      # 저장 안 하는 덤불 설정 묶음(bush.py가 읽는다)
+        self.s.tool_p[:] = k.pack_tool_params(cfg)       # 저장 안 하는 도구 설정 묶음(tool.py · 치기 · 이동이 읽는다)
         if old.bush_enabled and old.bush_single and not (cfg.bush_enabled and cfg.bush_single and cfg.bush_arm == old.bush_arm):
             bl.bush_single_off(self.s)     # 한 마리만 뜯기를 끈다: 주인 표지를 지운다(덤불을 끄는 길보다 먼저)
         if old.bush_enabled and (old.bush_twokey_steps > 0) != (cfg.bush_twokey_steps > 0):
@@ -390,7 +394,7 @@ class World:
     def recount_field(self) -> None:
         """들판 알 수(C_NFIELD)를 살아 있는 들판 알(들판을 떠난 적 없고 사체·고기가 아닌 것) 수로 다시 센다."""
         s = self.s
-        s.counters[k.C_NFIELD] = int((s.f_alive & (s.f_dropped == 0) & ~k.always_edible_mask(s.f_kind)).sum())
+        s.counters[k.C_NFIELD] = int((s.f_alive & (s.f_dropped == 0) & ~k.always_edible_mask(s.f_kind) & ~k.tool_mask(s.f_kind)).sum())
 
     def clear_animals(self, kind: int) -> float:
         """그 종류의 산 동물을 모두 없앤다. 몸에 든 에너지는 장부의 L_LOST로 가고, 그 합을 돌려준다."""
@@ -548,6 +552,8 @@ class World:
             g = grass * (1.0 - cfg.prey_inflow_frac)
         if niche:
             st.niche_world(t, s, fs, isp, g)
+        if cfg.tool_enabled:
+            tl.tool_pass(t, s, fp, ip)              # 도구: 빠진 돌 · 막대기 칸을 놓는다(spawn_food 앞 · 먹이 상한과 무관)
         if cfg.bush_enabled:
             bl.bush_pass(t, s, fp, ip)              # 덤불: 빠진 칸을 놓고 다시 자라게 하고 상한 넘는 몫은 흩어진 먹이 유입으로(spawn_food 앞)
         k.spawn_food(t, s, fp, ip, g)
@@ -582,7 +588,7 @@ class World:
         if cfg.season_enabled:
             k.write_ext2(s.alive, s.obs, cfg.ext_in0 + EXT_SEASON, sn, cs)
         if cfg.carry_enabled:
-            k.write_held(s.alive, s.a_held, s.obs, cfg.ext_in0 + EXT_CARRY)
+            k.write_held(s.alive, s.a_held, s.f_kind, s.obs, cfg.ext_in0 + EXT_CARRY)
         if cfg.prey_enabled:
             an.sense_animals(s.alive, s.x, s.y, s.heading, s.obs, cfg.ext_in0 + EXT_PREY, s.an_alive, s.an_kind,
                              s.an_x, s.an_y, an.ANIMAL_PREY, cfg.prey_radius, fp[k.P_VRANGE], cfg.vision_fov,
@@ -1187,6 +1193,8 @@ class World:
         if self.cfg.sync_prey_enabled:
             out["sync_bites"] = int(c[k.C_SYNC_BITES])              # 값을 얻은 울림 수
             out["sync_take"] = float(s.sync_tot[an.ST_TAKE])        # 얻은 한 입의 합(이 프로세스가 본 것만 — 저장 안 함)
+        if self.cfg.tool_enabled:
+            out.update(tl.tool_stats(s))                            # 도구를 켠 세계에만 적는다(꺼진 세계의 통계 줄은 그대로)
         return out
 
     def brain_frac(self, window: bool = True) -> dict:

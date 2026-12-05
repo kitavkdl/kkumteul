@@ -196,6 +196,19 @@ class Config:
                                   # 켜면 먹이 상한은 들판 알(든 적 없는 알, 사체 제외)만 센다.
                                   # 들판 아닌 물건이 max_agents칸을 채우면 들지 않은 것 가운데 가장 오래된 것이 밀려난다
     carry_cost_mult: float = 1.3  # 들고 있을 때 이동 비용 배수. 지구 참고값 없음. 임시 결정
+    # ---- 도구(돌 · 막대기): 물리 성질만 준다 — 줍거나 쓰게 하는 행동 규칙 · 보상은 없다(들기 출력으로 집고 치기 출력으로 친다). 꺼져 있으면 옛과 비트까지 같다 ----
+    tool_enabled: bool = False    # 켜면 씨앗이 정한 자리에 돌 tool_stone_n개 · 막대기 tool_stick_n개가 놓인다(없어지면 다시 놓인다). 에너지 0 · 못 먹고 · 안 썩고 ·
+                                  # 먹이 상한에 안 걸리고 · 사라지지 않는다. 들 수 있다(손 하나 — 도구를 들면 먹이 · 아기를 못 든다). carry_enabled가 필요하다
+    tool_stone_n: int = 0         # 세계에 놓는 돌의 수
+    tool_stick_n: int = 0         # 세계에 놓는 막대기의 수
+    tool_strike_mult: float = 1.3   # 돌이나 막대기를 쥔 채 치면 피해 배수(사람 대 사람 · 사람 대 동물). 출처: Brennan, Moore & Shepherd 2006, Injury Prevention 12:395
+                                    # (영국 응급실 폭력 상해 약 24,660명 · 둔기의 상해 오즈비 1.35 대 주먹 · 95% CI 1.14 ~ 1.58 · 범위 1.0 ~ 2.0).
+                                    # 돌 쥔 주먹 실측은 못 찾아 같은 값. 임시 결정
+    tool_stick_reach: float = 1.0   # 막대기를 쥐면 치기의 닿는 거리에 더하는 값(세계 단위). 팔 0.44H · 막대 1.5 m → 팔 + 막대 = 팔의 약 3배.
+                                    # 지금 닿는 거리 2 · agent_radius + 0.5의 팔 몫 0.5를 3배(+1.0). 건네기 · 들기의 닿는 거리는 그대로. 임시 결정
+    tool_load: float = 0.05         # 도구를 들었을 때 이동 비용 곱 = 1 + (carry_cost_mult − 1) × 이 값(hum_infant_load와 같은 꼴 — 도구 몸무게 몫).
+                                    # 근거: 짐이 몸무게 1% 늘 때 걷기 비용 약 1.1 ~ 1.3% 증가(Schertzer & Riemer 2014, Appl Ergon 45:1422 ·
+                                    # Wall-Scheffler 2022, Evol Hum Sci 4:e36 · docs/research/raw/2026-12-05-hands-and-tools-physical-values.md). 임시 결정
     meat_spoil_mult: float = 3.0  # 고기는 부패 속도에 이 배수를 곱한다. 지구: 씨앗·견과 ≪ 과일 ≪ 고기
                                   # (DeVault et al. 2004 [2차]). 임시 결정
     prey_enabled: bool = False    # 큰 사냥감: 유입의 prey_inflow_frac 몫에서 태어나 먹이 자리를 떠돈다.
@@ -1231,7 +1244,7 @@ class Config:
 
     @property
     def food_slots(self) -> int:
-        return self.food_cap + self.max_agents
+        return self.food_cap + self.max_agents + self.tool_stone_n + self.tool_stick_n    # 도구 칸은 상한 밖이라 자리를 따로 더한다(기본 0 + 0이라 옛 크기 그대로)
 
     def validate(self) -> None:
         gw, gh = self.grid_w, self.grid_h
@@ -1295,6 +1308,17 @@ class Config:
             raise ValueError("back_cost_mult는 1 이상이어야 한다(환급 금지)")
         if self.carry_cost_mult < 1.0:
             raise ValueError("carry_cost_mult는 1 이상이어야 한다(들면 이동이 싸지면 안 된다)")
+        if self.tool_enabled:
+            if not self.carry_enabled:
+                raise ValueError("tool_enabled는 carry_enabled(들기 장치)가 켜져 있어야 쓸 수 있다(도구는 들기 출력으로 쥔다)")
+            if self.tool_stone_n < 0 or self.tool_stick_n < 0:
+                raise ValueError("tool_stone_n · tool_stick_n은 0 이상이어야 한다")
+            if self.tool_strike_mult < 1.0 or self.tool_stick_reach < 0.0:
+                raise ValueError("tool_strike_mult는 1 이상, tool_stick_reach는 0 이상이어야 한다(도구가 피해 · 닿음을 줄이면 안 된다)")
+            if not (0.0 <= self.tool_load <= 1.0):
+                raise ValueError("tool_load는 0 ~ 1이어야 한다")
+            if 2.0 * self.agent_radius + 0.5 + self.tool_stick_reach > self.cell:
+                raise ValueError("막대기로 닿는 거리(2 · agent_radius + 0.5 + tool_stick_reach)가 cell을 넘으면 이웃 격자(3 × 3칸)가 놓친다")
         if self.meat_spoil_mult < 1.0 or self.spoil_rate * self.meat_spoil_mult > 1.0:
             raise ValueError("meat_spoil_mult는 1 이상이고 spoil_rate * meat_spoil_mult는 1 이하여야 한다(에너지가 음수가 되지 않게)")
         for name in ("stats_every", "frame_every", "frames_per_segment", "frame_ring_segments",

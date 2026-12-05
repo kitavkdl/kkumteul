@@ -288,6 +288,9 @@ KIND_PILE = 4        # 쌓기(ACT_DEPOSIT)로 쌓은 더미(pile_enabled). 사�
                      # 누구나 먹을 수 있다. 부패는 spoil_food가 아니라 pile.py의 pile_pass가 따로 맡는다
 KIND_BUSH = 5        # 붙박이 열매 덤불(bush_enabled). 사라지지 않는 고정 칸: 통째로 먹히지 않고 · 안 썩고 · 들 수 없고 · 상한에 안 걸린다.
                      # 시야에서는 보통 먹이처럼 양수로 보인다(든 양이 0이어도). 뜯는 길은 bush.py의 bush_eat
+KIND_STONE = 6       # 돌(tool_enabled). 물리 성질만 있는 도구 칸: 에너지 0 · 못 먹고 · 안 썩고 · 상한과 들판 알 수에 안 걸리고 · 사라지지 않는다. 들 수 있다.
+                     # 시야에서는 +0.5, 손 감각에서는 0.5. 놓는 길은 tool.py의 tool_pass
+KIND_STICK = 7       # 막대기(tool_enabled). 돌과 같되 시야 · 손 감각이 −0.5이고 쥐면 치기의 닿는 거리가 늘어난다
 ALWAYS_EDIBLE = (KIND_CORPSE, KIND_MEAT, KIND_PILE, KIND_BUSH)    # 독이 아니고 들판 알 수에도 세지 않는 종류(한 곳에서만 정한다)
 TOUCH_HIT = 2.0      # 이번 스텝에 공격을 맞은 개체의 닿음 감각(그냥 닿으면 1.0)
 
@@ -334,7 +337,7 @@ UNSAVED_DEFAULTS = {"mark_vslot": -2, "mark_vid": -2, "pun_role": -1, "hitby_id"
                     "hm_met": 1.0, "hm_spd": 1.0, "hm_frc": 1.0, "hm_brn": 1.0, "hm_cap": 1.0}
 OTHER_SCRATCH = ["a_start", "a_items", "f_start", "f_items", "cursor", "bbuf", "dbuf", "dbuf_f", "grad_tab",
                  "norm_tab", "norm_tab_role", "norm_hist", "norm_blind", "sync_tot", "body_p", "body_tot",
-                 "b2_p", "b2_l", "b2_tot", "b2_gt", "b2_grp", "b2_om", "b2_ex", "pile_p", "pile_head", "pile_next", "bush_p", "atk_tot",
+                 "b2_p", "b2_l", "b2_tot", "b2_gt", "b2_grp", "b2_om", "b2_ex", "pile_p", "pile_head", "pile_next", "bush_p", "tool_p", "atk_tot",
                  "sex_p", "b2_xmask", "b2_cuts", "hum_p", "hm_tot", "hm_env", "hm_rtot", "hm_dn", "hm_btot"]
 
 # ---- 졸업표(grad_tab[TAG_ROWS][N_GT], 저장하지 않는 세계 배열): 행은 태그(범위 밖은 접는다), 칸은 아래 GT_* ----
@@ -447,6 +450,8 @@ C_FC_GRABS = 50         # 포식자가 붙잡은 횟수(개체 · 초식 동물)
 C_FC_PRED_HITS = 51     # 포식자를 친 개체-스텝 수
 C_FC_PACK_PREDATED = 52  # 우리 생물 가운데 무리 포식자에게 죽은 수(C_DEATH_PREDATED에도 든다)
 C_FC_AGED = 53          # 포식자가 늙어 사라진 수
+C_NTOOL = 54            # 지금 놓인 도구 칸 수(돌 · 막대기, 든 것 포함). _place_food · _drop_food_slot이 맞춘다. 저장 칸 수 셈에서 뺀다(tool_enabled일 때만 0이 아니다)
+C_TOOL_HITS = 55        # 도구를 든 채 맞힌 횟수(사람 대 사람 · 사람 대 동물 합, tool_enabled일 때만 센다)
 N_COUNTERS_BASE = 24    # 번호는 이 파일에만 둔다. 기본 크기 세계의 계수기 길이
 N_COUNTERS_HARSH = 40   # 먹이사슬 앞 확장 세계의 계수기 길이(해시에서 꼬리를 자르는 자리)
 N_COUNTERS_EXT = 56     # 확장 크기 세계(Config.ext_size)의 계수기 길이
@@ -809,6 +814,7 @@ def alloc_state(cfg) -> State:
     # 덤불 누계(저장한다). 두 열쇠(bush_twokey_steps)가 켜진 세계만 꼬리 칸(BT_OPEN2 ~ BT_OPENN)을 둔다 — 꺼진 세계의 배열 길이 · 해시는 옛날 그대로
     d["bush_tot"] = np.zeros(bush_tot_len(cfg), dtype=np.float64)     # 짝 거절이면 꼬리가 더 길다(BT_TK_NEAR ~ BT_FIRST_HIT)
     d["bush_p"] = pack_bush_params(cfg)                 # 덤불 설정 묶음(저장 안 함)
+    d["tool_p"] = pack_tool_params(cfg)                 # 도구 설정 묶음(저장 안 함)
     d["egg_tot"] = np.zeros(N_EGG_T, dtype=np.float64)  # 알 단속 누계(저장한다)
     d["sex_tot"] = np.zeros(N_SX_T, dtype=np.float64)      # 유성생식 누계(저장한다 — 안 쓴 세계는 모두 0이라 해시에 안 든다)
     d["sex_p"] = pack_sex_params(cfg)                      # 유성생식 설정 묶음(저장 안 함)
@@ -926,6 +932,45 @@ def always_edible(kind):
     return False
 
 
+@njit(cache=True, inline="always")
+def is_tool(kind):
+    """이 종류는 도구(돌 · 막대기)인가. 도구는 먹이가 아니다: 못 먹고 · 안 썩고 · 상한에 안 걸리고 · 들판 알이 아니다. 먹이 종류를 가리는 자리는 모두 이것을 거친다."""
+    return kind == KIND_STONE or kind == KIND_STICK
+
+
+def tool_mask(kinds):
+    """is_tool의 배열 판(파이썬). 다시 보기와 시험이 쓴다."""
+    return np.isin(kinds, (KIND_STONE, KIND_STICK))
+
+
+# 도구 설정 묶음 tool_p(저장 안 하는 세계 배열) 칸. kernels의 P_* · stages의 F_* · animals의 AF_* 칸 수는 시험이 고정하므로 따로 둔다.
+# 치기(stages.attack · animals.attack_animals)와 이동(move)이 읽는다. 꺼져 있으면 배수 1 · 닿음 0이라 옛 동작과 같다
+(TP_ON, TP_STRIKE, TP_REACH, TP_LOAD, TP_STONE_N, TP_STICK_N, N_TP) = range(7)
+
+
+def pack_tool_params(cfg):
+    p = np.zeros(N_TP, dtype=np.float64)
+    p[TP_STRIKE] = 1.0
+    p[TP_LOAD] = 1.0
+    if cfg.tool_enabled:
+        p[TP_ON] = 1.0
+        p[TP_STRIKE] = cfg.tool_strike_mult
+        p[TP_REACH] = cfg.tool_stick_reach
+        p[TP_LOAD] = cfg.tool_load
+        p[TP_STONE_N] = cfg.tool_stone_n
+        p[TP_STICK_N] = cfg.tool_stick_n
+    return p
+
+
+@njit(cache=True, inline="always")
+def held_tool(s, i):
+    """개체 i가 든 도구의 종류(KIND_STONE · KIND_STICK). 도구를 안 들었으면 -1."""
+    j = s.a_held[i]
+    if j >= 0 and is_tool(s.f_kind[j]):
+        return s.f_kind[j]
+    return -1
+
+
 def always_edible_mask(kinds):
     """always_edible의 배열 판(파이썬). 다시 보기와 시험이 쓴다."""
     return np.isin(kinds, ALWAYS_EDIBLE)
@@ -933,8 +978,8 @@ def always_edible_mask(kinds):
 
 @njit(cache=True, inline="always")
 def is_field(s, j):
-    """먹이 칸 j가 들판 알인가: 들판을 떠난 적 없고 늘 먹을 수 있는 종류(사체·고기)가 아니다."""
-    return s.f_dropped[j] == 0 and not always_edible(s.f_kind[j])
+    """먹이 칸 j가 들판 알인가: 들판을 떠난 적 없고 늘 먹을 수 있는 종류(사체·고기)도 도구도 아니다."""
+    return s.f_dropped[j] == 0 and not always_edible(s.f_kind[j]) and not is_tool(s.f_kind[j])
 
 
 @njit(cache=True)
@@ -959,6 +1004,8 @@ def _place_food(s, px, py, e, kind, step, field_cap):
             s.f_ay[cur] = 0.0
             s.f_alive[cur] = True
             s.counters[C_NFOOD] += 1
+            if is_tool(kind):
+                s.counters[C_NTOOL] += 1
             if field_cap != 0 and is_field(s, cur):
                 s.counters[C_NFIELD] += 1
             s.counters[C_FOOD_CURSOR] = cur + 1
@@ -979,6 +1026,8 @@ def _drop_food_slot(s, j, field_cap):
         s.counters[C_NFIELD] -= 1
     s.f_alive[j] = False
     s.counters[C_NFOOD] -= 1
+    if is_tool(s.f_kind[j]):
+        s.counters[C_NTOOL] -= 1
 
 
 @njit(cache=True)
@@ -989,7 +1038,7 @@ def _evict_oldest(s, field_cap):
     best = -1
     born = 0
     for j in range(s.fx.shape[0]):
-        if not s.f_alive[j] or (field_cap != 0 and not is_field(s, j)) or s.f_kind[j] == KIND_BUSH:
+        if not s.f_alive[j] or (field_cap != 0 and not is_field(s, j)) or s.f_kind[j] == KIND_BUSH or is_tool(s.f_kind[j]):
             continue
         if best < 0 or s.f_born[j] < born:
             best = j
@@ -1021,7 +1070,7 @@ def evict_stored(s, field_cap):
     best = -1
     born = 0
     for j in range(s.fx.shape[0]):
-        if not s.f_alive[j] or s.f_holder[j] >= 0 or is_field(s, j) or s.f_kind[j] == KIND_BUSH:
+        if not s.f_alive[j] or s.f_holder[j] >= 0 or is_field(s, j) or s.f_kind[j] == KIND_BUSH or is_tool(s.f_kind[j]):
             continue
         if best < 0 or s.f_born[j] < born:
             best = j
@@ -1038,7 +1087,7 @@ def evict_stored(s, field_cap):
 def store_room(s, field_cap):
     """들판 아닌 물건 하나를 더 둘 자리가 있는가. 들판 아닌 물건은 개체 칸 수(max_agents)까지만 둔다.
     찼으면 evict_stored로 자리를 내 보고 그 결과를 돌려준다. 들판 알 수를 세는 세계(field_cap)에서만 부른다."""
-    if s.counters[C_NFOOD] - s.counters[C_NFIELD] - int(s.bush_tot[BT_SLOTS]) < s.x.shape[0]:
+    if s.counters[C_NFOOD] - s.counters[C_NFIELD] - int(s.bush_tot[BT_SLOTS]) - s.counters[C_NTOOL] < s.x.shape[0]:    # 도구 칸도 상한에 안 센다
         return True
     return evict_stored(s, field_cap)
 
@@ -1095,8 +1144,8 @@ def spoil_food(step, s, fp, ip, rate_mult=1.0):
     rate = fp[P_SPOIL_RATE] * rate_mult
     floor = fp[P_SPOIL_MIN]
     for j in range(s.fx.shape[0]):
-        if not s.f_alive[j] or step - s.f_born[j] < after or s.f_kind[j] == KIND_PILE or s.f_kind[j] == KIND_BUSH:
-            continue    # 더미는 pile.py의 pile_pass가 따로 썩히고, 덤불은 안 썩는다
+        if not s.f_alive[j] or step - s.f_born[j] < after or s.f_kind[j] == KIND_PILE or s.f_kind[j] == KIND_BUSH or is_tool(s.f_kind[j]):
+            continue    # 더미는 pile.py의 pile_pass가 따로 썩히고, 덤불 · 도구는 안 썩는다
         r = rate
         if s.f_kind[j] == KIND_MEAT:
             r = rate * fp[P_MEAT_SPOIL]
@@ -1235,10 +1284,11 @@ def _sense_par(step, fp, ip, alive, x, y, heading, vx, vy, energy, age, touch, a
                     ddy = _wdiff(fy[j] - yi, hgt)
                     d2 = ddx * ddx + ddy * ddy
                     h = f_holder[j]
+                    tool = f_kind[j] >= KIND_STONE      # 도구(돌 · 막대기): 냄새가 없고 시야 값이 먹이(±1)와 다르다
                     if h >= 0:
                         # 남이 든 알은 시야에서만 든 개체 머리 앞(몸 반지름 + 알 반지름)에 있는 것으로 본다.
                         # 든 개체가 이쪽을 보면 알이 앞에 보이고, 등을 돌리면 몸 뒤에 가려진다. 냄새는 저장된 자리 그대로
-                        if d2 <= vr2:
+                        if d2 <= vr2 and not tool:
                             smell += 1.0 / (1.0 + d2 / sl2)
                         reach_h = a_rad + f_rad
                         ddx = _wdiff(x[h] + math.cos(heading[h]) * reach_h - xi, w)
@@ -1249,9 +1299,16 @@ def _sense_par(step, fp, ip, alive, x, y, heading, vx, vy, energy, age, touch, a
                     else:
                         if d2 > vr2:
                             continue
-                        smell += 1.0 / (1.0 + d2 / sl2)
-                    _see(obs, i, 0, nsec, ddx, ddy, math.sqrt(d2), f_rad, hi, fov, vrange,
-                         np.float32(-1.0) if f_kind[j] == KIND_B else np.float32(1.0), fovea)
+                        if not tool:
+                            smell += 1.0 / (1.0 + d2 / sl2)
+                    fv = np.float32(1.0)
+                    if f_kind[j] == KIND_B:
+                        fv = np.float32(-1.0)
+                    elif f_kind[j] == KIND_STONE:
+                        fv = np.float32(0.5)
+                    elif f_kind[j] == KIND_STICK:
+                        fv = np.float32(-0.5)
+                    _see(obs, i, 0, nsec, ddx, ddy, math.sqrt(d2), f_rad, hi, fov, vrange, fv, fovea)
                 for p in range(a_start[c], a_start[c + 1]):
                     j = a_items[p]
                     if j == i:
@@ -1344,11 +1401,19 @@ def write_ext2(alive, obs, col, a, b):
 
 
 @njit(cache=True)
-def write_held(alive, a_held, obs, col):
-    """살아 있는 개체의 입력 칸 col에 손 감각을 쓴다: 무엇을 들고 있으면 1, 빈손이면 0."""
+def write_held(alive, a_held, f_kind, obs, col):
+    """살아 있는 개체의 입력 칸 col에 손 감각을 쓴다: 먹이를 들고 있으면 1, 돌이면 0.5, 막대기면 −0.5, 빈손이면 0."""
     for i in range(alive.shape[0]):
         if alive[i]:
-            obs[i, col] = 1.0 if a_held[i] >= 0 else 0.0
+            v = 0.0
+            j = a_held[i]
+            if j >= 0:
+                v = 1.0
+                if f_kind[j] == KIND_STONE:
+                    v = 0.5
+                elif f_kind[j] == KIND_STICK:
+                    v = -0.5
+            obs[i, col] = v
 
 
 @njit(cache=True)
@@ -1473,7 +1538,10 @@ def move(s, fp, ip, basal_mult=1.0):
         if thrust < 0.0:
             c_move += fp[P_THRUST_COST] * abs(thrust) * (fp[P_BACK_COST] - 1.0)
         if s.a_held[i] >= 0:
-            c_move *= fp[P_CARRY_COST]      # 들고 있으면 이동·회전이 더 든다. 든 물건의 자리는 carry가 맞춘다
+            if is_tool(s.f_kind[s.a_held[i]]):
+                c_move *= 1.0 + (fp[P_CARRY_COST] - 1.0) * s.tool_p[TP_LOAD]     # 도구: 짐 몸무게 몫만큼만 더 든다(먹이를 들 때의 통째가 아니다)
+            else:
+                c_move *= fp[P_CARRY_COST]      # 들고 있으면 이동·회전이 더 든다. 든 물건의 자리는 carry가 맞춘다
         elif s.hm_hold[i] > 0:
             c_move *= 1.0 + (fp[P_CARRY_COST] - 1.0) * s.hum_p[HU_INFANT_LOAD]      # 인간 재료 안김: 든 아기의 몸 크기 몫만큼 더 든다
         c_move += c_follow
@@ -1767,8 +1835,8 @@ def eat(step, s, fp, ip):
                 c = yy * gw + xx
                 for p in range(s.f_start[c], s.f_start[c + 1]):
                     j = s.f_items[p]
-                    if not s.f_alive[j] or s.f_holder[j] >= 0 or s.f_kind[j] == KIND_BUSH:
-                        continue    # 든 물건은 먹지 않는다(먹으려면 내려놓는다). 덤불은 통째로 먹지 않는다(bush_eat가 뜯는다)
+                    if not s.f_alive[j] or s.f_holder[j] >= 0 or s.f_kind[j] == KIND_BUSH or is_tool(s.f_kind[j]):
+                        continue    # 든 물건은 먹지 않는다(먹으려면 내려놓는다). 덤불은 통째로 먹지 않는다(bush_eat가 뜯는다). 도구는 먹이가 아니다
                     ddx = _wdiff(s.fx[j] - xi, w)
                     ddy = _wdiff(s.fy[j] - yi, hgt)
                     if ddx * ddx + ddy * ddy > r2:
@@ -4015,6 +4083,8 @@ def strike(step, s, fp, ip, x, y, radius, kill_prob, burn_food, stream_seed, nd)
                 s.bush_tot[BT_LOST] += s.f_energy[j]
                 s.f_energy[j] = 0.0
                 continue
+            if is_tool(s.f_kind[j]):
+                continue    # 도구는 사라지지 않는다(운석에도 남는다)
             _drop_food_slot(s, j, ip[Q_FIELD_CAP])
             s.ledger[L_LOST] += s.f_energy[j]
     return killed
