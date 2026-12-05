@@ -1299,8 +1299,10 @@ class Config:
                 raise ValueError(f"{name}은 1 이상이어야 한다")
         if self.vision_sectors < 1 or self.vision_sectors > 32:
             raise ValueError("vision_sectors는 1~32여야 한다")
-        if self.vision_fov > math.pi:
-            raise ValueError("vision_fov는 pi 이하여야 한다(뒤쪽에 걸친 물체를 놓친다)")
+        if self.vision_fov <= 0.0 or self.vision_fov > 3.75:
+            # 사람의 가로 시야는 200 ~ 214도(3.49 ~ 3.74 rad)라 거기까지 연다. pi를 넘으면 등 뒤(±180도)에 걸친 물체의
+            # 반대쪽 끝자락을 놓치는데, 그러려면 몸 폭 반각이 pi - fov/2(214도에서 73도)를 넘어야 해서 거의 겹친 개체뿐이다.
+            raise ValueError("vision_fov는 0 초과 3.75 이하여야 한다(사람 가로 시야 214도까지 · 그보다 넓으면 등 뒤에 걸친 물체를 놓친다)")
         if self.n_spare_in < N_STAGE_IN or self.n_spare_out < N_STAGE_OUT:
             raise ValueError(f"n_spare_in은 {N_STAGE_IN} 이상, n_spare_out은 {N_STAGE_OUT} 이상이어야 한다")
         if self.needs_ext and (self.n_spare_in < N_STAGE_IN + N_EXT_IN or self.n_spare_out < N_STAGE_OUT + N_EXT_OUT):
