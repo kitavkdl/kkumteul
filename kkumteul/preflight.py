@@ -135,8 +135,7 @@ CONFIG_ROWS: list[Row] = [
     ROW("사회", "brain2_soc_fan_sig"),              # 0이면 서명(개체)이 예측에 안 쓰인다(config 주석)
     ROW("사회", "brain2_soc_sig_gain"),             # 0이면 서명을 예측에 안 쓰는 대조 팔(config 주석)
     ROW("사회", "brain2_soc_na"),                   # brain2_core.py:567 — 기대 위반이 노르아드레날린 터짐에 닿는 이득
-    ROW("사회", "brain2_soc_out_strike"),           # 기대 위반 → 치기 문턱(유전자 soc_out 처음 값 · 켬 팔 1.0)
-    ROW("사회", "brain2_soc_out_fwd"),              # → 앞 통로 문턱(켬 팔 0.5)
+    # brain2_soc_out_strike · brain2_soc_out_fwd는 안 본다(새 D는 0 — 아래 유전자 검사표의 같은 줄 참고)
 
     # ---- 인간 재료(호르몬 가지 · 신생아 반사 · 돌봄 · 울음 · 친족 단서 + 몸 · 번식 · 환경 · 세계 가지의 스위치) ----
     ROW("인간 재료", "human_enabled", "on", arms=_HUM),
@@ -248,8 +247,7 @@ OFF_ZERO_TOL = 0.25
 # (체크포인트의 유전자는 갈래 때 설정 처음 값으로 안 덮인다 — 그래서 설정 값이 맞아도 산 개체에는 0일 수 있다)
 # ====================================================================================================
 GENE_ROWS: list[GeneRow] = [
-    GENE("사회", "soc_out.strike", "brain2_soc"),
-    GENE("사회", "soc_out.fwd", "brain2_soc"),
+    # soc_out.strike · soc_out.fwd는 안 본다 — 새 D(12/05)는 기대 위반 → 치기 · 앞 출력을 0으로 둔다(특정 행동을 겨냥한 장치로 봄 · 사용자 승인). 뒤집으면 두 줄을 되살린다
     GENE("기억", "hp_out.strike.aver", "brain2_hipp"),
     GENE("기억", "hp_out.fwd.aver", "brain2_hipp"),
     GENE("기억", "hp_out.strike.fam", "brain2_hipp"),

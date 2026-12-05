@@ -186,7 +186,7 @@ def test_genes_zeroed_world_reports_each_block(world):
         sel_all[key] = sel
     p = pf.check_genes(w)
     blocks = {line.split("유전자 ")[1].split(".")[0].split(" ")[0] for line in p}
-    assert {"am_out", "hp_out", "soc_out", "ctx_gain", "ctx_prune", "ctx_wm_m"} <= blocks
+    assert {"am_out", "hp_out", "ctx_gain", "ctx_prune", "ctx_wm_m"} <= blocks
     assert all("0마리" in line for line in p)
     # 산 개체가 있는 칸만 센다: 죽은 칸이 0이어도 문제가 아니고, 산 개체 한 마리라도 0이 아니면 통과
     w2 = copy.copy(w)
@@ -305,7 +305,7 @@ def test_cli_dry_branch_matches_arm_sets(tmp_path, capsys):
     # --b2g-set이 빠지면 산 개체의 그 칸이 0인 채 — 설정이 맞아도 실패
     assert main(argv(ARM_ON, [])) == 1
     out = capsys.readouterr().out
-    assert "유전자 ctx_wm_m" in out and "유전자 soc_out.strike" in out
+    assert "유전자 ctx_wm_m" in out
     # 학습률 하나가 0이면 실패
     assert main(argv([s for s in ARM_ON if not s.startswith("brain2_ctx_eta_floor")] + ["brain2_ctx_eta_floor=0"], B2G_FIXED)) == 1
     assert "배움: brain2_ctx_eta_floor = 0" in capsys.readouterr().out
