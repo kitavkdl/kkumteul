@@ -15,8 +15,8 @@ from numba import njit, prange
 from .config import (ACT_ATTACK, ACT_CARRY, ACT_DEPOSIT, BOUT_SPARE, ACT_GIVE, ACT_REPRO, ACT_SIG0, ACT_SIG1, ACT_THRUST, ACT_TURN, FIRST_MEALS, N_NORM_IN, N_REWARD,
                      N_TASTE_IN, N_TASTE_VIS, SOC_BLIND, SOC_INERT, SOC_MODES, SOC_WHAT, TASTE_VAL, TASTE_VIS,
                      TEACH_ANY, TEACH_COSTONLY, TEACH_DRIFT, TEACH_KNOWER, TEACH_MODES, TEACH_WHENS, WHEN_MEAL)
-from .human_eat import HU_DIS_ON, HU_NUT_ON, N_DN, eat_hook as _hum_eat_hook, milk_fill as _hum_milk_fill      # 인간 재료 — 환경: 먹을 때의 갈고리(kernels를 안 불러온다)
-from .human import HE_DEFAULTS, HT_BASAL_AD, HT_BASAL_JUV, HT_BRAIN_AD, HT_BRAIN_JUV, HU_ADULT_AGE, HU_BIRTH_GIFT, HU_FECUND, HU_GRASP_K, HU_HORM0, HU_JUV_SOLID, HU_ON, HU_WALK_EXP, N_HE, N_HT, pack_human_params   # 인간 재료 뼈대(kernels를 안 불러온다)
+from .human_eat import DN_HERB_ILL, DN_HERB_WELL, HU_DIS_ON, HU_NUT_ON, N_DN, eat_hook as _hum_eat_hook, milk_fill as _hum_milk_fill      # 인간 재료 — 환경: 먹을 때의 갈고리(kernels를 안 불러온다)
+from .human import HE_DEFAULTS, HT_BASAL_AD, HT_BASAL_JUV, HT_BRAIN_AD, HT_BRAIN_JUV, HU_ADULT_AGE, HU_BIRTH_GIFT, HU_FECUND, HU_GRASP_K, HU_HORM0, HU_HERB_BITTER, HU_HERB_EFFECT, HU_HERB_HARM, HU_JUV_SOLID, HU_ON, HU_WALK_EXP, N_HE, N_HT, pack_human_params   # 인간 재료 뼈대(kernels를 안 불러온다)
 from .human_repro import (HU_CARRY_AGE, HU_CARRY_ON, HU_CARRY_REACH, HU_DROP_WOUND, HU_DRY, HU_GEST, HU_INBREED_AGE, HU_INBREED_K, HU_INBREED_ON, HU_INFANT_LOAD,   # 인간 재료 번식(kernels를 안 불러온다)
                           HU_LACT_AMEN, HU_LACT_ON, HU_LACT_PRL, HU_MILK1, HU_MILK2, HU_MILK_LOSS, HU_MILK_SWITCH, HU_MISC_HIT, HU_MISCARRY, HU_PREG_LOSS,
                           HU_PREG_ON, HU_PREG_STARVE, HU_RMR_BRAIN, HU_TRI1, HU_TRI2, HU_TRI3, HU_WEAN, N_HRT, HRT_BIRTH, HRT_CONCEIVE, HRT_FATE_MISC,
@@ -295,7 +295,8 @@ KIND_BUSH = 5        # 붙박이 열매 덤불(bush_enabled). 사라지지 않�
 KIND_STONE = 6       # 돌(tool_enabled). 물리 성질만 있는 도구 칸: 에너지 0 · 못 먹고 · 안 썩고 · 상한과 들판 알 수에 안 걸리고 · 사라지지 않는다. 들 수 있다.
                      # 시야에서는 +0.5, 손 감각에서는 0.5. 놓는 길은 tool.py의 tool_pass
 KIND_STICK = 7       # 막대기(tool_enabled). 돌과 같되 시야 · 손 감각이 −0.5이고 쥐면 치기의 닿는 거리가 늘어난다
-ALWAYS_EDIBLE = (KIND_CORPSE, KIND_MEAT, KIND_PILE, KIND_BUSH)    # 독이 아니고 들판 알 수에도 세지 않는 종류(한 곳에서만 정한다)
+KIND_HERB = 8        # 약초(herb_enabled). 늘 먹을 수 있는 먹이(독 아님 · 안 썩음). 시야 값 −0.25(맛 기억의 음의 칸으로 물든다) · 먹으면 앓음이 줄거나(앓는 중) 에너지를 조금 잃는다(건강). herb.py
+ALWAYS_EDIBLE = (KIND_CORPSE, KIND_MEAT, KIND_PILE, KIND_BUSH, KIND_HERB)    # 독이 아니고 들판 알 수에도 세지 않는 종류(한 곳에서만 정한다)
 TOUCH_HIT = 2.0      # 이번 스텝에 공격을 맞은 개체의 닿음 감각(그냥 닿으면 1.0)
 
 
@@ -1169,7 +1170,7 @@ def spoil_food(step, s, fp, ip, rate_mult=1.0):
     rate = fp[P_SPOIL_RATE] * rate_mult
     floor = fp[P_SPOIL_MIN]
     for j in range(s.fx.shape[0]):
-        if not s.f_alive[j] or step - s.f_born[j] < after or s.f_kind[j] == KIND_PILE or s.f_kind[j] == KIND_BUSH or is_tool(s.f_kind[j]):
+        if not s.f_alive[j] or step - s.f_born[j] < after or s.f_kind[j] == KIND_PILE or s.f_kind[j] == KIND_BUSH or s.f_kind[j] == KIND_HERB or is_tool(s.f_kind[j]):
             continue    # 더미는 pile.py의 pile_pass가 따로 썩히고, 덤불 · 도구는 안 썩는다
         r = rate
         if s.f_kind[j] == KIND_MEAT:
@@ -1309,7 +1310,7 @@ def _sense_par(step, fp, ip, alive, x, y, heading, vx, vy, energy, age, touch, a
                     ddy = _wdiff(fy[j] - yi, hgt)
                     d2 = ddx * ddx + ddy * ddy
                     h = f_holder[j]
-                    tool = f_kind[j] >= KIND_STONE      # 도구(돌 · 막대기): 냄새가 없고 시야 값이 먹이(±1)와 다르다
+                    tool = f_kind[j] == KIND_STONE or f_kind[j] == KIND_STICK      # 도구(돌 · 막대기): 냄새가 없고 시야 값이 먹이(±1)와 다르다
                     if h >= 0:
                         # 남이 든 알은 시야에서만 든 개체 머리 앞(몸 반지름 + 알 반지름)에 있는 것으로 본다.
                         # 든 개체가 이쪽을 보면 알이 앞에 보이고, 등을 돌리면 몸 뒤에 가려진다. 냄새는 저장된 자리 그대로
@@ -1333,6 +1334,8 @@ def _sense_par(step, fp, ip, alive, x, y, heading, vx, vy, energy, age, touch, a
                         fv = np.float32(0.5)
                     elif f_kind[j] == KIND_STICK:
                         fv = np.float32(-0.5)
+                    elif f_kind[j] == KIND_HERB:
+                        fv = np.float32(-0.25)
                     _see(obs, i, 0, nsec, ddx, ddy, math.sqrt(d2), f_rad, hi, fov, vrange, fv, fovea)
                 for p in range(a_start[c], a_start[c + 1]):
                     j = a_items[p]
@@ -1982,12 +1985,14 @@ def eat(step, s, fp, ip):
                         s.n_poison[i] += 1
                     if taste:
                         # 먹은 순간: 보인 모양의 칸이 결과(독 -1, 아니면 +1) 쪽으로 움직인다
-                        mc = 1 if fk == KIND_B else 0
+                        mc = 1 if (fk == KIND_B or fk == KIND_HERB) else 0
                         o = -1.0 if poison else 1.0
+                        if fk == KIND_HERB:
+                            o = -s.hum_p[HU_HERB_BITTER]        # 약초의 쓴맛: 이미 있는 맛 길(음의 칸)로만 전해진다
                         s.taste_m[i, mc] += rate * (o - s.taste_m[i, mc])
                         if juv_count and s.age[i] <= juv_steps:
                             _note_know(s, i, kp, 1, fp)     # 앎 도우미: 미숙기 새끼의 자기 끼니(읽기 전용 계수)
-                        if soc:
+                        if soc and fk != KIND_HERB:
                             # 끼니 기록: 독 우선, 아니면 마지막 좋은 알(독 분기의 continue보다 앞에서 적는다)
                             if poison:
                                 s.meal_k[i] = mc
@@ -2012,6 +2017,16 @@ def eat(step, s, fp, ip):
                     s.energy[i] += gain
                     s.eaten[i] += gain
                     s.ledger[L_LOST] += s.f_energy[j] - gain
+                    if fk == KIND_HERB:
+                        # 약초의 물리 · 화학: 앓는 중이면 남은 앓음이 줄고, 건강하면 작은 해(에너지 손실 · 장부 L_LOST). 행동 규칙은 없다
+                        if s.hm_sick[i] > 0.0:
+                            s.hm_sick[i] = np.float32(s.hm_sick[i] * (1.0 - s.hum_p[HU_HERB_EFFECT]))
+                            s.hm_dn[DN_HERB_ILL] += 1.0
+                        else:
+                            hh = s.hum_p[HU_HERB_HARM]
+                            s.energy[i] -= hh
+                            s.ledger[L_LOST] += hh
+                            s.hm_dn[DN_HERB_WELL] += 1.0
                     if hum_env:
                         # 인간 재료 환경: 영양소 저장고가 차고 상한 먹이면 확률로 앓는다(저장 칸에 바로 쌓는다 — 곱 칸은 다음 스텝 머리에서 다시 센다)
                         rs = fp[P_SPOIL_RATE] * fp[P_MEAT_SPOIL] if fk == KIND_MEAT else fp[P_SPOIL_RATE]

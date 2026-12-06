@@ -27,9 +27,9 @@ from numba import njit
 
 from .config import BIN_LIGHT, BIN_MELATONIN, BIN_SICK, BIN_SPARE
 from . import human_body, human_horm
-from .human import HE_LIGHT, HE_TEMP, years
+from .human import HE_LIGHT, HE_TEMP, HU_HERB_ON, years
 from .human_eat import *     # noqa: F401,F403  — 칸 번호 · DN_* · 먹기 갈고리
-from .human_eat import (DN_ALIVE, DN_CONTACT, DN_ENV_EACH, DN_NUT_DEATH, DN_RESERVOIR, DN_SICK_D_AD, DN_SICK_D_JUV, DN_SICK_D_Y0, DN_SICK_DEATH,
+from .human_eat import (DN_HERB_ILL, DN_HERB_WELL, DN_ALIVE, DN_CONTACT, DN_ENV_EACH, DN_NUT_DEATH, DN_RESERVOIR, DN_SICK_D_AD, DN_SICK_D_JUV, DN_SICK_D_Y0, DN_SICK_DEATH,
                         DN_SICK_STEPS, DN_SLEEP, DN_SPOIL, HU_BETA, HU_ENV_EACH, HU_SICK_HUNGER, HU_SICK_INF_MULT, HU_SICK_INF_TAU,
                         HU_BIN0, HU_CIRC, HU_CONTACT_R2, HU_DAY_ON, HU_DAY_PERIOD, HU_DIS_ON, HU_FEVER, HU_HEAT, HU_HEAT_SPD,
                         HU_HUNGER_WEAK, HU_IMM_TAU, HU_NIGHT_FRAC, HU_NIGHT_VIS, HU_NUT_C_STEPS, HU_NUT_DEATH, HU_NUT_FRC,
@@ -517,6 +517,10 @@ def stats(world, window: bool = True) -> dict:
             out["deaths_sick_y0"] = int(d[DN_SICK_D_Y0])
             out["deaths_sick_juv"] = int(d[DN_SICK_D_JUV])
             out["deaths_sick_ad"] = int(d[DN_SICK_D_AD])
+    if hu[HU_HERB_ON] != 0.0:
+        out["herb_n"] = int((s.f_alive & (s.f_kind == 8)).sum())      # 산 약초 포기 수(KIND_HERB = 8 · kernels를 안 불러오려고 숫자로)
+        out["herb_ate_ill"] = int(d[DN_HERB_ILL])                        # 창 안에 앓는 중 약초를 먹은 수
+        out["herb_ate_well"] = int(d[DN_HERB_WELL])                      # 창 안에 건강할 때 먹은 수
     if hu[HU_NUT_ON] != 0.0:
         if n:
             dd = deficiency(s, hu)[a]

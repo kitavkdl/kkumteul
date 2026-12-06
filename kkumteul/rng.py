@@ -125,6 +125,8 @@ S_HUM_SEN = 63             # 노화의 직접 사망(hum_sen_h0 > 0일 때만): 
 S_HUM_BODY_SPARE_1 = 64    # 몸 예비(아직 안 씀 — 번호에 빈칸을 두지 않으려고 이름만 잡아 둔다)
 S_HUM_BODY_SPARE_2 = 65    # 몸 예비(아직 안 씀)
 
+S_HERB = 91               # 약초(herb_enabled): 새 포기가 나는가와 자리 (스텝, 0 동전 · 1 x · 2 y). 상태 없는 해시. herb_enabled가 꺼지면 한 번도 안 뽑는다
+
 # 눈가림 동전의 (관찰자, 시연자) 묶음 키 = 관찰자 id × SOC_ID_STRIDE + 시연자 id. id < 2^32를 가정한다(상수는 이 한 곳에만 둔다)
 SOC_ID_STRIDE = 1 << 32
 
