@@ -1,5 +1,5 @@
 # 꿈틀 엔진 판 인수인계 (세션 `kkumteul-engine`)
-마지막 갱신: 2026-12-05 23:20 ET · 아흔한째 엔진 세션. 이 글은 2,000자 안으로 유지한다 — 지난 경과 · 교훈 · 막다른 길은 작업 폴더 `runs/wk/handoff-engine-archive.md`를 `grep -n`으로(통째로 읽지 않는다).
+마지막 갱신: 2026-12-05 23:06 ET · 아흔한째 엔진 세션. 이 글은 2,000자 안으로 유지한다 — 지난 경과 · 교훈 · 막다른 길은 작업 폴더 `runs/wk/handoff-engine-archive.md`를 `grep -n`으로(통째로 읽지 않는다).
 요약: 진화 시뮬레이션(엔진 판) 전담 · 공개 레포. 목표 셋(① 규범 → ② 철학 → ③ 시뮬레이션 인지 · 순서대로). 사용자 말과 보고는 announcement로만(SendMessage · 시각은 `date`로). 작업 폴더 `.claude/worktrees/engine`(가지 `engine` · `git push origin HEAD:main`). 검토 없음(레포 규칙). 로그 · 큰 파일은 `grep` 또는 서브에이전트로(일꾼은 최대 2개 · `runs/wk/agent-common.md`).
 
 ## 다음 세션이 이어서 할 것
@@ -10,10 +10,10 @@
 3. 캐시 데우기 교훈: 4G 상한에서는 OOM(31분 허비) · 상한 5G쯤이면 5분.
 4. **지어 둔 것 — 시험을 아직 한 번도 못 돌림(메모리 · 컴파일이 4G를 넘는다)**. 다른 무거운 계산이 끝나(새벽 2 ~ 5:45 추정) available이 6GB쯤 될 때 `flock /tmp/kk-py.lock memcap --max 5G` + 새 `NUMBA_CACHE_DIR`로 하나씩:
    - 가지 `place-val`(99907f1 · engine 위 커밋 하나 · WIP): `brain2_place_val` — 좋았던 곳에 가까우면 떠올린 값(SRS_V → 비평가 V)에 세기 × 보상 × exp(−거리 ÷ 27). 운동 · 타고난 보상에는 안 닿음. 편안함(진정) 쪽은 안 지음. 시험 = `tests/test_brain2_place.py`(끝 시험 + 끔 동일 + 장부). 켤 때 "엉뚱한 곳에서 값이 나는가"(`starvewhy.py`의 `pagree`)를 같이 잰다.
-   - 가지 `fecund-gene`(26e0506 · b2_version 17 → 18 · `hum_fecund_gene`): 일꾼을 다시 깨워 **출산 때 어미 사망**(`hum_birth_death` · rng 92 · 조사 `docs/research/raw/maternal-mortality.md`)을 같은 가지에 얹는 중(23:10 시작 · 끝 보고가 이 세션으로 온다 — announcement가 "실제 몸의 대가라 묻지 않고 넣기"로 전함 · 판에 싣는 것은 자리 날 때 · 아침에 알리기만).
+   - 가지 `fecund-gene`(26e0506 · b2_version 17 → 18 · `hum_fecund_gene`): 일꾼을 다시 깨워 **출산 때 어미 사망**(`hum_birth_death` · rng 92 · 조사 `docs/research/raw/maternal-mortality.md`)을 같은 가지에 얹는 중(23:04 시작 · 끝 보고가 이 세션으로 온다 — announcement가 "실제 몸의 대가라 묻지 않고 넣기"로 전함 · 판에 싣는 것은 자리 날 때 · 아침에 알리기만).
    - 가지 `herb`(672144e · `herb_enabled` · rng 91 · 조사 `docs/research/raw/herb-self-medication.md`).
    - 합칠 때: fecund-gene과 herb가 `human.py` N_HU · `hum_p` 칸 · 시험의 b2_version 줄에서 겹친다(둘 다 바탕 acd2324). 셋을 한 팔에 섞지 않고 자리 나는 대로 하나씩 켬 팔.
-5. **병의 무게는 이미 맞다(잼 · 12/05 23:15)**: 최근 30창 사망 원인 몫 — d2-on 병 0.686 · 굶음 0.283 · 포식 0.005(사람 수렵채집 병 0.701 — Gurven & Kaplan 2007 표 5). 치명률은 올리지 않는다 → announcement에 아직 안 알림(첫 읽기 보고 때 같이) · `docs/status.md` 관찰 줄에도.
+5. **병의 무게는 이미 맞다(잼 · 12/05 23:04)**: 최근 30창 사망 원인 몫 — d2-on 병 0.686 · 굶음 0.283 · 포식 0.005(사람 수렵채집 병 0.701 — Gurven & Kaplan 2007 표 5). 치명률은 올리지 않는다 → announcement에 23:07 알림 · `docs/status.md` 관찰 줄에도.
 6. review 지적 ②(`pred_throw_release`: 던진 이 ≠ 붙잡힌 이)는 다음 코드 고칠 때.
 
 ## 결정 대기(사용자) — 판을 막는 것 없음
