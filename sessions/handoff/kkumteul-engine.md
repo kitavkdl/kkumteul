@@ -1,28 +1,30 @@
 # 꿈틀 엔진 판 인수인계 (세션 `kkumteul-engine`)
-마지막 갱신: 2026-12-06 10:42 ET · 아흔셋째 엔진 세션. 이 글은 짧게 유지한다 — 지난 경과 · 교훈 · 막다른 길은 작업 폴더 `runs/wk/handoff-engine-archive.md`를 `grep -n`으로(통째로 읽지 않는다).
+마지막 갱신: 2026-12-06 12:45 ET · 아흔넷째 엔진 세션. 이 글은 짧게 유지한다 — 지난 경과 · 교훈 · 막다른 길은 작업 폴더 `runs/wk/handoff-engine-archive.md`를 `grep -n`으로(통째로 읽지 않는다).
 요약: 진화 시뮬레이션(엔진 판) 전담 · 공개 레포. 목표 셋(① 규범 → ② 철학 → ③ 시뮬레이션 인지 · 순서대로). 사용자 말과 보고는 announcement로만(SendMessage · 시각은 `date`로). 작업 폴더 `.claude/worktrees/engine`(가지 `engine` · `git push origin HEAD:main`). 검토 없음(레포 규칙). 로그 · 큰 파일은 `grep` 또는 서브에이전트로(일꾼은 최대 2개 · `runs/wk/agent-common.md`).
 
 ## 다음 세션이 이어서 할 것
 0. 사용자 취침 중(12/06 03:12 ET쯤부터 · announcement 전달) — ~/.claude/docs/sleep.md
 0-1. 사용자 최근 말(announcement 전언 · 12/06 02:31 ~ 03:09): "진화가 배움이 이득인 세계를 만들어 줘야" · 학습률 잇기와 타고난 방향 잡기 "둘 다 해" · 옛 판은 쓸모 다함 — 고친 세계를 새로 · 다 켜도 사후에 무엇 덕인지 가를 수 있으면 판 둘이든 셋이든 · 사용량은 Gemini에 꽉 채워 맡기기 · 가지 `fecund-gene` · `herb` · 시간 3배는 12/10 08:00 ET 뒤.
-1. **도는 판 셋(모두 `d2-on` 91,700,000에서 가름 · `runs/wk/arms.sh`)**: `kk-e-all`(학습률 아래 끝 0.01 + 위둔덕 먹이 칸 · 허기 이득 1 + 좋았던 곳 값 1 · 코드 8a33220) · `kk-e-nofood`(먹이 칸만 뺌) · **`kk-e-mix`(10:20 띄움 · 코드 b29938c · `E_MIX_SETS` = 다 켬 + 허기 이득 8 + `brain2_sc_orient_mix=1` + 반사 유전자 0.8 · 값은 임시 결정)**. `e-hg8`(허기 이득 8만)은 08:22에 멈춤(91,800,000 체크포인트 남음). 지킴이: `bash runs/wk/watch-d.sh 800 "e-all e-nofood e-mix"`를 백그라운드로 새로 건다.
+1. **도는 판 넷(모두 `d2-on` 91,700,000에서 가름 · `runs/wk/arms.sh`)**: `kk-e-all`(학습률 아래 끝 0.01 + 위둔덕 먹이 칸 · 허기 이득 1 + 좋았던 곳 값 1 · 코드 8a33220) · `kk-e-nofood`(먹이 칸만 뺌) · **`kk-e-mix`(10:20 띄움 · 코드 b29938c · `E_MIX_SETS` = 다 켬 + 허기 이득 8 + `brain2_sc_orient_mix=1` + 반사 유전자 0.8 · 값은 임시 결정)**. `e-hg8`(허기 이득 8만)은 08:22에 멈춤(91,800,000 체크포인트 남음). **`kk-e-homeo`(12:37 띄움 · 코드 ce30e66 · `E_HOMEO_SETS` = e-mix + `brain2_ctx_homeo=4` · `brain2_ctx_homeo_out=2` · 대조 = e-mix · 값은 임시 결정 · announcement에 알림)**. 지킴이: `bash runs/wk/watch-d.sh 800 "e-all e-nofood e-mix e-homeo"`를 백그라운드로 새로 건다.
 2. **이번 세션이 찾은 것(`docs/status.md` 관찰 12/06 05:05 ~ 10:40 줄)**:
    - 먹이 칸은 붐비는 개체 칸에 덮였다(이긴 몫 4.6% · 허기 이득 8이면 배고픈 개체 32%). 그래도 몸이 안 돌았다 — **겉질 돌기 제안이 깬 개체 90% 이상에서 ±1로 꽉 차**(타고난 가중치가 0.1 → 1.4 ~ 3.9로 자람 · 숨은 칸 81% 포화 · 추력 · 공격도 tanh 앞 값 10 안팎) 반사를 "더하는" 꼴로는 방향이 1.3%만 바뀌었다.
    - 섞기(`brain2_sc_orient_mix` · 돌기 = (1 − w) × 명령 + w × sin(방위) · w = 반사 유전자 × min(1, 두드러짐))를 지음 — 기본 꺼짐 · 전체 시험 통과. 50스텝에서 명령이 이긴 칸 쪽 0.52 → 0.79. engine2의 3,000스텝 추적: 에너지 < 25%일 때 걸음 · 먹이 cos 0.148 → 0.262(있음), 어른 전체 먹음 · 굶음은 그대로이고 평소엔 먹이를 덜 봄(개체 칸이 이겨서 · 가까운 먹이 5.4 → 6.5칸).
    - E 판 10만 스텝(07:50): 먹은 양 `d2-on` 33.2 / `e-all` 34.9 / `e-nofood` 33.3 / `e-hg8` 35.0 — 약하게 없음 · `eta_mean` 0.0105 → 0.017 ~ 0.019(약하게 있음 — 이어 오르는지 본다).
-3. **읽기**: ㉠ 바로 — `runs/wk/<판>/stats.jsonl`의 91.71 ~ 91.72M 구간에서 세 판의 `w_eaten_per_life` · `attacks` · `dshare_killed` · `dshare_starve` · `pop`을 나란히(e-mix가 서로 바라보기로 치기 · 죽임이 늘었는지 · 재주입 0인지). ㉡ `e-mix` 91,800,000(13:50쯤) — 먹은 양 · 굶음 몫 + engine2의 굶음 추적 · 구경꾼(걸어 둠). 읽으면 `docs/status.md` 관찰 + 갱신 이력 + announcement 한 줄. 재는 스크립트: 코드 사본 폴더에서 `PYTHONPATH=. NUMBA_DISABLE_JIT=1 <.venv 파이썬> <작업 폴더>/runs/wk/fwin.py <체크포인트…>`(먹이 칸 이긴 몫).
+3. **읽기**: ㉠ 끝(status 12/06 11:45 줄) — e-mix 첫 4만 6천 스텝: 먹은 양 차이 없음 · 굶음 몫 낮음(0.23 대 0.28) · 공격 뒤 구간에서 늘어남(2.9만 대 1.5 ~ 1.7만) · 죽임 몫 0.006 대 0.003 · 재주입 0. ㉡ `e-mix` 91,800,000(13:50쯤) — 먹은 양 · 굶음 몫 + engine2의 굶음 추적 · 구경꾼(걸어 둠). 읽으면 `docs/status.md` 관찰 + 갱신 이력 + announcement 한 줄. 재는 스크립트: 코드 사본 폴더에서 `PYTHONPATH=. NUMBA_DISABLE_JIT=1 <.venv 파이썬> <작업 폴더>/runs/wk/fwin.py <체크포인트…>`(먹이 칸 이긴 몫).
    - 다음 손잡이(추정): 허기가 0인 개체가 65%라 허기 이득이 중간 에너지 띠에서는 안 듣는다 — 91.8M 읽기 뒤에 정한다.
-4. **다음 지을 것 — 항상성(시냅스 스케일링)**: announcement 06:13 전언 — 12/04 "타고난 것은 넣고 알리기만" 범위로 진행 · 기본 꺼짐 스위치 · "다 켬 + 스케일링만 뺌"으로 가를 수 있게 · 사용자가 뒤집으면 끈다. 알아 둘 것: 억제 풀(`brain2_ctx_inh`)은 이미 켜져 있고 g_I 1.08 · 나눔 2.05배인데도 tanh 앞 값 10 ~ 30(나눔 위 끝 6배 · 출력 층엔 이득 장치 없음). 고칠 자리는 `brain2_ctx.py`의 활성 전 값(224줄 언저리)과 출력(455줄) · 뉴런마다 들어오는 가중치 크기를 묶는 꼴. 20줄 넘으면 Gemini Neon 초안(`~/.claude/docs/gemini.md` 전부 읽고).
+4. **항상성(시냅스 스케일링) — 지음(ce30e66 · 기본 0 = 꺼짐)**: `brain2_ctx_homeo`(은닉 뉴런으로 드는 ‖w_gen‖₂ 예산) · `brain2_ctx_homeo_out`(운동 제안 ‖Wout‖₂ 예산) — 크기가 예산을 넘으면 tanh 앞 값 × (예산 ÷ 크기). 상태 칸 · 난수 안 씀(B2_VERSION 그대로 17). 활동이 아니라 가중치 크기로 묶은 꼴(코드에 `ponytail:` 표시 — 활동 설정점을 따르게 하려면 뉴런별 상태 블록 + B2_VERSION 18). 50스텝(`warm-e-homeo` 대 `warm-e-mix`): 은닉 꽉 찬 몫 0.904 → 0.158 · 돌기 제안 0.953 → 0.046 · 깬 개체 300 → 592(잠들기 = 잠 행동이 문을 지나거나 피로 1 — 제안이 작아져 스스로 자는 일이 준 것으로 추정 · `asleep_frac`을 본다). **읽기**: e-homeo 91.72M(13:20쯤 · 백그라운드 읽기 걸어 둠 — 교대하면 사라지니 다시) · 91.8M(16:00쯤). 볼 것: 먹은 양 · 굶음 몫 · `asleep_frac` · 머릿수 · 재주입(움직임이 약해져 굶을 수 있다) · `eta_mean`이 e-mix보다 빨리 오르는지(배움이 출력에 닿게 됐으므로).
+   - 시험: JIT 끈 채로는 `test_off_world_hash_unchanged`가 원래부터 깨진다(고치기 전 커밋에서도) · 겉질 시험 파일은 JIT 없이 50분 넘게 걸린다 — 판이 돌 때는 새 `NUMBA_CACHE_DIR` + `memcap --max 4G`로 파일 몇 개만(세 파일 62개 23분).
 5. 12/10 뒤 합칠 때: `fecund-gene`(26e0506 · 3b45f09 · rng 92) · `herb`(672144e · rng 91) 둘 다 바탕 acd2324 · `human.py` N_HU · `hum_p` 칸 · 시험의 b2_version 줄에서 겹침 · `HU_REPRO_USED_END`=`_B+33` · 시험의 칸 수 검사는 지금 N_FP 91 · N_FS 65 · rng 최대 90.
 6. review 지적 ②(`pred_throw_release`: 던진 이 ≠ 붙잡힌 이)는 다음 코드 고칠 때.
 
 ## 결정 대기(사용자) — 판을 막는 것 없음
 - 위둔덕 먹이 칸은 부호를 안 가려 독 · 돌멩이 쪽으로도 돈다(도는 것만 하는 시각 반사로 봄). 먹을 것만 받게 할지.
 - 반사 섞기의 반사 유전자 0.8 · 허기 이득 8은 임시 값 — 그대로 둘지.
+- 항상성 예산(은닉 4 · 운동 제안 2)은 임시 값 · 사용자가 뒤집으면 `e-homeo`를 끈다.
 
 ## 시작 때 확인
-- `free -m | sed -n 2p; cat /proc/loadavg; systemctl --user is-active kk-e-all kk-e-nofood kk-e-mix`
-- `for n in e-all e-nofood e-mix; do tail -1 <레포>/runs/wk/$n/stats.jsonl | cut -c1-60; done` — 머릿수 · 재주입은 꼭 같이
+- `free -m | sed -n 2p; cat /proc/loadavg; systemctl --user is-active kk-e-all kk-e-nofood kk-e-mix kk-e-homeo`
+- `for n in e-all e-nofood e-mix e-homeo; do tail -1 <레포>/runs/wk/$n/stats.jsonl | cut -c1-60; done` — 머릿수 · 재주입은 꼭 같이
 - 끝난 것: 섞기 스위치 + 낡은 칸 수 검사 맞춤 → main(5619ca7 · 코드 사본 b29938c) · E 판 10만 스텝 읽기(43535f4)
 
 ## 교훈 (상황 → 찾을 곳)
