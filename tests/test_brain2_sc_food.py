@@ -62,7 +62,7 @@ def scout(lab: Lab) -> np.ndarray:
 def test_defaults_off_and_slots_appended_at_the_end():
     cfg = Config()
     assert cfg.brain2_sc_food is False and cfg.brain2_sc_hunger_gain == 0.0
-    assert b2._BQ[-3:] == ["brain2_sc_food", "brain2_sc_hunger_gain", "brain2_sc_orient_mix"] and b2.BQ_SC_FOOD == len(b2._BQ) - 3
+    assert b2._BQ[b2.BQ_SC_FOOD:b2.BQ_SC_FOOD + 3] == ["brain2_sc_food", "brain2_sc_hunger_gain", "brain2_sc_orient_mix"]
     assert cfg.brain2_sc_orient_mix is False
     assert len(b2.pack_brain_params(mk().cfg)) == len(b2._BQ)
     assert b2.SCO_FWIN == 14 < b2.N_SCO                                  # 상태 블록 크기는 그대로(14번 칸은 늘 자리만이었다)

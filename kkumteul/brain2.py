@@ -302,6 +302,8 @@ BQ_PL_VAL_SIGMA = _bq("brain2_place_val_sigma")  # 그 가까움의 폭(뇌 단�
 BQ_SC_FOOD = _bq("brain2_sc_food")            # 상구: 먹이가 가장 가까운 방위 칸도 후보(0 = 옛 꼴)
 BQ_SC_HGAIN = _bq("brain2_sc_hunger_gain")    # 상구: 먹이 칸 두드러짐 × (1 + 이 값 × 허기)(0 = 옛 꼴)
 BQ_SC_MIX = _bq("brain2_sc_orient_mix")       # 상구: 향하기 반사를 돌기 명령에 섞는다(0 = 옛 꼴 — 더한다)
+BQ_CTX_HOMEO = _bq("brain2_ctx_homeo")        # 겉질 항상성: 은닉 뉴런으로 드는 ‖w_gen‖₂의 예산(0 = 옛 꼴 — 안 묶는다)
+BQ_CTX_HOMEO_OUT = _bq("brain2_ctx_homeo_out")  # 겉질 항상성: 운동 제안 뉴런으로 드는 ‖Wout‖₂의 예산(0 = 옛 꼴)
 
 # ---- 상태 · 유전자 블록 목록(조각마다 제 블록을 뒤에 덧붙인다) ----
 STATE_BLOCKS: list[tuple[str, str]] = []

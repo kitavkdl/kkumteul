@@ -1064,3 +1064,31 @@ def test_checkpoint_still_refuses_other_versions(tmp_path):
         path.with_suffix(".json").write_text(json.dumps(meta))
         with pytest.raises(ValueError, match="뇌 2.0"):
             ckpt.load(path)
+
+
+def test_homeostasis_scales_saturated_neurons_and_off_is_identity():
+    """항상성(brain2_ctx_homeo · _out): 타고난 가중치가 커져 은닉 · 운동 제안이 ±1로 꽉 찬 뇌에서, 드는 가중치 크기가 예산을 넘는 뉴런의 tanh 앞 값을 (예산 ÷ 크기)로 줄인다.
+    예산이 크기보다 크면(안 넘으면) 끈 것과 비트까지 같다."""
+    def run(**kw):
+        lab = Lab(n=1, seed=2, cortex=True, brain2_ctx_inh=True, brain2_ctx_g_inh=0.0, **kw)
+        lab.eta[:] = 0.0
+        lab.Win *= 40.0
+        lab.Wrec *= 40.0
+        lab.Wout *= 40.0
+        g = np.random.default_rng(1)
+        hs, acts = [], []
+        for _ in range(40):
+            obs = quiet(lab)
+            obs[:, :32] = g.random((1, 32))
+            lab.step(obs, body_of())
+            hs.append(lab.h.copy())
+            acts.append(lab.u.copy())
+        return np.abs(np.array(hs[10:])), np.abs(np.array(acts[10:]))
+    h0, a0 = run()
+    h1, a1 = run(brain2_ctx_homeo=2.0, brain2_ctx_homeo_out=1.0)
+    hb, ab = run(brain2_ctx_homeo=1e9, brain2_ctx_homeo_out=1e9)
+    sat = lambda x: float((x > 0.99).mean())                         # noqa: E731
+    print(f"\n[항상성] 꽉 찬 몫(|값| > 0.99) 은닉 끔 {sat(h0):.2f} 켬 {sat(h1):.2f} · 운동 제안 끔 {sat(a0):.2f} 켬 {sat(a1):.2f}")
+    assert sat(h0) > 0.3 and sat(h1) < 0.5 * sat(h0)
+    assert sat(a0) > 0.3 and sat(a1) < 0.5 * sat(a0)
+    assert (hb == h0).all() and (ab == a0).all()

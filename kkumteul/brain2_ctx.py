@@ -26,7 +26,7 @@ import math
 import numpy as np
 from numba import njit, prange
 
-from .brain2 import BQ_CTX_ETA_FLOOR, BQ_CTX_FAST_BUDGET, BQ_CTX_SLOW_BUDGET
+from .brain2 import BQ_CTX_ETA_FLOOR, BQ_CTX_FAST_BUDGET, BQ_CTX_HOMEO, BQ_CTX_HOMEO_OUT, BQ_CTX_SLOW_BUDGET
 from .brain2 import (BQ_CTX_BURST_DRAIN, BQ_CTX_BURST_REF, BQ_CTX_CAP_FLOOR, BQ_CTX_CONS, BQ_CTX_FAST_CAP, BQ_CTX_FAST_TAU, BQ_CTX_GATE_MIN,
                      BQ_CTX_GMAX, BQ_CTX_PR_RATIO, BQ_CTX_PR_ROUNDS, BQ_CTX_SLEEP_FORGET, BQ_CTX_SLOW_CAP, BQ_CTX_SLOW_LEAK, BQ_CTX_TAG,
                      BQ_CTX_USE_TAU, CG_ACH_IN, CG_ACH_REC, CG_INH, CG_NA, CP_AGE_K, CP_AGE_TAU, CP_DA, CP_HEBB, CS_ACC, CS_AGE, CS_B, CS_DIV,
@@ -132,7 +132,9 @@ def ctx_agent(b, g, L, P, obs, h, hnew, act, n_hidden, Win, Wrec, bh, Wout, bout
     b[ks + CS_DW] = 0.0
 
     # ---- 처음 한 번: 뉴런마다 드는 |w_gen|의 평균(위 끝의 눈금) · 가지치기 시작 맞추기 ----
-    if sw_w3 and b[ks + CS_INIT] == 0.0:
+    ho = P[BQ_CTX_HOMEO]                                        # 항상성 예산(0 = 꺼짐)
+    ho_out = P[BQ_CTX_HOMEO_OUT]
+    if (sw_w3 or ho > 0.0) and b[ks + CS_INIT] == 0.0:
         for k in range(nh):
             acc = 0.0
             for j in range(n_in):
@@ -221,6 +223,9 @@ def ctx_agent(b, g, L, P, obs, h, hnew, act, n_hidden, Win, Wrec, bh, Wout, bout
                 acc += _fin(g[gm + j * H + k]) * min(max(_fin(b[kw + j]), -1.0), 1.0)
             gk *= min(max(acc, 0.0), gmax)                              # 작업 기억은 지금 쓸 뉴런의 이득을 골라 키운다(음수로는 안 간다)
         a = gk * (bh[k] + c_in * a_in[k] + c_rec * a_rec[k])
+        if ho > 0.0 and b[ksc + H + k] > ho:
+            # ponytail: 활동이 아니라 타고난 가중치 크기로 묶는다(상태 칸이 안 든다). 활동 설정점을 따라가게 하려면 뉴런별 상태 블록 + B2_VERSION 18
+            a *= ho / b[ksc + H + k]
         hnew[k] = math.tanh(min(max(a, -_PRE_MAX), _PRE_MAX))
         gsum += gk
     b[ks + CS_GAIN] = gsum / max(nh, 1)
@@ -452,6 +457,12 @@ def ctx_agent(b, g, L, P, obs, h, hnew, act, n_hidden, Win, Wrec, bh, Wout, bout
         acc = bout[o]
         for k in range(nh):
             acc += Wout[o, k] * h[k]
+        if ho_out > 0.0:
+            sq = 0.0
+            for k in range(nh):
+                sq += float(Wout[o, k]) * float(Wout[o, k])
+            if sq > ho_out * ho_out:
+                acc *= ho_out / math.sqrt(sq)
         act[o] = math.tanh(acc)
     if sw_pr:
         return b[ks + CS_NPRUNED]
