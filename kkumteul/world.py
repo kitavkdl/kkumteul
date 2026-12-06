@@ -219,6 +219,11 @@ class World:
                 b2m.ctx_prune_clear(self.s)
         self._sync_sex_arrays(cfg)
         self.s.hum_p[:] = human.pack_human_params(cfg)    # 인간 재료: 설정 묶음을 새 설정으로(켜고 끄는 갈래)
+        if cfg.hum_fecund_gene and not old.hum_fecund_gene and self.s.b2g.shape[1] > 1:
+            # 잉태 확률 유전 형질을 켜는 갈래: 값이 0(안 쓰던 칸)인 산 개체 · 태아 · 알 칸에 처음 값 hum_fecund를 넣는다(0 그대로면 영영 불임). 이미 값이 있으면(진화한 값) 건드리지 않는다
+            c = b2m.block_table(cfg, True)["fecund"][0]
+            m = (self.s.alive | (self.s.egg_t != 0)) & (self.s.b2g[:, c] == 0.0)
+            self.s.b2g[m, c] = np.float32(cfg.hum_fecund)
         self.s.hm_cap[:] = 1.0                            # 인간 재료 — 몸: 저장 상한 곱은 켜져 있으면 다음 스텝 머리가 다시 채운다
 
     # ---- 유성생식 · 성선택 · 중립 표지 ----
@@ -278,6 +283,10 @@ class World:
         ng_old = self.b2_filled_from[1] if self.b2_filled_from else 0
         if ng_old < s.b2g.shape[1]:
             s.b2g[s.alive, ng_old:] = b2m.gene_defaults(self.cfg, False)[ng_old:]
+            if self.cfg.hum_fecund_gene:
+                c = b2m.block_table(self.cfg, True)["fecund"][0]
+                if c >= ng_old:         # 안 태어난 칸(태아 · 알)도: 0인 채 태어나면 그 계통은 영영 불임이다
+                    s.b2g[~s.alive & (s.egg_t != 0), c] = np.float32(self.cfg.hum_fecund)
             b2m.fill_ctx_m(s, self.cfg, ng_old)     # 조각 14: 작업 기억 → 겉질 이득의 무게 M(넘어온 개체는 0 — brain2_ctx_mig > 0이면 그 몫만큼 개체마다 뽑는다)
 
     def set_b2g(self, specs: list[str]) -> list[str]:
@@ -901,8 +910,12 @@ class World:
                     ne = b2m.block_table(self.cfg)["gate_e"][1]       # brain-innate: 문 자격 흔적 꼬리(맨 끝)가 모두 0이면 넣지 않는다(꺼진 세계의 해시가 이 장치가 생기기 전과 같게)
                     if v.shape[1] > ne and not v[:, -ne:].any():
                         v = v[:, :-ne]
-                if name == "b2g" and v.ndim == 2 and self.cfg.brain2_enabled and v.shape[1] > 1 and not v[:, -1:].any():
-                    v = v[:, :-1]                                       # brain-innate: 물러나기 유전자(맨 끝 한 칸)가 모두 0이면 넣지 않는다(brain2_fear_dir가 꺼진 세계 = 옛 해시)
+                if name == "b2g" and v.ndim == 2 and self.cfg.brain2_enabled:
+                    for _ in range(2):      # 맨 끝 두 칸 — fecund-gene(잉태 확률)가 먼저, 이어 brain-innate의 물러나기 유전자(am_flee): 모두 0이면 넣지 않는다(꺼진 세계 = 옛 해시)
+                        if v.shape[1] > 1 and not v[:, -1:].any():
+                            v = v[:, :-1]
+                        else:
+                            break
                 if name == "b2" and v.ndim == 2 and v.shape[1] > b2m.B2_L2_TAIL and not v[:, -b2m.B2_L2_TAIL:].any():
                     v = v[:, :-b2m.B2_L2_TAIL]      # 말 부위 둘째 묶음(3인칭 · 지난 일 · 의도) 꼬리가 모두 0이면 넣지 않는다(버전 15의 해시와 같게)
                 if name == "b2" and v.ndim == 2 and v.shape[1] > b2m.B2_HR_TAIL and not v[:, -b2m.B2_HR_TAIL:].any():

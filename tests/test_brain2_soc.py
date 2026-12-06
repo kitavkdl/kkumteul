@@ -80,12 +80,12 @@ def gap(lab: Lab, n: int = 2) -> None:
 # 틀: 배치 · 버전 · 설정 · 끄기
 # =====================================================================================================================
 def test_layout_appends_only_and_version():
-    assert b2.B2_VERSION == 17 and b2.B2_READABLE == (3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17) and b2.MAX_BLOCKS == 112
+    assert b2.B2_VERSION == 18 and b2.B2_READABLE == (3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18) and b2.MAX_BLOCKS == 112
     assert b2.SWITCHES[-9] == "soc" and b2.SWITCHES[-10] == "cb" and len(b2.SWITCHES) == 24
     assert b2.L_SW_SOC == b2.L_SW0 + 15 and b2.L_K0 == b2.L_SW0 + 24
     names = [n for n, _ in b2.STATE_BLOCKS if n != "gate_e"]      # brain-innate가 맨 뒤에 덧붙인 블록은 뺀다
     assert names[-25:-18] == ["soc_w", "soc_z", "soc_zs", "soc_yhat", "soc_rs", "soc_prev", "soc_out"] and names[-26] == "cb_out"       # 새 상태 블록은 끝에만
-    gnames = [e[0] for e in b2.GENE_BLOCKS if e[0] != "am_flee"]
+    gnames = [e[0] for e in b2.GENE_BLOCKS if e[0] not in ("am_flee", "fecund")]
     assert gnames[-13:-11] == ["soc_out", "soc_assoc"] and gnames[-14] == "cb_use"
     assert rngmod.S_B2_EXPAND == 48 and rngmod.S_BUSH == 49                                                  # 이 조각은 난수를 안 쓴다 — 용도 번호 그대로
     cfg = Lab(n=1, **SOC).cfg

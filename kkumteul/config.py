@@ -1079,6 +1079,9 @@ class Config:
     hum_inbreed: bool = False      # 근친의 값: 근친 계수 F인 새끼는 어린 시절 사망 위험이 오름(sex_enabled 필요). 피하게 만드는 장치는 없음
     hum_inbreed_k: float = 0.04    # 사촌 사이(F = 1/16)의 새끼가 hum_inbreed_age_y까지 더 죽는 확률. Bittles & Neel 1994 [2차] +3.5 ~ 4.4%. F에 비례
     hum_inbreed_age_y: float = 10.0 # 근친 위험이 적용되는 나이(년). Bittles & Neel 1994 [2차] 10세까지
+    # ---- 잉태 확률 유전 형질(fecund-gene) ----
+    hum_fecund_gene: bool = False  # 켜면 주기당 잉태 확률이 개체마다 유전자(뇌 2.0 유전자 블록 "fecund" · 처음 값 = hum_fecund · 범위 0.01 ~ 0.95 · 변이 σ 0.1)가 되고, 번식 루프가 암컷 자신의 값을 스텝당 확률로 바꿔 쓴다(hum_fecund 대신).
+                                   # 꺼짐 = 옛(고정 hum_fecund · 비트까지 같음). brain2_enabled · human_enabled가 켜져 있고 hum_fecund < 1이어야 쓴다. 끝없는 상승은 임신 · 수유의 에너지 대가(hum_preg · hum_lact · hum_lact_amen)가 막는다 — 새 대가 장치는 없다
     # ---- 인간 재료 — 호르몬(hum-horm이 이 아래에 덧붙인다 · hum_p 칸 70 ~ 99) ----
     # 호르몬은 뇌 신호와 몸의 사실까지만 준다(행동 출력을 고치는 새 길 없음). human_enabled와 hum_horm_enabled 둘 다 켜져야 돈다.
     # 사람 값은 년 단위로 적고 human.years로 스텝으로 옮긴다(1년 = max_age ÷ 85). 값은 모두 임시 결정(출처 · 확인 수준은 줄마다).
@@ -1617,6 +1620,8 @@ class Config:
             raise ValueError("hum_birth_gift는 0 이상 1 미만이어야 한다")
         if not (0.0 < self.hum_fecund <= 1.0):
             raise ValueError("hum_fecund는 0 초과 1 이하여야 한다")
+        if self.hum_fecund_gene and not (self.brain2_enabled and self.human_enabled and self.hum_fecund < 1.0):
+            raise ValueError("hum_fecund_gene은 brain2_enabled · human_enabled가 켜지고 hum_fecund < 1일 때만 쓸 수 있다(유전자는 뇌 2.0 유전자 줄에 실린다)")
         for name in ("hum_preg_loss", "hum_preg_slow", "hum_miscarry", "hum_milk_loss", "hum_lact_amen", "hum_infant_spd"):
             if getattr(self, name) > 1.0:
                 raise ValueError(f"{name}은 1 이하여야 한다")

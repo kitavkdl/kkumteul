@@ -83,12 +83,12 @@ def test_lexicon_is_24_english_words_with_one_meaning_each():
 
 
 def test_layout_appends_only_and_version():
-    assert b2.B2_VERSION == 17 and b2.B2_READABLE == (3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17) and b2.MAX_BLOCKS == 112
+    assert b2.B2_VERSION == 18 and b2.B2_READABLE == (3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18) and b2.MAX_BLOCKS == 112
     assert b2.SWITCHES[-1] == "lang" and b2.SWITCHES[-2] == "ctx_prune" and len(b2.SWITCHES) == 24
     assert b2.L_SW_LANG == b2.L_SW0 + 23 and b2.L_K0 == b2.L_SW0 + 24
     names = [n for n, _ in b2.STATE_BLOCKS if n != "gate_e"]      # brain-innate가 맨 뒤에 덧붙인 블록은 뺀다
     assert names[-8:] == ["lang_s", "lang_m", "lang_adapt", "lang_w", "lang_hs", "lang_v", "lang_vbar", "lang_hr"] and names[-9] == "ctx_use" and len(names) == 96      # 새 상태 블록은 끝에만
-    gnames = [e[0] for e in b2.GENE_BLOCKS if e[0] != "am_flee"]
+    gnames = [e[0] for e in b2.GENE_BLOCKS if e[0] not in ("am_flee", "fecund")]
     assert gnames[-6:] == ["lang_tie", "lang_trust", "lang_say", "lang_in", "lang_own", "lang_dir"] and gnames[-7] == "ctx_prune" and len(gnames) == 43
     cfg = Config().with_overrides(["preset=stage4", "preset=brain2_lang"])
     tab, gtab = b2.block_table(cfg), b2.block_table(cfg, genes=True)
@@ -96,7 +96,7 @@ def test_layout_appends_only_and_version():
     assert [tab[n][1] for n in names[-8:]] == [b2.N_LS, 24, 24, 24 * H, H, 24 * 24, 24, 2 * 24 * b2.N_HR_A + 3 + b2.N_L2]
     assert [gtab[n][1] for n in gnames[-6:]] == [24, 24, 24 * H, 24 * b2.N_LEMB_H, 24 * b2.N_LEMB_O, 1]
     L, nb, ng = b2.brain_layout(cfg)
-    assert L[b2.L_SW_LANG] == 1 and tab["lang_hr"][0] + 2 * 24 * b2.N_HR_A + 3 + b2.N_L2 + tab["gate_e"][1] == nb and gtab["lang_dir"][0] + 1 + 1 == ng      # 뒤에 brain-innate의 gate_e · am_flee가 덧붙었다
+    assert L[b2.L_SW_LANG] == 1 and tab["lang_hr"][0] + 2 * 24 * b2.N_HR_A + 3 + b2.N_L2 + tab["gate_e"][1] == nb and gtab["lang_dir"][0] + 1 + 1 + 1 == ng      # 뒤에 brain-innate의 gate_e · am_flee · fecund-gene가 덧붙었다
     assert b2.brain_layout(Config().with_overrides(["preset=stage4", "preset=brain2_ctx"]))[0][b2.L_SW_LANG] == 0       # 기본 꺼짐
     assert (b2.BIN2_LANG_H0, b2.BIN2_LANG_O0, b2.BIN2_LANG_DIR, b2.BIN2_USED) == (26, 32, 36, 38) and b2.BIN2_USED <= 40
 

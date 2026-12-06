@@ -240,6 +240,7 @@ NOT_CIRCUIT = ("brain2_hipp_aver_free", "brain2_hipp_out_lock", "brain2_replay_r
 # 산 개체에 남아 있으면 기억 회로가 끔 팔에서도 돈다. 팔을 가르기 전 세계의 값은 0 언저리(평균 |값| 0.03 아래)였다.
 OFF_ZERO_GENES = ("hp_out.strike.aver", "hp_out.fwd.aver", "hp_out.strike.fam", "hp_out.fwd.like")
 OFF_ZERO_TOL = 0.25
+FECUND_START_TOL = 0.02     # 잉태 확률 유전 형질(hum_fecund_gene)을 켠 팔: 갈라 띄우는 순간 산 개체의 유전자 평균이 hum_fecund에서 이만큼 안에 있어야 한다(옛 체크포인트에서 갈라 켜면 정확히 같다 · 임시)
 
 # ====================================================================================================
 # 유전자 검사표. 팔 설정이 --b2g-set으로 산 개체에 써 넣는 칸(am_out · hp_out · soc_out · ctx_gain · ctx_prune · ctx_wm_m)과
@@ -313,6 +314,8 @@ def check_config(cfg, profile: str = "on") -> list[str]:
     for r in config_rows(profile):
         if not hasattr(cfg, r.key):
             raise AttributeError(f"검사표의 설정 이름이 Config에 없다: {r.key}")
+        if r.key == "hum_fecund" and cfg.hum_fecund_gene:
+            continue        # 잉태 확률 유전 형질을 켠 팔: 고정 값 검사 대신 check_genes가 "유전자 평균이 hum_fecund에서 시작"을 본다
         v = getattr(cfg, r.key)
         if r.kind == "on":
             if not bool(v):
@@ -429,6 +432,12 @@ def check_genes(src, profile: str = "on", cfg=None) -> list[str]:
             m = float(np.mean(g_alive[:, sel]))
             if m < 0.25 * want:
                 out.append(f"기억: 유전자 {key} 산 개체 평균 {m:.3f} — 설정 {name}={want:g}가 산 개체에 안 실렸다(--b2g-set {key}={want:g})")
+    if cfg.hum_fecund_gene:
+        # 잉태 확률 유전 형질: 팔을 가르는 순간 산 개체의 유전자 평균이 설정 hum_fecund(사람 값 0.22)여야 한다. 0이면 영영 불임 — --b2g-set fecund=default
+        _, sel, _, _ = b2.resolve_gene_key(cfg, "fecund")
+        m = float(np.mean(g_alive[:, sel]))
+        if abs(m - float(cfg.hum_fecund)) > FECUND_START_TOL:
+            out.append(f"인간 재료: 유전자 fecund 산 개체 평균 {m:.3f} — 설정 hum_fecund={float(cfg.hum_fecund):g}에서 시작해야 한다(--b2g-set fecund=default)")
     if profile == "off" and bool(cfg.brain2_hipp):
         for key in OFF_ZERO_GENES:
             _, sel, _, _ = b2.resolve_gene_key(cfg, key)
@@ -448,6 +457,7 @@ def n_items(cfg, profile: str = "on", genes: bool = True) -> int:
     n = len(config_rows(profile))
     if genes:
         n += sum(1 for r in GENE_ROWS if profile in r.arms and bool(getattr(cfg, r.when)))
+        n += int(bool(cfg.hum_fecund_gene))
         if profile == "off" and bool(cfg.brain2_hipp):
             n += len(OFF_ZERO_GENES)
     return n
