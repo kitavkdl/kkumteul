@@ -4,7 +4,7 @@
 요약: 꿈틀 상주 세션의 현황을 사용자에게 알리고 중계하는 역할이다. 구현은 하지 않는다. engine(worktree `engine`)이 값·코드·판, engine2(worktree `engine2`)가 분석. 공개 레포라 로컬 경로·서버 구성·개인 정보를 적지 않는다. 지난 원문은 `sessions/handoff/archive/kkumteul-announcement-history.md`.
 
 ## 다음 세션이 이어서 할 것
-0. 사용자 취침 중(12/06 03:07 ET부터) — ~/.claude/docs/sleep.md (알림 보냄: engine·engine2·review·chess-paper·ai-charchat)
+0. 사용자 13:16 기상 · 13:23 "ㄴㄴ 그대로 일단 쭉 해" — 사용량 줄이기(꿈틀 절반·판만) 제안 거절, 지금처럼 계속(한도 12/07 오후~12/08 오전 바닥 위험 안내함)
 0-1. 사용자 최근 말(원문, 자동 · 12/06 01:57~03:06 모두 처리됨)
 - "그러면 이제 사용량 더 드는일은 없는거야? 일주일간?" → 계속 든다고 답함 · ops: 01:43 주간 54%, 리셋 12/10 08:00, 이대로면 12/07 오후~12/08 오전 바닥 · Gemini 일 맡기기 규칙 engine·engine2에 전달
 - "ㅇㅇ 그러면 좋았던 곳 기억만 하고 나머지는 12/10 이후에" → fecund-gene·출산 어미 사망·herb는 시험·판 모두 12/10 뒤 · place-val만
