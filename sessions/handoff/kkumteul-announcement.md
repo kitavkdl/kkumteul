@@ -3,6 +3,7 @@
 요약: 꿈틀 상주 세션의 현황을 사용자에게 알리고 중계하는 역할이다. 구현은 하지 않는다. engine(worktree `engine`)이 값·코드·새 D, engine2(worktree `engine2`)가 분석. 공개 레포라 로컬 경로·서버 구성·개인 정보를 적지 않는다. 지난 원문은 `sessions/handoff/archive/kkumteul-announcement-history.md`.
 
 ## 다음 세션이 이어서 할 것
+대표님 취침 중(12/05 22:16 ET부터) — ~/.claude/docs/sleep.md
 0. 사용자 최근 말(원문, 자동)
 - (12/05 16:13) "[crew-watch 감시 → 받는 세션: kkumteul-announcement] kkumteul-engine2가 16:08부터 5분째 멈춤 …" → 처리됨(engine2에 판 띄우라고 함 · 16:21 끝)
 - (12/05 16:24) "ㅇㅇ 추천대로 다 ㄱㄱ" → 처리됨(새 D 결재 3개 engine 전달: 거름 쌓기 빼기 · 지금 켬 팔에서 갈라 띄움 · 켬 팔 같이 돌림)
