@@ -433,3 +433,22 @@ def test_pred_throw_release_switch():
         s.an_thr_d[j] = 0.2
         _pred_steps(w, 1, idx=[vic])
         assert (s.an_tgt[j] == -1) == bool(on) and s.counters[k.C_RESCUES] == on
+
+
+def test_pred_mob_p_drives_off_predator():
+    """pred_mob_p: 붙잡은 포식자가 (던진 것에) 계속 맞으면 확률로 놓는다. 0이면 옛 동작(안 놓고 잡아먹는다). 장부는 닫힌다."""
+    out = {}
+    for p in (0.0, 0.99):
+        w = _arena(1, energy=6.0, pred_mob_p=p)
+        s, cfg = w.s, w.cfg
+        i = int(np.flatnonzero(s.alive)[0])
+        s.x[i], s.y[i] = 100.0, 100.0
+        j = _put_pred(w, 104.0, 100.0)
+        nd = 0
+        for _ in range(cfg.pred_grab + 2):
+            s.an_thr_n[j] = 1
+            s.an_thr_d[j] = 0.01
+            nd += _pred_steps(w, 1, idx=[i])
+        out[p] = nd
+        assert rel_residual(w) < 1e-9
+    assert out[0.0] == 1 and out[0.99] == 0

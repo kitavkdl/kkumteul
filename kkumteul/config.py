@@ -299,6 +299,7 @@ class Config:
     pred_regen: float = 0.02          # 쉰 뒤(prey_rest스텝 안 맞으면) 스텝당 아무는 체력. 임시 결정
     pred_meat: int = 6                # 쓰러지면 남기는 고기 알 수(몸 에너지를 나눈다). 임시 결정
     pred_carcass: int = 0             # 1이면 포식자가 잡아먹고 남긴 몫(1 − pred_eff)이 사라지지 않고 그 자리에 주검(사람) · 고기(초식 동물)로 남는다. 0 = 옛 동작(L_LOST)
+    pred_mob_p: float = 0.0           # 함께 맞서기: 겨누거나 붙잡은 포식자가 한 번의 맞섬(pred_grab스텝) 동안 한 명에게 계속 맞을 때 물러날 확률. n명이면 1 − (1 − p)^n, 무리형은 n ÷ 곁(pred_share_r)의 무리 수. 0 = 꺼짐. 제안 0.5 — 사례(O'Connell 1988 · Boesch 1991)에서 어림 · 잰 값 아님 · 임시
     pred_throw_release: int = 0       # 1이면 던진 도구에 맞은 포식자도 붙잡은 것을 놓고 물러난다(가까이서 친 것과 같게). 0 = 옛 동작
     pred_life: int = 30000            # 포식자 수명(스텝, 다하면 L_LOST). 임시 결정
     pred_immig_p: float = 0.0         # 느린 유입: 0이면 한 종이 0마리인 스텝에 바로 들여온다(옛 동작). 0보다 크면 0마리인 스텝마다 이 확률로만(종마다 따로 · 스텝당). 임시 결정
@@ -1419,6 +1420,8 @@ class Config:
                      "pred_share_r", "pred_basal", "pred_strike", "pred_regen"):
             if getattr(self, name) < 0.0:
                 raise ValueError(f"{name}는 0 이상이어야 한다")
+        if not (0.0 <= self.pred_mob_p < 1.0):
+            raise ValueError("pred_mob_p는 0 이상 1 미만이어야 한다")
         if not (0.0 < self.pred_eff <= 1.0):
             raise ValueError("pred_eff는 0보다 크고 1 이하여야 한다")
         if not (0.0 <= self.pred_immig_p <= 1.0):

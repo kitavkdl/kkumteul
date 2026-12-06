@@ -25,7 +25,7 @@ from numba import njit
 
 from . import kernels as k
 from .config import ACT_ATTACK, SYNC_SHAPES
-from .rng import S_ANIMAL_POS, S_FC_MEAT, S_HUM_WORLD_PRED_GROUP, S_MEAT, S_PRED, S_PRED_IMMIG, S_PREY_BREED, S_WANDER, normal, u01
+from .rng import S_ANIMAL_POS, S_FC_MEAT, S_HUM_WORLD_PRED_GROUP, S_MEAT, S_PRED, S_PRED_IMMIG, S_PRED_MOB, S_PREY_BREED, S_WANDER, normal, u01
 
 # ---- 동물 종류 (an_kind) ----
 ANIMAL_PREY = 0
@@ -43,7 +43,8 @@ ANIMAL_PACK = 3      # 먹이사슬의 무리 포식자(ANIMAL_PRED는 혼자 �
  AF_HW_ARMOR, AF_HW_PRED_P,      # 인간 재료 세계: 큰 사냥감 가죽(스텝당 피해 하한) · 무리 앞에서도 덤비는 확률
  AF_P_IMMIG, AF_P_HHUNGRY,       # 포식자 느린 유입 확률(0 = 0마리면 바로) · 사람을 겨누는 몸 에너지 문턱(음수 = 늘 겨눔)
  AF_PB_GRASS, AF_PB_GBITE,       # 풀(초식 동물만 뜯는다): 세계 전체의 스텝당 생산 · 한 마리가 한 스텝에 뜯는 상한
- N_FA) = range(55)
+ AF_P_MOB,                       # 함께 맞서기: 친 이 한 명 몫의 스텝당 물러남 확률(0 = 꺼짐)
+ N_FA) = range(56)
 
 # ---- 정수 설정 칸 ----
 (AI_SEED, AI_N_PREY, AI_REST, AI_SAT_N, AI_MEAT, AI_LIFE, AI_STAY, AI_CONFLICT, AI_N_PATCH,
@@ -124,6 +125,7 @@ def pack_animal_params(cfg):
     fa[AF_P_BASAL] = cfg.pred_basal
     fa[AF_P_EFF] = cfg.pred_eff
     fa[AF_P_STRIKE] = cfg.pred_strike
+    fa[AF_P_MOB] = 1.0 - (1.0 - cfg.pred_mob_p) ** (1.0 / cfg.pred_grab)   # 한 번의 맞섬(pred_grab스텝) 확률을 스텝당으로
     fa[AF_P_REGEN] = cfg.pred_regen
     fa[AF_P_REACH] = cfg.pred_radius + cfg.agent_radius + 0.5     # 붙잡기 · 치기가 닿는 중심 거리
     ia[AI_GW] = cfg.grid_w
@@ -1185,6 +1187,19 @@ def _hit_predators(step, s, fa, ia, cap):
         if other[j] and s.an_tgt[j] != -1 and s.an_timer[j] > 0:
             _release(s, j, ia[AI_P_RETREAT], w, h)
             s.counters[k.C_RESCUES] += 1
+        elif fa[AF_P_MOB] > 0.0 and s.an_tgt[j] != -1:
+            # 함께 맞서기(pred_mob_p): 겨누거나 붙잡은 포식자가 맞으면 친 수 ÷ 곁의 같은 무리 수만큼 물러날 확률이 오른다
+            # ponytail: 무리형은 수 비율을 지수로만 쓴다(몸 세기 비율 · 문턱 꼴 아님) — 조사 원문의 로지스틱이 필요하면 여기를 바꾼다
+            m = 1
+            if s.an_kind[j] == ANIMAL_PACK:
+                for q in range(n_an):
+                    if (q != j and s.an_alive[q] and s.an_kind[q] == ANIMAL_PACK
+                            and math.hypot(k._wdiff(s.an_x[q] - s.an_x[j], w), k._wdiff(s.an_y[q] - s.an_y[j], h)) <= fa[AF_SHARE_R]):
+                        m += 1
+            if u01(seed, S_PRED_MOB, j, step) < 1.0 - (1.0 - fa[AF_P_MOB]) ** (s.an_natt[j] / m):
+                if s.an_timer[j] > 0:
+                    s.counters[k.C_RESCUES] += 1
+                _release(s, j, ia[AI_P_RETREAT], w, h)
     strike = fa[AF_P_STRIKE]
     for i in range(n):
         j = s.a_hit[i]
