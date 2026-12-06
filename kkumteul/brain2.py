@@ -297,6 +297,8 @@ BQ_GATE_REQ = _bq("brain2_gate_req")          # 기저핵 겨루기에서 딴 �
 BQ_HP_AVER_FREE = _bq("brain2_hipp_aver_free")    # 개체 칸 값의 −쪽 몫 · 맞은 개체 칸의 세기는 옥시토신 곱 없이(곱 1) 쓴다(0 = 옛 꼴)
 BQ_RP_N = _bq("brain2_replay_n")              # 느린파 잠 한 스텝에 되돌려 트는 칸 수(1 = 옛 꼴)
 BQ_RP_PE = _bq("brain2_replay_pe")            # 칸 고르기 가중에 놀람(|값 − 비평가 예측|)을 얹는 몫(0 = 옛 꼴)
+BQ_PL_VAL = _bq("brain2_place_val")            # 좋았던 곳 가까움 → 떠올린 값(비평가 V)에 얹는 세기(0 = 옛 꼴)
+BQ_PL_VAL_SIGMA = _bq("brain2_place_val_sigma")  # 그 가까움의 폭(뇌 단위)
 
 # ---- 상태 · 유전자 블록 목록(조각마다 제 블록을 뒤에 덧붙인다) ----
 STATE_BLOCKS: list[tuple[str, str]] = []

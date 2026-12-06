@@ -19,7 +19,7 @@ import numpy as np
 from numba import njit
 
 from .brain2 import (BQ_PL_CTX, BQ_PL_CTX_RANGE, BQ_PL_CTX_SIGMA, BQ_PL_GOOD, BQ_PL_MARK, BQ_PL_NOISE_D, BQ_PL_NOISE_T, BQ_PL_PULL,
-                     BQ_PL_STEP, BQ_PL_TURN, BQ_SEED, BQ_SR_ALPHA, BQ_SR_GAMMA, BQ_SR_HOLD, CH_FWD, CH_LEFT, HEV_R, HEV_STR, HEV_W, HP_STR_MIN,
+                     BQ_PL_STEP, BQ_PL_TURN, BQ_PL_VAL, BQ_PL_VAL_SIGMA, BQ_SEED, BQ_SR_ALPHA, BQ_SR_GAMMA, BQ_SR_HOLD, CH_FWD, CH_LEFT, HEV_R, HEV_STR, HEV_W, HP_STR_MIN,
                      K_HP_EV, K_PL_EV, K_PL_OUT, K_PL_S, K_SR_M, K_SR_OUT, K_SR_S, L_SW_PLACE, N_CTX, N_HEV, PL_EW,
                      PLO_AGE, PLO_COS, PLO_DIST, PLO_FIXED, PLO_GX, PLO_GY, PLO_HAS, PLO_N_FIX, PLO_NPL, PLO_PATH, PLO_R, PLO_SIN, PLO_SLOT,
                      PLO_TH, PLO_X, PLO_Y, PLS_AGE, PLS_NFIX, PLS_PATH, PLS_TH, PLS_X, PLS_Y, SRO_AGE, SRO_DW, SRO_LINKED, SRO_MAXLINK,
@@ -220,6 +220,7 @@ def sr_step(b, g, L, P, s_cur):
     b[ks + SRS_VPREV] = b[ks + SRS_V]
     dw = 0.0
     prev = int(b[ks + SRS_PREV]) - 1
+    fresh = False
     if s_cur >= 0:
         if prev >= 0 and prev != s_cur:
             alpha = min(max(P[BQ_SR_ALPHA], 0.0), 1.0)
@@ -241,12 +242,20 @@ def sr_step(b, g, L, P, s_cur):
             if m != 0.0 and b[kev + j * HEV_W + HEV_STR] > HP_STR_MIN:
                 v += m * b[kev + j * HEV_W + HEV_R]
         b[ks + SRS_V] = v
+        fresh = True
     else:
         gap = b[ks + SRS_GAP] + 1.0
         b[ks + SRS_GAP] = min(gap, 1e7)
         if gap > P[BQ_SR_HOLD]:
             b[ks + SRS_PREV] = 0.0
             b[ks + SRS_V] = 0.0
+            fresh = True
+    # 조건 장소 선호(brain2_place_val > 0): 좋았던 곳에 가까울수록 떠올린 값이 오른다(V에만 — 보상 · 운동에는 안 닿는다). 붙든 스텝(fresh 아님)은 앞 값 그대로
+    pv_gain = P[BQ_PL_VAL]
+    if pv_gain > 0.0 and fresh and L[L_SW_PLACE] != 0:
+        kp = L[K_PL_OUT]
+        if b[kp + PLO_HAS] > 0.5:
+            b[ks + SRS_V] += pv_gain * b[kp + PLO_R] * math.exp(-b[kp + PLO_DIST] / P[BQ_PL_VAL_SIGMA])
     # ---- 읽는 자리 ----
     s = int(b[ks + SRS_PREV]) - 1
     row = 0.0

@@ -943,3 +943,29 @@ def test_checkpoint_still_refuses_other_versions(tmp_path):
         path.with_suffix(".json").write_text(json.dumps(meta))
         with pytest.raises(ValueError, match="뇌 2.0"):
             ckpt.load(path)
+
+
+def test_place_value_adds_to_recalled_value_only_when_on():
+    """조건 장소 선호(brain2_place_val): 좋았던 곳에 가까울수록 떠올린 값이 세기 × 보상 × exp(−거리 ÷ 폭)만큼 오르고, 0이면 옛 값과 비트까지 같다. 타고난 보상은 안 바뀐다."""
+    (a,) = distinct_sigs(0, 1)
+
+    def one(val, dist, has=1.0):
+        lab = Lab(n=1, seed=0, **SR, brain2_hipp_refr=0, brain2_place_val=val)
+        lab.body[:, b2.BI_ENERGY] = 0.5
+        for _ in range(4):
+            lab.clear_sens()
+            lab.see(0, 3, 0.9, a)
+            lab.step()
+        o = lab.block("pl_out")[0]
+        o[b2.PLO_HAS], o[b2.PLO_R], o[b2.PLO_DIST] = has, 0.6, dist
+        lab.clear_sens()
+        lab.see(0, 3, 0.9, a)
+        lab.step()
+        return float(lab.block("sr_s")[0, b2.SRS_V]), float(lab.block("rew")[0, b2.R_TOT])
+    s_off, r_off = one(0.0, 5.0)
+    s_near, r_near = one(1.0, 5.0)
+    s_far, _ = one(1.0, 80.0)
+    s_none, _ = one(1.0, 5.0, has=0.0)
+    assert s_near - s_off == pytest.approx(0.6 * np.exp(-5.0 / 27.0), abs=1e-6)
+    assert s_off < s_far < s_near                       # 멀수록 작다
+    assert s_none == s_off and r_near == r_off          # 좋았던 곳이 없으면 그대로 · 타고난 보상은 안 닿는다
