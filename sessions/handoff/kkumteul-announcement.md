@@ -18,7 +18,7 @@
 5. "행동 유도 잔재" 정리: 짝 고르기가 뇌를 안 거침 · 세로토닌/코르티솔이 치기 명령을 직접 줄임 · `norm_enabled` · `bush_single`.
 
 ## 결정 대기 (사용자)
-- 없음
+- engine 인수인계 커밋 둘(c91d4d4 인수인계 한 파일 · 049d476 origin 합침) push 여부 — engine 교대 스크립트가 공개 레포라 멈췄고, announcement가 대신 올리려다 권한 장치에 거절(04:42). 사용자 손: 서버 터미널에 `git -C ~/git/kkumteul push && echo 올림` 또는 "engine 올려". 안 올리면 engine은 맥락 21만인 채로 계속(판 영향 없음). 이 뒤 announcement 커밋도 같이 쌓임.
 
 ## 막다른 길
 - 구경꾼 벌: 세 번 + 상구 켜고도 약하게 없음.
