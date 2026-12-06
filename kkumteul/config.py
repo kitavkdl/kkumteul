@@ -795,6 +795,8 @@ class Config:
     brain2_replay_rem: bool = False       # REM의 소거 쪽 배움 스위치(기본 꺼짐 · 켜려면 brain2_replay) — 자리만 있다: 편도체에 아직 안 넣었다(읽는 자리 RPO_REM이 REM 스텝 수만 센다)
     brain2_replay_n: int = 1              # 느린파 잠 한 스텝에 되돌려 트는 사건 칸 수(1 = 옛 꼴 · 최대 8 = 사건 칸 수). 해마 잔물결(sharp-wave ripple)의 재생은 겪은 때보다 약 10 ~ 20배 압축된다(Nádasdy 1999 · Lee & Wilson 2002 · Davidson 2009) — 이 세계 한 스텝 안의 횟수로 옮긴 값은 임시 결정(제안 8)
     brain2_replay_pe: float = 0.0         # 칸 고르기 가중 = 세기 × (|값| + 이 값 × |값 − 비평가의 예측|): 놀람(예측 오차)이 큰 사건을 더 자주 튼다(0 = 옛 꼴 — 세기 × |값|만). 보상 · 새로움 뒤 재생이 는다(Singer & Frank 2009 · Ambrose 2016) · 얻을 것이 큰 사건이 먼저(Mattar & Daw 2018). 몫 1.0은 임시 결정
+    brain2_place_val: float = 0.0         # 조건 장소 선호(해마 → 측좌핵 · VTA): 좋았던 곳(위치 어림의 pl_out)에 가까울수록 떠올린 값에 (이 값 × 그 사건의 보상 × exp(−거리 ÷ 폭))을 더한다 — 이어짐 지도의 값과 같은 길(유전자 sr_gain)로 비평가의 V에만 닿는다. 타고난 보상 r · 에너지 · 운동에는 안 닿는다(다가갈 때 δ > 0 · 가도 보상이 없으면 배우는 가중치가 지운다). 0 = 옛 꼴. brain2_place · brain2_sr이 켜져 있어야 닿는다. 켬 값 1.0은 임시 결정(해마 CA1 · 복측 해마 → 측좌핵이 장소 – 보상 기억을 싣는다: Trouche 2019 · LeGates 2018)
+    brain2_place_val_sigma: float = 27.0  # 가까움의 폭(뇌 단위) — 임시 결정: 팔 설정의 장소 장 폭(brain2_place_ctx_sigma = 27)과 같게
     brain2_replay_alpha_c: float = 0.05   # 비평가의 되돌려 틀기 빠르기(유전자 처음 값 · 깬 때 brain2_critic_alpha 0.1보다 작게): v += 이 값 × δ × 조각 ÷ (1e-3 + ‖조각‖²)
     brain2_replay_alpha_g: float = 0.3    # 문(Go/NoGo)의 되돌려 틀기 빠르기(유전자 처음 값): 깬 때의 α_G · α_N에 곱하는 몫
     brain2_replay_drain: float = 0.03     # 튼 칸의 세기가 한 번에 주는 몫(해마 → 겉질로 옮겨 감)
@@ -1940,6 +1942,8 @@ class Config:
         for name in ("brain2_replay_alpha_c", "brain2_replay_alpha_g", "brain2_replay_drain", "brain2_replay_min", "brain2_replay_pain"):
             if getattr(self, name) < 0.0:
                 raise ValueError(f"{name}은 0 이상이어야 한다")
+        if self.brain2_place_val < 0.0 or self.brain2_place_val_sigma <= 0.0:
+            raise ValueError("brain2_place_val은 0 이상 · brain2_place_val_sigma는 0보다 커야 한다")
         if self.brain2_replay_pe < 0.0:
             raise ValueError("brain2_replay_pe는 0 이상이어야 한다")
         if not (1 <= self.brain2_replay_n <= 8):
