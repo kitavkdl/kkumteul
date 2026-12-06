@@ -492,3 +492,44 @@ def test_checkpoint_still_refuses_other_versions(tmp_path):
         path.with_suffix(".json").write_text(json.dumps(meta))
         with pytest.raises(ValueError, match="뇌 2.0"):
             ckpt.load(path)
+
+
+def test_replay_n_plays_more_slots_per_slow_wave_step():
+    """brain2_replay_n: 느린파 잠 한 스텝에 그만큼 튼다(같은 각본 · 같은 스텝 수에서 튼 횟수가 n = 1보다 많고 스텝당 n을 안 넘는다). n = 1은 기본값이라 옛 꼴."""
+    out = {}
+    for n in (1, 4):
+        lab = mk(2, brain2_hipp_ev_tau=1e6, brain2_replay_drain=0.1, brain2_replay_n=n)
+        live_through_a_hit(lab, sig(2))
+        put_to_sleep(lab)
+        for _ in range(30):
+            lab.clear_sens()
+            lab.step()
+        out[n] = (float(rp(lab)[b2.RPO_N]), float(rp(lab)[b2.RPO_STEPS]))
+    assert out[1][1] == out[4][1] > 0
+    assert out[1][0] <= out[1][1] and out[1][0] < out[4][0] <= 4 * out[4][1]
+
+
+def test_replay_pe_weights_surprise():
+    """brain2_replay_pe: 값 크기가 같은 두 칸 가운데 비평가가 이미 맞히는 칸보다 못 맞히는 칸을 더 자주 튼다. 0이면 반반(옛 꼴)."""
+    out = {}
+    for pe in (0.0, 4.0):
+        lab = mk(3, brain2_hipp_theta=99.0, brain2_hipp_ev_tau=1e9, brain2_replay_drain=0.0, brain2_replay_alpha_c=0.0, brain2_replay_pe=pe)
+        fill_slots(lab, [1.0, 1.0], [1.0, 1.0], seed=3)
+        ev = lab.block("hp_ev")[0].reshape(b2.N_HEV, b2.HEV_W)
+        codes = [int(c) - 1 for c in ev[0, b2.HEV_X:b2.HEV_X + b2.N_HEV_X]]
+        other = {int(c) - 1 for c in ev[1, b2.HEV_X:b2.HEV_X + b2.N_HEV_X]}
+        v0 = b2.block_table(lab.cfg)["v_w"][0]
+        for c in codes:                                              # 칸 0의 값 1.0을 비평가가 이미 맞히게: V(x̂₀) = 1(칸 1과 겹치지 않는 자리에만 싣는다)
+            lab.b[0, v0 + c] = 0.0
+        free = [c for c in codes if c not in other]
+        lab.b[0, v0 + free[0]] = 1.0 / (0.1 * codes.count(free[0]))
+        cnt = [0, 0]
+        for _ in range(80):
+            put_to_sleep(lab)
+            lab.clear_sens()
+            lab.step()
+            e = int(rp(lab)[b2.RPO_SLOT]) - 1
+            if 0 <= e < 2:
+                cnt[e] += 1
+        out[pe] = cnt
+    assert abs(out[0.0][0] - out[0.0][1]) <= 2 and out[4.0][1] > 2 * out[4.0][0] > 0

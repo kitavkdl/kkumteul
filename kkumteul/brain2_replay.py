@@ -17,7 +17,7 @@
 import numpy as np
 from numba import njit
 
-from .brain2 import (BQ_GATE_DA_CLIP, BQ_PFC_LEARN, BQ_RP_DRAIN, BQ_RP_MIN, BQ_RP_PAIN, BQ_SCALE_FLOOR, CH_WM0, G_GATE,
+from .brain2 import (BQ_GATE_DA_CLIP, BQ_PFC_LEARN, BQ_RP_DRAIN, BQ_RP_MIN, BQ_RP_N, BQ_RP_PAIN, BQ_RP_PE, BQ_SCALE_FLOOR, CH_WM0, G_GATE,
                      G_NM_GAIN, G_RP_PAR, GATE_MAX, GATE_MIN, GT_ALPHA_G, GT_ALPHA_N, HEV_CH, HEV_PAIN, HEV_R, HEV_STR, HEV_W, HEV_X,
                      HEV_XV, HP_STR_MIN, K_DW, K_GO, K_HP_EV, K_NOGO, K_REW_SCALE, K_RP_CREDIT, K_RP_OUT, K_SLEEP, K_V_W,
                      L_NC, L_NX, L_SW_CRITIC, L_SW_GATE, L_SW_HIPP, L_SW_NM, L_SW_REPLAY, L_SW_REPLAY_REM, L_SW_SLEEP, N_HEV,
@@ -60,123 +60,133 @@ def replay_step(b, g, L, P):
         return
     b[ko + RPO_STEPS] += 1.0
 
-    # ---- 칸 고르기: 가중 = 세기 × |값|(값 = min(보상, −아픔)) ----
-    kev = L[K_HP_EV]
-    wmin = max(P[BQ_RP_MIN], 0.0)
-    cpain = max(P[BQ_RP_PAIN], 0.0)
-    wt = np.zeros(N_HEV)
-    val = np.zeros(N_HEV)
-    tot = 0.0
-    nel = 0
-    for e in range(N_HEV):
-        base = kev + e * HEV_W
-        st = b[base + HEV_STR]
-        if st <= HP_STR_MIN:
-            b[kc + e] = 0.0                                         # 빈 칸의 외상은 없다
-            continue
-        v = b[base + HEV_R]
-        if b[base + HEV_PAIN] > 0.0:
-            v = min(v, -cpain * b[base + HEV_PAIN])                 # 아픔이 있으면 보상과 −아픔 가운데 더 나쁜 쪽(보상 r_p가 이미 아픔을 품었어도 두 번 세지 않는다)
-        val[e] = v
-        w = st * abs(v)
-        if w >= wmin and w > 0.0:
-            wt[e] = w
-            tot += w
-            nel += 1
-    b[ko + RPO_NELIG] = nel
-    if tot <= 0.0 or L[L_SW_CRITIC] == 0:
-        b[ko + RPO_IDLE] += 1.0
-        return
-    best = -1
-    bc = -1e30
-    for e in range(N_HEV):
-        if wt[e] > 0.0:
-            b[kc + e] += wt[e] / tot
-            if b[kc + e] > bc:
-                bc = b[kc + e]
-                best = e
-    b[kc + best] -= 1.0
+    # 한 스텝에 튼 칸 수(brain2_replay_n · 1 = 옛 꼴): 느린파 잠의 잔물결(sharp-wave ripple)이 깬 때보다 압축돼 여러 번 도는 것을 흉내 낸다. 틀 칸이 없으면 거기서 멈춘다
+    for _rep in range(max(int(P[BQ_RP_N]), 1)):
+        # ---- 칸 고르기: 가중 = 세기 × |값|(값 = min(보상, −아픔)) ----
+        kev = L[K_HP_EV]
+        wmin = max(P[BQ_RP_MIN], 0.0)
+        cpain = max(P[BQ_RP_PAIN], 0.0)
+        pe = max(P[BQ_RP_PE], 0.0)
+        wt = np.zeros(N_HEV)
+        val = np.zeros(N_HEV)
+        tot = 0.0
+        nel = 0
+        for e in range(N_HEV):
+            base = kev + e * HEV_W
+            st = b[base + HEV_STR]
+            if st <= HP_STR_MIN:
+                b[kc + e] = 0.0                                         # 빈 칸의 외상은 없다
+                continue
+            v = b[base + HEV_R]
+            if b[base + HEV_PAIN] > 0.0:
+                v = min(v, -cpain * b[base + HEV_PAIN])                 # 아픔이 있으면 보상과 −아픔 가운데 더 나쁜 쪽(보상 r_p가 이미 아픔을 품었어도 두 번 세지 않는다)
+            val[e] = v
+            w = st * abs(v)
+            if pe > 0.0:                                                # 놀람 몫: 그 사건의 값이 지금 비평가의 예측과 어긋난 만큼 더 자주 튼다(배워서 맞게 되면 준다)
+                vh = 0.0
+                for q in range(N_HEV_X):
+                    code = int(b[base + HEV_X + q])
+                    if 0 < code <= L[L_NX] and b[base + HEV_XV + q] > 0.0:
+                        vh += b[L[K_V_W] + code - 1] * b[base + HEV_XV + q]
+                w += st * pe * abs(v - vh)
+            if w >= wmin and w > 0.0:
+                wt[e] = w
+                tot += w
+                nel += 1
+        b[ko + RPO_NELIG] = nel
+        if tot <= 0.0 or L[L_SW_CRITIC] == 0:
+            b[ko + RPO_IDLE] += 1.0
+            return
+        best = -1
+        bc = -1e30
+        for e in range(N_HEV):
+            if wt[e] > 0.0:
+                b[kc + e] += wt[e] / tot
+                if b[kc + e] > bc:
+                    bc = b[kc + e]
+                    best = e
+        b[kc + best] -= 1.0
 
-    # ---- 되돌려 틀기: 칸의 x̂ 조각 · 열린 통로 ----
-    base = kev + best * HEV_W
-    nx = L[L_NX]
-    kv = L[K_V_W]
-    idx = np.zeros(N_HEV_X, dtype=np.int64)
-    xv = np.zeros(N_HEV_X)
-    ns = 0
-    n2 = 0.0
-    v_now = 0.0
-    for q in range(N_HEV_X):
-        code = int(b[base + HEV_X + q])
-        if code <= 0 or code > nx:
-            continue
-        x = b[base + HEV_XV + q]
-        if x <= 0.0:
-            continue
-        idx[ns] = code - 1
-        xv[ns] = x
-        n2 += x * x
-        v_now += b[kv + code - 1] * x
-        ns += 1
-    if ns == 0:
-        b[ko + RPO_IDLE] += 1.0
-        return
-    gp = L[G_RP_PAR]
-    r = min(max(val[best], -_R_MAX), _R_MAX)
-    delta = min(max(r - v_now, -_R_MAX), _R_MAX)
-    dw = 0.0
-    inv = 1.0 / (1e-3 + n2)
-    step_c = min(max(g[gp + RPP_ALPHA_C], 0.0), 1.0) * inv
-    for k in range(ns):
-        i = kv + idx[k]
-        w = min(max(b[i] + step_c * delta * xv[k], -_V_MAX), _V_MAX)
-        dw += abs(w - b[i])
-        b[i] = w
-    # 문: 깬 때의 3인자 식(gate_learn) 그대로 — 도파민 신호 = clip(δ ÷ 눈금) × 유전 이득, 적격 = 문 1(칸이 담은 열린 통로) × x̂ 조각 ÷ (1e-3 + ‖조각‖²)
-    if L[L_SW_GATE] != 0 and L[L_SW_NM] != 0:
-        scale = max(b[L[K_REW_SCALE]], P[BQ_SCALE_FLOOR])
-        dt = min(max(delta / scale, -_DT_MAX), _DT_MAX)
-        cl = max(P[BQ_GATE_DA_CLIP], 1e-3)
-        da = min(max(dt, -cl), cl) * g[L[G_NM_GAIN] + NM_DA]
-        gg = L[G_GATE]
-        fac = min(max(g[gp + RPP_ALPHA_G], 0.0), 5.0)
-        ag = min(max(g[gg + GT_ALPHA_G], 0.0), 1.0) * da * fac
-        an = min(max(g[gg + GT_ALPHA_N], 0.0), 1.0) * da * fac
-        kg, kn = L[K_GO], L[K_NOGO]
-        pfc_learn = P[BQ_PFC_LEARN] > 0.5
-        for q in range(N_HEV_CH):
-            ch = int(b[base + HEV_CH + q])
-            if ch <= 0 or ch > L[L_NC]:
+        # ---- 되돌려 틀기: 칸의 x̂ 조각 · 열린 통로 ----
+        base = kev + best * HEV_W
+        nx = L[L_NX]
+        kv = L[K_V_W]
+        idx = np.zeros(N_HEV_X, dtype=np.int64)
+        xv = np.zeros(N_HEV_X)
+        ns = 0
+        n2 = 0.0
+        v_now = 0.0
+        for q in range(N_HEV_X):
+            code = int(b[base + HEV_X + q])
+            if code <= 0 or code > nx:
                 continue
-            c = ch - 1
-            if c >= CH_WM0 and not pfc_learn:
+            x = b[base + HEV_XV + q]
+            if x <= 0.0:
                 continue
-            for k in range(ns):
-                e = inv * xv[k]                                    # 문 값 1 × 조각 ÷ 크기
-                j = c * nx + idx[k]
-                gv = b[kg + j]
-                nv = b[kn + j]
-                g2 = min(max(gv + ag * e * gv, GATE_MIN), GATE_MAX)
-                n2v = min(max(nv - an * e * nv, GATE_MIN), GATE_MAX)
-                dw += abs(g2 - gv) + abs(n2v - nv)
-                b[kg + j] = g2
-                b[kn + j] = n2v
-    # 튼 칸은 세기가 준다(해마 → 겉질로 옮겨 감)
-    st = b[base + HEV_STR]
-    drained = st * min(max(P[BQ_RP_DRAIN], 0.0), 1.0)
-    st2 = st - drained
-    if st2 <= HP_STR_MIN:
-        _clear_slot(b, base, HEV_W)
-        b[kc + best] = 0.0
-    else:
-        b[base + HEV_STR] = st2
-    dw += drained
-    b[L[K_DW]] += dw
-    b[ko + RPO_SLOT] = best + 1
-    b[ko + RPO_DELTA] = delta
-    b[ko + RPO_V] = v_now
-    b[ko + RPO_DW] = dw
-    b[ko + RPO_VAL] = val[best]
-    b[ko + RPO_STR] = st
-    b[ko + RPO_N] += 1.0
-    b[ko + RPO_DRAIN] += drained
+            idx[ns] = code - 1
+            xv[ns] = x
+            n2 += x * x
+            v_now += b[kv + code - 1] * x
+            ns += 1
+        if ns == 0:
+            b[ko + RPO_IDLE] += 1.0
+            return
+        gp = L[G_RP_PAR]
+        r = min(max(val[best], -_R_MAX), _R_MAX)
+        delta = min(max(r - v_now, -_R_MAX), _R_MAX)
+        dw = 0.0
+        inv = 1.0 / (1e-3 + n2)
+        step_c = min(max(g[gp + RPP_ALPHA_C], 0.0), 1.0) * inv
+        for k in range(ns):
+            i = kv + idx[k]
+            w = min(max(b[i] + step_c * delta * xv[k], -_V_MAX), _V_MAX)
+            dw += abs(w - b[i])
+            b[i] = w
+        # 문: 깬 때의 3인자 식(gate_learn) 그대로 — 도파민 신호 = clip(δ ÷ 눈금) × 유전 이득, 적격 = 문 1(칸이 담은 열린 통로) × x̂ 조각 ÷ (1e-3 + ‖조각‖²)
+        if L[L_SW_GATE] != 0 and L[L_SW_NM] != 0:
+            scale = max(b[L[K_REW_SCALE]], P[BQ_SCALE_FLOOR])
+            dt = min(max(delta / scale, -_DT_MAX), _DT_MAX)
+            cl = max(P[BQ_GATE_DA_CLIP], 1e-3)
+            da = min(max(dt, -cl), cl) * g[L[G_NM_GAIN] + NM_DA]
+            gg = L[G_GATE]
+            fac = min(max(g[gp + RPP_ALPHA_G], 0.0), 5.0)
+            ag = min(max(g[gg + GT_ALPHA_G], 0.0), 1.0) * da * fac
+            an = min(max(g[gg + GT_ALPHA_N], 0.0), 1.0) * da * fac
+            kg, kn = L[K_GO], L[K_NOGO]
+            pfc_learn = P[BQ_PFC_LEARN] > 0.5
+            for q in range(N_HEV_CH):
+                ch = int(b[base + HEV_CH + q])
+                if ch <= 0 or ch > L[L_NC]:
+                    continue
+                c = ch - 1
+                if c >= CH_WM0 and not pfc_learn:
+                    continue
+                for k in range(ns):
+                    e = inv * xv[k]                                    # 문 값 1 × 조각 ÷ 크기
+                    j = c * nx + idx[k]
+                    gv = b[kg + j]
+                    nv = b[kn + j]
+                    g2 = min(max(gv + ag * e * gv, GATE_MIN), GATE_MAX)
+                    n2v = min(max(nv - an * e * nv, GATE_MIN), GATE_MAX)
+                    dw += abs(g2 - gv) + abs(n2v - nv)
+                    b[kg + j] = g2
+                    b[kn + j] = n2v
+        # 튼 칸은 세기가 준다(해마 → 겉질로 옮겨 감)
+        st = b[base + HEV_STR]
+        drained = st * min(max(P[BQ_RP_DRAIN], 0.0), 1.0)
+        st2 = st - drained
+        if st2 <= HP_STR_MIN:
+            _clear_slot(b, base, HEV_W)
+            b[kc + best] = 0.0
+        else:
+            b[base + HEV_STR] = st2
+        dw += drained
+        b[L[K_DW]] += dw
+        b[ko + RPO_SLOT] = best + 1
+        b[ko + RPO_DELTA] = delta
+        b[ko + RPO_V] = v_now
+        b[ko + RPO_DW] = dw
+        b[ko + RPO_VAL] = val[best]
+        b[ko + RPO_STR] = st
+        b[ko + RPO_N] += 1.0
+        b[ko + RPO_DRAIN] += drained

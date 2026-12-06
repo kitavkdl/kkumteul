@@ -295,6 +295,8 @@ BQ_MUT_LOF = _bq("mut_lof_bias")              # 기능 상실 쪽 쏠림 확률
 BQ_MUT_RMIN = _bq("repro_min_age")            # 부모 나이 배율의 기준(번식 시작 나이)
 BQ_GATE_REQ = _bq("brain2_gate_req")          # 기저핵 겨루기에서 딴 통로의 활성을 앞 스텝의 겉질 제안 크기로 무게 주는 몫(0 = 옛 꼴)
 BQ_HP_AVER_FREE = _bq("brain2_hipp_aver_free")    # 개체 칸 값의 −쪽 몫 · 맞은 개체 칸의 세기는 옥시토신 곱 없이(곱 1) 쓴다(0 = 옛 꼴)
+BQ_RP_N = _bq("brain2_replay_n")              # 느린파 잠 한 스텝에 되돌려 트는 칸 수(1 = 옛 꼴)
+BQ_RP_PE = _bq("brain2_replay_pe")            # 칸 고르기 가중에 놀람(|값 − 비평가 예측|)을 얹는 몫(0 = 옛 꼴)
 
 # ---- 상태 · 유전자 블록 목록(조각마다 제 블록을 뒤에 덧붙인다) ----
 STATE_BLOCKS: list[tuple[str, str]] = []
