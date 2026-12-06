@@ -950,7 +950,7 @@ def test_place_value_adds_to_recalled_value_only_when_on():
     (a,) = distinct_sigs(0, 1)
 
     def one(val, dist, has=1.0):
-        lab = Lab(n=1, seed=0, **SR, brain2_hipp_refr=0, brain2_place_val=val)
+        lab = Lab(n=1, seed=0, **SR, brain2_place=True, brain2_hipp_refr=0, brain2_place_val=val)
         lab.body[:, b2.BI_ENERGY] = 0.5
         for _ in range(4):
             lab.clear_sens()
