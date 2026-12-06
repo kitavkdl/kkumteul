@@ -55,7 +55,7 @@ def test_layout_fields_and_blocks():
         assert (getattr(w.s, n) == 1.0).all() and getattr(w.s, n).dtype == np.float64
     for n in SIGNALS:
         assert (getattr(w.s, n) == 0).all() and getattr(w.s, n).dtype == np.float32
-    assert k.N_FP == 90 and k.N_LEDGER == 8                                              # 칸 수를 안 늘렸다
+    assert k.N_FP == 91 and k.N_LEDGER == 8                                              # 칸 수를 안 늘렸다
     assert (human.HU_BODY0, human.HU_REPRO0, human.HU_HORM0, human.HU_ENV0, human.N_HU) == (10, 40, 70, 100, 170)
     assert max(human.HU_TEST_MET, human.HU_TEST_SPD, human.HU_TEST_FRC, human.HU_TEST_BRN, human.HU_ADULT_AGE) < human.HU_BODY0
 

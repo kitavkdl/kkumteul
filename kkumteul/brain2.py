@@ -301,6 +301,7 @@ BQ_PL_VAL = _bq("brain2_place_val")            # 좋았던 곳 가까움 → 떠
 BQ_PL_VAL_SIGMA = _bq("brain2_place_val_sigma")  # 그 가까움의 폭(뇌 단위)
 BQ_SC_FOOD = _bq("brain2_sc_food")            # 상구: 먹이가 가장 가까운 방위 칸도 후보(0 = 옛 꼴)
 BQ_SC_HGAIN = _bq("brain2_sc_hunger_gain")    # 상구: 먹이 칸 두드러짐 × (1 + 이 값 × 허기)(0 = 옛 꼴)
+BQ_SC_MIX = _bq("brain2_sc_orient_mix")       # 상구: 향하기 반사를 돌기 명령에 섞는다(0 = 옛 꼴 — 더한다)
 
 # ---- 상태 · 유전자 블록 목록(조각마다 제 블록을 뒤에 덧붙인다) ----
 STATE_BLOCKS: list[tuple[str, str]] = []

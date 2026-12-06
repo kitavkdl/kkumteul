@@ -62,7 +62,8 @@ def scout(lab: Lab) -> np.ndarray:
 def test_defaults_off_and_slots_appended_at_the_end():
     cfg = Config()
     assert cfg.brain2_sc_food is False and cfg.brain2_sc_hunger_gain == 0.0
-    assert b2._BQ[-2:] == ["brain2_sc_food", "brain2_sc_hunger_gain"] and b2.BQ_SC_FOOD == len(b2._BQ) - 2
+    assert b2._BQ[-3:] == ["brain2_sc_food", "brain2_sc_hunger_gain", "brain2_sc_orient_mix"] and b2.BQ_SC_FOOD == len(b2._BQ) - 3
+    assert cfg.brain2_sc_orient_mix is False
     assert len(b2.pack_brain_params(mk().cfg)) == len(b2._BQ)
     assert b2.SCO_FWIN == 14 < b2.N_SCO                                  # 상태 블록 크기는 그대로(14번 칸은 늘 자리만이었다)
     with pytest.raises(ValueError, match="brain2_sc_hunger_gain"):
@@ -173,3 +174,27 @@ def test_world_off_is_identical_and_on_closes_energy_ledger():
     on.check_sane()
     assert seen, "먹이 칸이 한 번도 안 이겼다"
     assert rel_residual(on) < 1e-9 and np.isfinite(on.s.b2[on.s.alive]).all()
+
+
+def test_orient_mix_overrides_a_saturated_turn_command():
+    """섞기(brain2_sc_orient_mix): 겉질 제안이 오른쪽 끝(−1)으로 꽉 차 있어도 반사 몫 w가 0.5를 넘으면 왼쪽 먹이 쪽으로 돈다. 더하기(옛 꼴)에서는 못 바꾼다.
+    돌기 = (1 − w) × 명령 + w × sin(방위) · w = 유전자 × min(1, 두드러짐). 유전자 0이면 섞기도 명령 그대로."""
+    outs = {}
+    for name, kw, orient in (("add", {}, 0.8), ("mix", dict(brain2_sc_orient_mix=True), 0.8), ("mix0", dict(brain2_sc_orient_mix=True), 0.0)):
+        lab = mk(brain2_sc_food=True, **kw)
+        only_near(lab, orient=orient)
+        lab.gene("sc_w")[:, W_NAMES.index("near")] = 2.0                 # 두드러짐 2 × 0.9 ≥ 1 → w = 유전자
+        lab.u_fixed = np.zeros((1, lab.act.shape[1]), dtype=np.float32)
+        lab.u_fixed[0, ACT_TURN] = -1.0
+        out = None
+        for _ in range(3):
+            out = lab.step(obs=food_obs(lab, s7=0.9))
+        sc = scout(lab)
+        assert sc[b2.SCO_FWIN] == 8.0 and sc[b2.SCO_SIN] > 0.5           # 맨 왼쪽 칸의 먹이
+        outs[name] = (float(out[0, ACT_TURN]), float(sc[b2.SCO_SIN]), float(sc[b2.SCO_TURN]))
+    cmd = outs["mix0"][0]
+    assert cmd < -0.5 and outs["mix0"][2] == 0.0                         # 유전자 0: 겉질 명령 그대로(오른쪽)
+    assert outs["add"][0] < 0.0                                          # 더하기: 방향 못 바꿈
+    t, sin_, tilt = outs["mix"]
+    assert t > 0.0                                                       # 섞기: 왼쪽으로
+    assert abs(t - (0.2 * cmd + 0.8 * sin_)) < 1e-5 and abs(tilt - (t - cmd)) < 1e-5

@@ -336,7 +336,7 @@ def test_norm_stage_params_packed():
              st.F_NORM_IMPULSE, st.F_NORM_NOISE, st.F_NORM_SIG_THETA, st.F_NORM_TAU, st.F_NORM_MIX_FRAC,
              st.F_NORM_RADIUS, st.F_NORM_VRANGE, st.F_NORM_FOV)
     assert new_f == tuple(range(47, 60))
-    assert st.F_FIGHT_EXTRA == 60 and st.F_NORM_COAL_KEEP == 61 and st.F_ATK_SOLO == 62 and st.F_NORM_FOVEA == 63 and st.N_FS == 64 == len(fs0)     # 맞공격 추가 손실·연합 할인의 몫·혼자 친 피해의 몫은 그 뒤에 덧붙였다
+    assert st.F_FIGHT_EXTRA == 60 and st.F_NORM_COAL_KEEP == 61 and st.F_ATK_SOLO == 62 and st.F_NORM_FOVEA == 63 and st.N_FS == 65 == len(fs0)     # 맞공격 추가 손실·연합 할인의 몫·혼자 친 피해의 몫은 그 뒤에 덧붙였다
     assert fs0[st.F_FIGHT_EXTRA] == 0.0
     new_i = (st.I_NORM_MEASURE, st.I_NORM_ON, st.I_NORM_MODE, st.I_NORM_SRC, st.I_NORM_AIM, st.I_NORM_OBS_MODE,
              st.I_NORM_IMP_LEN, st.I_NORM_BLOCK, st.I_NORM_BLOCK3, st.I_NORM_MIX_PERIOD, st.I_NORM_IN0,
