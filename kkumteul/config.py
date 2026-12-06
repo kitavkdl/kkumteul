@@ -791,6 +791,8 @@ class Config:
     brain2_sc_inh_pen: float = 0.3        # 되돌아오기 억제의 감점 크기(유전자 처음 값): 방금 본 칸은 이만큼 깎인다. 0이면 한 칸에 머문다 · 아픔 · 닿음이 들어온 방위는 감점을 뚫는다
     brain2_sc_inh_tau: float = 8.0        # 감점이 가라앉는 시간 상수(스텝 · 유전자 처음 값): 매 스텝 감점 × exp(−1 ÷ 이 값)
     brain2_sc_orient: float = 0.2         # 향하기 반사의 세기(유전자 처음 값): 돌기 명령에 더하는 기울임 = 이 값 × sin(이긴 칸의 방위) × min(1, 이긴 칸의 두드러짐). 0이면 반사 없음
+    brain2_sc_food: bool = False          # 상구가 먹이도 본다: 켜면 먹이가 그 방위에서 가장 가까운 것인 칸(가까움이 brain2_amyg_near 위)도 후보가 되고 두드러짐 = brain2_sc_w_near × 가까움 × (1 + brain2_sc_hunger_gain × 허기). 이긴 칸이 먹이 칸이어도 향하기 반사(brain2_sc_orient)가 그 방위로 돌린다 — 도는 것만이고 추력은 안 건드린다. 위둔덕이 시야의 두드러진 것으로 시선 · 몸을 돌리는 반사. 끄면 옛과 비트까지 같다. brain2_sc가 켜져 있어야 닿는다
+    brain2_sc_hunger_gain: float = 0.0    # 먹이 칸 두드러짐에 곱하는 (1 + 이 값 × 허기) — 허기 = max(에너지 설정점 − 에너지 ÷ 번식 문턱, 0)(stem_step의 굶주림과 같은 식). 배고픈 동물의 먹이 쪽 시선이 더 센 감각 이득(허기가 냄새 · 맛을 키우는 시상 이득과 같은 결). 0 = 곱 1 · brain2_sc_food가 꺼져 있으면 아무 일도 없다. 켬 값은 임시 결정
     # 되돌려 틀기(잠 — 설계 9 · "나" 단계 조각 11): 느린파 잠마다 해마 사건 칸 하나를 비평가 · Go/NoGo 문에 다시 틀어 준다. 켜려면 해마 brain2_hipp와 잠 brain2_sleep이 필요하다. 숫자는 모두 임시 결정이다
     brain2_replay: bool = False           # 되돌려 틀기 스위치(기본 꺼짐 — 꺼지면 앞 조각(상구) 코드와 비트까지 같다). 켜면 자는 동안 운동 통로의 명령도 0으로 둔다
     brain2_replay_rem: bool = False       # REM의 소거 쪽 배움 스위치(기본 꺼짐 · 켜려면 brain2_replay) — 자리만 있다: 편도체에 아직 안 넣었다(읽는 자리 RPO_REM이 REM 스텝 수만 센다)
@@ -1940,6 +1942,8 @@ class Config:
                      "brain2_sc_w_amyg", "brain2_sc_w_hipp", "brain2_sc_w_nov", "brain2_sc_w_cortex", "brain2_sc_inh_pen"):
             if getattr(self, name) < 0.0:
                 raise ValueError(f"{name}은 0 이상이어야 한다")
+        if self.brain2_sc_hunger_gain < 0.0:
+            raise ValueError("brain2_sc_hunger_gain은 0 이상이어야 한다")
         if self.brain2_sc_inh_tau <= 0.0 or not (0.0 <= self.brain2_sc_orient <= 1.0):
             raise ValueError("brain2_sc_inh_tau는 0보다 크고 brain2_sc_orient는 0 ~ 1이어야 한다")
         for name in ("brain2_replay_alpha_c", "brain2_replay_alpha_g", "brain2_replay_drain", "brain2_replay_min", "brain2_replay_pain"):

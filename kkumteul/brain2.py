@@ -299,6 +299,8 @@ BQ_RP_N = _bq("brain2_replay_n")              # 느린파 잠 한 스텝에 되�
 BQ_RP_PE = _bq("brain2_replay_pe")            # 칸 고르기 가중에 놀람(|값 − 비평가 예측|)을 얹는 몫(0 = 옛 꼴)
 BQ_PL_VAL = _bq("brain2_place_val")            # 좋았던 곳 가까움 → 떠올린 값(비평가 V)에 얹는 세기(0 = 옛 꼴)
 BQ_PL_VAL_SIGMA = _bq("brain2_place_val_sigma")  # 그 가까움의 폭(뇌 단위)
+BQ_SC_FOOD = _bq("brain2_sc_food")            # 상구: 먹이가 가장 가까운 방위 칸도 후보(0 = 옛 꼴)
+BQ_SC_HGAIN = _bq("brain2_sc_hunger_gain")    # 상구: 먹이 칸 두드러짐 × (1 + 이 값 × 허기)(0 = 옛 꼴)
 
 # ---- 상태 · 유전자 블록 목록(조각마다 제 블록을 뒤에 덧붙인다) ----
 STATE_BLOCKS: list[tuple[str, str]] = []
@@ -569,6 +571,7 @@ N_SCO = 16                    # K_SC_OUT 길이
 # 두드러짐 무게 SCW_*(G_SC_W의 칸): 가까움 · 움직임 · 맞은 방위 · 닿은 방위 · 남의 표정 통증 색 · 편도체 값 · 해마 개체 칸 |값| · 해마 낯섦 · 겉질의 내림(자리만)
 (SCW_NEAR, SCW_MOVE, SCW_HURT, SCW_TOUCH, SCW_FACE, SCW_AMYG, SCW_HIPP, SCW_NOV, SCW_CORTEX) = range(9)
 N_SCW = 9
+SCO_FWIN = 14                 # K_SC_OUT의 14번 칸: 이긴 칸이 먹이만 보이는 칸이면 그 칸 + 1(그때 SCO_WIN은 0 — 개체를 읽는 편도체 · 사회 쪽은 주목 없음으로 지나간다 · brain2_sc_food 꺼짐이면 늘 0)
 SCI_PEN, SCI_TAU = 0, 1       # G_SC_INH: 되돌아오기 억제의 감점 크기 · 가라앉는 시간 상수
 
 K_SC_CPREV = _state_block("sc_cprev", "NSEC")    # 앞 스텝의 방위 칸 가까움(움직임 = 바뀜을 센다)
@@ -1060,8 +1063,15 @@ def agent_pre_s(b, g, L, P, obs, body, groups, key_id, step, sens, ex):
     _amyg.ctx_step(b, g, L, P, obs, groups, ex)        # 맥락 층: 깔린 감각(시상의 습관화 앞)의 느린 평균 − 평생 평균
     _cb.cb_pre(b, g, L, P, obs, body, groups, sens)    # 소뇌(조각 12가): 날감각 y를 앞 스텝의 예측 ŷ와 견줘 배운다 · 놀람 · 남이 만든 닿음 · 아픔 · 뺏김(시상 앞 — 편도체가 읽는다)
     _lang.lang_sense(b, g, L, P, obs, body, groups)    # 말 부위(조각 15): 낱말마다 "참인 정도" m_k를 날감각 · 몸 신호에서(시상 앞 · 떠올림이 얹히기 전)
+    food = np.zeros(1)                                 # 상구가 읽는 먹이 시야 가까움(시상이 obs를 덮기 전의 날 값 |채널 0| · brain2_sc_food가 꺼져 있으면 안 채운다)
+    if P[BQ_SC_FOOD] > 0.5 and L[L_SW_SC] != 0 and L[L_SW_AMYG] != 0:
+        food = np.zeros(groups[0, 1])
+        for k in range(food.shape[0]):
+            v = obs[k]
+            if v == v:
+                food[k] = abs(v)
     _core.thal_step(b, g, L, P, obs, groups)
-    _sc.sc_step(b, g, L, P, body, groups, sens, ex)        # 상구(조각 9): 두드러짐 · 겨루기 · 되돌아오기 억제 → 주목 칸(꺼져 있으면 편도체가 조각 8의 임시 대역을 쓴다)
+    _sc.sc_step(b, g, L, P, body, groups, sens, ex, food)        # 상구(조각 9): 두드러짐 · 겨루기 · 되돌아오기 억제 → 주목 칸(꺼져 있으면 편도체가 조각 8의 임시 대역을 쓴다)
     _soc.soc_step(b, g, L, P, groups, sens, ex)            # 사회 예측(조각 13): 주목 대상의 다음 움직임 · 표정을 예측하고 빗나간 크기(기대 위반)를 낸다 — 노르아드레날린 터짐 · 문턱 · 편도체의 연합 가능성이 읽는다
     memo = np.empty(_amyg.SIGM_LEN)                        # 이 개체 · 이 스텝의 서명 부호를 적어 두는 자리(편도체가 펼친 것을 해마가 이어 쓴다 — 속도 장치)
     memo[0] = 0.0

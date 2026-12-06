@@ -39,7 +39,7 @@ from .brain2 import BQ_DA_BASE_CLIP, BQ_DA_BASE_TAU, K_DA_BASE
 from .brain2 import AO_ATT_C, AO_ATT_S, BQ_FEAR_DIR, BQ_GATE_ELIG_LAMBDA, G_AM_FLEE, K_GATE_E      # brain-innate: 두려움 방향 · 문 자격 흔적
 from .brain2 import AO_ATTR, AO_DW, AO_RISE, BQ_AM_NA, G_AM_OUT, K_AM_OUT, L_SW_AMYG
 from .brain2 import BQ_HP_ACH, G_HP_OUT, HO_DW, HO_FAM, HO_NOV, HO_NOV_SLOW, HO_VAL, K_HP_OUT, L_SW_HIPP, W_NOV
-from .brain2 import G_SC_ORIENT, K_SC_OUT, L_SW_SC, SCO_PRE, SCO_SIN, SCO_TURN, SCO_WIN
+from .brain2 import G_SC_ORIENT, K_SC_OUT, L_SW_SC, SCO_FWIN, SCO_PRE, SCO_SIN, SCO_TURN, SCO_WIN
 from .brain2 import L_SW_REPLAY
 from .brain2 import BQ_CB_NA, BQ_CB_SURP_ON, CBO_SURP, K_CB_OUT, L_SW_CB
 from .brain2 import BQ_SOC_NA, G_SOC_OUT, K_SOC_OUT, L_SW_SOC, SOO_DW, SOO_EXCESS, SOO_GATE
@@ -959,7 +959,7 @@ def motor_step(b, g, L, P, act, out_map):
         ko = L[K_SC_OUT]
         tilt = 0.0
         asleep = L[L_SW_SLEEP] != 0 and b[L[K_SLEEP] + SL_ASLEEP] > 0.5
-        if b[ko + SCO_WIN] > 0.0 and not asleep and ACT_TURN < ncol:
+        if (b[ko + SCO_WIN] > 0.0 or b[ko + SCO_FWIN] > 0.0) and not asleep and ACT_TURN < ncol:   # 이긴 칸이 개체 칸이든 먹이 칸(brain2_sc_food)이든 같은 기울임 · 추력엔 안 닿는다
             tilt = g[L[G_SC_ORIENT]] * b[ko + SCO_SIN] * min(max(b[ko + SCO_PRE], 0.0), 1.0)
             act[ACT_TURN] = min(max(act[ACT_TURN] + tilt, -1.0), 1.0)
         b[ko + SCO_TURN] = tilt

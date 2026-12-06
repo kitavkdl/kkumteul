@@ -17,7 +17,7 @@ import math
 import numpy as np
 from numba import njit
 
-from .brain2 import (BQ_AM_FRAC, BQ_AM_NEAR, BQ_HP_MATCH, CA_FAM, CA_STR, CA_VAL, CA_W, G_SC_INH, G_SC_W, K_AM_E, K_AM_W,
+from .brain2 import (BI_ENERGY, BQ_AM_FRAC, BQ_AM_NEAR, BQ_HP_MATCH, BQ_SC_FOOD, BQ_SC_HGAIN, G_SETPOINT, SCO_FWIN, CA_FAM, CA_STR, CA_VAL, CA_W, G_SC_INH, G_SC_W, K_AM_E, K_AM_W,
                      K_AM_ZCTX, K_HP_CA, K_SC_CPREV, K_SC_INH, K_SC_OUT, K_SC_SAL, K_SC_TOP, L_SW_AMYG, L_SW_HIPP, L_SW_SC,
                      N_CTX, N_SIG, N_US, N_Z, N_ZS, SCI_PEN, SCI_TAU, SCO_AMYG, SCO_COS, SCO_GAP, SCO_HIPP, SCO_HOLD, SCO_INH,
                      SCO_NCAND, SCO_PRE, SCO_PREV, SCO_SAL, SCO_SHIFT, SCO_SIN, SCO_TURN, SCO_WIN, SCW_AMYG, SCW_CORTEX, SCW_HIPP,
@@ -35,10 +35,14 @@ def _clear(b, L):
 
 
 @njit(cache=True)
-def sc_step(b, g, L, P, body, groups, sens, ex):
+def sc_step(b, g, L, P, body, groups, sens, ex, food):
     """상구의 두드러짐 지도 · 겨루기 · 되돌아오기 억제. 시상 뒤 · 편도체 앞에서 부른다(맥락 부호 · 편도체 · 해마의 값은 앞 스텝까지의 것이다).
     후보 칸 = 개체가 보이거나(가까움이 brain2_amyg_near 위) 아픔 · 닿음이 들어온 방위. 후보가 없으면 주목 없음. 후보가 하나뿐이면 감점이 있어도 그 칸이 이긴다
-    (되돌아오기 억제는 순서를 바꿀 뿐 볼 것을 없애지 않는다). 같은 점수면 앞 칸."""
+    (되돌아오기 억제는 순서를 바꿀 뿐 볼 것을 없애지 않는다). 같은 점수면 앞 칸.
+    food = 방위 칸마다 먹이 시야의 날 가까움(시상 앞 · 길이 S — brain2_sc_food가 꺼져 있으면 길이 1이라 안 읽는다). 켜져 있으면 가까움이 brain2_amyg_near 위이고 그 방위의
+    개체보다 가까운 먹이(obs는 칸마다 더 가까운 쪽만 남긴다)가 있는 칸은 "먹이 칸"으로 후보가 된다: 두드러짐 = w_near × 가까움 × (1 + brain2_sc_hunger_gain × 허기)
+    + 맞음 · 닿음 항. 개체 쪽 항(움직임 · 표정 · 편도체 · 해마)은 그 칸에 개체가 안 보이는 것으로 쳐서 안 더한다. 겨루기 · 되돌아오기 억제는 개체 칸과 같다.
+    먹이 칸이 이기면 SCO_WIN은 0(개체를 읽는 쪽은 주목 없음)이고 SCO_FWIN에 그 칸 + 1을 적는다 — 향하기 반사는 둘 다 읽는다. 추력에는 안 닿는다."""
     if L[L_SW_SC] == 0 or L[L_SW_AMYG] == 0:
         return
     S = groups[0, 1]
@@ -81,7 +85,12 @@ def sc_step(b, g, L, P, body, groups, sens, ex):
             ed += b[ke0 + u * N_CTX + i] * b[kzc + i]
         inh_u[u] = min(1.0, ed)
 
+    food_on = P[BQ_SC_FOOD] > 0.5 and food.shape[0] >= S
+    fgain = 1.0
+    if food_on:                                                  # 허기 = 에너지 설정점과의 모자람(stem_step의 굶주림과 같은 식 · 감각 이득이지 걷기 명령이 아니다)
+        fgain = 1.0 + max(P[BQ_SC_HGAIN], 0.0) * max(g[L[G_SETPOINT]] - body[BI_ENERGY], 0.0)
     pre = np.zeros(S)
+    isfood = np.zeros(S)
     cand = np.zeros(S)
     bump = np.zeros(S)
     t_amyg = np.zeros(S)
@@ -95,16 +104,26 @@ def sc_step(b, g, L, P, body, groups, sens, ex):
         tch = sens[otc + k]
         is_hit = hit == hit and hit > 0.0
         is_tch = tch == tch and tch > 0.0
-        vis = c > near
+        fc = 0.0
+        if food_on:
+            fc = food[k]
+            if fc != fc or fc <= near or fc <= c:                # 먹이가 그 방위에서 가장 가까운 것일 때만(아니면 개체 칸 그대로)
+                fc = 0.0
+        is_food = fc > 0.0
+        vis = c > near and not is_food
         if is_hit or is_tch:
             bump[k] = 1.0
-        if not (vis or is_hit or is_tch):
+        if not (vis or is_hit or is_tch or is_food):
             continue
         cand[k] = 1.0
         s = 0.0
         if vis:
             s += w_near * c
-        s += w_move * min(abs(c - b[kcp + k]), 1.0)             # 움직임 = 앞 스텝과의 바뀜(새로 나타난 것 · 사라져 가는 것도 바뀜)
+        if is_food:
+            isfood[k] = 1.0
+            s += w_near * fc * fgain                            # 먹이 칸: 개체 칸과 같은 눈금의 가까움 × 허기 이득
+        else:
+            s += w_move * min(abs(c - b[kcp + k]), 1.0)         # 움직임 = 앞 스텝과의 바뀜(새로 나타난 것 · 사라져 가는 것도 바뀜)
         if is_hit:
             s += w_hurt
         if is_tch:
@@ -166,12 +185,18 @@ def sc_step(b, g, L, P, body, groups, sens, ex):
         elif v > second:
             second = v
 
-    prev = int(b[ko + SCO_WIN]) - 1                              # 앞 스텝의 이긴 칸(이 함수가 지난 스텝에 적은 값)
+    pw = int(b[ko + SCO_WIN])                                    # 앞 스텝의 이긴 칸 + 1(이 함수가 지난 스텝에 적은 값 — 먹이 칸이 이겼으면 SCO_FWIN)
+    if pw <= 0:
+        pw = int(b[ko + SCO_FWIN])
+    prev = pw - 1
     hold = b[ko + SCO_HOLD]
     for q in range(16):
         b[ko + q] = 0.0
     if win >= 0:
-        b[ko + SCO_WIN] = win + 1.0
+        if isfood[win] > 0.0:
+            b[ko + SCO_FWIN] = win + 1.0
+        else:
+            b[ko + SCO_WIN] = win + 1.0
         b[ko + SCO_SAL] = bv
         b[ko + SCO_GAP] = (bv - second) if ncand >= 2 else bv
         b[ko + SCO_INH] = 0.0 if bump[win] > 0.0 else b[kin + win]

@@ -234,7 +234,7 @@ REAL_CIRCUITS = (
     "brain2_soc", "brain2_place", "brain2_sr", "brain2_ctx_w3", "brain2_ctx_inh", "brain2_ctx_nm", "brain2_ctx_wmg", "brain2_ctx_prune",
     "brain2_lang", "brain2_fear_dir")
 # brain2_* 불리언 가운데 회로가 아닌 것(값 · 대조 장치 · 재는 방식 · 자리만 있는 것). 새 스위치는 둘 중 한 곳에 넣어야 시험이 지나간다.
-NOT_CIRCUIT = ("brain2_hipp_aver_free", "brain2_hipp_out_lock", "brain2_replay_rem", "brain2_soc_track", "brain2_place_sig_only")
+NOT_CIRCUIT = ("brain2_hipp_aver_free", "brain2_hipp_out_lock", "brain2_replay_rem", "brain2_soc_track", "brain2_place_sig_only", "brain2_sc_food")
 
 # 끔 팔에서 0 언저리여야 하는 유전자 칸: 해마 → 행동 출력. 뇌 바탕(해마)은 끔 팔에도 켜져 있어, 켬 팔이 써 넣은 값(0.5 ~ 2.0)이
 # 산 개체에 남아 있으면 기억 회로가 끔 팔에서도 돈다. 팔을 가르기 전 세계의 값은 0 언저리(평균 |값| 0.03 아래)였다.
