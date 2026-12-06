@@ -10,7 +10,7 @@
 3. 캐시 데우기 교훈: 4G 상한에서는 OOM(31분 허비) · 상한 5G쯤이면 5분.
 4. **지어 둔 것 — 시험을 아직 한 번도 못 돌림(메모리 · 컴파일이 4G를 넘는다)**. 다른 무거운 계산이 끝나(새벽 2 ~ 5:45 추정) available이 6GB쯤 될 때 `flock /tmp/kk-py.lock memcap --max 5G` + 새 `NUMBA_CACHE_DIR`로 하나씩:
    - 가지 `place-val`(99907f1 · engine 위 커밋 하나 · WIP): `brain2_place_val` — 좋았던 곳에 가까우면 떠올린 값(SRS_V → 비평가 V)에 세기 × 보상 × exp(−거리 ÷ 27). 운동 · 타고난 보상에는 안 닿음. 편안함(진정) 쪽은 안 지음. 시험 = `tests/test_brain2_place.py`(끝 시험 + 끔 동일 + 장부). 켤 때 "엉뚱한 곳에서 값이 나는가"(`starvewhy.py`의 `pagree`)를 같이 잰다.
-   - 가지 `fecund-gene`(26e0506 · b2_version 17 → 18 · `hum_fecund_gene`): 일꾼을 다시 깨워 **출산 때 어미 사망**(`hum_birth_death` · rng 92 · 조사 `docs/research/raw/maternal-mortality.md`)을 같은 가지에 얹는 중(23:04 시작 · 끝 보고가 이 세션으로 온다 — announcement가 "실제 몸의 대가라 묻지 않고 넣기"로 전함 · 판에 싣는 것은 자리 날 때 · 아침에 알리기만).
+   - 가지 `fecund-gene`(26e0506 · b2_version 17 → 18 · `hum_fecund_gene`): 같은 가지에 **출산 때 어미 사망**을 얹음(3b45f09 · `hum_birth_death` 기본 0 · 켬 팔 권하는 값 0.015 = Hiwi 1.3 ~ 1.8% · 전근대 영국 1.2 ~ 1.7% · rng 92 · 통계 `hm_birth_death` · 조사 `docs/research/raw/maternal-mortality.md` · 시험 미실행 — announcement가 "실제 몸의 대가라 묻지 않고 넣기"로 전함 · 판에 싣는 것은 자리 날 때 · 아침에 알리기만). 합칠 때: 이 가지엔 rng 91(herb)이 비어 `test_taste_gene`의 번호 이어짐 검사가 herb와 합쳐야 통과 · 그 줄의 `max(vals)==89`는 이미 낡음 · `HU_REPRO_USED_END`=`_B+33`.
    - 가지 `herb`(672144e · `herb_enabled` · rng 91 · 조사 `docs/research/raw/herb-self-medication.md`).
    - 합칠 때: fecund-gene과 herb가 `human.py` N_HU · `hum_p` 칸 · 시험의 b2_version 줄에서 겹친다(둘 다 바탕 acd2324). 셋을 한 팔에 섞지 않고 자리 나는 대로 하나씩 켬 팔.
 5. **병의 무게는 이미 맞다(잼 · 12/05 23:04)**: 최근 30창 사망 원인 몫 — d2-on 병 0.686 · 굶음 0.283 · 포식 0.005(사람 수렵채집 병 0.701 — Gurven & Kaplan 2007 표 5). 치명률은 올리지 않는다 → announcement에 23:07 알림 · `docs/status.md` 관찰 줄에도.
