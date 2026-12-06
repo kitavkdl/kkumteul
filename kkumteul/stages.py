@@ -51,7 +51,7 @@ KIND_RNG_FERTILE = 1000003
  # 규범의 씨앗(뒤에만 덧붙인다)
  F_NORM_PUN_RET, F_NORM_INHIBIT, F_NORM_MEM_RATE, F_NORM_MEM_OBS, F_NORM_MEM_TAU, F_NORM_IMPULSE, F_NORM_NOISE,
  F_NORM_SIG_THETA, F_NORM_TAU, F_NORM_MIX_FRAC, F_NORM_RADIUS, F_NORM_VRANGE, F_NORM_FOV,
- F_FIGHT_EXTRA, F_NORM_COAL_KEEP, F_ATK_SOLO, F_NORM_FOVEA, N_FS) = range(65)      # 뒤에 덧붙임: F_FIGHT_EXTRA(맞공격 추가 손실) · F_NORM_COAL_KEEP(연합 할인의 몫) · F_ATK_SOLO(혼자 친 피해의 몫)
+ F_FIGHT_EXTRA, F_NORM_COAL_KEEP, F_ATK_SOLO, F_NORM_FOVEA, F_ETA_GFLOOR, N_FS) = range(66)      # 뒤에 덧붙임: F_FIGHT_EXTRA(맞공격 추가 손실) · F_NORM_COAL_KEEP(연합 할인의 몫) · F_ATK_SOLO(혼자 친 피해의 몫)
 # ---- 정수 설정 칸 ----
 (I_SEED, I_GW, I_GH, I_SECTORS, I_H_MAX, I_MIND, I_SOCIAL, I_NICHE, I_FOOD_CAP, I_STAGE_IN, I_KINDS,
  I_CAP_REPLACE, I_FIELD_CAP, I_TASTE_VIS0,
@@ -72,6 +72,7 @@ def pack_stage_params(cfg):
     fs[F_A_RAD], fs[F_E_FOOD], fs[F_INFLOW] = cfg.agent_radius, cfg.food_energy, cfg.food_inflow
     fs[F_TRACE], fs[F_HEBB_DECAY], fs[F_PLAST_COST] = cfg.trace_decay, cfg.hebb_decay, cfg.plast_cost
     fs[F_ETA_MAX], fs[F_PROTO_LR], fs[F_LINK_CAP] = cfg.eta_max, cfg.proto_lr, cfg.link_cap
+    fs[F_ETA_GFLOOR] = cfg.eta_gene_floor
     fs[F_K_HUNGER], fs[F_K_STRESS] = cfg.hormone_rate_hunger, cfg.hormone_rate_stress
     fs[F_K_DOPA], fs[F_K_BORED] = cfg.hormone_rate_dopamine, cfg.hormone_rate_boredom
     fs[F_K_BASE], fs[F_FATIGUE], fs[F_RECOVER] = cfg.reward_baseline_rate, cfg.fatigue_rate, cfg.sleep_recover
@@ -585,7 +586,7 @@ def after_move(s, fs, isp, basal_mult=1.0):
                 s.energy[i] += back
                 s.ledger[L_BASAL] -= back
                 s.hm_tot[HT_BASAL_AD if adult else HT_BASAL_JUV] -= back
-            c = fs[F_PLAST_COST] * (s.eta[i] / fs[F_ETA_MAX]) * s.n_hidden[i] / h_max * s.hm_brn[i]    # 인간 재료: 뇌 값 곱
+            c = fs[F_PLAST_COST] * (max(s.eta[i], fs[F_ETA_GFLOOR]) / fs[F_ETA_MAX]) * s.n_hidden[i] / h_max * s.hm_brn[i]    # 인간 재료: 뇌 값 곱
             s.energy[i] -= c
             s.ledger[L_BRAIN] += c
             s.hm_tot[HT_BRAIN_AD if adult else HT_BRAIN_JUV] += c

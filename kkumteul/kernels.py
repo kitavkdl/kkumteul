@@ -556,7 +556,7 @@ DEATH_PREDATED = 6       # 포식자에게 붙잡혀 죽음(animals.pred_kill)
  P_MUT_BASE_F, P_MUT_AGE_F,      # 아비 쪽 배율(유성생식 — 아비에게서 온 칸만)
  P_FOVEA, P_FACE_ECC,            # 시야 칸을 사람 눈처럼 가르는 값(vision_fovea) · 표정이 읽히는 이심각 한계(body_face_ecc) — 0이면 옛과 같다
  P_HID_INHERIT,                  # 유성생식에서 새끼의 뇌 크기(hidden_inherit): 0 큰 부모 쪽(옛) · 1 한쪽 부모를 반반으로
- N_FP) = range(91)
+ P_ETA_GFLOOR, N_FP) = range(92)
 
 # ---- 정수 설정 칸 ----
 (Q_SEED, Q_GW, Q_GH, Q_FOOD_CAP, Q_N_PATCH, Q_PATCH_LIFE, Q_MAX_AGE, Q_MIN_AGENTS,
@@ -620,6 +620,7 @@ def pack_params(cfg):
     fp[P_BACK_COST] = cfg.back_cost_mult
     fp[P_ETA_INIT] = cfg.eta_init
     fp[P_ETA_MAX] = cfg.eta_max
+    fp[P_ETA_GFLOOR] = cfg.eta_gene_floor
     fp[P_ALPHA_INIT] = cfg.alpha_init
     fp[P_POISON] = cfg.poison
     fp[P_KIND_RATIO] = cfg.kind_ratio
@@ -2949,6 +2950,8 @@ def copy_genome(s, i, j, cid, fp, ip, f=-1):
         v = v * math.exp(0.1 * (am_f if pe == f else am) * normal(seed, S_MUT_W, cid, q))
         if v > fp[P_ETA_MAX]:
             v = fp[P_ETA_MAX]
+    if v < fp[P_ETA_GFLOOR]:      # 학습률 유전자의 아래 끝(0이면 옛과 같다 · 난수는 안 쓴다)
+        v = fp[P_ETA_GFLOOR]
     s.eta[j] = v
     q += 1
     for k in range(hm):
