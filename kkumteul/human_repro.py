@@ -43,12 +43,14 @@ _B = human.HU_REPRO0
 (HU_LACT_ON, HU_WEAN, HU_DRY, HU_LACT_PRL, HU_MILK1, HU_MILK2, HU_MILK_SWITCH, HU_MILK_LOSS, HU_LACT_AMEN) = range(_B + 18, _B + 27)
 (HU_INBREED_ON, HU_INBREED_K, HU_INBREED_AGE) = range(_B + 27, _B + 30)
 HU_FECUND_GENE, HU_FECUND_EXP = _B + 30, _B + 31     # 잉태 확률 유전 형질(hum_fecund_gene): 유전자 칸 번호 + 1(0 = 안 씀) · 주기당 → 스텝당 지수(365.25 ÷ (주기 일수 × 한 해 스텝 수))
-HU_REPRO_USED_END = _B + 32      # 이 뒤로 번식 구간 끝(human.HU_REPRO_END)까지는 예비
+HU_BIRTH_DEATH = _B + 32                              # 출산 때 어미 사망 확률(hum_birth_death · 0 = 안 씀)
+HU_REPRO_USED_END = _B + 33      # 이 뒤로 번식 구간 끝(human.HU_REPRO_END)까지는 예비
 assert HU_REPRO_USED_END <= human.HU_REPRO_END
 
 # ---- 통계 누계 hm_rtot(세계 배열 · 저장 안 함 · float64) 칸(HRT_*). World.summary가 창 안의 변화로 낸다 ----
 (HRT_CONCEIVE, HRT_BIRTH, HRT_MISC_BASE, HRT_MISC_HIT, HRT_MISC_STARVE, HRT_MOM_DIED, HRT_MILK, HRT_INBRED_DEATH, HRT_GEST_LOSS, HRT_MILK_LOSS,
  HRT_FATE_MISC) = range(11)
+HRT_BIRTH_DEATH = 11     # 출산 때 죽은 어미 수(hum_birth_death)
 N_HRT = 12
 
 
@@ -79,6 +81,7 @@ def pack(cfg, p) -> None:
     p[HU_PREG_STARVE] = cfg.hum_preg_starve
     p[HU_TRI1], p[HU_TRI2], p[HU_TRI3] = cfg.hum_tri1, cfg.hum_tri2, cfg.hum_tri3
     p[HU_RMR_BRAIN] = cfg.hum_rmr_brain
+    p[HU_BIRTH_DEATH] = cfg.hum_birth_death
     p[HU_CARRY_ON] = float(bool(cfg.hum_carry_infant))
     p[HU_WALK] = float(round(y(cfg.hum_walk_y)))
     p[HU_INFANT_SPD] = cfg.hum_infant_spd

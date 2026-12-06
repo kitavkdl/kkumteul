@@ -11,13 +11,15 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from test_human_repro import ACT_REPRO, births, fetus_slots, tot_energy  # noqa: E402
+from test_human_repro import ACT_REPRO, births, conceive, fetus_slots, tot_energy  # noqa: E402
+from test_human_repro import setup as hsetup  # noqa: E402
 from test_norm import hand_world, regrid  # noqa: E402
 from test_stages import rel_residual, small  # noqa: E402
 from kkumteul import brain2 as b2  # noqa: E402
 from kkumteul import human, human_repro as R  # noqa: E402
 from kkumteul import kernels as k  # noqa: E402
 from kkumteul import preflight as pf  # noqa: E402
+from kkumteul import rng  # noqa: E402
 from kkumteul.config import Config  # noqa: E402
 from kkumteul.world import World  # noqa: E402
 
@@ -180,3 +182,42 @@ def test_preflight_checks_gene_mean_instead_of_fixed_value():
     assert [m for m in pf.check_genes(w, "on") if "fecund" in m]                        # 0이면 걸린다
     off_cfg = Config.from_dict({**w.cfg.to_dict(), "hum_fecund_gene": False, "hum_fecund": 0.5})
     assert any("hum_fecund" in m for m in pf.check_config(off_cfg, "on"))               # 꺼진 팔은 옛 검사 그대로
+
+
+# ======================= 출산 때 어미 사망(hum_birth_death) =======================
+def _deliver_all(**kw):
+    w = hsetup(hum_preg=True, hum_miscarry=0.0, hum_miscarry_hit=0.0, **kw)
+    j = conceive(w)
+    G = int(w.s.hum_p[R.HU_GEST])
+    tot0 = tot_energy(w)
+    for t in range(1, G + 1):
+        births(w, 10 + t)
+    return w, j, G, tot0
+
+
+def test_birth_death_zero_is_old_and_draws_nothing():
+    w, j, G, tot0 = _deliver_all()
+    s = w.s
+    assert s.hum_p[R.HU_BIRTH_DEATH] == 0.0 and s.hm_rtot[R.HRT_BIRTH_DEATH] == 0.0
+    assert s.alive[0] and s.alive[j] and s.energy[0] > 0.0 and tot_energy(w) == pytest.approx(tot0, rel=1e-12)
+
+
+def test_birth_death_one_kills_the_mother_at_every_birth_but_the_baby_lives():
+    w, j, G, tot0 = _deliver_all(hum_birth_death=1.0)
+    s = w.s
+    assert s.hum_p[R.HU_BIRTH_DEATH] == 1.0 and s.hm_rtot[R.HRT_BIRTH_DEATH] == 1.0
+    assert s.alive[j] and s.energy[j] > 0.0 and s.birth_step[j] == 10 + G         # 갓난이는 살아서 태어난다
+    assert s.energy[0] == 0.0 and s.alive[0]                                       # 어미는 에너지 0 — 죽음은 process_deaths가
+    assert tot_energy(w) == pytest.approx(tot0, rel=1e-12)                         # 어미 에너지는 L_LOST 장부로(새로 생기거나 사라지지 않는다)
+    nd = k.process_deaths(10 + G + 1, s, w.fp, w.ip)
+    assert nd == 1 and not s.alive[0] and s.alive[j] and s.dbuf[0, 2] == k.DEATH_STARVE      # 굶어 죽음과 같은 길(원인 칸 · 계수기)
+    w.check_sane()
+
+
+def test_birth_death_validation_and_rng_slot():
+    d = small("stage4", "conflict", human_enabled=True).to_dict()
+    for upd in ({"hum_birth_death": 0.01}, {"hum_preg": True, "hum_birth_death": 1.5}, {"hum_preg": True, "hum_birth_death": -0.1}):
+        with pytest.raises(ValueError):
+            Config.from_dict({**d, **upd})
+    Config.from_dict({**d, "hum_preg": True, "hum_birth_death": 0.015})
+    assert rng.S_HUM_BIRTH_DEATH == 92

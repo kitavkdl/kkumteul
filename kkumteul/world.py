@@ -1267,6 +1267,8 @@ class World:
             out["hm_miscarry"] = int(d[R.HRT_MISC_BASE] + d[R.HRT_MISC_HIT] + d[R.HRT_MISC_STARVE])
             out["hm_mom_died"] = int(d[R.HRT_MOM_DIED])
             out["hm_birth"] = int(d[R.HRT_BIRTH])
+            if hu[R.HU_BIRTH_DEATH] != 0.0:
+                out["hm_birth_death"] = int(d[R.HRT_BIRTH_DEATH])
         if hu[R.HU_LACT_ON] != 0.0:
             out["hm_milk"] = float(d[R.HRT_MILK])
         if hu[R.HU_INBREED_ON] != 0.0:

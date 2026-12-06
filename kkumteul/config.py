@@ -1079,6 +1079,9 @@ class Config:
     hum_inbreed: bool = False      # 근친의 값: 근친 계수 F인 새끼는 어린 시절 사망 위험이 오름(sex_enabled 필요). 피하게 만드는 장치는 없음
     hum_inbreed_k: float = 0.04    # 사촌 사이(F = 1/16)의 새끼가 hum_inbreed_age_y까지 더 죽는 확률. Bittles & Neel 1994 [2차] +3.5 ~ 4.4%. F에 비례
     hum_inbreed_age_y: float = 10.0 # 근친 위험이 적용되는 나이(년). Bittles & Neel 1994 [2차] 10세까지
+    # ---- 출산 때 어미 사망(birth-death) ----
+    hum_birth_death: float = 0.0   # 출산 한 번당 어미가 죽을 확률(0 = 옛 · 난수도 안 뽑음). 어미의 에너지를 0으로 만들어(L_LOST) 다음 스텝 process_deaths가 굶주림과 같은 길로 죽인다(사망 기록의 원인 칸은 굶어 죽음 · 센 수는 통계 hm_birth_death). 갓난이는 살아서 태어난다. hum_preg 필요.
+                                   # 사람 값 임신당 약 1 ~ 2%: Hiwi 55 ~ 75번에 한 번(Hill · Hurtado · Walker 2007 [V]) · 전근대 영국 교구 1.2%(최고 1.7% — Reid · Cambridge Group [V 2차]). 권하는 켬 값 0.015 · 임시 결정. docs/research/raw/maternal-mortality.md
     # ---- 잉태 확률 유전 형질(fecund-gene) ----
     hum_fecund_gene: bool = False  # 켜면 주기당 잉태 확률이 개체마다 유전자(뇌 2.0 유전자 블록 "fecund" · 처음 값 = hum_fecund · 범위 0.01 ~ 0.95 · 변이 σ 0.1)가 되고, 번식 루프가 암컷 자신의 값을 스텝당 확률로 바꿔 쓴다(hum_fecund 대신).
                                    # 꺼짐 = 옛(고정 hum_fecund · 비트까지 같음). brain2_enabled · human_enabled가 켜져 있고 hum_fecund < 1이어야 쓴다. 끝없는 상승은 임신 · 수유의 에너지 대가(hum_preg · hum_lact · hum_lact_amen)가 막는다 — 새 대가 장치는 없다
@@ -1620,6 +1623,10 @@ class Config:
             raise ValueError("hum_birth_gift는 0 이상 1 미만이어야 한다")
         if not (0.0 < self.hum_fecund <= 1.0):
             raise ValueError("hum_fecund는 0 초과 1 이하여야 한다")
+        if not (0.0 <= self.hum_birth_death <= 1.0):
+            raise ValueError("hum_birth_death는 0 이상 1 이하여야 한다")
+        if self.hum_birth_death > 0.0 and not self.hum_preg:
+            raise ValueError("hum_birth_death는 hum_preg(임신 — 출산이 있어야 한다)가 켜져 있어야 쓸 수 있다")
         if self.hum_fecund_gene and not (self.brain2_enabled and self.human_enabled and self.hum_fecund < 1.0):
             raise ValueError("hum_fecund_gene은 brain2_enabled · human_enabled가 켜지고 hum_fecund < 1일 때만 쓸 수 있다(유전자는 뇌 2.0 유전자 줄에 실린다)")
         for name in ("hum_preg_loss", "hum_preg_slow", "hum_miscarry", "hum_milk_loss", "hum_lact_amen", "hum_infant_spd"):
