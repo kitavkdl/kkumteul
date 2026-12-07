@@ -705,7 +705,7 @@ def test_pick_world_run_keeps_ledger_closed_and_rejects_owner_rules():
     w.run(300)
     st = w.summary()
     assert st["bush_eaten"] > 0.0
-    assert st["bush_in"] - st["bush_eaten"] - st["bush_lost"] == pytest.approx(st["bush_stock"], abs=1e-6)
+    assert st["bush_in"] - st["bush_eaten"] - st["bush_lost"] == pytest.approx(st["bush_stock"], abs=1e-9)
     assert rel_residual(w) < 1e-9
     for bad in (dict(bush_single=True), dict(bush_twokey_steps=5)):
         with pytest.raises(ValueError):
