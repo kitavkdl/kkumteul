@@ -51,7 +51,7 @@ def test_milk_needs_infant_in_front_only_when_nurse_front_on(front, heading, fed
 
 
 def test_carried_infant_is_fed_even_behind():
-    w = lact_world(nurse_front=True, hum_carry_infant=True, carry_enabled=True)
+    w = lact_world("ext", nurse_front=True, hum_carry_infant=True, carry_enabled=True)
     s = w.s
     s.heading[0] = math.pi
     s.hm_by[2], s.hm_hold[0] = 1, 3
