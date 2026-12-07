@@ -26,8 +26,8 @@ from .config import (ACT_ATTACK, ACT_CARRY, ACT_DEPOSIT, ACT_GIVE, ACT_REPRO, AC
                      TASTE_VAL, TASTE_VIS, N_TASTE_VIS, N_BRAIN_IN, NM_5HT, NM_CORT, NM_DA, NM_NA, NM_OXT)
 from .lexicon import LEX_GAIN as _LEX_GAIN, N_WORDS
 
-B2_VERSION = 17     # 배치가 바뀌면 올린다. L[0]에 실리고, 체크포인트의 것과 다르면 읽기를 거부한다(세계에 끼울 때 정한다)
-B2_READABLE = (3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17)    # 읽을 수 있는 체크포인트 버전: 3 → 4 → … → 17은 블록을 끝에만 덧붙였으므로 뒤를 채워 읽는다(World.load_arrays · checkpoint.load)
+B2_VERSION = 18     # 배치가 바뀌면 올린다. L[0]에 실리고, 체크포인트의 것과 다르면 읽기를 거부한다(세계에 끼울 때 정한다)
+B2_READABLE = (3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18)    # 읽을 수 있는 체크포인트 버전: 3 → 4 → … → 18은 블록을 끝에만 덧붙였으므로 뒤를 채워 읽는다(World.load_arrays · checkpoint.load)
 
 # ---- 크기 상수 ----
 N_CH = 16           # 통로 수
@@ -306,6 +306,12 @@ BQ_CTX_HOMEO = _bq("brain2_ctx_homeo")        # 겉질 항상성: 은닉 뉴런�
 BQ_CTX_HOMEO_OUT = _bq("brain2_ctx_homeo_out")  # 겉질 항상성: 운동 제안 뉴런으로 드는 ‖Wout‖₂의 예산(0 = 옛 꼴)
 BQ_SC_EDIBLE = _bq("brain2_sc_food_edible")   # 상구: 먹이 후보에서 돌 · 막대 · 빈 덤불을 뺀다(0 = 옛 꼴)
 BQ_VIS_OCC = _bq("vision_body_occ")           # 몸이 가리는 각만큼만 가린다 → 상구도 한 칸의 먹이 · 개체를 따로 본다(0 = 옛 꼴)
+# 무뎌짐(설정 묶음의 맨 끝에 덧붙인다 — 모두 기본 꺼짐)
+BQ_HAB_ACT = _bq("brain2_hab_act")              # 동작 무뎌짐이 통로 문턱을 올리는 세기(0 = 끔)
+BQ_HAB_LIKE = _bq("brain2_hab_like")            # 좋아함 보상이 되풀이에 줄어드는 몫(0 = 끔)
+BQ_HAB_TAU_UP = _bq("brain2_hab_tau_up")
+BQ_HAB_TAU_REC = _bq("brain2_hab_tau_rec")
+BQ_THAL_KFLOOR = _bq("brain2_thal_kappa_floor")  # 시상 감각 습관화 κ의 아래 끝(0 = 유전자 그대로)
 
 # ---- 상태 · 유전자 블록 목록(조각마다 제 블록을 뒤에 덧붙인다) ----
 STATE_BLOCKS: list[tuple[str, str]] = []
@@ -769,6 +775,8 @@ G_LANG_DIR = _gene_block("lang_dir", "1", "lang_dir_gain", "lang_dir_gain", _lan
 
 # ---- brain-innate(버전 17): 문 자격 흔적(상태 블록) · 물러나기 세기(유전자 블록). 둘 다 줄 맨 뒤에 덧붙인다 — 꺼져 있으면 0이라 상태 해시가 빼고 센다(World.state_hash) ----
 K_GATE_E = _state_block("gate_e", "NC*NX")     # 문 배움의 자격 흔적 e[통로 c × 입력 i = c * NX + i](brain2_gate_elig_lambda > 0일 때만 쓴다. 평생 상태 · 유전 아님)
+# ---- 무뎌짐(버전 18): 통로마다 h_c(NC칸) + 좋아함 h_l(1칸). 상태 줄 맨 뒤 — 꺼져 있으면 0이라 상태 해시가 빼고 센다 ----
+K_HAB = _state_block("hab", "NC+1")
 _flee_default = lambda c: float(c.brain2_fear_flee) if c.brain2_fear_dir else 0.0      # noqa: E731 — 꺼진 세계에서는 0(해시 꼬리 · 옛 비트)
 _flee_sigma = lambda c: 0.05 if c.brain2_fear_dir else 0.0                             # noqa: E731
 G_AM_FLEE = _gene_block("am_flee", "1", _flee_default, _flee_default, _flee_sigma, 0.0, 5.0)   # 물러나기 세기(두려움 × 위협 방위 → 통로 문턱의 열고 닫는 크기)

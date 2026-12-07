@@ -36,6 +36,7 @@ from .brain2 import (BQ_COST_ACT, BQ_COST_PLAST, BQ_COST_REST, BQ_EXPLORE, BQ_EX
                      K_STN, LOOP_OF, N_CH, N_LOOPS)
 from .brain2 import BQ_GATE_DA_CLIP, BQ_GATE_ELIG, BQ_GATE_ELIG_ACT, BQ_GATE_REQ, BQ_PFC_LEARN, CH_VOICE0, CH_VOICE1, K_CH_U, L_NC
 from .brain2 import BQ_DA_BASE_CLIP, BQ_DA_BASE_TAU, K_DA_BASE
+from .brain2 import BQ_HAB_ACT, BQ_HAB_LIKE, BQ_HAB_TAU_REC, BQ_HAB_TAU_UP, BQ_THAL_KFLOOR, K_HAB      # 무뎌짐
 from .brain2 import AO_ATT_C, AO_ATT_S, BQ_FEAR_DIR, BQ_GATE_ELIG_LAMBDA, G_AM_FLEE, K_GATE_E      # brain-innate: 두려움 방향 · 문 자격 흔적
 from .brain2 import AO_ATTR, AO_DW, AO_RISE, BQ_AM_NA, G_AM_OUT, K_AM_OUT, L_SW_AMYG
 from .brain2 import BQ_HP_ACH, G_HP_OUT, HO_DW, HO_FAM, HO_NOV, HO_NOV_SLOW, HO_VAL, K_HP_OUT, L_SW_HIPP, W_NOV
@@ -105,6 +106,13 @@ def stem_step(b, g, L, P, body):
         # 좋아함 = w_like × 아편계 터짐의 오름분(nm_step이 앞 스텝에 쓴 터짐 − 그 앞 스텝 값). 도파민과 다른 길이다(Berridge)
         kb, kq = L[K_NM_BURST], L[K_NM_PREV]
         r_l = max(g[grw + W_LIKE], 0.0) * max(b[kb + NM_OPI] - b[kq + NM_OPI], 0.0)
+        if P[BQ_HAB_LIKE] > 0.0:                                # 좋아함 무뎌짐: 되풀이된 맛은 덜 좋다 · 모자람이 크면 덜 무뎌진다. h_l은 원래 좋아함의 크기만큼 오르고 샌다
+            kh = L[K_HAB] + L[L_NC]
+            h_l = b[kh]
+            raw = min(r_l, 1.0)
+            r_l *= max(1.0 - P[BQ_HAB_LIKE] * h_l * (1.0 - min(max(d_new, 0.0), 1.0)), 0.0)
+            h_l += raw * (1.0 - h_l) - h_l / max(P[BQ_HAB_TAU_REC], 1.0)
+            b[kh] = min(max(h_l, 0.0), 1.0)
         r_n = 0.0                                               # 해마가 꺼져 있으면 낯섦이 없어 0
         if L[L_SW_HIPP] != 0:                                   # 해마(조각 10): 낯섦 보상 r_n = w_nov × 낯섦(앞 스텝의 값 — 해마는 이 뒤에 돈다). 무게 w_nov는 유전자이고 기본 0
             r_n = max(g[grw + W_NOV], 0.0) * b[L[K_HP_OUT] + HO_NOV]
@@ -199,11 +207,12 @@ def thal_step(b, g, L, P, obs, groups):
     dishab = min(max(1.0 - P[BQ_THAL_NA] * na, 0.0), 1.0)
     sigma = max(P[BQ_THAL_SIGMA], 1e-3)
     off = 0
+    kfloor = min(max(P[BQ_THAL_KFLOOR], 0.0), 1.0)
     for m in range(ns):
         start, n, kind = groups[m, 0], groups[m, 1], groups[m, 2]
         t = gt + m * N_TH
         rho = min(max(g[t + TH_RHO], 0.0), 0.98)
-        kappa = min(max(g[t + TH_KAPPA], 0.0), 1.0) * dishab
+        kappa = min(max(g[t + TH_KAPPA], kfloor if kind != 1 else 0.0), 1.0) * dishab      # 타고난 감각 습관화의 아래 끝(통증 묶음은 뺀다)
         nmix = min(max(g[t + TH_NORM], 0.0), 1.0)
         floor = min(max(g[t + TH_FLOOR], 0.0), 1.0)
         # 몸 상태의 이득
@@ -773,6 +782,8 @@ def _gate_loop(b, g, L, P, lp, key_id, step, go_a, nogo_a, rfx_c=0.0, rfx_s=0.0,
     seed = int(P[BQ_SEED])
     width = max(P[BQ_GATE_WIDTH], 1e-3)
     k_req = min(max(P[BQ_GATE_REQ], 0.0), 1.0)
+    k_hab = P[BQ_HAB_ACT]                                       # 동작 무뎌짐: h_c가 문턱을 올린다 · 몸의 모자람(충동 D)이 크면 덜
+    hab_w = k_hab * (1.0 - min(max(b[L[K_DRIVE] + DR_NOW], 0.0), 1.0))
     kuq = L[K_CH_U]
     if lp == 5 and P[BQ_PFC_LEARN] < 0.5:
         # 앞이마 고리(작업 기억 칸)의 타고난 꼴(조각 5의 문): g = σ(k · (−θ_c + 세기 × (NA 터짐 + 도파민 몫 × |DA 터짐|))) — Go/NoGo · 되먹임 · 겨루기 없이
@@ -879,6 +890,8 @@ def _gate_loop(b, g, L, P, lp, key_id, step, go_a, nogo_a, rfx_c=0.0, rfx_s=0.0,
                 th += rfx_s
             if c == CH_STRIKE:
                 th -= P[BQ_GATE_ATTACK] * aggr
+            if k_hab > 0.0:
+                th += hab_w * b[L[K_HAB] + c]
         th -= k_w * ser * vplus * (2.0 * gp - 1.0)             # 버팀: 기대 값이 높을 때 세로토닌이 하던 것을 이어 가게 한다
         x = slope * (a_eff - kappa * others - th - stn)
         x = min(max(x, -30.0), 30.0)
@@ -945,6 +958,20 @@ def motor_step(b, g, L, P, act, out_map):
                 new = gn * u
             total += abs(new)
             act[col] = new
+        if P[BQ_HAB_ACT] > 0.0:
+            # 무뎌짐 갱신: 한 만큼(문 × 제안 · 자면 0) 오르고 안 한 만큼 돌아온다. 놀람(NA 터짐)은 한꺼번에 푼다(탈습관화)
+            kh = L[K_HAB]
+            asleep = L[L_SW_SLEEP] != 0 and b[L[K_SLEEP] + SL_ASLEEP] > 0.5
+            keep = min(max(1.0 - P[BQ_THAL_NA] * max(b[L[K_NM_BURST] + NM_NA], 0.0), 0.0), 1.0)
+            up = 1.0 / max(P[BQ_HAB_TAU_UP], 1.0)
+            rec = 1.0 / max(P[BQ_HAB_TAU_REC], 1.0)
+            for c in range(CH_WM0):
+                if out_map[c, 1] == 0:
+                    continue
+                use = 0.0 if asleep else min(max(b[kg + c] * b[ku + c], 0.0), 1.0)
+                h = b[kh + c]
+                h += use * (1.0 - h) * up - (1.0 - use) * h * rec
+                b[kh + c] = min(max(h * keep, 0.0), 1.0)
     if L[L_SW_REPLAY] != 0 and L[L_SW_SLEEP] != 0 and b[L[K_SLEEP] + SL_ASLEEP] > 0.5:
         # 되돌려 틀기(조각 11 · 설계 9): 자는 동안 모든 운동 통로의 문은 닫힌다(근육으로 가는 명령 0 — 잠의 근육 풀림). 되돌려 틀기가 몸을 움직이지 않게 한다.
         # 꺼져 있으면 옛 꼴 그대로(세계의 몸이 자는 동안 명령을 따로 무시한다 — body.py)

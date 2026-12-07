@@ -113,8 +113,8 @@ F_VAL, F_FAM, F_NOV, F_FEAR, F_ACH = b2.HO_VAL, b2.HO_FAM, b2.HO_NOV, b2.N_HO, b
 # 틀: 배치 · 버전 · 끄기
 # =====================================================================================================================
 def test_layout_appends_only_and_version():
-    assert b2.B2_VERSION == 17 and b2.B2_READABLE == (3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17) and b2.SWITCHES[-14] == "hipp" and b2.SWITCHES[-15] == "amyg"
-    names = [n for n, _ in b2.STATE_BLOCKS if n != "gate_e"]      # brain-innate가 맨 뒤에 덧붙인 블록은 뺀다
+    assert b2.B2_VERSION == 18 and b2.B2_READABLE == (3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18) and b2.SWITCHES[-14] == "hipp" and b2.SWITCHES[-15] == "amyg"
+    names = [n for n, _ in b2.STATE_BLOCKS if n not in ("gate_e", "hab")]      # 맨 뒤에 덧붙인 블록(brain-innate · 무뎌짐)은 뺀다
     assert names[-44:-39] == ["hp_ca", "hp_ev", "hp_ckey", "hp_xbar", "hp_out"] and names[-45] == "am_out"      # 새 상태 블록은 끝에만(조각 9의 상구 · 조각 11의 되돌려 틀기 · 조각 12가의 소뇌 · 조각 13의 사회 예측 · 조각 12나의 위치 어림 · 이어짐 지도 블록이 그 뒤에 덧붙었다)
     gnames = [e[0] for e in b2.GENE_BLOCKS if e[0] != "am_flee"]
     assert gnames[-21:-18] == ["hp_par", "hp_us", "hp_out"] and gnames[-22] == "am_out"
