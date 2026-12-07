@@ -451,6 +451,7 @@ class Config:
     bush_cap: float = 4.0         # 덤불 하나에 들어갈 수 있는 상한. 넘는 몫은 흩어진 보통 먹이 유입으로 넘어간다. 임시 결정
     bush_reach: float = 3.0       # 덤불 중심에서 이 거리 안의 개체가 뜯는다(중심 거리). 임시 결정
     bush_bite: float = 0.03       # 스텝마다 덤불 하나에서 뜯을 수 있는 합계. 곁의 n마리가 나눠 bush_bite / n씩. 임시 결정
+    bush_pick: float = 0.0        # 0 = 끔(곁의 n마리가 bush_bite / n씩). > 0이면 저마다 이 값 × 몸 크기까지 뜯고, 든 양이 모자란 스텝은 비례로 나눈다. 사람 기준 ≈ 0.014(bush.py 설명). 임시 결정
     bush_single: bool = False     # 켜면 덤불 하나에서 한 스텝에 한 마리만 뜯는다(차지한 개체 = 주인). 주인은 뜯을 수 있는 동안 자리를 지키고, 지난 스텝에 맞았으면 이번 스텝은 못 뜯고 자리를 잃는다.
     bush_tenure_steps: int = 0    # 0 = 끔. 켜면(bush_single과 함께) 덤불에 다시 자라는 양이 주인이 이어 지킨 스텝 수에 따라 bush_tenure_lo배 → 1배로 오른다(이 스텝 수에 다 참 · 주인이 바뀌면 처음부터). 덜 들어간 몫은 흩어진 먹이 유입으로 — 총에너지는 같다. 임시 결정
     bush_tenure_lo: float = 0.25  # 주인이 없거나 갓 차지한 덤불에 다시 자라는 몫(bush_regrow의 배수 · 0 ~ 1). 임시 결정
@@ -1595,6 +1596,10 @@ class Config:
             raise ValueError("bush_commons_knee는 0 이상이어야 한다")
         if not (0.0 <= self.bush_commons_lo <= 1.0):
             raise ValueError("bush_commons_lo는 0과 1 사이여야 한다")
+        if self.bush_pick < 0.0:
+            raise ValueError("bush_pick은 0 이상이어야 한다")
+        if self.bush_pick > 0.0 and (self.bush_single or self.bush_twokey_steps > 0):
+            raise ValueError("bush_pick은 bush_single · bush_twokey_steps와 함께 쓸 수 없다")
         if self.bush_tenure_steps > 0 and not self.bush_single:
             raise ValueError("bush_tenure_steps는 bush_single이 켜져 있어야 쓸 수 있다")
         if self.bush_rotate < 0:

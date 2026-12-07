@@ -11,6 +11,10 @@
 - 뜯기(bush_eat, kernels.eat 바로 뒤): 덤불 중심에서 bush_reach 안에 있고 · 살아 있고 · 깨어 있고 · 에너지가 e_max 아래이고 · 턱 문이 열린
   개체가 n마리면 각자 min(bush_bite, 든 양) / n까지만 뜯는다(몸의 남은 자리 e_max − energy까지). 뜯은 것은 개체 쪽에서 보통 먹기와 똑같이
   적힌다(먹은 양 · 먹은 알 수 · 맛 기억 · 끼니 기록 · 먹었음 감각).
+- 저마다 뜯기(bush_pick > 0 · bush_single · 두 열쇠와 함께 못 켠다): 위의 "/ n" 대신 각자 bush_pick × 몸 크기 곱(자람이 꺼져 있으면 1)까지 뜯는다
+  (몸의 남은 자리까지). 합이 든 양을 넘으면 그 스텝에는 원하는 양에 비례해 나눈다(칸 번호와 무관). 먼저 온 개체 · 오래 있는 개체가 더 먹는 것은
+  시간에서만 생긴다. 사람 기준 어른 값: 며칠 넘게 이어 흡수할 수 있는 상한 ≈ 기초대사의 2.5배(Thurber 2019) — 한 스텝이 약 2.6일이라 그대로
+  스텝 상한이다(2.5 × (basal_cost + brain_cost) ≈ 0.014). 흩어진 보통 먹이 · 사체에는 이 상한이 없다.
 - 한 마리만 뜯기(bush_single): 덤불 칸의 f_otag에 차지한 개체(주인)의 id를 적는다(−1 = 없음). 주인이 뜯을 수 있는 동안은 주인만 뜯는다
   (min(bush_bite, 든 양)을 통째로). 주인이 못 뜯게 되면(자거나 · 떠나거나 · 배부르거나 · 턱을 닫거나 · 죽거나) 뜯을 수 있는 개체 가운데 중심에 가장
   가까운 개체가 새 주인이 된다. 스텝 앞(bush_pass)에서 주인의 닿음 감각이 맞음(TOUCH_HIT — 지난 스텝의 공격)이면 자리를 잃고 그 스텝에는
@@ -63,6 +67,7 @@ from .kernels import (BSP_REG_FOOD, BSP_REG_K, BSP_REG_R, region_center, region_
                       BT_SLOTS, BT_SOLO, BT_TK_NEAR, BT_TK_NONE, BT_TK_OPENED, BT_TKSOLO, C_EATEN, C_FOOD_CURSOR,
                       KIND_BUSH, KIND_CORPSE, L_SPAWN, P_E_MAX, P_H, P_TASTE_RATE, P_W, Q_FIELD_CAP, Q_JUV_COUNT, Q_JUV_STEPS, Q_SEED,
                       Q_SOC, Q_TASTE_GENE, Q_TASTE_IN0, TOUCH_HIT, _note_know, _place_food, _poison_slot, _wdiff, C_NFOOD)
+from .human_body import size_mult as _hum_size
 from .human_eat import nut_fill as _hum_nut_fill
 from .rng import S_BUSH, S_BUSH_ROT, hash_u64, u01
 
@@ -73,7 +78,8 @@ ARM_BUSH, ARM_SCATTER = 0, 1
 (BP_ENABLED, BP_ARM, BP_N, BP_REGROW, BP_CAP, BP_REACH2, BP_BITE, BP_SINGLE, BP_TEN_T, BP_TEN_LO, BP_COM_KNEE, BP_COM_LO, BP_ROT, BP_ROT_OPEN, BP_TWOKEY,
  BP_TK_OPEN, BP_TK_FIRST) = range(17)
 BP_REG_K, BP_REG_R, BP_REG_FOOD = BSP_REG_K, BSP_REG_R, BSP_REG_FOOD     # 지역 칸(spawn_food도 읽어 kernels에 둔다)
-N_BSP = 20
+BP_PICK = BSP_REG_FOOD + 1     # 저마다 뜯기(bush_pick): 어른 한 마리의 스텝 상한(0 = 끔 — 곁의 n마리가 bush_bite / n씩)
+N_BSP = 21
 
 
 def pack_bush_params(cfg) -> np.ndarray:
@@ -85,6 +91,7 @@ def pack_bush_params(cfg) -> np.ndarray:
     p[BP_CAP] = cfg.bush_cap
     p[BP_REACH2] = cfg.bush_reach * cfg.bush_reach
     p[BP_BITE] = cfg.bush_bite
+    p[BP_PICK] = cfg.bush_pick
     p[BP_TWOKEY] = float(cfg.bush_twokey_steps)
     p[BP_SINGLE] = 1.0 if (cfg.bush_single and cfg.bush_twokey_steps <= 0) else 0.0     # 두 열쇠가 켜지면 주인 규칙은 안 쓴다(나눔 꼴)
     p[BP_TEN_T] = float(cfg.bush_tenure_steps) if (cfg.bush_single and cfg.bush_twokey_steps <= 0) else 0.0
@@ -339,6 +346,9 @@ def bush_eat(step, s, fp, ip):
     body_p = s.body_p
     jaw_gate = body_p[BP_ON] != 0.0 and body_p[BP_JAW] != 0.0
     single = bp[BP_SINGLE] != 0.0
+    pick = bp[BP_PICK]          # 저마다 뜯기: 설정 검사가 주인 규칙 · 두 열쇠와 함께 켜는 것을 막는다
+    hum_p = s.hum_p
+    age = s.age
     twokey = int(bp[BP_TWOKEY])
     tk_open = bp[BP_TK_OPEN] != 0.0 and s.bush_tot.shape[0] > BT_FIRST_HIT     # 짝 거절: 자격 = 뜯을 수 있음 + '연다'(쥐기 출력 > 0)
     first_frac = bp[BP_TK_FIRST]
@@ -353,7 +363,7 @@ def bush_eat(step, s, fp, ip):
     ids = s.ids
     act = s.act
     for j in range(s.fx.shape[0]):
-        if not s.f_alive[j] or s.f_kind[j] != KIND_BUSH or s.f_energy[j] <= 0.0 or bite <= 0.0:
+        if not s.f_alive[j] or s.f_kind[j] != KIND_BUSH or s.f_energy[j] <= 0.0 or (bite <= 0.0 and pick <= 0.0):
             continue
         xc = s.fx[j]
         yc = s.fy[j]
@@ -450,6 +460,16 @@ def bush_eat(step, s, fp, ip):
         if bite < avail:
             avail = bite
         share = avail / nc
+        scale = 1.0
+        if pick > 0.0:
+            # 저마다 뜯기: 각자 제 빠르기(어른 상한 × 몸 크기)만큼, 몸의 남은 자리까지. 합이 든 양을 넘는 스텝에는 원하는 양에 비례해 줄인다
+            # — 몫을 먼저 다 센 뒤 나누므로 칸 번호가 앞선 개체가 이기지 않는다
+            want = 0.0
+            for i in range(n):
+                if _can_bite(alive, asleep, jaw_ok, energy, ax, ay, i, xc, yc, reach2, w, hgt, e_max, jaw_gate, hm_cap):
+                    want += max(0.0, min(pick * _hum_size(age[i], hum_p), e_max * hm_cap[i] - energy[i]))
+            if want > s.f_energy[j]:
+                scale = s.f_energy[j] / want
         took = 0.0
         for i in range(n):
             if single:
@@ -463,7 +483,9 @@ def bush_eat(step, s, fp, ip):
             if use_first and nc >= 2:
                 gain = avail * first_frac if i == top else avail * (1.0 - first_frac) / (nc - 1)
             room = e_max * hm_cap[i] - s.energy[i]
-            if room < gain:
+            if pick > 0.0:
+                gain = max(0.0, min(pick * _hum_size(age[i], hum_p), room)) * scale
+            elif room < gain:
                 gain = room
             if gain <= 0.0:
                 continue
@@ -496,6 +518,8 @@ def bush_eat(step, s, fp, ip):
             else:
                 s.bush_tot[BT_SHARED] += 1.0
         s.f_energy[j] -= took
+        if s.f_energy[j] < 0.0:
+            s.f_energy[j] = 0.0        # 비례로 나눈 끝자리 오차
         s.bush_tot[BT_EATEN] += took
         if tk_open and nc >= 2 and not single:
             s.bush_tot[BT_FIRST_N] += 1.0
