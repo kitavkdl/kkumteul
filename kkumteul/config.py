@@ -958,6 +958,13 @@ class Config:
                                           # 0 = 옛 동작(연합 가능성은 배운 뒤에야 갱신 — 아는 이웃의 첫 침은 바닥 brain2_amyg_floor 몫만 배운다). 0 ~ 1. 임시 결정 0.5
     feed_g_init: float = 0.0              # 새로 만드는 개체(처음 무리 · 빈 세계 채우기)의 먹이 대주기 유전자(feed_g) 처음 값. 0 = 옛 동작(아무도 안 건넴). feed_enabled가 켜져 있을 때만 들어간다. 0 ~ 1. 임시 결정 · 산 개체는 갈래 때 --b2g-set feed_g=값
 
+    # ---- 무뎌짐(습관화): 같은 동작 · 좋은 맛 · 감각이 짧은 사이에 되풀이되면 덜 끌리고, 쉬거나 딴 일을 하면 돌아온다. 모두 기본 꺼짐(0) = 옛 비트 ----
+    brain2_hab_act: float = 0.0           # 동작 무뎌짐: 통로 문턱 += 이 값 × 무뎌짐 h_c × (1 − min(충동 D, 1)). h_c는 그 동작을 할수록(문 × 제안) 오르고 쉬면 내린다. 몸의 모자람이 크면 덜 듣는다. 켬 0.5 임시 결정. 0 ~ 5
+    brain2_hab_like: float = 0.0          # 좋아함 무뎌짐(감각 특정 물림 — Rolls 1981): 좋아함 보상 r_l × (1 − 이 값 × h_l × (1 − min(D, 1))). 켬 0.5 임시 결정. 0 ~ 1
+    brain2_thal_kappa_floor: float = 0.0  # 시상 감각 습관화의 세기 κ(유전자)의 아래 끝 — 감각 습관화는 사람이 타고난다. 통증 묶음에는 안 씌운다(통각은 잘 안 길든다). 켬 0.7(새 개체 설계값). 0 ~ 1
+    brain2_hab_tau_up: float = 20.0       # 동작 무뎌짐이 쌓이는 시간(스텝). 임시 결정 — 뇌 시계의 하루 = brain2_sleep_period
+    brain2_hab_tau_rec: float = 60.0      # 무뎌짐이 돌아오는 시간(스텝 · 동작 · 좋아함). 임시 결정
+
     # --- 기록 ---
     stats_every: int = 5000
     frame_every: int = 500        # 드문 프레임(전체 흐름용)
@@ -2069,6 +2076,8 @@ class Config:
             raise ValueError("lang_third는 시야 안 개체(몸의 see_slot)를 읽으므로 body_sig 또는 body_face가 켜져 있어야 한다")
         if not (0.0 <= self.brain2_gate_elig_lambda < 1.0) or not (0.0 <= self.brain2_amyg_ph_now <= 1.0) or not (0.0 <= self.feed_g_init <= 1.0) or not (0.0 <= self.brain2_fear_flee <= 5.0):
             raise ValueError("brain2_gate_elig_lambda는 0 이상 1 미만 · brain2_amyg_ph_now · feed_g_init는 0 ~ 1 · brain2_fear_flee는 0 ~ 5여야 한다")
+        if not (0.0 <= self.brain2_hab_act <= 5.0) or not (0.0 <= self.brain2_hab_like <= 1.0) or not (0.0 <= self.brain2_thal_kappa_floor <= 1.0) or not (self.brain2_hab_tau_up >= 1.0 and self.brain2_hab_tau_rec >= 1.0):
+            raise ValueError("brain2_hab_act는 0 ~ 5 · brain2_hab_like · brain2_thal_kappa_floor는 0 ~ 1 · brain2_hab_tau_up · rec는 1 이상이어야 한다")
         if self.brain2_enabled and self.brain2_fear_dir and not self.brain2_amyg:
             raise ValueError("brain2_fear_dir은 편도체 brain2_amyg가 켜져 있어야 쓸 수 있다(위협의 방위와 두려움이 편도체 출력이다)")
         if self.lang_log_every < 0 or self.lang_log_len < 0 or abs(self.lang_dir_gain) > 3.0:

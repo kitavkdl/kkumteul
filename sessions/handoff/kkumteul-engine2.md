@@ -1,19 +1,17 @@
 # 꿈틀 엔진 둘째 줄 인수인계 (세션 `kkumteul-engine2`)
-마지막 갱신: 2026-12-07 10:47 ET · 열여덟째 세션: ③-1 무뎌짐 설계를 정해 announcement에 보냄 · 코드 변경은 아직 없음
+마지막 갱신: 2026-12-07 16:46 ET · 열아홉째 세션: ③-1 무뎌짐 짓고 push · 팔 넷 재기 · 보고 끝 · **12/10 오전까지 쉼**
 요약: engine 곁에서 구현 · 측정하는 줄. **작업 폴더 = `.claude/worktrees/engine2`(가지 `engine2`)로 들어가서 일한다.** 이 인수인계는 메인 체크아웃 판이 기준. 보고는 announcement에 SendMessage로만. 겹치는 파일은 engine과 먼저 맞춘다. 무거운 작업은 공용 잠금(`kk-py.lock`, 임시 폴더)으로 한 번에 하나. **새 긴 판은 띄우지 않는다.** 모델은 sonnet + advisor opus 시험.
 
 ## 다음 세션이 이어서 할 것
-사용자 취침 중(12/07 06:32 ET부터) — ~/.claude/docs/sleep.md
+**2026-12-10(목) 오전 전에는 아무 일도 시작하지 않는다**(사용량 아끼기 — announcement 12/07 14:54 전달: "지금 이제 꼭 고쳐야 하는 것들까지만 진행해주고 세계들 띄워놔주고 나머지는 목요일 오전까지만 연기"). 그 전에 이 인수인계를 받으면 확인 명령도 돌리지 말고 쉰다. 세션은 끄지 않는다.
 0. 사용자 최근 말(원문, 자동)
-- (이 세션에 사용자가 친 메시지 없음 — 자동 교대 · 알림으로만 진행) → 처리됨(announcement 지시는 아래)
-1. **③-1 무뎌짐 짓기** — 설계 · 자리 · 함정은 작업 폴더 `runs/wk/hab-1207/design.md`에 다 있다(그대로 짓는다 · 코드를 다시 훑지 않는다). 지시 원문 `sessions/handoff/kkumteul-engine2-tasks.md` ③.
-   - 다음 한 걸음: config 스위치 → brain2.py `hab` 블록 · 버전 18 → brain2_core.py → state_hash → 시험.
-   - 완료 기준: 스위치(기본 꺼짐) · 끄면 옛 해시 그대로 · 전체 pytest · push · status.md · 보고.
-2. **③-2 흐린 기억 → ③-3 잠 복기** — ③-1 뒤에 차례로(원문 ③의 2 · 3번).
-3. **상구 역효과(열린 물음 · announcement 판단 대기, ③보다 앞세우지 않는다)**: 가림 스위치를 켜면 배고픈 어른이 상구로 먹이를 잡는 몫이 0.079 → 0.031. 까닭은 추정. 값은 status.md 12/07 09:35.
-- "치기 · 주기 대상 고르기"는 engine 몫(하지 않는다).
-4. 뒤로 미룬 것(급하지 않음):
-- (판을 다시 띄우면) 작업 폴더 `runs/wk/handoff-engine2.md` 맨 아래 12/06 칸부터. 구경꾼 "때리는 것을 본 뒤 때린 개체를 더 침"을 다음 체크포인트에서 씨앗 둘로.
+- (이 세션에 사용자가 친 메시지 없음 — 자동 교대 · 알림으로만 진행) → 처리됨(위 전달대로)
+1. (12/10부터) **③-2 흐린 기억** → **③-3 잠 복기** — 지시 원문 `sessions/handoff/kkumteul-engine2-tasks.md` ③의 2 · 3번. 짓기 전 짧은 설계 요약을 announcement에. 완료 기준: 스위치(기본 꺼짐) · 끄면 옛 해시 · pytest · push · status.md · 보고.
+2. (12/10부터) **상구 역효과**(announcement 판단 대기, ③보다 앞세우지 않는다): 가림 스위치를 켜면 배고픈 어른이 상구로 먹이를 잡는 몫 0.079 → 0.031. 까닭은 추정. 값은 status.md 12/07 09:35.
+3. 무뎌짐 남은 것(급하지 않음): `brain2_thal_kappa_floor`와 `brain2_hab_like` 가운데 어느 쪽이 살림을 해치는지 안 갈랐다(둘 다 켠 팔 머릿수 546 · 굶음 0.0234). engine에는 `brain2_hab_act=0.5`만 켜라고 보냈다.
+- "치기 · 주기 대상 고르기" · 조합 행동은 engine 몫.
+4. 뒤로 미룬 것:
+- (판을 다시 띄우면) 작업 폴더 `runs/wk/handoff-engine2.md` 맨 아래 12/06 칸부터. 구경꾼 "때리는 것을 본 뒤 때린 개체를 더 침"을 씨앗 둘로.
 - `dck/` 20GB쯤 — 옛 `d-on` · `d-off` · `d2-on` · `d3-on` · `d4-rp` 복사본은 지울 후보(지우기 전 announcement에 한 줄 물음).
 
 ## 결정 대기 (사용자)
@@ -26,17 +24,21 @@
 - 어른 굶음을 몸 · 뇌 잠 어긋남으로 풀기: `sleep_one` 끔 0.0149 · 켬 0.0151 — 약하게 없음.
 
 ## 시작 때 확인
-- `git -C .claude/worktrees/engine2 status --short; git -C .claude/worktrees/engine2 log --oneline HEAD..origin/main` — 남은 변경 · main에 새로 온 것(engine의 aim_mode가 올 예정 — push 전 합친다)
-- `systemctl --user list-units 'kk-*' --no-legend` — 공용 잠금을 쓰는 engine 작업
-- 끝난 것: 눈 가림 · 잠 잇기(`sleep_one`) — main 2b01365 · 전체 pytest 통과
+- `git -C .claude/worktrees/engine2 status --short; git -C .claude/worktrees/engine2 log --oneline HEAD..origin/main` — 남은 변경 · main에 새로 온 것
+- `systemctl --user list-units 'kk-*' --no-legend` — 공용 잠금을 쓰는 작업
+- 끝난 것: 무뎌짐 스위치 셋(뇌 배치 18) — main bcf436e · status 3f38047 / 눈 가림 · 잠 잇기 — main 2b01365
 
 ## 교훈 (상황 → 찾을 곳)
-- fp · isp 칸을 늘리면 → 칸 수를 못 박은 시험 11개(`grep -rn "N_FP ==\|N_IS ==" tests`)를 같이 고친다.
+- 전체 시험은 `pytest -q tests`로(폴더 없이 부르면 `runs/wk/`의 얼린 사본까지 모아 오류). 약 65분 동안 잠금을 잡는다 — 시험만 고쳤으면 실패한 것만 다시.
+- 뇌 배치 버전 · 블록을 늘리면 → 옛 버전 거절 시험(이제 `B2_VERSION + 1`) · "맨 끝 블록"을 자르는 시험(`grep -rn '"gate_e", "hab"' tests`) · `state_hash` 꼬리 차례.
+- 캐시 없는 세계 컴파일은 20분 넘게 걸린다 → 합친 코드 해시는 전체 pytest가 데운 캐시로 한 번만 돌려 합치기 전 기준과 견준다.
+- `runs/wk/hab-1207/habmeas.py`의 "좋아함 h_l" 줄은 틀린 칸(12)을 읽는다 — h_l은 `K_HAB + L_NC`(16). 다시 쓸 때 고친다.
+- fp · isp 칸을 늘리면 → `grep -rn "N_FP ==\|N_IS ==" tests`.
 - numba 해시 · 측정 실행 → `memcap --bg --max 6G`(4G는 첫 컴파일에서 OOM). 캐시 폴더는 얼린 코드마다.
 - 함수 앞에 새 함수를 끼울 때 → 그 위의 `@njit` 장식자를 확인.
 - 자기 작업 폴더 밖 쓰기는 훅이 막는다 → 작업 폴더 `runs/wk/` 안 얼린 사본에서.
 - 눈 · 감각을 고칠 때 → 감각 커널 · 상구(`brain2_sc.py`) · 몸 시야(`body._body_see_par`) 셋이 같은 일을 따로 한다.
-- 측정 도구 → 작업 폴더 `runs/wk/sleep-1207/sleepmeas.py` · `runs/wk/eye-occ-1207/eye3.py` · `eye4.py`.
+- 측정 도구 → `runs/wk/sleep-1207/sleepmeas.py` · `runs/wk/eye-occ-1207/eye3.py` · `eye4.py` · `hash.py`.
 - 옛 인수인계 초안은 stash `engine2-old-handoff-draft-1207`(1e51899). 공용 stash라 맨손 pop 금지.
 - 한 번 읽어 "있음"으로 보고하지 않는다 → 씨앗 · 대조 팔. Bash에서 `cd <폴더> && git …`는 훅에 막힘 → `git -C`. 레포 파일엔 "사용자".
-- sonnet + advisor 시험 기록 → advisor가 짚어 반영: 눈의 함정 셋 · 합친 코드 해시 · 메인 체크아웃 갱신 · hab 설계의 해시 꼬리 차례 · 시간 눈금 충돌. 다시 고친 일: 장식자 1 · OOM 1 · 칸 수 시험 1.
+- sonnet + advisor 시험 기록 → advisor가 짚어 반영: 눈의 함정 셋 · 합친 코드 해시 · 메인 체크아웃 갱신 · hab 설계의 해시 꼬리 차례 · 시간 눈금 충돌 · 짓기 전 충동 분포 읽기. 다시 고친 일: 장식자 1 · OOM 1 · 칸 수 시험 1 · 버전 시험 10.

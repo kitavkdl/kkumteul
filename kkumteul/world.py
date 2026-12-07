@@ -903,6 +903,10 @@ class World:
                     continue        # 새 변이 모형이 꺼져 있으면 낳은 부모 나이 칸은 해시에 안 넣는다(옛 해시와 같게)
                 v = getattr(s, name)[alive]
                 if name == "b2" and v.ndim == 2 and self.cfg.brain2_enabled:
+                    nh = b2m.block_table(self.cfg)["hab"][1]          # 무뎌짐 꼬리(맨 끝)가 모두 0이면 넣지 않는다(꺼진 세계의 해시 = 옛 것). gate_e보다 먼저 뺀다
+                    if v.shape[1] > nh and not v[:, -nh:].any():
+                        v = v[:, :-nh]
+                if name == "b2" and v.ndim == 2 and self.cfg.brain2_enabled:
                     ne = b2m.block_table(self.cfg)["gate_e"][1]       # brain-innate: 문 자격 흔적 꼬리(맨 끝)가 모두 0이면 넣지 않는다(꺼진 세계의 해시가 이 장치가 생기기 전과 같게)
                     if v.shape[1] > ne and not v[:, -ne:].any():
                         v = v[:, :-ne]
