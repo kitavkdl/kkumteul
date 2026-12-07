@@ -94,7 +94,7 @@ def _contact_rate(w, weak, steps=400):
     hit = 0
     for t in range(steps):
         new = np.zeros(n, dtype=np.bool_)
-        E._contact(t, int(w.ip[k.Q_SEED]), s.hum_p, w.fp, w.ip, s.alive, s.ids, s.x, s.y, s.energy, sick, imm, s.a_start, s.a_items, new, weak)
+        E._contact(t, int(w.ip[k.Q_SEED]), s.hum_p, w.fp, w.ip, s.alive, s.ids, s.x, s.y, s.energy, sick, imm, s.a_start, s.a_items, new, weak, s.age)
         hit += int(new[1])
         assert not new[2]                    # 멀리 있는 개체는 안 옮는다
     return hit / steps
