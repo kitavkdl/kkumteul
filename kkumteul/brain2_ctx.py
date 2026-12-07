@@ -27,6 +27,7 @@ import numpy as np
 from numba import njit, prange
 
 from .brain2 import BQ_CTX_ETA_FLOOR, BQ_CTX_FAST_BUDGET, BQ_CTX_HOMEO, BQ_CTX_HOMEO_OUT, BQ_CTX_SLOW_BUDGET
+from .brain2 import BQ_RP_CTX, HEV_CTX_N, HEV_CX_N, HEV_W, HEV_ZS_N, HP_ID_CX, K_HP_EV, K_RP_OUT, RPO_SLOT     # 복기가 겉질을 가르친다
 from .brain2 import (BQ_CTX_BURST_DRAIN, BQ_CTX_BURST_REF, BQ_CTX_CAP_FLOOR, BQ_CTX_CONS, BQ_CTX_FAST_CAP, BQ_CTX_FAST_TAU, BQ_CTX_GATE_MIN,
                      BQ_CTX_GMAX, BQ_CTX_PR_RATIO, BQ_CTX_PR_ROUNDS, BQ_CTX_SLEEP_FORGET, BQ_CTX_SLOW_CAP, BQ_CTX_SLOW_LEAK, BQ_CTX_TAG,
                      BQ_CTX_USE_TAU, CG_ACH_IN, CG_ACH_REC, CG_INH, CG_NA, CP_AGE_K, CP_AGE_TAU, CP_DA, CP_HEBB, CS_ACC, CS_AGE, CS_B, CS_DIV,
@@ -294,6 +295,44 @@ def ctx_agent(b, g, L, P, obs, h, hnew, act, n_hidden, Win, Wrec, bh, Wout, bout
                 fabs = 0.0
                 sabs = 0.0
                 sk = np.ones(nh)
+                taught = 0.0
+                rp = P[BQ_RP_CTX]
+                slot = int(b[L[K_RP_OUT] + RPO_SLOT]) - 1 if rp > 0.0 else -1
+                if slot >= 0:
+                    # 복기가 겉질 패턴을 가르친다(brain2_replay_ctx): 앞 스텝에 튼 사건의 겉질 칸들이 다시 함께 켜진 것으로 치고, 서로 잇는 되먹임 빠른 겹을
+                    # 두 칸 활동의 부호 곱 쪽으로 민다. 아래의 "옮기기"가 같은 스텝에 굳은 겹으로 가져간다
+                    base = L[K_HP_EV] + slot * HEV_W + HEV_ZS_N + HEV_CTX_N
+                    unit = np.zeros(HEV_CX_N, dtype=np.int64)
+                    sgn = np.zeros(HEV_CX_N)
+                    m = 0
+                    for q in range(HEV_CX_N):
+                        v = b[base + q]
+                        u = int(v) - HP_ID_CX - 1
+                        if v > 0.0 and 0 <= u < nh:
+                            unit[m] = u
+                            sgn[m] = -1.0 if v - int(v) > 0.25 else 1.0
+                            m += 1
+                    for q in range(m):
+                        k = unit[q]
+                        for r in range(m):
+                            j = unit[r]
+                            if j == k or (masked and b[ku + rec0 + j * H + k] < 0.0):
+                                continue
+                            w0 = float(Hrec[j, k])
+                            cap = r_fast * (abs(Wrec[j, k]) + c0 * b[ksc + k])
+                            Hrec[j, k] = min(max(w0 + rp * sgn[q] * sgn[r] * cap, -cap), cap)
+                            taught += abs(float(Hrec[j, k]) - w0)
+                        l1 = 0.0                                            # 시냅스 스케일링: 깬 때의 빠른 겹과 같은 뉴런별 예산
+                        for j in range(n_in):
+                            l1 += abs(float(Hin[j, k]))
+                        for j in range(nh):
+                            l1 += abs(float(Hrec[j, k]))
+                        lim = bud_f * b[ksc + H + k]
+                        if l1 > lim:
+                            for j in range(n_in):
+                                Hin[j, k] *= lim / l1
+                            for j in range(nh):
+                                Hrec[j, k] *= lim / l1
                 for j in range(n_in + nh):
                     is_in = j < n_in
                     jj = j if is_in else j - n_in
@@ -350,7 +389,7 @@ def ctx_agent(b, g, L, P, obs, h, hnew, act, n_hidden, Win, Wrec, bh, Wout, bout
                 b[ks + CS_FAST_ABS] = fabs
                 b[ks + CS_SLOW_ABS] = sabs
                 b[ks + CS_B] = bfrac
-                b[ks + CS_DW] = moved
+                b[ks + CS_DW] = moved + taught
         else:
             ref = max(P[BQ_CTX_BURST_REF], 1e-6)
             b[ks + CS_ACC] = min(b[ks + CS_ACC] + abs(da) + na, 3.0 * ref)          # 그날의 터짐을 쌓는다(잠에서 옮기는 재료)
