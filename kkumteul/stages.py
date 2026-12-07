@@ -62,8 +62,8 @@ KIND_RNG_FERTILE = 1000003
  # 규범의 씨앗(뒤에만 덧붙인다). I_NORM_ON은 norm_enabled이고 입력 칸이 충분할 때만 1, IN0·VIS0은 꺼지면 −1
  I_NORM_MEASURE, I_NORM_ON, I_NORM_MODE, I_NORM_SRC, I_NORM_AIM, I_NORM_OBS_MODE, I_NORM_IMP_LEN, I_NORM_BLOCK,
  I_NORM_BLOCK3, I_NORM_MIX_PERIOD, I_NORM_IN0, I_NORM_VIS0,
- I_FIGHT_RULE, I_SYNC_CH, I_SIG_HAND, I_NORM_LOOT, I_NORM_COAL, I_NORM_COAL_ON, I_ATK_TEAM,
- N_IS) = range(34)     # 뒤에 덧붙임: I_FIGHT_RULE(fight_extra가 걸리는 때) · I_NORM_LOOT(노획물 창) · I_NORM_COAL(연합 할인 창)·_ON(대상) · I_ATK_TEAM(함께 쳐야 먹히는 치기의 창)
+ I_FIGHT_RULE, I_SYNC_CH, I_SIG_HAND, I_NORM_LOOT, I_NORM_COAL, I_NORM_COAL_ON, I_ATK_TEAM, I_SLEEP_ONE,
+ N_IS) = range(35)     # 뒤에 덧붙임: I_FIGHT_RULE(fight_extra가 걸리는 때) · I_NORM_LOOT(노획물 창) · I_NORM_COAL(연합 할인 창)·_ON(대상) · I_ATK_TEAM(함께 쳐야 먹히는 치기의 창)
 
 
 def pack_stage_params(cfg):
@@ -114,6 +114,7 @@ def pack_stage_params(cfg):
     isp[I_SYNC_CH], isp[I_SIG_HAND] = cfg.sync_channel, int(cfg.sig_hand_enabled)
     norm_on = cfg.norm_enabled and cfg.n_in >= cfg.norm_in0 + N_NORM_IN
     isp[I_NORM_MEASURE], isp[I_NORM_ON] = int(cfg.norm_measure), int(norm_on)
+    isp[I_SLEEP_ONE] = int(cfg.sleep_one)
     isp[I_NORM_MODE], isp[I_NORM_SRC] = NORM_MODES[cfg.norm_mode], NORM_SRCS[cfg.norm_mark_src]
     isp[I_NORM_AIM], isp[I_NORM_OBS_MODE] = NORM_AIMS[cfg.norm_aim], NORM_OBS_MODES[cfg.norm_mem_obs_mode]
     isp[I_NORM_IMP_LEN], isp[I_NORM_MIX_PERIOD] = cfg.norm_impulse_len, cfg.norm_mix_period
@@ -296,7 +297,8 @@ def _mind_par(fs, isp, alive, obs, energy, e_prev, ate, touch, horm, mod, exp_r,
                     link[i, a, b] *= 0.999
             if fatigue[i] <= 0.0:
                 fatigue[i] = 0.0
-                asleep[i] = 0.0
+                if isp[I_SLEEP_ONE] == 0:      # 켜지면 깨고 자는 것은 뇌가 정한다(sleep_sync)
+                    asleep[i] = 0.0
         else:
             # 감각을 가장 가까운 패턴에 묶고, 그 패턴을 조금 끌어온다(원본을 다 저장하지 않는다)
             best = 0
@@ -351,6 +353,14 @@ def _mind_par(fs, isp, alive, obs, energy, e_prev, ate, touch, horm, mod, exp_r,
         obs[i, base + IN_HORM + 1] = horm[i, 2]
         obs[i, base + IN_HORM + 2] = horm[i, 3]
         obs[i, base + IN_HORM + 3] = fatigue[i]
+
+
+@njit(cache=True)
+def sleep_sync(alive, asleep, b2, col):
+    """sleep_one: 몸의 잠 표지를 이번 스텝의 뇌 잠 스위치(b2[:, col])에 맞춘다. 몸이 명령을 읽기 전에 부른다."""
+    for i in range(alive.shape[0]):
+        if alive[i]:
+            asleep[i] = 1.0 if b2[i, col] > 0.5 else 0.0
 
 
 @njit(cache=True)
@@ -541,7 +551,7 @@ def after_think(s, fs, isp):
         if not s.alive[i]:
             continue
         if mind:
-            if s.asleep[i] <= 0.0 and (s.fatigue[i] >= 1.0 or
+            if isp[I_SLEEP_ONE] == 0 and s.asleep[i] <= 0.0 and (s.fatigue[i] >= 1.0 or
                                        (s.act[i, ACT_SLEEP] > 0.0 and s.fatigue[i] > fs[F_SLEEP_MIN])):
                 s.asleep[i] = 1.0
             if s.asleep[i] > 0.0:

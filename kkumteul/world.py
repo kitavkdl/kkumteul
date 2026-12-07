@@ -657,6 +657,8 @@ class World:
             b2m.brain2_post(t, s, fp, ip, basal)    # 뇌 2.0: 기저핵 → 조절물질 → 운동핵(s.act를 문 지난 명령으로 덮음) · 뇌 값 빼기
             if cfg.brain2_lang:
                 lg.speak_tail(s, cfg.lang_cost, self.lang_tot)   # 말 부위: 말 한 번의 값(장부의 이동 칸 — 옛 신호 비용과 같은 길) · 낱말별 누계
+        if cfg.sleep_one:                           # 몸의 잠 = 뇌 잠(뇌가 깨면 이 스텝부터 몸이 명령을 따른다)
+            st.sleep_sync(s.alive, s.asleep, s.b2, int(s.b2_l[b2m.K_SLEEP]) + b2m.SL_ASLEEP)
         if body:
             bd.body_act(t, s, fp, ip, basal)        # 몸 2.0: 뇌 출력을 근육·분비 명령으로 읽고 옛 행동 칸을 힘으로 덮는다
         if mind or social:
