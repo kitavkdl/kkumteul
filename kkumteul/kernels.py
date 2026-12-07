@@ -12,7 +12,7 @@ from collections import namedtuple
 import numpy as np
 from numba import njit, prange
 
-from .config import (ACT_ATTACK, ACT_CARRY, ACT_DEPOSIT, BOUT_SPARE, ACT_GIVE, ACT_REPRO, ACT_SIG0, ACT_SIG1, ACT_THRUST, ACT_TURN, FIRST_MEALS, N_NORM_IN, N_REWARD,
+from .config import (ACT_ATTACK, ACT_CARRY, ACT_DEPOSIT, BOUT_SPARE, ACT_GIVE, ACT_REPRO, ACT_SIG0, ACT_SIG1, ACT_THRUST, ACT_TURN, FIRST_MEALS, N_NORM_IN, N_REWARD, NM_OXT,
                      N_TASTE_IN, N_TASTE_VIS, SOC_BLIND, SOC_INERT, SOC_MODES, SOC_WHAT, TASTE_VAL, TASTE_VIS,
                      TEACH_ANY, TEACH_COSTONLY, TEACH_DRIFT, TEACH_KNOWER, TEACH_MODES, TEACH_WHENS, WHEN_MEAL)
 from .human_eat import HU_DIS_ON, HU_NUT_ON, N_DN, eat_hook as _hum_eat_hook, milk_fill as _hum_milk_fill      # 인간 재료 — 환경: 먹을 때의 갈고리(kernels를 안 불러온다)
@@ -947,7 +947,7 @@ N_BP_HEAD = 34
 
 # ---- 유성생식 · 성선택 설정 묶음 sex_p(저장 안 하는 세계 배열, float64): 칸 수가 고정인 P_*·Q_*에 안 더하고 따로 둔다(evo-sex) ----
 (SX_ON, SX_RANGE, SX_N, SX_MALE_MIN_E, SX_MALE_COST, SX_CHOICE, SX_CONTEST, SX_LOCKOUT, SX_ORN_ON, SX_ORN_COND, SX_ORN_REF,
- SX_ORN_COST, SX_GENE_SIGMA, SX_INIT_SIGMA, SX_CROSS_RATE, SX_NEU_N, SX_NEU_SIGMA, SX_VOICE_DECAY, SX_VOICE_ON, N_SX) = range(20)
+ SX_ORN_COST, SX_GENE_SIGMA, SX_INIT_SIGMA, SX_CROSS_RATE, SX_NEU_N, SX_NEU_SIGMA, SX_VOICE_DECAY, SX_VOICE_ON, SX_CONSENT, SX_NURSE_FRONT, SX_NURSE_COS, SX_MATE_OXT, N_SX) = range(24)
 # sex_tot 칸(유성생식 누계. 저장한다 — 안 쓴 세계는 모두 0이라 해시에 안 든다)
 ST_NOCAND = 0       # 낳을 조건을 갖춘 암컷이 범위 안에 후보 수컷이 없어 못 낳은 수
 ST_CAND1 = 1        # 낳을 조건을 갖춘 암컷 가운데 후보가 1 · 2 · 3 · 4마리 이상이었던 수(1 ~ 4번 칸)
@@ -969,6 +969,10 @@ def pack_sex_params(cfg) -> np.ndarray:
     p[SX_MALE_MIN_E] = cfg.male_min_energy
     p[SX_MALE_COST] = cfg.male_cost
     p[SX_CHOICE] = float(on and cfg.mate_choice == 1)
+    p[SX_CONSENT] = float(on and cfg.mate_consent)
+    p[SX_NURSE_FRONT] = float(bool(cfg.nurse_front))      # 젖 상대(성과 무관) · 앞쪽 각은 손이 닿는 각(aim_fov)과 같다
+    p[SX_NURSE_COS] = math.cos(0.5 * cfg.aim_fov)
+    p[SX_MATE_OXT] = cfg.mate_oxt if on else 0.0
     p[SX_CONTEST] = float(on and cfg.contest_enabled)
     p[SX_LOCKOUT] = cfg.contest_lockout
     p[SX_ORN_ON] = float(on and cfg.orn_enabled)
@@ -3654,6 +3658,7 @@ def _find_mates(s, i, step, fp, ip, mated, cand, cd):
     mn = int(sx[SX_N])
     lock = int(sx[SX_LOCKOUT])
     contest = sx[SX_CONTEST] != 0.0
+    consent = sx[SX_CONSENT] != 0.0 and ip[Q_REPRO_BRAIN] != 0      # mate_consent: 수컷의 번식 출력도 있어야 한다
     min_age = ip[Q_REPRO_MIN_AGE]
     hum_fert = s.hum_p[HU_ON] != 0.0 and (int(s.hum_p[HU_SW]) & SW_FERT) != 0     # 인간 재료 — 몸의 번식 창
     xi = s.x[i]
@@ -3678,6 +3683,8 @@ def _find_mates(s, i, step, fp, ip, mated, cand, cd):
                     continue
                 if hum_fert and fertility(s.age[q], 2, s.hum_p) <= 0.0:
                     continue                # 인간 재료: 사춘기 앞 수컷은 아비가 못 된다
+                if consent and s.act[q, ACT_REPRO] <= 0.0:
+                    continue                # 수컷의 뇌가 지금 번식 쪽이 아니다
                 ddx = _wdiff(s.x[q] - xi, w)
                 ddy = _wdiff(s.y[q] - yi, hgt)
                 d2 = ddx * ddx + ddy * ddy
@@ -3754,6 +3761,19 @@ def _find_slot(s, aid):
 def _rmr(s, i, fp, hu):
     """쉬는 대사 어림: 기초대사 × hm_met × (1 + 뇌 몫 어림). 저장 상태만으로 셈한다(이어 돌리기가 같게)."""
     return fp[P_BASAL] * s.hm_met[i] * (1.0 + hu[HU_RMR_BRAIN])
+
+
+@njit(cache=True)
+def _nurse_ok(s, m, q, w, hgt):
+    """nurse_front: 어미 m의 몸 앞에 젖먹이 q가 있는가(꺼져 있으면 늘 참). 안고 있거나 같은 자리면 참."""
+    if s.sex_p[SX_NURSE_FRONT] == 0.0 or s.hm_by[q] == m + 1:
+        return True
+    ddx = _wdiff(s.x[q] - s.x[m], w)
+    ddy = _wdiff(s.y[q] - s.y[m], hgt)
+    d = math.sqrt(ddx * ddx + ddy * ddy)
+    if d < 1e-9:
+        return True
+    return (ddx * math.cos(s.heading[m]) + ddy * math.sin(s.heading[m])) / d >= s.sex_p[SX_NURSE_COS]
 
 
 @njit(cache=True)
@@ -4017,7 +4037,7 @@ def _repro_tick(step, s, fp, ip, nb):
                             bd = r2
                             for b in range(nl):
                                 m = lac[b]
-                                if m == q:
+                                if m == q or not _nurse_ok(s, m, q, w, hgt):
                                     continue
                                 ddx = _wdiff(s.x[m] - s.x[q], w)
                                 ddy = _wdiff(s.y[m] - s.y[q], hgt)
@@ -4079,7 +4099,7 @@ def _repro_tick(step, s, fp, ip, nb):
                         if best < 0:
                             bd = r2
                             for m in range(n):
-                                if m == q or not s.alive[m] or s.hm_lact[m] <= 0 or _lactating(s, m, hu):
+                                if m == q or not s.alive[m] or s.hm_lact[m] <= 0 or _lactating(s, m, hu) or not _nurse_ok(s, m, q, w, hgt):
                                     continue
                                 ddx = _wdiff(s.x[m] - s.x[q], w)
                                 ddy = _wdiff(s.y[m] - s.y[q], hgt)
@@ -4343,6 +4363,9 @@ def process_births(step, s, fp, ip):
                 mc = s.energy[mate]
             s.energy[mate] -= mc
             s.ledger[L_BIRTH] += mc
+            if sx[SX_MATE_OXT] > 0.0:               # 짝짓기 → 두 쪽의 옥시토신(알아보게 하는 재료)
+                s.nm[i, NM_OXT] += sx[SX_MATE_OXT] * (1.0 - s.nm[i, NM_OXT])
+                s.nm[mate, NM_OXT] += sx[SX_MATE_OXT] * (1.0 - s.nm[mate, NM_OXT])
             mated[mate] = True
             s.counters[C_MATINGS] += 1
         if preg_on:

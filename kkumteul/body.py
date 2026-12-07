@@ -84,6 +84,8 @@ def pack_body_params(cfg) -> np.ndarray:
     bp[BP_REST_SLEEP], bp[BP_F_CORT], bp[BP_FLOOR] = cfg.body_rest_sleep, cfg.body_f_cort, cfg.body_force_floor
     bp[BP_G_LEG_DA], bp[BP_G_LEG_NA], bp[BP_G_STRIKE_NA] = cfg.body_gain_leg_da, cfg.body_gain_leg_na, cfg.body_gain_strike_na
     bp[BP_S_5HT], bp[BP_S_CORT], bp[BP_REPRO_CORT] = cfg.body_strike_5ht, cfg.body_strike_cort, cfg.body_repro_cort
+    if cfg.body_horm_brain:                                 # 두 호르몬은 뇌의 치기 문턱으로 간다(brain2.agent_post) — 근육 명령에는 안 곱한다
+        bp[BP_S_5HT] = bp[BP_S_CORT] = 0.0
     bp[BP_JAW_THETA] = cfg.body_jaw_theta
     bp[BP_JAW_REFLEX] = cfg.body_jaw_reflex if (on and cfg.body_jaw and cfg.body_muscle) else 0.0
     bp[BP_C_JAW], bp[BP_C_GRIP], bp[BP_C_GLAND] = cfg.body_cost_jaw, cfg.body_cost_grip, cfg.body_cost_gland

@@ -15,6 +15,7 @@
   **블록 등록은 이 파일 맨 아래의 `from . import brain2_core` 줄 위에 둔다**(부위 파일이 이 파일의 K_·G_ 상수를 불러 쓰기 때문).
 """
 import ast
+import math
 
 import numpy as np
 from numba import njit, prange
@@ -306,6 +307,10 @@ BQ_CTX_HOMEO = _bq("brain2_ctx_homeo")        # 겉질 항상성: 은닉 뉴런�
 BQ_CTX_HOMEO_OUT = _bq("brain2_ctx_homeo_out")  # 겉질 항상성: 운동 제안 뉴런으로 드는 ‖Wout‖₂의 예산(0 = 옛 꼴)
 BQ_SC_EDIBLE = _bq("brain2_sc_food_edible")   # 상구: 먹이 후보에서 돌 · 막대 · 빈 덤불을 뺀다(0 = 옛 꼴)
 BQ_VIS_OCC = _bq("vision_body_occ")           # 몸이 가리는 각만큼만 가린다 → 상구도 한 칸의 먹이 · 개체를 따로 본다(0 = 옛 꼴)
+BQ_SC_FVAL = _bq("brain2_sc_food_value")      # 상구: 먹이 칸에 w_amyg × 허기의 값 항(0 = 옛 꼴)
+BQ_HORM_BRAIN = _bq("body_horm_brain")        # 세로토닌 · 코르티솔 → 치기 통로 문턱(0 = 옛 꼴 — body.py가 근육 명령에 곱한다)
+BQ_HB_5HT = _bq("body_strike_5ht")
+BQ_HB_CORT = _bq("body_strike_cort")
 # 무뎌짐(설정 묶음의 맨 끝에 덧붙인다 — 모두 기본 꺼짐)
 BQ_HAB_ACT = _bq("brain2_hab_act")              # 동작 무뎌짐이 통로 문턱을 올리는 세기(0 = 끔)
 BQ_HAB_LIKE = _bq("brain2_hab_like")            # 좋아함 보상이 되풀이에 줄어드는 몫(0 = 끔)
@@ -1134,8 +1139,12 @@ def agent_pre_f(b, g, L, P, obs, body, groups, key_id, step, sens, ex, see_food)
 @njit(cache=True)
 def agent_post(b, g, L, P, h, n_hidden, act, out_map, body, key_id, step):
     """겉질 뒤: ⑦ 기저핵 → ⑧ 조절물질 핵 → ⑩ 운동핵(act를 문 지난 명령으로 덮음). 돌려주는 값 = 이번 스텝의 뇌 값(에너지)."""
+    hstr = 0.0                                          # body_horm_brain: 몸의 세로토닌 · 코르티솔이 치기 통로를 닫는 크기(문턱에 더하기 앞의 값 — _gate_loop가 기울기로 나눈다)
+    if P[BQ_HORM_BRAIN] > 0.5:
+        hstr -= math.log(max(1.0 - P[BQ_HB_5HT] * min(max(body[BI_NM0 + NM_5HT], 0.0), 1.0), 0.05))
+        hstr -= math.log(max(1.0 - P[BQ_HB_CORT] * min(max(body[BI_NM0 + NM_CORT], 0.0), 1.0), 0.05))
     _core.bg_step(b, g, L, P, h, n_hidden, key_id, step, min(max(body[BI_RFX_C], -5.0), 5.0), min(max(body[BI_RFX_S], -5.0), 5.0),
-                  min(max(body[BI_ORX], 0.0), 5.0))   # 인간 재료 — 호르몬: 어미 냄새 쪽 돌기 충동 · 굶주림 각성(0이면 옛과 같다)
+                  min(max(body[BI_ORX], 0.0), 5.0), hstr)   # 인간 재료 — 호르몬: 어미 냄새 쪽 돌기 충동 · 굶주림 각성(0이면 옛과 같다)
     _replay.replay_step(b, g, L, P)                    # 되돌려 틀기(조각 11): 느린파 잠이면 사건 칸 하나를 비평가 · 문에 다시 틀어 준다(K_DW에 배움 값을 더한다 — bg_step 뒤)
     _hipp.cortex_key(b, L, h, n_hidden)                # 해마의 사건 칸 열쇠: 이번 스텝 겉질의 가장 센 8칸(다음 스텝의 해마가 읽는다)
     _core.nm_step(b, g, L, P, body)

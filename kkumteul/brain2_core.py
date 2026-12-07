@@ -279,7 +279,7 @@ def _micro(y, i, nb, width):
 
 
 @njit(cache=True)
-def bg_step(b, g, L, P, h, n_hidden, key_id, step, rfx_c=0.0, rfx_s=0.0, orx=0.0):
+def bg_step(b, g, L, P, h, n_hidden, key_id, step, rfx_c=0.0, rfx_s=0.0, orx=0.0, hstr=0.0):
     """⑦ 기저핵: 입력 x̂ · 작업 기억 칸 · 사건 시계 · 비평가 · Go/NoGo 문(설계 6.0 ~ 6.2).
 
     차례: ㉠ 앞이마 고리(작업 기억 칸 넷 — 통로 CH_WM0 ~ 3)의 문을 셈한다 — 입력은 앞 스텝의 x̂(이번 x̂는 이 칸들의 값을 품어서 아직 없다) · 터짐은
@@ -434,7 +434,7 @@ def bg_step(b, g, L, P, h, n_hidden, key_id, step, rfx_c=0.0, rfx_s=0.0, orx=0.0
         gate_learn(b, g, L, P, _da_signal(b, g, L, P))
         _go_nogo(b, L, 0, CH_WM0, go_a, nogo_a)                 # 나머지 고리 다섯의 통로(0 ~ CH_WM0 − 1): 배운 뒤의 가중치 × 이번 x̂
         for lp in range(N_LOOPS - 1):
-            _gate_loop(b, g, L, P, lp, key_id, step, go_a, nogo_a, rfx_c, rfx_s, orx)
+            _gate_loop(b, g, L, P, lp, key_id, step, go_a, nogo_a, rfx_c, rfx_s, orx, hstr)
     else:
         for c in range(nc):
             b[kgt + c] = 1.0
@@ -734,7 +734,7 @@ def _go_nogo(b, L, c0, c1, go_a, nogo_a):
 
 
 @njit(cache=True)
-def _gate_loop(b, g, L, P, lp, key_id, step, go_a, nogo_a, rfx_c=0.0, rfx_s=0.0, orx=0.0):
+def _gate_loop(b, g, L, P, lp, key_id, step, go_a, nogo_a, rfx_c=0.0, rfx_s=0.0, orx=0.0, hstr=0.0):
     """고리 lp의 통로들의 문(설계 6.2). 입력은 K_X의 지금 값(㉠에서 앞이마 고리를 셈할 때는 앞 스텝의 x̂, 나머지 고리는 이번 x̂).
     a_c = (1 + ρ)·Go − (1 − ρ)·NoGo + 탐색 잡음 → 새는 적분기 A ← A + (a − A)/τ_ch → 제 문 되먹임 A_c' = A + k_h·(2g(앞) − 1) →
     시상밑핵: 같은 고리 1등 · 2등이 가까우면 갈등 = max(0, 1 − 차/폭) · θ_stn = k_stn · 갈등 · s(s는 이번 스텝에 쓰고 나서 지친다) →
@@ -890,6 +890,8 @@ def _gate_loop(b, g, L, P, lp, key_id, step, go_a, nogo_a, rfx_c=0.0, rfx_s=0.0,
                 th += rfx_s
             if c == CH_STRIKE:
                 th -= P[BQ_GATE_ATTACK] * aggr
+                if hstr > 0.0:                                  # body_horm_brain: 세로토닌 · 코르티솔이 치기 통로를 닫는다(문 겨루기를 거친다)
+                    th += hstr / max(slope, 1e-3)
             if k_hab > 0.0:
                 th += hab_w * b[L[K_HAB] + c]
         th -= k_w * ser * vplus * (2.0 * gp - 1.0)             # 버팀: 기대 값이 높을 때 세로토닌이 하던 것을 이어 가게 한다

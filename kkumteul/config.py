@@ -512,6 +512,7 @@ class Config:
     body_gain_strike_na: float = 0.3  # 치기 힘 이득: 1 + 이 값 × 노르아드레날린
     body_strike_5ht: float = 0.8      # 치는 명령 × (1 − 이 값 × 세로토닌)
     body_strike_cort: float = 0.8     # × (1 − 이 값 × 코르티솔) — 진 자 효과
+    body_horm_brain: bool = False     # 켜면 세로토닌 · 코르티솔이 치는 명령에 직접 곱해지지 않고(위 두 줄의 곱을 끈다) 뇌의 치기 통로 문턱으로만 닿는다: 문턱 += −ln(1 − 값 × 호르몬) ÷ 문 기울기(두 호르몬의 합 · 값은 위 두 줄 그대로). 문이 닫힌 쪽에서는 옛 곱과 같은 크기이고, 센 충동은 문 겨루기에서 이겨 낼 수 있다. brain2_enabled 필요 · 끄면 옛과 같다
     body_repro_cort: float = 1.0      # 번식 명령 −= 이 값 × 코르티솔
     body_jaw_theta: float = 0.3       # 턱 힘(일하는 몫)이 이 문턱을 넘어야 먹는다
     body_jaw_bias: float = 1.5        # 턱 출력의 처음 편향(늘 물고 있는 쪽에서 출발 — 옛 뇌가 굶지 않게)
@@ -805,6 +806,7 @@ class Config:
     brain2_sc_food: bool = False          # 상구가 먹이도 본다: 켜면 먹이가 그 방위에서 가장 가까운 것인 칸(가까움이 brain2_amyg_near 위)도 후보가 되고 두드러짐 = brain2_sc_w_near × 가까움 × (1 + brain2_sc_hunger_gain × 허기). 이긴 칸이 먹이 칸이어도 향하기 반사(brain2_sc_orient)가 그 방위로 돌린다 — 도는 것만이고 추력은 안 건드린다. 위둔덕이 시야의 두드러진 것으로 시선 · 몸을 돌리는 반사. 끄면 옛과 비트까지 같다. brain2_sc가 켜져 있어야 닿는다
     brain2_sc_food_edible: bool = False   # 상구의 먹이 후보에서 돌 · 막대 · 빈 덤불(든 양 0)을 뺀다(기본 끔 = 옛과 같다 — 옛 꼴은 먹이 시야 칸의 |값|을 그대로 읽어
                                           # 돌(0.5 × 가까움) · 막대 · 빈 덤불도 먹이로 쳤다). 겉질이 보는 시야 값은 안 바뀐다. brain2_sc_food가 켜져 있을 때만 뜻이 있다
+    brain2_sc_food_value: bool = False    # 먹이 칸에도 "값" 항을 준다: 두드러짐 += brain2_sc_w_amyg(유전자) × min(1, 허기). 개체 칸은 편도체의 두려움 · 끌림(0 ~ 1)이 같은 무게로 더해지는데 먹이 칸에는 가까움 한 항뿐이라 배고파도 못 이겼다. 배부르면 0이다(허기가 먹이의 끌림을 키우는 시상하부 → 편도체 · 위둔덕의 길). 도는 것만이고 추력은 안 건드린다. brain2_sc_food가 켜져 있어야 닿는다 · 끄면 옛과 같다
     brain2_sc_hunger_gain: float = 0.0    # 먹이 칸 두드러짐에 곱하는 (1 + 이 값 × 허기) — 허기 = max(에너지 설정점 − 에너지 ÷ 번식 문턱, 0)(stem_step의 굶주림과 같은 식). 배고픈 동물의 먹이 쪽 시선이 더 센 감각 이득(허기가 냄새 · 맛을 키우는 시상 이득과 같은 결). 0 = 곱 1 · brain2_sc_food가 꺼져 있으면 아무 일도 없다. 켬 값은 임시 결정
     brain2_sc_orient_mix: bool = False    # 향하기 반사를 돌기 명령에 더하지 않고 섞는다: 돌기 = (1 − w) × 문을 지난 명령 + w × sin(이긴 칸의 방위), w = min(1, brain2_sc_orient 유전자 × min(1, 이긴 칸의 두드러짐)). 근거: 상구는 향하기의 마지막 공통 길이고 겉질은 그 위에서 겨룬다. 더하는 꼴에서는 겉질 제안이 ±1로 꽉 차 있어(잰 값: 깬 개체의 90% 이상 |제안| ≥ 0.999) 반사가 방향을 바꾼 몫이 1.3%였다. 꺼짐 = 옛과 같다(더하기). 추력엔 안 닿는다
     # 되돌려 틀기(잠 — 설계 9 · "나" 단계 조각 11): 느린파 잠마다 해마 사건 칸 하나를 비평가 · Go/NoGo 문에 다시 틀어 준다. 켜려면 해마 brain2_hipp와 잠 brain2_sleep이 필요하다. 숫자는 모두 임시 결정이다
@@ -1013,6 +1015,8 @@ class Config:
     orn_condition: bool = False    # 켜면 보이는 장식 = orn x clip(먹이 찾기 실력 / orn_ref, 0, 1)(값비싼 정직한 신호). 꺼짐이 기본 — 조건과 상관없는 장식(피셔식 폭주)이 먼저. 정직해지는지는 관찰거리
     orn_ref: float = 0.013         # 실력(평생 먹은 양 / max(나이, 200)) 기준 = 맛보기에서 잰 성체(나이 >= repro_min_age) 중앙값 0.0129(PC 끝 체크포인트, 평균 0.0150). 임시 결정
     orn_cost: float = 0.0003       # 수컷만 스텝당 orn_cost x orn^2(장부 L_BASAL) = 장식 1이면 기초 대사(0.003)의 10%. 임시 결정
+    mate_consent: bool = False     # 켜면 수컷도 제 뇌의 번식 출력(act의 번식 > 0 — 암컷이 잉태 때 쓰는 것과 같은 출력)이 있어야 짝 후보가 된다. 끄면 옛과 같다(수컷의 뜻을 안 묻는다). 뇌가 번식을 정하는 세계(repro_brain)에서만 닿는다. sex_enabled 필요
+    mate_oxt: float = 0.0          # 짝짓기 때 두 쪽의 옥시토신이 오른다: 수치 += 이 값 × (1 − 수치)(Carmichael 1987 — 절정 때 분비). 해마의 개체 기억은 옥시토신이 높을수록 세게 적힌다 — 알아보게 하는 재료일 뿐 곁에 머물거나 돌보게 하지 않는다. 0 = 끔(옛과 같다) · sex_enabled · body_enabled 필요. 켬 값은 임시 결정
     mate_choice: int = 0           # 0 = 암컷이 후보 가운데 늘 균등 무작위(대조) · 1 = 선호 유전자(pref_orn x 보이는 장식 + pref_voice x 목소리 자취)의 softmax(온도 1). 뇌가 아니라 유전자가 고른다. sex_enabled 필요
     contest_enabled: bool = False  # 수컷이 수컷에게 맞으면 hit_step에 적고 contest_lockout 스텝 동안 짝 후보에서 빠진다(공격은 conflict_enabled가 켠 것을 그대로 씀). sex_enabled · conflict_enabled 필요
     contest_lockout: int = 50      # 맞은 수컷이 짝 후보에서 빠지는 스텝 수. 임시 결정
@@ -1104,6 +1108,7 @@ class Config:
     hum_milk2: float = 0.34        # 그 뒤: 어미 RMR × 이(460 kcal/일 — FAO 2004 [V])
     hum_milk_switch_y: float = 0.5 # 젖 양이 hum_milk → hum_milk2로 바뀌는 아기 나이(년). FAO 2004 [V] 앞 6개월
     hum_milk_loss: float = 0.2     # 건넨 양 가운데 젖 합성 손실(L_BASAL). 합성 효율 약 80%. 임시 결정
+    nurse_front: bool = False      # 젖은 어미 몸 앞에서만 물린다: 켜면 어미가 안고 있는 젖먹이, 또는 어미 머리 방향 앞쪽 각(aim_fov) 안의 젖먹이만 젖 · 빠는 자극을 주고받는다. 어미의 뇌가 몸을 돌려 누구에게 물릴지 정한다(누구에게 주라는 규칙은 없다). 끄면 옛과 같다(닿기만 하면 방향과 상관없이). hum_lact 필요
     hum_lact_amen: float = 0.9     # 수유 중(최근 hum_dry_y 안에 젖을 물림) 잉태 확률 × (1 − 이). 수유 무월경 · 출산 간격 41.3개월 — Kaplan 2000 [V]. 임시 크기
     hum_inbreed: bool = False      # 근친의 값: 근친 계수 F인 새끼는 어린 시절 사망 위험이 오름(sex_enabled 필요). 피하게 만드는 장치는 없음
     hum_inbreed_k: float = 0.04    # 사촌 사이(F = 1/16)의 새끼가 hum_inbreed_age_y까지 더 죽는 확률. Bittles & Neel 1994 [2차] +3.5 ~ 4.4%. F에 비례
@@ -1766,7 +1771,7 @@ class Config:
             raise ValueError("neutral_sigma · sex_gene_sigma · sex_init_sigma는 0 이상이어야 한다")
         if self.mate_choice not in (0, 1):
             raise ValueError("mate_choice는 0(균등 무작위) 또는 1(선호)이어야 한다")
-        dep = [name for name in ("orn_enabled", "orn_condition", "contest_enabled") if getattr(self, name)] + (["mate_choice"] if self.mate_choice else [])
+        dep = [name for name in ("orn_enabled", "orn_condition", "contest_enabled") if getattr(self, name)] + (["mate_choice"] if self.mate_choice else []) + (["mate_consent"] if self.mate_consent else []) + (["mate_oxt"] if self.mate_oxt else [])
         if dep and not self.sex_enabled:
             raise ValueError(f"{dep[0]}는 sex_enabled가 켜져 있어야 쓸 수 있다")
         if self.orn_condition and not self.orn_enabled:
@@ -1901,6 +1906,12 @@ class Config:
             raise ValueError("body_pain_ref는 양수여야 한다")
         if not (0.0 <= self.body_see_hit_decay <= 1.0):
             raise ValueError("body_see_hit_decay는 0과 1 사이여야 한다")
+        if self.body_horm_brain and not self.brain2_enabled:
+            raise ValueError("body_horm_brain은 brain2_enabled가 필요하다(호르몬이 닿을 뇌의 문이 있어야 한다)")
+        if not 0.0 <= self.mate_oxt <= 1.0 or (self.mate_oxt and not self.body_enabled):
+            raise ValueError("mate_oxt는 0 ~ 1이고 body_enabled가 필요하다")
+        if self.nurse_front and not self.hum_lact:
+            raise ValueError("nurse_front는 hum_lact가 필요하다")
         if self.body_see_hit and not (self.body_enabled and self.conflict_enabled):
             raise ValueError("body_see_hit는 body_enabled와 conflict_enabled가 필요하다")
         if self.body_sig_noise0 > self.body_sig_noise_max:

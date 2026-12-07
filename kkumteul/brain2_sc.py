@@ -17,7 +17,7 @@ import math
 import numpy as np
 from numba import njit
 
-from .brain2 import (BI_ENERGY, BQ_AM_FRAC, BQ_AM_NEAR, BQ_HP_MATCH, BQ_SC_FOOD, BQ_VIS_OCC, BQ_SC_HGAIN, G_SETPOINT, SCO_FWIN, CA_FAM, CA_STR, CA_VAL, CA_W, G_SC_INH, G_SC_W, K_AM_E, K_AM_W,
+from .brain2 import (BQ_SC_FVAL, BI_ENERGY, BQ_AM_FRAC, BQ_AM_NEAR, BQ_HP_MATCH, BQ_SC_FOOD, BQ_VIS_OCC, BQ_SC_HGAIN, G_SETPOINT, SCO_FWIN, CA_FAM, CA_STR, CA_VAL, CA_W, G_SC_INH, G_SC_W, K_AM_E, K_AM_W,
                      K_AM_ZCTX, K_HP_CA, K_SC_CPREV, K_SC_INH, K_SC_OUT, K_SC_SAL, K_SC_TOP, L_SW_AMYG, L_SW_HIPP, L_SW_SC,
                      N_CTX, N_SIG, N_US, N_Z, N_ZS, SCI_PEN, SCI_TAU, SCO_AMYG, SCO_COS, SCO_GAP, SCO_HIPP, SCO_HOLD, SCO_INH,
                      SCO_NCAND, SCO_PRE, SCO_PREV, SCO_SAL, SCO_SHIFT, SCO_SIN, SCO_TURN, SCO_WIN, SCW_AMYG, SCW_CORTEX, SCW_HIPP,
@@ -88,8 +88,12 @@ def sc_step(b, g, L, P, body, groups, sens, ex, food):
     food_on = P[BQ_SC_FOOD] > 0.5 and food.shape[0] >= S
     body_occ = P[BQ_VIS_OCC] > 0.5                               # vision_body_occ: 먹이 값은 몸에 안 덮인 것만 온다 → 거리로 다시 가리지 않는다
     fgain = 1.0
+    fval = 0.0                                                   # brain2_sc_food_value: 먹이 칸의 값 항(개체 칸의 편도체 항과 같은 무게 · 허기만큼)
     if food_on:                                                  # 허기 = 에너지 설정점과의 모자람(stem_step의 굶주림과 같은 식 · 감각 이득이지 걷기 명령이 아니다)
-        fgain = 1.0 + max(P[BQ_SC_HGAIN], 0.0) * max(g[L[G_SETPOINT]] - body[BI_ENERGY], 0.0)
+        hunger = max(g[L[G_SETPOINT]] - body[BI_ENERGY], 0.0)
+        fgain = 1.0 + max(P[BQ_SC_HGAIN], 0.0) * hunger
+        if P[BQ_SC_FVAL] > 0.5:
+            fval = w_amyg * min(hunger, 1.0)
     pre = np.zeros(S)
     isfood = np.zeros(S)
     cand = np.zeros(S)
@@ -126,7 +130,7 @@ def sc_step(b, g, L, P, body, groups, sens, ex, food):
             s += w_near * c
         if is_food:
             isfood[k] = 1.0
-            s += w_near * fc * fgain                            # 먹이 칸: 개체 칸과 같은 눈금의 가까움 × 허기 이득
+            s += w_near * fc * fgain + fval                     # 먹이 칸: 개체 칸과 같은 눈금의 가까움 × 허기 이득(+ 값 항)
         else:
             s += w_move * min(abs(c - b[kcp + k]), 1.0)         # 움직임 = 앞 스텝과의 바뀜(새로 나타난 것 · 사라져 가는 것도 바뀜)
         if is_hit:
@@ -170,7 +174,7 @@ def sc_step(b, g, L, P, body, groups, sens, ex, food):
                     t_hipp[k] = w_hipp * hv + w_nov * nv
                     s += t_hipp[k]
         if fc_both > 0.0:
-            sf = w_near * fc_both * fgain + w_cortex * b[ktop + k]
+            sf = w_near * fc_both * fgain + fval + w_cortex * b[ktop + k]
             if is_hit:
                 sf += w_hurt
             if is_tch:
