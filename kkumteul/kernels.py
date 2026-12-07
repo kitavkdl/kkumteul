@@ -342,7 +342,8 @@ UNSAVED_DEFAULTS = {"thr": -1, "mark_vslot": -2, "mark_vid": -2, "pun_role": -1,
 OTHER_SCRATCH = ["a_start", "a_items", "f_start", "f_items", "cursor", "bbuf", "dbuf", "dbuf_f", "grad_tab",
                  "norm_tab", "norm_tab_role", "norm_hist", "norm_blind", "sync_tot", "body_p", "body_tot",
                  "b2_p", "b2_l", "b2_tot", "b2_gt", "b2_grp", "b2_om", "b2_ex", "pile_p", "pile_head", "pile_next", "bush_p", "tool_p", "atk_tot",
-                 "sex_p", "b2_xmask", "b2_cuts", "hum_p", "hm_tot", "hm_env", "hm_rtot", "hm_dn", "hm_btot"]
+                 "sex_p", "b2_xmask", "b2_cuts", "hum_p", "hm_tot", "hm_env", "hm_rtot", "hm_dn", "hm_btot",
+                 "aim_p", "aim_tot", "aim_flag"]
 
 # ---- 졸업표(grad_tab[TAG_ROWS][N_GT], 저장하지 않는 세계 배열): 행은 태그(범위 밖은 접는다), 칸은 아래 GT_* ----
 TAG_ROWS = 8
@@ -508,6 +509,222 @@ N_EGG_T = 8
 AT_TEAM = 0        # 함께 친 맞힘 수(피해가 다 들어간 것)
 AT_SOLO = 1        # 혼자 친 맞힘 수(피해가 attack_solo_frac배로 준 것)
 N_ATK_T = 4
+# ---- 손을 뻗는 행동의 대상 고르기(aim_mode: 주기 · 치기 · 동물 치기 · 물건 들기 · 아기 안기) ----
+# aim_p = [방식, cos(앞쪽 각의 절반), 상구 이긴 칸이 있는 b2 열(상구가 꺼졌으면 −1), 사냥감이 닿는 거리, 포식자가 닿는 거리(동물이 없는 세계는 둘 다 0)]
+# aim_tot[갈래 × N_AIM_T + 칸] 누계 · aim_flag[개체] = 이번 스텝의 치기가 사람에게 갔다(동물 치기는 건너뛴다). 셋 다 저장 안 함
+AIM_OFF, AIM_MEASURE, AIM_ON = 0, 1, 2     # 재기만(measure)은 세계 동작이 꺼짐과 같고 "켜면 누구였을까"만 센다
+AIM_MODES = {"off": AIM_OFF, "measure": AIM_MEASURE, "on": AIM_ON}
+(AP_MODE, AP_COS, AP_SC, AP_PREY_R, AP_PRED_R) = range(5)
+(AIM_GIVE, AIM_ATTACK, AIM_ANIMAL, AIM_ITEM, AIM_INFANT) = range(5)
+AIM_KINDS = ("give", "attack", "animal", "item", "infant")
+(AM_N, AM_MULTI, AM_BACK, AM_NONE, AM_SC, AM_ANG, AM_FAR, AM_YIELD) = range(8)
+AIM_COLS = ("n",        # 닿는 대상이 있던 행동
+            "multi",    # 닿는 대상이 둘 이상
+            "back",     # 가장 가까운 대상(옛 대상)이 앞쪽 각 밖
+            "none",     # 앞쪽 각 안에 아무것도 없음(켜면 대상 없음)
+            "sc",       # 상구가 이긴 칸의 개체를 고름
+            "ang",      # 각 규칙(머리 방향에 가장 가까운 것)으로 고름
+            "far",      # 고른 것이 가장 가까운 것이 아님
+            "yield")    # 앞에 대상이 있었지만 다른 갈래(사람 ↔ 동물 · 물건 ↔ 아기)가 이겨 이 갈래로는 안 감
+N_AIM_T = 8
+(AF_ALL, AF_ENERGY, AF_INFANT) = range(3)     # aim_agent가 훑는 후보: 산 개체 · 에너지가 있는 개체 · 안을 수 있는 아기
+
+
+def pack_aim_params(cfg):
+    from .brain2 import K_SC_OUT, L_SW_AMYG, L_SW_SC, SCO_WIN, brain_layout
+    L = brain_layout(cfg)[0]
+    sc = L[K_SC_OUT] + SCO_WIN if L[L_SW_SC] != 0 and L[L_SW_AMYG] != 0 else -1
+    an = cfg.prey_enabled or cfg.predator_enabled
+    return np.array([AIM_MODES[cfg.aim_mode], math.cos(0.5 * cfg.aim_fov), sc,
+                     cfg.prey_radius + cfg.agent_radius + 0.5 if an else 0.0,
+                     cfg.pred_radius + cfg.agent_radius + 0.5 if an else 0.0], dtype=np.float64)
+
+
+@njit(cache=True)
+def aim_count(tot, kind, n_reach, near, near_front, pick, by_sc):
+    """대상 고르기 한 번을 누계에 적는다. near = 가장 가까운 것, pick = 앞쪽 각 안에서 고른 것(없으면 −1). 닿는 것이 없으면 안 센다."""
+    if n_reach <= 0:
+        return
+    o = kind * N_AIM_T
+    tot[o + AM_N] += 1.0
+    if n_reach >= 2:
+        tot[o + AM_MULTI] += 1.0
+    if not near_front:
+        tot[o + AM_BACK] += 1.0
+    if pick < 0:
+        tot[o + AM_NONE] += 1.0
+        return
+    if by_sc:
+        tot[o + AM_SC] += 1.0
+    else:
+        tot[o + AM_ANG] += 1.0
+    if pick != near:
+        tot[o + AM_FAR] += 1.0
+
+
+@njit(cache=True)
+def aim_agent(s, i, w, hgt, gw, gh, inv_cell, r2, filt, max_age):
+    """i가 손을 뻗을 개체. 후보 = 닿는 거리 안 ∩ 지금 머리 방향의 앞쪽 각(aim_fov) 안 — 등 뒤는 손이 안 닿는다.
+    상구가 이긴 방위 칸의 개체(see_slot — 편도체 · 해마 · 표정 · 서명이 겨루기를 정한다)가 후보면 그 개체,
+    아니면 머리 방향과 각이 가장 작은 후보(같으면 가까운 쪽) — 뇌가 몸을 돌려 고른다. 누구를 좋아하라는 규칙은 없고 난수도 없다.
+    상구 칸은 이번 스텝 감각 때의 것이라 그 개체가 지금도 후보일 때만 쓴다.
+    filt = AF_*(AF_INFANT는 나이 < max_age이고 안 들려 있는 개체 · 거리 = 반경도 닿는다).
+    돌려주는 값 (닿는 수, 가장 가까운 개체, 그것이 앞인가, 고른 개체, 고른 개체의 cos, 거리 제곱, 상구로 골랐는가) — 없으면 −1."""
+    xi = s.x[i]
+    yi = s.y[i]
+    cx = int(xi * inv_cell)
+    cy = int(yi * inv_cell)
+    if cx >= gw:
+        cx = gw - 1
+    if cy >= gh:
+        cy = gh - 1
+    hx = math.cos(s.heading[i])
+    hy = math.sin(s.heading[i])
+    min_cos = s.aim_p[AP_COS]
+    want = -1       # 상구가 주목하는 개체
+    col = int(s.aim_p[AP_SC])
+    if col >= 0:
+        sec = int(s.b2[i, col]) - 1
+        if sec >= 0 and sec < s.see_slot.shape[1]:
+            want = s.see_slot[i, sec]
+    near = -1
+    near_d = math.inf
+    near_front = False
+    front = -1
+    front_cos = -2.0
+    front_d = math.inf
+    want_cos = -2.0
+    want_d = math.inf
+    n_reach = 0
+    for oy in range(-1, 2):
+        yy = (cy + oy) % gh
+        for ox in range(-1, 2):
+            xx = (cx + ox) % gw
+            c = yy * gw + xx
+            for p in range(s.a_start[c], s.a_start[c + 1]):
+                j = s.a_items[p]
+                if j == i or not s.alive[j]:
+                    continue
+                if filt == AF_ENERGY and s.energy[j] <= 0.0:
+                    continue
+                if filt == AF_INFANT and (s.hm_by[j] != 0 or s.age[j] >= max_age):
+                    continue
+                ddx = _wdiff(s.x[j] - xi, w)
+                ddy = _wdiff(s.y[j] - yi, hgt)
+                d2 = ddx * ddx + ddy * ddy
+                if d2 > r2 or (d2 == r2 and filt != AF_INFANT):
+                    continue
+                n_reach += 1
+                co = 1.0 if d2 <= 0.0 else (hx * ddx + hy * ddy) / math.sqrt(d2)
+                ahead = co >= min_cos
+                if d2 < near_d:
+                    near_d = d2
+                    near = j
+                    near_front = ahead
+                if not ahead:
+                    continue
+                if j == want:
+                    want_cos = co
+                    want_d = d2
+                if co > front_cos or (co == front_cos and d2 < front_d):
+                    front_cos = co
+                    front_d = d2
+                    front = j
+    if want_cos > -2.0:
+        return n_reach, near, near_front, want, want_cos, want_d, True
+    return n_reach, near, near_front, front, front_cos, front_d, False
+
+
+@njit(cache=True)
+def aim_item(s, i, w, hgt, gw, gh, inv_cell, r2):
+    """i가 집을 물건(carry와 같은 후보: 안 들린 것 · 덤불 아님 · 거리 제곱 ≤ r2) 가운데 앞쪽 각 안에서 머리 방향에 가장 가까운 것.
+    돌려주는 값 (닿는 수, 가장 가까운 것, 그것이 앞인가, 고른 것, 그 cos, 거리 제곱)."""
+    xi = s.x[i]
+    yi = s.y[i]
+    cx = int(xi * inv_cell)
+    cy = int(yi * inv_cell)
+    if cx >= gw:
+        cx = gw - 1
+    if cy >= gh:
+        cy = gh - 1
+    hx = math.cos(s.heading[i])
+    hy = math.sin(s.heading[i])
+    near = -1
+    near_d = math.inf
+    near_front = False
+    front = -1
+    front_cos = -2.0
+    front_d = math.inf
+    n_reach = 0
+    for oy in range(-1, 2):
+        yy = (cy + oy) % gh
+        for ox in range(-1, 2):
+            xx = (cx + ox) % gw
+            c = yy * gw + xx
+            for p in range(s.f_start[c], s.f_start[c + 1]):
+                j = s.f_items[p]
+                if not s.f_alive[j] or s.f_holder[j] >= 0 or s.f_kind[j] == KIND_BUSH:
+                    continue
+                ddx = _wdiff(s.fx[j] - xi, w)
+                ddy = _wdiff(s.fy[j] - yi, hgt)
+                d2 = ddx * ddx + ddy * ddy
+                if d2 > r2:
+                    continue
+                n_reach += 1
+                co = 1.0 if d2 <= 0.0 else (hx * ddx + hy * ddy) / math.sqrt(d2)
+                ahead = co >= s.aim_p[AP_COS]
+                if d2 < near_d:
+                    near_d = d2
+                    near = j
+                    near_front = ahead
+                if ahead and (co > front_cos or (co == front_cos and d2 < front_d)):
+                    front_cos = co
+                    front_d = d2
+                    front = j
+    return n_reach, near, near_front, front, front_cos, front_d
+
+
+@njit(cache=True)
+def aim_animal(s, i, w, hgt, r2_prey, r2_pred, prey_kind):
+    """i의 치기가 닿는 산 동물 가운데 앞쪽 각 안에서 머리 방향에 가장 가까운 것(상구는 동물을 안 본다).
+    돌려주는 값 (닿는 수, 가장 가까운 것, 그것이 앞인가, 고른 것, 그 cos, 거리 제곱)."""
+    hx = math.cos(s.heading[i])
+    hy = math.sin(s.heading[i])
+    near = -1
+    near_d = math.inf
+    near_front = False
+    front = -1
+    front_cos = -2.0
+    front_d = math.inf
+    n_reach = 0
+    for j in range(s.an_alive.shape[0]):
+        if not s.an_alive[j]:
+            continue
+        ddx = _wdiff(s.an_x[j] - s.x[i], w)
+        ddy = _wdiff(s.an_y[j] - s.y[i], hgt)
+        d2 = ddx * ddx + ddy * ddy
+        if not d2 < (r2_prey if s.an_kind[j] == prey_kind else r2_pred):
+            continue
+        n_reach += 1
+        co = 1.0 if d2 <= 0.0 else (hx * ddx + hy * ddy) / math.sqrt(d2)
+        ahead = co >= s.aim_p[AP_COS]
+        if d2 < near_d:
+            near_d = d2
+            near = j
+            near_front = ahead
+        if ahead and (co > front_cos or (co == front_cos and d2 < front_d)):
+            front_cos = co
+            front_d = d2
+            front = j
+    return n_reach, near, near_front, front, front_cos, front_d
+
+
+@njit(cache=True)
+def write_held_infant(alive, hm_hold, obs, col):
+    """손 감각(hand_feels_infant): 아기를 안고 있으면 −1(먹이 1 · 돌 0.5 · 막대기 −0.5 · 빈손 0과 겹치지 않는 값). write_held 뒤에 부른다."""
+    for i in range(alive.shape[0]):
+        if alive[i] and hm_hold[i] > 0:
+            obs[i, col] = -1.0
 
 # ---- ledger 칸 (에너지 장부) ----
 L_SPAWN = 0      # 먹이로 세계에 들어온 에너지
@@ -834,6 +1051,9 @@ def alloc_state(cfg) -> State:
     d["hm_rtot"] = np.zeros(N_HRT, dtype=np.float64)        # 인간 재료 번식 통계 누계(저장 안 함 · human_repro.HRT_*)
     d["hm_dn"] = np.zeros(N_DN, dtype=np.float64)          # 인간 재료 환경 가지가 센 것(저장 안 함 · human_eat.DN_*)
     d["hm_btot"] = np.zeros(4, dtype=np.float64)           # 인간 재료 몸 통계 누계(저장 안 함 · human_body.BT_*)
+    d["aim_p"] = pack_aim_params(cfg)                      # 대상 고르기 설정 묶음(저장 안 함)
+    d["aim_tot"] = np.zeros(len(AIM_KINDS) * N_AIM_T, dtype=np.float64)    # 대상 고르기 누계(저장 안 함)
+    d["aim_flag"] = np.zeros(cfg.max_agents, dtype=np.int8)   # 이번 스텝의 치기가 사람에게 갔는가(저장 안 함)
     d["atk_tot"] = np.zeros(N_ATK_T, dtype=np.float64)     # 함께 쳐야 먹히는 치기 누계(저장 안 함 — 저장 필드를 늘리면 옛 해시가 깨진다)
     d["b2_p"] = pack_brain_params(cfg)                   # 뇌 2.0 설정 묶음(저장 안 함)
     d["b2_l"] = b2_l                                     # 뇌 2.0 배치표(저장 안 함)
@@ -1775,7 +1995,15 @@ def carry(step, s, fp, ip):
                     if d2 <= bd and (best < 0 or d2 < bd):
                         best = j
                         bd = d2
-        if cinf:
+        mode = s.aim_p[AP_MODE]
+        if mode != AIM_OFF:
+            item, baby = _aim_carry(s, i, fp, ip, hu, cinf, r2)
+            if mode == AIM_ON:
+                if baby >= 0:
+                    _hold_infant(s, i, baby)
+                    continue
+                best = item
+        if cinf and mode != AIM_ON:
             if _try_hold_infant(s, i, fp, ip, hu, bd if best >= 0 else -1.0):
                 continue
         if best < 0:
@@ -1854,6 +2082,11 @@ def carry2(step, s, fp, ip):
                     if d2 <= bd and (best < 0 or d2 < bd):
                         best = j
                         bd = d2
+        if s.aim_p[AP_MODE] != AIM_OFF:
+            n_r, near, near_front, front, _, _ = aim_item(s, i, w, hgt, gw, gh, inv_cell, r2)
+            aim_count(s.aim_tot, AIM_ITEM, n_r, near, near_front, front, False)
+            if s.aim_p[AP_MODE] == AIM_ON:
+                best = front
         if best < 0:
             continue
         if is_field(s, best):
@@ -3861,12 +4094,42 @@ def _try_hold_infant(s, i, fp, ip, hu, bd_food):
         return False
     if bd_food >= 0.0 and qd >= bd_food:
         return False
-    s.hm_hold[i] = qb + 1
-    s.hm_by[qb] = i + 1
-    s.x[qb] = s.x[i]
-    s.y[qb] = s.y[i]
-    s.counters[C_CARRIES] += 1
+    _hold_infant(s, i, qb)
     return True
+
+
+@njit(cache=True)
+def _hold_infant(s, i, q):
+    s.hm_hold[i] = q + 1
+    s.hm_by[q] = i + 1
+    s.x[q] = s.x[i]
+    s.y[q] = s.y[i]
+    s.counters[C_CARRIES] += 1
+
+
+@njit(cache=True)
+def _aim_carry(s, i, fp, ip, hu, cinf, r2):
+    """첫째 손이 집을 것(aim_mode): (물건, 아기) — 둘 가운데 하나만 0 이상이거나 둘 다 −1.
+    상구가 주목한 아기면 아기, 아니면 머리 방향에 더 가까운 쪽(같으면 가까운 쪽). "먹이가 더 가까우면 먹이" 규칙을 대신한다."""
+    w = fp[P_W]
+    hgt = fp[P_H]
+    gw = ip[Q_GW]
+    gh = ip[Q_GH]
+    inv_cell = fp[P_INV_CELL]
+    n_r, near, near_front, item, icos, id2 = aim_item(s, i, w, hgt, gw, gh, inv_cell, r2)
+    aim_count(s.aim_tot, AIM_ITEM, n_r, near, near_front, item, False)
+    if not cinf or s.hm_wound[i] > hu[HU_DROP_WOUND]:
+        return item, -1
+    reach = 2.0 * fp[P_A_RAD] + hu[HU_CARRY_REACH]
+    qn, qnear, qnear_front, baby, qcos, qd2, by_sc = aim_agent(s, i, w, hgt, gw, gh, inv_cell, reach * reach, AF_INFANT, hu[HU_CARRY_AGE])
+    aim_count(s.aim_tot, AIM_INFANT, qn, qnear, qnear_front, baby, by_sc)
+    if baby >= 0 and (item < 0 or by_sc or qcos > icos or (qcos == icos and qd2 < id2)):
+        if item >= 0:
+            s.aim_tot[AIM_ITEM * N_AIM_T + AM_YIELD] += 1.0
+        return -1, baby
+    if baby >= 0:
+        s.aim_tot[AIM_INFANT * N_AIM_T + AM_YIELD] += 1.0
+    return item, -1
 
 
 @njit(cache=True)

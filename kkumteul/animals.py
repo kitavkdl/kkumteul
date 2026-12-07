@@ -429,6 +429,16 @@ def attack_animals(step, s, fa, ia):
             if d2 < lim and d2 < bd:
                 bd = d2
                 best = j
+        aim = s.aim_p[k.AP_MODE]
+        if aim != k.AIM_OFF:
+            n_r, near, near_front, pick, _, _ = k.aim_animal(s, i, w, h, r2_i, pr2_i, ANIMAL_PREY)
+            k.aim_count(s.aim_tot, k.AIM_ANIMAL, n_r, near, near_front, pick, False)
+            if aim == k.AIM_ON:
+                best = pick
+                if not pay and s.aim_flag[i] != 0:      # 이 치기는 이미 사람에게 갔다(stages.attack). pay면 사람 치기가 없는 세계라 표시를 안 본다
+                    if pick >= 0:
+                        s.aim_tot[k.AIM_ANIMAL * k.N_AIM_T + k.AM_YIELD] += 1.0
+                    best = -1
         if best >= 0:
             s.a_hit[i] = best
             s.an_natt[best] += 1

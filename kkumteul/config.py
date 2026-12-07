@@ -161,6 +161,12 @@ class Config:
                                   # W스텝 안(같은 스텝 포함)에 마지막으로 쳤을 때만 피해가 다 들어가고, 아니면 피해가 attack_solo_frac배로 준다.
                                   # 얻는 몫(attack_gain)은 실제로 깎인 피해에 비례하고 비용은 그대로. norm_enabled 없이 conflict_enabled만 있으면 된다.
                                   # 생물학 근거: 침팬지·늑대·사자는 혼자서는 제압이 안 되는 상대를 여럿이 제압한다(Boesch 1994 · Wrangham의 연합 공격). 임시 결정
+    aim_mode: str = "off"         # 손을 뻗는 행동(주기 · 치기 · 동물 치기 · 물건 들기 · 아기 안기)의 대상. off = 방향과 상관없이 닿는 가장 가까운 하나
+                                  # (옛 동작과 비트까지 같다). on = 머리 방향 앞쪽 각(aim_fov) 안에서만, 상구가 주목한 개체가 있으면 그 개체, 없으면 머리 방향에
+                                  # 가장 가까운 것. 치기 하나는 사람과 동물 가운데 하나만 맞힌다. norm_aim=marked의 조준도 대신한다.
+                                  # measure = 동작은 off와 같고 on이면 누구였을지만 센다. 젖은 그대로(자동)
+    aim_fov: float = 3.49         # 손이 닿는 앞쪽 각의 전체 크기(라디안, ±100° = 시야와 같게). (0, 2π]. 임시 결정
+    hand_feels_infant: bool = False   # 손 감각 칸(carry_enabled)이 안은 아기도 느낀다(값 −1). 끄면 옛 동작(아기를 안아도 빈손 0). 임시 결정
     attack_solo_frac: float = 0.25  # 혼자 쳤을 때 피해에 곱하는 몫. [0, 1]. attack_team_steps가 0이면 안 쓴다. 임시 결정
     fight_extra: float = 0.0      # 맞공격 추가 손실(매-비둘기 판). 같은 스텝에 서로를 친 두 개체가 각자 이만큼 더 잃는다
                                   # (가진 것까지, L_LOST로 — 에너지는 안 생긴다). 0이면 꺼짐(옛 세계와 같은 해시).
@@ -1827,6 +1833,10 @@ class Config:
             raise ValueError("norm_loot_steps는 0 이상이어야 한다")
         if self.norm_coal_steps < 0:
             raise ValueError("norm_coal_steps는 0 이상이어야 한다")
+        if self.aim_mode not in ("off", "measure", "on"):
+            raise ValueError("aim_mode는 off · measure · on 가운데 하나다")
+        if not 0.0 < self.aim_fov <= 6.2832:
+            raise ValueError("aim_fov는 0보다 크고 2π 이하여야 한다")
         if self.attack_team_steps < 0:
             raise ValueError("attack_team_steps는 0 이상이어야 한다")
         if not (0.0 <= self.attack_solo_frac <= 1.0):

@@ -20,6 +20,9 @@ from .config import (COAL_MARKED, NORM_COAL_ONS, ACT_ATTACK, ACT_DEPOSIT, ACT_GI
 from .human import HT_BASAL_AD, HT_BASAL_JUV, HT_BRAIN_AD, HT_BRAIN_JUV, HU_ADULT_AGE
 from .human_horm import HU_HORM_ON
 from .human_body import voice_mult as _hum_voice
+from .animals import ANIMAL_PREY
+from .kernels import (AF_ALL, AF_ENERGY, AIM_ATTACK, AIM_GIVE, AIM_OFF, AIM_ON, AM_YIELD, AP_MODE, AP_PRED_R, AP_PREY_R, N_AIM_T, aim_agent,
+                      aim_animal, aim_count)
 from .kernels import (C_TOOL_HITS, KIND_STICK, TP_REACH, TP_STRIKE, held_tool, AT_SOLO, AT_TEAM, BT_SLOTS, C_ATTACKS, C_FERTILE, C_GIFTS, C_NFIELD, C_NFOOD, KIND_A, L_BASAL, L_BRAIN, L_DISCARD, L_LOST,
                       L_MOVE, L_SPAWN, NT_ALIVE_STEPS, NT_ATK_COST, NT_ATK_VOL_MARKED, NT_ATK_VOL_PLAIN, NT_EXPO,
                       NT_OPP_MARKED, NT_OPP_OTHER, NT_OPP_OTHER_LINE, NT_OPP_OTHER_SIM0, NT_OPP_PLAIN, NT_OPP_SELF,
@@ -662,8 +665,28 @@ def _nearest_touching(s, fs, isp, i, need_energy, extra=0.0):
 
 
 @njit(cache=True)
+def _aim_strike(s, fs, isp, i, ext):
+    """치기 하나의 사람 대상(없거나 동물 쪽이 이기면 −1). 닿는 사람과 동물이 둘 다 앞에 있으면 상구가 주목한 개체면 사람,
+    아니면 머리 방향에 더 가까운 쪽(같으면 가까운 쪽) 하나만 맞는다. 동물 치기는 뇌 출력이 있을 때만 돌므로(충동만이면 아님) 그때만 견준다."""
+    w = fs[F_W]
+    hgt = fs[F_H]
+    n_r, near, near_front, pick, pcos, pd2, by_sc = aim_agent(s, i, w, hgt, isp[I_GW], isp[I_GH], fs[F_INV_CELL], _reach2(fs, ext), AF_ENERGY, 0.0)
+    aim_count(s.aim_tot, AIM_ATTACK, n_r, near, near_front, pick, by_sc)
+    if pick < 0 or by_sc or s.aim_p[AP_PREY_R] <= 0.0 or s.act[i, ACT_ATTACK] <= 0.0:
+        return pick
+    r_prey = s.aim_p[AP_PREY_R] + ext
+    r_pred = s.aim_p[AP_PRED_R] + ext
+    _, _, _, an, acos, ad2 = aim_animal(s, i, w, hgt, r_prey * r_prey, r_pred * r_pred, ANIMAL_PREY)
+    if an >= 0 and (acos > pcos or (acos == pcos and ad2 < pd2)):
+        s.aim_tot[AIM_ATTACK * N_AIM_T + AM_YIELD] += 1.0
+        return -1
+    return pick
+
+
+@njit(cache=True)
 def give(s, fs, isp):
-    """주기 출력이 켜진 개체가 닿아 있는 가장 가까운 이웃에게 에너지를 건넨다."""
+    """주기 출력이 켜진 개체가 닿아 있는 가장 가까운 이웃에게 에너지를 건넨다.
+    aim_mode=on이면 가장 가까운 이웃 대신 kernels.aim_agent가 고른 이웃(앞쪽 · 상구가 주목한 개체)에게 건넨다."""
     n = s.x.shape[0]
     for i in range(n):
         if not s.alive[i]:
@@ -672,6 +695,13 @@ def give(s, fs, isp):
         if g <= 0.0 or s.energy[i] <= fs[F_GIVE_MIN]:
             continue
         best = _nearest_touching(s, fs, isp, i, False)
+        mode = s.aim_p[AP_MODE]
+        if mode != AIM_OFF:
+            n_r, near, near_front, pick, _, _, by_sc = aim_agent(s, i, fs[F_W], fs[F_H], isp[I_GW], isp[I_GH], fs[F_INV_CELL],
+                                                                 _reach2(fs), AF_ALL, 0.0)
+            aim_count(s.aim_tot, AIM_GIVE, n_r, near, near_front, pick, by_sc)
+            if mode == AIM_ON:
+                best = pick
         if best < 0:
             continue
         amt = fs[F_GIVE_RATE] * g
@@ -1206,6 +1236,9 @@ def attack(step, s, fs, isp):
     hawk_rule = isp[I_FIGHT_RULE] == FIGHT_HAWK
     track = fx > 0.0 or count
     hit_tgt = np.full(n if track else 1, -1, dtype=np.int64)
+    aim = s.aim_p[AP_MODE]
+    if aim != AIM_OFF:
+        s.aim_flag[:] = 0
     # 최근 침 흔적(body_see_hit · 짝 거절): 스텝마다 줄이고, 아래에서 맞힌 개체(친 쪽)는 1로 세운다. 꺼져 있으면 안 건드린다(늘 0)
     hittr = s.body_p[BP_HITTR] != 0.0
     if hittr:
@@ -1266,6 +1299,13 @@ def attack(step, s, fs, isp):
                 best = nm
         else:
             best = _nearest_touching(s, fs, isp, i, True, ext)
+        # 대상 고르기(aim_mode): 켜면 위의 "가장 가까운" · 표시 조준(norm_aim)을 앞쪽 · 상구 조준이 대신한다(_scan_touching 계수는 그대로)
+        if aim != AIM_OFF:
+            pick = _aim_strike(s, fs, isp, i, ext)
+            if aim == AIM_ON:
+                best = pick
+                if best >= 0:
+                    s.aim_flag[i] = 1       # 이 치기는 사람에게 갔다: 동물 치기는 건너뛴다(한 번에 한 대상)
         # 맞은 순간 대상이 표시돼 있는가(비용 앞에서 정한다: 아래 취소 점검이 쓴다. 이 차례 안에서는 안 바뀐다)
         marked_t = on and best >= 0 and _is_marked(step, s.mark_t[best], tau)
         # 2b. 벌주기 막기(겨루기 쌍둥이): 자발 공격이 표시된 대상을 겨누면 취소한다(비용·계수 없음, 대체 대상으로도 안 넘어간다).
