@@ -19,6 +19,7 @@ from .config import (COAL_MARKED, NORM_COAL_ONS, ACT_ATTACK, ACT_DEPOSIT, ACT_GI
                      OBS_BLIND, OBS_OUTCOME, SRC_SIG, SRC_TAKE, TASTE_VIS)
 from .human import HT_BASAL_AD, HT_BASAL_JUV, HT_BRAIN_AD, HT_BRAIN_JUV, HU_ADULT_AGE
 from .human_horm import HU_HORM_ON
+from .human_body import voice_mult as _hum_voice
 from .kernels import (C_TOOL_HITS, KIND_STICK, TP_REACH, TP_STRIKE, held_tool, AT_SOLO, AT_TEAM, BT_SLOTS, C_ATTACKS, C_FERTILE, C_GIFTS, C_NFIELD, C_NFOOD, KIND_A, L_BASAL, L_BRAIN, L_DISCARD, L_LOST,
                       L_MOVE, L_SPAWN, NT_ALIVE_STEPS, NT_ATK_COST, NT_ATK_VOL_MARKED, NT_ATK_VOL_PLAIN, NT_EXPO,
                       NT_OPP_MARKED, NT_OPP_OTHER, NT_OPP_OTHER_LINE, NT_OPP_OTHER_SIM0, NT_OPP_PLAIN, NT_OPP_SELF,
@@ -561,7 +562,7 @@ def after_think(s, fs, isp):
             s.own_sig[i, 0] = a0
             s.own_sig[i, 1] = a1
             s.own_sig_id[i] = s.ids[i]
-            c = fs[F_SIG_COST] * (abs(a0) + abs(a1))
+            c = fs[F_SIG_COST] * (abs(a0) + abs(a1)) * _hum_voice(s.age[i], s.hum_p)     # 인간 재료: 갓난이의 소리 값은 몸 크기만큼(꺼져 있으면 1.0)
             s.energy[i] -= c
             s.ledger[L_MOVE] += c
 

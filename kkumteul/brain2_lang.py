@@ -66,6 +66,7 @@ from .brain2 import (AO_ATTR, BI_ATE, BI_ENERGY, BI_FATIGUE, BI_PAIN, BI_TEMP, B
                      SL_S, BQ_LG_BIND, BQ_LG_INTENT, BQ_LG_MTAU, BQ_LG_THIRD, CH_BACK, CH_FWD, CH_GIVE, CH_JAW, CH_STRIKE, HR_L2, K_CH_U, L_SW_GATE, L2_EMA0, L2_OWN_GIVE,
                      L2_OWN_HIT, L2_SEEN, L2_TH0, LS_SB_K, LS_SB_N, N_L2)
 from .brain2_core import _da_signal
+from .human_body import voice_mult as _hum_voice
 from .visionmap import sec_bin
 from .config import ACT_ATTACK, ACT_GIVE, ACT_TURN, IN_KIN, N_BODY_IN, N_BRAIN_IN, N_INTERNAL, N_STAGE_IN, NM_DA
 from .kernels import KIND_BUSH, L_MOVE, P_E_REPRO, P_H, P_INV_CELL, P_W, Q_GH, Q_GW, _wdiff
@@ -722,7 +723,7 @@ def hear_reward_tail(s, e_repro: float) -> None:
 
 
 @njit(cache=True)
-def _speak_tail(alive, energy, ledger, b2, ks, cost, tot):
+def _speak_tail(alive, energy, ledger, b2, ks, cost, tot, age, hu):
     """순차 꼬리: 이번 스텝에 말한 개체마다 말 값을 에너지에서 빼는 동시에 장부의 이동 칸에 더하고(옛 신호 비용과 같은 길 — 빼기만 한다), 낱말별 누계를 센다."""
     for i in range(alive.shape[0]):
         if not alive[i]:
@@ -730,15 +731,16 @@ def _speak_tail(alive, energy, ledger, b2, ks, cost, tot):
         w = int(b2[i, ks + LS_SAID])
         if w > 0:
             if cost > 0.0:
-                energy[i] -= cost
-                ledger[L_MOVE] += cost
+                c = cost * _hum_voice(age[i], hu)     # 인간 재료: 말 값도 몸 크기만큼(hum_voice_size 꺼짐 = 1.0)
+                energy[i] -= c
+                ledger[L_MOVE] += c
             tot[w - 1] += 1
             tot[N_WORDS] += 1
 
 
 def speak_tail(s, cost: float, tot: np.ndarray) -> None:
     """brain2_post 뒤: 말 값 · 누계. tot = int64 (N_WORDS + 1,) — 낱말별 발화 수와 말한 개체-스텝 수(저장 안 하는 누계)."""
-    _speak_tail(s.alive, s.energy, s.ledger, s.b2, int(s.b2_l[K_LANG_S]), float(cost), tot)
+    _speak_tail(s.alive, s.energy, s.ledger, s.b2, int(s.b2_l[K_LANG_S]), float(cost), tot, s.age, s.hum_p)
 
 
 def lang_stats(s, tot: np.ndarray) -> dict:
