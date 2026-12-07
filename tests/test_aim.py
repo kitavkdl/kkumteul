@@ -27,9 +27,9 @@ def _col(w, kind, name):
     return int(w.s.aim_tot[kind * k.N_AIM_T + k.AIM_COLS.index(name)])
 
 
-def _line(mode="on", **kw):
+def _line(mode="on", *presets, **kw):
     """0이 +x를 본다. 1은 등 뒤 가까이(−1.2), 2는 앞 조금 멀리(+1.8)."""
-    w = hand_world(social_enabled=True, aim_mode=mode, **kw)
+    w = hand_world(*presets, social_enabled=True, aim_mode=mode, **kw)
     s = w.s
     put(w, 0, 100.0, 100.0)
     put(w, 1, 98.8, 100.0)
@@ -122,7 +122,7 @@ def test_sc_column_follows_brain_layout():
 @pytest.mark.parametrize("prey_at,hit_person,hit_prey", [((101.5, 100.0), False, True), ((101.0, 101.4), True, False)])
 @pytest.mark.parametrize("mode", ["off", "on"])
 def test_one_strike_hits_person_or_animal(mode, prey_at, hit_person, hit_prey):
-    w = _line(mode, prey_enabled=True)
+    w = _line(mode, "ext", prey_enabled=True)
     s = w.s
     put(w, 1, 200.0, 200.0)
     if hit_prey:
