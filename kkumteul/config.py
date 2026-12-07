@@ -1016,6 +1016,9 @@ class Config:
     orn_ref: float = 0.013         # 실력(평생 먹은 양 / max(나이, 200)) 기준 = 맛보기에서 잰 성체(나이 >= repro_min_age) 중앙값 0.0129(PC 끝 체크포인트, 평균 0.0150). 임시 결정
     orn_cost: float = 0.0003       # 수컷만 스텝당 orn_cost x orn^2(장부 L_BASAL) = 장식 1이면 기초 대사(0.003)의 10%. 임시 결정
     mate_consent: bool = False     # 켜면 수컷도 제 뇌의 번식 출력(act의 번식 > 0 — 암컷이 잉태 때 쓰는 것과 같은 출력)이 있어야 짝 후보가 된다. 끄면 옛과 같다(수컷의 뜻을 안 묻는다). 뇌가 번식을 정하는 세계(repro_brain)에서만 닿는다. sex_enabled 필요
+    mate_touch: bool = False       # 켜면 짝 후보를 mate_range가 아니라 닿는 거리(2 × agent_radius + hum_touch_r) 안에서만 찾는다. 끄면 옛과 같다 · sex_enabled 필요. 태어남이 크게 줄 수 있다(재기 전)
+    mate_choice_sc: bool = False   # 켜면 암컷의 고르기를 뇌가 한다: 상구가 주목한 개체가 후보면 그 개체, 아니면 머리 방향과 각이 가장 작은 후보(난수 없음). mate_choice(선호 유전자)보다 앞선다. 끄면 옛과 같다 · sex_enabled · brain2_sc 필요
+    repro_gate_min: float = 0.0    # 0보다 크면 낳는 쪽(mate_consent면 수컷도)의 기저핵 번식 통로 문이 이 값 이상이어야 한다(명령 = 문 × 겉질 제안이라 지금의 "번식 출력 > 0" 판정에는 문이 안 닿는다). 0 = 끔(옛과 같다) · brain2_enabled 필요. 켬 값은 임시 결정 — 문 값 분포를 본 뒤 정한다
     mate_oxt: float = 0.0          # 짝짓기 때 두 쪽의 옥시토신이 오른다: 수치 += 이 값 × (1 − 수치)(Carmichael 1987 — 절정 때 분비). 해마의 개체 기억은 옥시토신이 높을수록 세게 적힌다 — 알아보게 하는 재료일 뿐 곁에 머물거나 돌보게 하지 않는다. 0 = 끔(옛과 같다) · sex_enabled · body_enabled 필요. 켬 값은 임시 결정
     mate_choice: int = 0           # 0 = 암컷이 후보 가운데 늘 균등 무작위(대조) · 1 = 선호 유전자(pref_orn x 보이는 장식 + pref_voice x 목소리 자취)의 softmax(온도 1). 뇌가 아니라 유전자가 고른다. sex_enabled 필요
     contest_enabled: bool = False  # 수컷이 수컷에게 맞으면 hit_step에 적고 contest_lockout 스텝 동안 짝 후보에서 빠진다(공격은 conflict_enabled가 켠 것을 그대로 씀). sex_enabled · conflict_enabled 필요
@@ -1775,7 +1778,7 @@ class Config:
             raise ValueError("neutral_sigma · sex_gene_sigma · sex_init_sigma는 0 이상이어야 한다")
         if self.mate_choice not in (0, 1):
             raise ValueError("mate_choice는 0(균등 무작위) 또는 1(선호)이어야 한다")
-        dep = [name for name in ("orn_enabled", "orn_condition", "contest_enabled") if getattr(self, name)] + (["mate_choice"] if self.mate_choice else []) + (["mate_consent"] if self.mate_consent else []) + (["mate_oxt"] if self.mate_oxt else [])
+        dep = [name for name in ("orn_enabled", "orn_condition", "contest_enabled") if getattr(self, name)] + (["mate_choice"] if self.mate_choice else []) + (["mate_consent"] if self.mate_consent else []) + (["mate_oxt"] if self.mate_oxt else []) + [name for name in ("mate_touch", "mate_choice_sc") if getattr(self, name)]
         if dep and not self.sex_enabled:
             raise ValueError(f"{dep[0]}는 sex_enabled가 켜져 있어야 쓸 수 있다")
         if self.orn_condition and not self.orn_enabled:
@@ -1914,6 +1917,10 @@ class Config:
             raise ValueError("body_horm_brain은 brain2_enabled가 필요하다(호르몬이 닿을 뇌의 문이 있어야 한다)")
         if not 0.0 <= self.mate_oxt <= 1.0 or (self.mate_oxt and not self.body_enabled):
             raise ValueError("mate_oxt는 0 ~ 1이고 body_enabled가 필요하다")
+        if self.mate_choice_sc and not (self.brain2_enabled and self.brain2_sc):
+            raise ValueError("mate_choice_sc는 brain2_enabled와 brain2_sc가 필요하다")
+        if not 0.0 <= self.repro_gate_min <= 1.0 or (self.repro_gate_min and not self.brain2_enabled):
+            raise ValueError("repro_gate_min은 0 ~ 1이고 brain2_enabled가 필요하다")
         if self.nurse_front and not self.hum_lact:
             raise ValueError("nurse_front는 hum_lact가 필요하다")
         if self.body_see_hit and not (self.body_enabled and self.conflict_enabled):

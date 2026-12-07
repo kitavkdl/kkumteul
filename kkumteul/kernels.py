@@ -343,7 +343,7 @@ OTHER_SCRATCH = ["a_start", "a_items", "f_start", "f_items", "cursor", "bbuf", "
                  "norm_tab", "norm_tab_role", "norm_hist", "norm_blind", "sync_tot", "body_p", "body_tot",
                  "b2_p", "b2_l", "b2_tot", "b2_gt", "b2_grp", "b2_om", "b2_ex", "pile_p", "pile_head", "pile_next", "bush_p", "tool_p", "atk_tot",
                  "sex_p", "b2_xmask", "b2_cuts", "hum_p", "hm_tot", "hm_env", "hm_rtot", "hm_dn", "hm_btot", "see_food",
-                 "aim_p", "aim_tot", "aim_flag"]
+                 "aim_p", "aim_tot", "aim_flag", "gate_tot"]
 
 # ---- 졸업표(grad_tab[TAG_ROWS][N_GT], 저장하지 않는 세계 배열): 행은 태그(범위 밖은 접는다), 칸은 아래 GT_* ----
 TAG_ROWS = 8
@@ -947,7 +947,8 @@ N_BP_HEAD = 34
 
 # ---- 유성생식 · 성선택 설정 묶음 sex_p(저장 안 하는 세계 배열, float64): 칸 수가 고정인 P_*·Q_*에 안 더하고 따로 둔다(evo-sex) ----
 (SX_ON, SX_RANGE, SX_N, SX_MALE_MIN_E, SX_MALE_COST, SX_CHOICE, SX_CONTEST, SX_LOCKOUT, SX_ORN_ON, SX_ORN_COND, SX_ORN_REF,
- SX_ORN_COST, SX_GENE_SIGMA, SX_INIT_SIGMA, SX_CROSS_RATE, SX_NEU_N, SX_NEU_SIGMA, SX_VOICE_DECAY, SX_VOICE_ON, SX_CONSENT, SX_NURSE_FRONT, SX_NURSE_COS, SX_MATE_OXT, N_SX) = range(24)
+ SX_ORN_COST, SX_GENE_SIGMA, SX_INIT_SIGMA, SX_CROSS_RATE, SX_NEU_N, SX_NEU_SIGMA, SX_VOICE_DECAY, SX_VOICE_ON, SX_CONSENT, SX_NURSE_FRONT, SX_NURSE_COS, SX_MATE_OXT,
+ SX_GATE_COL, SX_GATE_MIN, SX_SC_COL, N_SX) = range(27)     # SX_GATE_COL · SX_SC_COL = b2 열 + 1(0 = 꺼짐)
 # sex_tot 칸(유성생식 누계. 저장한다 — 안 쓴 세계는 모두 0이라 해시에 안 든다)
 ST_NOCAND = 0       # 낳을 조건을 갖춘 암컷이 범위 안에 후보 수컷이 없어 못 낳은 수
 ST_CAND1 = 1        # 낳을 조건을 갖춘 암컷 가운데 후보가 1 · 2 · 3 · 4마리 이상이었던 수(1 ~ 4번 칸)
@@ -973,6 +974,16 @@ def pack_sex_params(cfg) -> np.ndarray:
     p[SX_NURSE_FRONT] = float(bool(cfg.nurse_front))      # 젖 상대(성과 무관) · 앞쪽 각은 손이 닿는 각(aim_fov)과 같다
     p[SX_NURSE_COS] = math.cos(0.5 * cfg.aim_fov)
     p[SX_MATE_OXT] = cfg.mate_oxt if on else 0.0
+    if on and cfg.mate_touch:                              # 닿아야 짝: 아기 들기 · 젖 물림과 같은 닿는 거리
+        p[SX_RANGE] = 2.0 * cfg.agent_radius + cfg.hum_touch_r
+    if cfg.repro_gate_min > 0.0 or (on and cfg.mate_choice_sc):
+        from .brain2 import CH_REPRO, K_GATE, K_SC_OUT, SCO_WIN, brain_layout
+        L = brain_layout(cfg)[0]
+        if cfg.repro_gate_min > 0.0:
+            p[SX_GATE_COL] = L[K_GATE] + CH_REPRO + 1
+            p[SX_GATE_MIN] = cfg.repro_gate_min
+        if on and cfg.mate_choice_sc:
+            p[SX_SC_COL] = L[K_SC_OUT] + SCO_WIN + 1
     p[SX_CONTEST] = float(on and cfg.contest_enabled)
     p[SX_LOCKOUT] = cfg.contest_lockout
     p[SX_ORN_ON] = float(on and cfg.orn_enabled)
@@ -1066,6 +1077,7 @@ def alloc_state(cfg) -> State:
     d["b2_p"] = pack_brain_params(cfg)                   # 뇌 2.0 설정 묶음(저장 안 함)
     d["b2_l"] = b2_l                                     # 뇌 2.0 배치표(저장 안 함)
     d["b2_tot"] = np.zeros(N_BT2, dtype=np.float64)      # 뇌 값 누계(저장 안 함)
+    d["gate_tot"] = np.zeros(2)                            # 번식 문(repro_gate_min) 누계 [막힘, 지남] · 저장 안 함
     d["see_food"] = np.zeros((n, cfg.vision_sectors), dtype=np.float32)   # 시야 칸마다 먹을 수 있는 먹이의 가까움(brain2_sc_food_edible · 저장 안 함 — 감각이 스텝마다 다시 쓴다)
     from .brain2 import brain_tables, expand_table
     d["b2_gt"], d["b2_grp"], d["b2_om"] = brain_tables(cfg)    # 유전자 표(새 처음 값 · σ · 아래 · 위) · 감각 묶음 · 통로 출력 지도(저장 안 함)
@@ -3685,6 +3697,8 @@ def _find_mates(s, i, step, fp, ip, mated, cand, cd):
                     continue                # 인간 재료: 사춘기 앞 수컷은 아비가 못 된다
                 if consent and s.act[q, ACT_REPRO] <= 0.0:
                     continue                # 수컷의 뇌가 지금 번식 쪽이 아니다
+                if consent and sx[SX_GATE_COL] > 0.0 and s.b2[q, int(sx[SX_GATE_COL]) - 1] < sx[SX_GATE_MIN]:
+                    continue                # repro_gate_min: 수컷의 번식 통로 문도 열려 있어야 한다
                 ddx = _wdiff(s.x[q] - xi, w)
                 ddy = _wdiff(s.y[q] - yi, hgt)
                 d2 = ddx * ddx + ddy * ddy
@@ -3713,10 +3727,34 @@ def _find_mates(s, i, step, fp, ip, mated, cand, cd):
 
 
 @njit(cache=True)
-def _choose_mate(s, i, step, ip, cand, m):
+def _choose_mate(s, i, step, fp, ip, cand, m):
     """후보 m마리(m ≥ 1) 가운데 하나를 고른다: mate_choice가 켜지면 점수 = pref_orn × 보이는 장식 + pref_voice × 목소리 자취의 softmax(온도 1),
     꺼져 있으면 균등 무작위(난수는 S_SEX_SPARE, (스텝, 어미 id)). 후보가 하나면 난수를 안 뽑는다. 고른 후보의 번호(0 ~ m − 1)와 그가 점수 1등(동점 포함)이었는지를 돌려준다."""
     sx = s.sex_p
+    col = int(sx[SX_SC_COL]) - 1
+    if col >= 0:
+        # mate_choice_sc: 뇌가 고른다 — 상구가 이긴 방위 칸의 개체가 후보면 그 개체, 아니면 머리 방향과 각이 가장 작은 후보
+        # (aim_agent의 손 뻗기와 같은 규칙 · 난수 없음). 둘째 값 = 상구로 골랐는가(ST_TOP에 센다)
+        want = -1
+        sec = int(s.b2[i, col]) - 1
+        if sec >= 0 and sec < s.see_slot.shape[1]:
+            want = s.see_slot[i, sec]
+        hx = math.cos(s.heading[i])
+        hy = math.sin(s.heading[i])
+        best = 0
+        best_cos = -2.0
+        for r in range(m):
+            q = cand[r]
+            if q == want:
+                return r, True
+            dx = _wdiff(s.x[q] - s.x[i], fp[P_W])
+            dy = _wdiff(s.y[q] - s.y[i], fp[P_H])
+            d = math.sqrt(dx * dx + dy * dy)
+            co = (dx * hx + dy * hy) / d if d > 0.0 else 1.0
+            if co > best_cos:
+                best_cos = co
+                best = r
+        return best, False
     if m == 1:
         return 0, True
     u = u01(ip[Q_SEED], S_SEX_SPARE, step, s.ids[i])
@@ -4312,6 +4350,12 @@ def process_births(step, s, fp, ip):
             continue
         if brain and s.act[i, ACT_REPRO] <= 0.0:
             continue
+        if brain and sx[SX_GATE_COL] > 0.0:
+            # repro_gate_min: 기저핵의 번식 통로 문이 열려 있어야 한다(명령 = 문 × 제안이라 위 부호 판정에는 문이 안 닿는다)
+            if s.b2[i, int(sx[SX_GATE_COL]) - 1] < sx[SX_GATE_MIN]:
+                s.gate_tot[0] += 1.0
+                continue
+            s.gate_tot[1] += 1.0
         if hum_fert:
             # 번식 창: 사춘기 앞 · 폐경 뒤는 0, 사이에서 번식력의 확률로만(0 < f < 1일 때만 난수 S_HUM_FERT를 뽑는다). 이음: 번식 가지의 수유 무월경은 이 번식력과 곱으로
             fert = fertility(s.age[i], s.sex[i] if sex_on else 0, hu)
@@ -4333,11 +4377,11 @@ def process_births(step, s, fp, ip):
                 s.sex_tot[ST_NOCAND] += 1.0
                 continue
             s.sex_tot[ST_CAND1 + (m if m < 4 else 4) - 1] += 1.0
-            pk, is_top = _choose_mate(s, i, step, ip, cand, m)
+            pk, is_top = _choose_mate(s, i, step, fp, ip, cand, m)
             mate = cand[pk]
             if m > 1:
                 s.sex_tot[ST_MULTI] += 1.0
-                if sx[SX_CHOICE] != 0.0 and is_top:
+                if (sx[SX_CHOICE] != 0.0 or sx[SX_SC_COL] > 0.0) and is_top:
                     s.sex_tot[ST_TOP] += 1.0
         while free < n and (s.alive[free] or s.egg_t[free] != 0):    # 알(egg_t > 0) · 태아(egg_t = −1)인 칸은 빈 칸이 아니다
             free += 1

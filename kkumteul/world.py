@@ -1288,8 +1288,10 @@ class World:
                         "mate_cand": [int(t[k.ST_CAND1 + q]) for q in range(4)],      # 후보가 1 · 2 · 3 · 4마리 이상이었던 낳을 조건 갖춘 암컷 수(누계)
                         "mate_blocked": int(t[k.ST_BLOCKED]), "mate_locked": int(t[k.ST_LOCKED]),
                         "contest_hits": int(t[k.ST_CONTEST_HITS]), "mate_multi": int(t[k.ST_MULTI])})
-            if cfg.mate_choice == 1 and t[k.ST_MULTI] > 0:
-                out["mate_top_frac"] = float(t[k.ST_TOP] / t[k.ST_MULTI])        # 후보가 둘 이상일 때 점수 1등을 고른 몫(무작위면 후보 수 분의 1 어림)
+            if (cfg.mate_choice == 1 or cfg.mate_choice_sc) and t[k.ST_MULTI] > 0:
+                out["mate_top_frac"] = float(t[k.ST_TOP] / t[k.ST_MULTI])        # 후보가 둘 이상일 때 점수 1등을 고른 몫(무작위면 후보 수 분의 1 어림) · mate_choice_sc면 상구가 주목한 개체를 고른 몫
+            if cfg.repro_gate_min > 0.0:
+                out["repro_gate_blocked"], out["repro_gate_passed"] = int(s.gate_tot[0]), int(s.gate_tot[1])   # 이 실행 동안의 누계(저장 안 함)
             m = a & (s.sex == 2)
             if m.any():
                 out["male_sired_frac"] = float((s.n_sire[m] > 0).mean())          # 산 수컷 가운데 한 번이라도 아비가 된 몫(작을수록 쏠림)
