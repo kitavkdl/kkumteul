@@ -10,9 +10,11 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from test_brain2_replay import live_through_a_hit, mk, put_to_sleep, sig, slots  # noqa: E402
+from test_brain2_replay import WORLD_SLEEPY, live_through_a_hit, mk, put_to_sleep, sig, slots  # noqa: E402
+from test_stages import rel_residual, small  # noqa: E402
 from kkumteul import brain2 as b2  # noqa: E402
 from kkumteul import brain2_hipp as hp  # noqa: E402
+from kkumteul.world import World  # noqa: E402
 
 
 def test_blend_keeps_what_both_events_share():
@@ -84,3 +86,10 @@ def test_rem_dulls_pain_without_touching_fear_weights():
     pain_e = lambda lab: lab.block("am_e")[0][b2.US_PAIN * b2.N_CTX:(b2.US_PAIN + 1) * b2.N_CTX].sum()
     assert pain_e(on) > pain_e(off)
     assert np.array_equal(on.block("am_w"), off.block("am_w"))
+
+
+def test_world_ledger_with_all_new_switches_on():
+    w = World(small("stage4", "conflict", "brain2_replay", brain2_cost_plast=0.001, brain2_ctx_w3=True, brain2_hipp_blur=0.5,
+                    brain2_replay_ctx=0.1, brain2_replay_rem=True, brain2_thal_kappa_floor=0.7, brain2_thal_kappa_need=1.0, **WORLD_SLEEPY))
+    w.run(500)
+    assert rel_residual(w) < 1e-9 and np.isfinite(w.s.b2[w.s.alive]).all()
