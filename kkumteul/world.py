@@ -160,6 +160,7 @@ class World:
         if old.pile_enabled and not cfg.pile_enabled:
             pl.pile_off(self.s)     # 끈다: 남은 더미는 사체로, 흩어 돌려줄 쌓인 몫은 L_LOST로(장부가 닫히게)
         self.s.bush_p[:] = bl.pack_bush_params(cfg)      # 저장 안 하는 덤불 설정 묶음(bush.py가 읽는다)
+        self.s.aim_p[:] = k.pack_aim_params(cfg)         # 저장 안 하는 대상 고르기 설정 묶음
         self.s.tool_p[:] = k.pack_tool_params(cfg)       # 저장 안 하는 도구 설정 묶음(tool.py · 치기 · 이동이 읽는다)
         if cfg.hand2_enabled and not old.hand2_enabled:
             self.s.bout[self.s.alive, cfg.body_out0 + BOUT_SPARE] = -1.0     # 둘째 손을 새로 켠다: 쥐기 명령은 새 개체와 같게 놓은 쪽에서 출발(첫째 손의 calm_new_outputs와 같다)
@@ -604,6 +605,8 @@ class World:
             k.write_ext2(s.alive, s.obs, cfg.ext_in0 + EXT_SEASON, sn, cs)
         if cfg.carry_enabled:
             k.write_held(s.alive, s.a_held, s.f_kind, s.obs, cfg.ext_in0 + EXT_CARRY)
+            if cfg.hand_feels_infant:
+                k.write_held_infant(s.alive, s.hm_hold, s.obs, cfg.ext_in0 + EXT_CARRY)
         if cfg.prey_enabled:
             an.sense_animals(s.alive, s.x, s.y, s.heading, s.obs, cfg.ext_in0 + EXT_PREY, s.an_alive, s.an_kind,
                              s.an_x, s.an_y, an.ANIMAL_PREY, cfg.prey_radius, fp[k.P_VRANGE], cfg.vision_fov,
@@ -1053,6 +1056,11 @@ class World:
                 if cfg.attack_team_steps > 0:
                     out["atk_team"] = int(s.atk_tot[k.AT_TEAM])     # 함께 친 맞힘 수 누계(피해가 다 들어간 것 · 이 프로세스가 돈 것만, 저장 안 함)
                     out["atk_solo"] = int(s.atk_tot[k.AT_SOLO])     # 혼자 친 맞힘 수 누계(피해가 줄어든 것 · 이 프로세스가 돈 것만)
+            if cfg.aim_mode != "off":
+                # 대상 고르기 누계(이 프로세스가 돈 것만): aim_<갈래>_<칸>. 칸의 뜻은 kernels.AIM_COLS
+                for q, kind in enumerate(k.AIM_KINDS):
+                    for c_, col in enumerate(k.AIM_COLS):
+                        out[f"aim_{kind}_{col}"] = int(s.aim_tot[q * k.N_AIM_T + c_])
             if cfg.sex_enabled or cfg.neutral_n > 0:
                 out.update(self.sex_stats())
             if cfg.sex_enabled:
