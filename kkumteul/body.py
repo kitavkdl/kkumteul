@@ -22,7 +22,7 @@ from .config import (ACT_ATTACK, ACT_CARRY, ACT_REPRO, ACT_SIG0, ACT_THRUST, ACT
                      M_VOICE1, N_INTERNAL, N_MUSCLE, N_NM, N_REFLEX_IN, NM_5HT, NM_CORT, NM_DA, NM_NA, NM_OXT, RS_ATE,
                      RS_COLD, RS_FATIGUE, RS_HUNGER, RS_PAIN, RS_TOUCH, FACE_ANGER, FACE_FEAR, FACE_PAIN, N_FACE, N_SIG)
 from .kernels import (mut_age_mult, BP_JAW, BP_JAW_BIAS, BP_JAW_OUT, BP_ON, BP_REFLEX0, L_BASAL, L_BRAIN, L_MOVE, N_BP_HEAD, P_A_RAD,
-                      P_BASAL, P_E_MAX, P_E_REPRO, P_FACE_ECC, P_FOV, P_FOVEA, P_INV_CELL, P_H, P_MAX_TURN, P_VMAX, P_VRANGE, P_W, Q_GH, Q_GW, Q_MUT,
+                      P_BASAL, P_E_MAX, P_E_REPRO, P_FACE_ECC, P_VIS_OCC, P_FOV, P_FOVEA, P_INV_CELL, P_H, P_MAX_TURN, P_VMAX, P_VRANGE, P_W, Q_GH, Q_GW, Q_MUT,
                       Q_SECTORS, Q_SEED, TOUCH_HIT, _wdiff)
 from .human_body import size_mult as _hum_size   # 인간 재료 — 몸 크기 곱(human_body는 kernels · body를 안 불러온다)
 from .visionmap import mid_center, sec_bin, sec_center
@@ -257,13 +257,13 @@ def body_sense(step, s, fp, ip):
     if bp[BP_SIG] != 0.0 or bp[BP_FACE] != 0.0 or bp[BP_SEE_HIT] != 0.0:
         _body_see_par(step, fp, ip, bp[BP_SIG] != 0.0, bp[BP_FACE] != 0.0, bp[BP_SIG_BLUR], s.alive, s.x, s.y, s.heading,
                       s.ids, s.bsig, s.face, s.a_start, s.a_items, s.see_slot, s.see_c, s.see_sig, s.see_face,
-                      bp[BP_SEE_HIT] != 0.0, s.hit_tr, s.obs, in0 + BIN_SEE_HIT)
+                      bp[BP_SEE_HIT] != 0.0, s.hit_tr, s.obs, in0 + BIN_SEE_HIT, s.hm_by)
 
 
 # ======================= 1b. 보이는 개체: 방위 칸마다 가장 가까운 개체의 서명 · 표정 =======================
 @njit(cache=True, parallel=True)
 def _body_see_par(step, fp, ip, sig_on, face_on, blur, alive, x, y, heading, ids, bsig, face, a_start, a_items,
-                  see_slot, see_c, see_sig, see_face, hit_on, hit_tr, obs, hit_col):
+                  see_slot, see_c, see_sig, see_face, hit_on, hit_tr, obs, hit_col, hm_by):
     """산 개체마다 시야 S칸(시야각 P_FOV를 S칸으로) 각각에서 가까움이 가장 큰 개체 하나를 찾아 그 서명 · 표정을 적는다.
     hit_on(body_see_hit)이면 보이는 개체의 최근 침 흔적 × 가까움 가운데 가장 큰 값 하나를 obs[i, hit_col](몸 블록 BIN_SEE_HIT)에 쓴다.
     이웃 훑기 · 각도 · 칸 범위(몸이 걸치는 칸 모두) · 가까움 식은 kernels._sense_par의 개체 쪽 고리와 kernels._see를 그대로 본떴다
@@ -281,6 +281,7 @@ def _body_see_par(step, fp, ip, sig_on, face_on, blur, alive, x, y, heading, ids
     fov = fp[P_FOV]
     fovea = fp[P_FOVEA]
     face_ecc = fp[P_FACE_ECC]
+    body_occ = fp[P_VIS_OCC] > 0.5
     vrange = fp[P_VRANGE]
     vr2 = vrange * vrange
     rad = fp[P_A_RAD]
@@ -328,6 +329,9 @@ def _body_see_par(step, fp, ip, sig_on, face_on, blur, alive, x, y, heading, ids
                         delta = math.asin(rad / dist)
                     lo = ang - delta
                     hi_a = ang + delta
+                    if body_occ and hm_by[j] == i + 1:     # vision_body_occ: 내가 안은 아기는 앞 가운데 한 칸에만
+                        lo = 0.0
+                        hi_a = 0.0
                     if hi_a < -half or lo > half:
                         continue
                     s_lo = sec_bin(lo, half, fov, nsec, fovea)

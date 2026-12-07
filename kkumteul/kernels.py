@@ -342,7 +342,7 @@ UNSAVED_DEFAULTS = {"thr": -1, "mark_vslot": -2, "mark_vid": -2, "pun_role": -1,
 OTHER_SCRATCH = ["a_start", "a_items", "f_start", "f_items", "cursor", "bbuf", "dbuf", "dbuf_f", "grad_tab",
                  "norm_tab", "norm_tab_role", "norm_hist", "norm_blind", "sync_tot", "body_p", "body_tot",
                  "b2_p", "b2_l", "b2_tot", "b2_gt", "b2_grp", "b2_om", "b2_ex", "pile_p", "pile_head", "pile_next", "bush_p", "tool_p", "atk_tot",
-                 "sex_p", "b2_xmask", "b2_cuts", "hum_p", "hm_tot", "hm_env", "hm_rtot", "hm_dn", "hm_btot"]
+                 "sex_p", "b2_xmask", "b2_cuts", "hum_p", "hm_tot", "hm_env", "hm_rtot", "hm_dn", "hm_btot", "see_food"]
 
 # ---- 졸업표(grad_tab[TAG_ROWS][N_GT], 저장하지 않는 세계 배열): 행은 태그(범위 밖은 접는다), 칸은 아래 GT_* ----
 TAG_ROWS = 8
@@ -556,7 +556,9 @@ DEATH_PREDATED = 6       # 포식자에게 붙잡혀 죽음(animals.pred_kill)
  P_MUT_BASE_F, P_MUT_AGE_F,      # 아비 쪽 배율(유성생식 — 아비에게서 온 칸만)
  P_FOVEA, P_FACE_ECC,            # 시야 칸을 사람 눈처럼 가르는 값(vision_fovea) · 표정이 읽히는 이심각 한계(body_face_ecc) — 0이면 옛과 같다
  P_HID_INHERIT,                  # 유성생식에서 새끼의 뇌 크기(hidden_inherit): 0 큰 부모 쪽(옛) · 1 한쪽 부모를 반반으로
- P_ETA_GFLOOR, N_FP) = range(92)
+ P_ETA_GFLOOR,
+ P_VIS_OCC, P_SC_EDIBLE,         # vision_body_occ · brain2_sc_food_edible(0 = 옛과 같다)
+ N_FP) = range(94)
 
 # ---- 정수 설정 칸 ----
 (Q_SEED, Q_GW, Q_GH, Q_FOOD_CAP, Q_N_PATCH, Q_PATCH_LIFE, Q_MAX_AGE, Q_MIN_AGENTS,
@@ -601,6 +603,8 @@ def pack_params(cfg):
     fp[P_FOV] = cfg.vision_fov
     fp[P_FOVEA] = cfg.vision_fovea
     fp[P_FACE_ECC] = cfg.body_face_ecc
+    fp[P_VIS_OCC] = float(bool(cfg.vision_body_occ))
+    fp[P_SC_EDIBLE] = float(bool(cfg.brain2_sc_food_edible))
     fp[P_VRANGE] = cfg.vision_range
     fp[P_VNOISE] = cfg.vision_noise
     fp[P_SMELL_LEN] = cfg.smell_length
@@ -838,6 +842,7 @@ def alloc_state(cfg) -> State:
     d["b2_p"] = pack_brain_params(cfg)                   # 뇌 2.0 설정 묶음(저장 안 함)
     d["b2_l"] = b2_l                                     # 뇌 2.0 배치표(저장 안 함)
     d["b2_tot"] = np.zeros(N_BT2, dtype=np.float64)      # 뇌 값 누계(저장 안 함)
+    d["see_food"] = np.zeros((n, cfg.vision_sectors), dtype=np.float32)   # 시야 칸마다 먹을 수 있는 먹이의 가까움(brain2_sc_food_edible · 저장 안 함 — 감각이 스텝마다 다시 쓴다)
     from .brain2 import brain_tables, expand_table
     d["b2_gt"], d["b2_grp"], d["b2_om"] = brain_tables(cfg)    # 유전자 표(새 처음 값 · σ · 아래 · 위) · 감각 묶음 · 통로 출력 지도(저장 안 함)
     from .brain2 import gene_cuts
@@ -1255,9 +1260,84 @@ def _see(obs, i, ch, nsec, ddx, ddy, d, rad, hi, fov, vrange, sgn, fovea):
             obs[i, other * nsec + sec] = 0.0
 
 
+VIS_FINE = 256       # vision_body_occ의 잔칸 수(시야각 200도면 잔칸 하나가 0.8도)
+
+
+@njit(cache=True, inline="always")
+def _span(ddx, ddy, d, rad, hi, half, vrange):
+    """물체 하나가 차지하는 각(정면 기준 lo ~ hi_a)과 가까움 c. 시야 밖이면 첫 값이 False. 식은 _see와 같다."""
+    ang = math.atan2(ddy, ddx) - hi
+    ang = ang - 6.283185307179586 * math.floor((ang + 3.141592653589793) / 6.283185307179586)
+    if d <= rad:
+        delta = 3.141592653589793
+    else:
+        delta = math.asin(rad / d)
+    lo = ang - delta
+    hi_a = ang + delta
+    gap = d - rad
+    if gap < 0.0:
+        gap = 0.0
+    c = np.float32(1.0 - gap / vrange)
+    if hi_a < -half or lo > half or c <= 0.0:
+        return False, 0.0, 0.0, np.float32(0.0)
+    return True, lo, hi_a, c
+
+
+@njit(cache=True, inline="always")
+def _fine_range(lo, hi_a, half, fov):
+    k0 = int(math.floor((lo + half) / fov * VIS_FINE))
+    k1 = int(math.floor((hi_a + half) / fov * VIS_FINE))
+    return min(max(k0, 0), VIS_FINE - 1), min(max(k1, 0), VIS_FINE - 1)
+
+
+@njit(cache=True)
+def _occ_body(obs, i, depth, nsec, lo, hi_a, c, half, fov, fovea, blocks):
+    """vision_body_occ: 개체 하나를 개체 칸에 맺고(칸마다 가장 가까운 개체 — 물건은 개체를 안 가린다), blocks면 덮는 잔칸에 깊이를 남긴다."""
+    s_lo = max(sec_bin(lo, half, fov, nsec, fovea), 0)
+    s_hi = min(sec_bin(hi_a, half, fov, nsec, fovea), nsec - 1)
+    for sec in range(s_lo, s_hi + 1):
+        if c > obs[i, nsec + sec]:
+            obs[i, nsec + sec] = c
+    if blocks:
+        k0, k1 = _fine_range(lo, hi_a, half, fov)
+        for k in range(k0, k1 + 1):
+            if c > depth[k]:
+                depth[k] = c
+
+
+@njit(cache=True)
+def _put_thing(obs, see_food, i, depth, bin2sec, nsec, lo, hi_a, c, val, edible, half, fov, fovea, occ):
+    """물건 하나(먹이 · 돌 · 막대). occ(vision_body_occ)면 더 가까운 몸이 덮지 않은 각의 칸에만 시야 값(c × val)을 쓴다. occ가 아니면 시야 값은 _see가 쓴다.
+    edible이면 같은 칸에 "먹을 수 있는 먹이의 가까움"도 남긴다."""
+    s_lo = max(sec_bin(lo, half, fov, nsec, fovea), 0)
+    s_hi = min(sec_bin(hi_a, half, fov, nsec, fovea), nsec - 1)
+    hidden = False
+    k0 = 0
+    k1 = -1
+    if occ:
+        k0, k1 = _fine_range(lo, hi_a, half, fov)
+        for k in range(k0, k1 + 1):
+            if depth[k] >= c:
+                hidden = True
+    if not hidden:
+        for sec in range(s_lo, s_hi + 1):
+            if occ and c > abs(obs[i, sec]):
+                obs[i, sec] = c * val
+            if edible and c > see_food[i, sec]:
+                see_food[i, sec] = c
+        return
+    for k in range(k0, k1 + 1):      # 일부 또는 전부 가림: 안 덮인 잔칸이 속한 칸만
+        if depth[k] < c:
+            sec = min(max(bin2sec[k], s_lo), s_hi)
+            if c > abs(obs[i, sec]):
+                obs[i, sec] = c * val
+            if edible and c > see_food[i, sec]:
+                see_food[i, sec] = c
+
+
 @njit(cache=True, parallel=True)
 def _sense_par(step, fp, ip, alive, x, y, heading, vx, vy, energy, age, touch, ate, obs,
-               fx, fy, f_alive, f_kind, f_holder, a_start, a_items, f_start, f_items, taste_m):
+               fx, fy, f_alive, f_kind, f_holder, a_start, a_items, f_start, f_items, taste_m, f_energy, hm_by, see_food):
     # 주의: prange 안에서 상태 묶음을 거쳐 배열에 쓰면 numba가 그 쓰기를 조용히 버린다.
     # 병렬 커널은 반드시 배열을 직접 받는다.
     n = x.shape[0]
@@ -1282,6 +1362,13 @@ def _sense_par(step, fp, ip, alive, x, y, heading, vx, vy, energy, age, touch, a
     base = 2 * nsec
     t0 = ip[Q_TASTE_IN0]
     taste = t0 >= 0 and t0 + N_TASTE_IN <= n_in
+    occ = fp[P_VIS_OCC] > 0.5
+    edible_on = fp[P_SC_EDIBLE] > 0.5
+    half = 0.5 * fov
+    bin2sec = np.zeros(VIS_FINE, dtype=np.int64)
+    if occ:
+        for k in range(VIS_FINE):
+            bin2sec[k] = min(max(sec_bin(-half + (k + 0.5) * fov / VIS_FINE, half, fov, nsec, fovea), 0), nsec - 1)
     for i in prange(n):
         if not alive[i]:
             continue
@@ -1297,6 +1384,30 @@ def _sense_par(step, fp, ip, alive, x, y, heading, vx, vy, energy, age, touch, a
         if cy >= gh:
             cy = gh - 1
         smell = 0.0
+        depth = np.zeros(VIS_FINE if occ else 1, dtype=np.float32)   # vision_body_occ: 잔칸마다 가장 가까운 몸의 가까움
+        if edible_on:
+            for k in range(nsec):
+                see_food[i, k] = 0.0
+        if occ:     # 몸을 먼저 다 놓아야 물건이 가려지는지 알 수 있다
+            for oy in range(-reach, reach + 1):
+                yy = (cy + oy) % gh
+                for ox in range(-reach, reach + 1):
+                    c = yy * gw + (cx + ox) % gw
+                    for p in range(a_start[c], a_start[c + 1]):
+                        j = a_items[p]
+                        if j == i:
+                            continue
+                        if hm_by[j] == i + 1:     # 내가 안은 아기: 앞 가운데 한 칸에만 맺히고 아무것도 안 가린다
+                            _occ_body(obs, i, depth, nsec, 0.0, 0.0, np.float32(1.0), half, fov, fovea, False)
+                            continue
+                        ddx = _wdiff(x[j] - xi, w)
+                        ddy = _wdiff(y[j] - yi, hgt)
+                        d2 = ddx * ddx + ddy * ddy
+                        if d2 > vr2:
+                            continue
+                        ok, lo, hi_a, cc = _span(ddx, ddy, math.sqrt(d2), a_rad, hi, half, vrange)
+                        if ok:
+                            _occ_body(obs, i, depth, nsec, lo, hi_a, cc, half, fov, fovea, True)
         for oy in range(-reach, reach + 1):
             yy = (cy + oy) % gh
             for ox in range(-reach, reach + 1):
@@ -1334,7 +1445,15 @@ def _sense_par(step, fp, ip, alive, x, y, heading, vx, vy, energy, age, touch, a
                         fv = np.float32(0.5)
                     elif f_kind[j] == KIND_STICK:
                         fv = np.float32(-0.5)
-                    _see(obs, i, 0, nsec, ddx, ddy, math.sqrt(d2), f_rad, hi, fov, vrange, fv, fovea)
+                    if not occ:
+                        _see(obs, i, 0, nsec, ddx, ddy, math.sqrt(d2), f_rad, hi, fov, vrange, fv, fovea)
+                    eat_it = edible_on and not tool and not (f_kind[j] == KIND_BUSH and f_energy[j] <= 0.0)
+                    if occ or eat_it:
+                        ok, lo, hi_a, cc = _span(ddx, ddy, math.sqrt(d2), f_rad, hi, half, vrange)
+                        if ok:
+                            _put_thing(obs, see_food, i, depth, bin2sec, nsec, lo, hi_a, cc, fv, eat_it, half, fov, fovea, occ)
+                if occ:
+                    continue
                 for p in range(a_start[c], a_start[c + 1]):
                     j = a_items[p]
                     if j == i:
@@ -1384,7 +1503,7 @@ def _sense_par(step, fp, ip, alive, x, y, heading, vx, vy, energy, age, touch, a
 def sense(step, s, fp, ip):
     _sense_par(step, fp, ip, s.alive, s.x, s.y, s.heading, s.vx, s.vy, s.energy, s.age, s.touch,
                s.ate, s.obs, s.fx, s.fy, s.f_alive, s.f_kind, s.f_holder, s.a_start, s.a_items, s.f_start, s.f_items,
-               s.taste_m)
+               s.taste_m, s.f_energy, s.hm_by, s.see_food)
 
 
 # ---- 뇌 ----
