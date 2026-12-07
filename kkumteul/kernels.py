@@ -126,11 +126,14 @@ AGENT_FIELDS = [
     # 알 단속(egg_steps > 0 — egg.py). 꺼져 있으면 늘 기본값이라 해시에 안 들어간다. 알인 칸은 alive = False이고 egg_t > 0이다
     ("egg_t", np.int32, (), True),            # 알로 남은 스텝(0 = 알 아님)
     ("egg_sig", np.float32, ("8",), True),    # 알인 동안 맡겨 둔 제 드러난 서명(그동안 bsig 칸에는 어미의 서명이 보인다 — 깰 때 되돌린다)
+    ("hit_hold", np.float32, ("3",), True),   # brain2_hit_hold: [남은 스텝, 맞은 쪽(세계 각), 아픔]. 꺼져 있으면 늘 0
+    ("held_in", np.float32, ("2",), False),   # brain2_hit_hold: 이번 스텝에 묶을 [아픔, 방위 칸](아픔 0 = 없음)
     ("say_prev", np.float32, (), True),       # 앞 스텝에 낸 소리 크기(brain2_sc_sound — 새로 커진 몫만 들린다). 꺼져 있으면 늘 0
     ("hnew", np.float32, ("H",), False),
     ("obs", np.float32, ("I",), False),
     ("act", np.float32, ("O",), False),
     ("dispx", np.float64, (), False),
+    ("bite_stun", np.uint8, (), False),       # hit_stops_eat: 지난 스텝에 맞아 이번 스텝에 못 먹는다(스텝 머리에 닿음에서 다시 적는다)
     ("dispy", np.float64, (), False),
     ("a_hit", np.int32, (), False),           # 이번 스텝에 친 동물 칸(-1이면 없음)
     ("huddle_cut", np.float64, (), False),    # 이번 스텝 기초 대사를 줄이는 비율(뭉쳐 자기, 겨울 밖이면 0)
@@ -328,7 +331,7 @@ HASH_DEFAULTS = {"elig_in": 0, "elig_rec": 0, "a_held": -1, "a_held2": -1, "f_ho
                  "musc_a": 0, "musc_f": 0, "nm": 0, "reflex": 0, "pain": 0, "hurt": 0, "temp_ref": 0, "bal": 0, "since": 0,
                  "da_avg": 0, "b2": 0, "b2g": 0,
                  "sig_g": 0, "sig_ng": 0, "bsig": 0, "see_slot": -1, "see_c": 0, "see_sig": 0, "see_face": 0, "face": 0,
-                 "lost": 0, "hit_in": 0, "touch_in": 0, "ctc_bear": 0, "pain_new": 0, "e_last": 0, "held_last": 0, "own": 0, "hit_tr": 0,
+                 "lost": 0, "hit_hold": 0, "hit_in": 0, "touch_in": 0, "ctc_bear": 0, "pain_new": 0, "e_last": 0, "held_last": 0, "own": 0, "hit_tr": 0,
                  "f_owner": -1, "f_otag": -1, "f_ax": 0, "f_ay": 0, "pile_tot": 0, "bush_tot": 0,
                  "egg_t": 0, "egg_sig": 0, "egg_tot": 0, "an_tgt": -1, "an_tid": -1, "page_m": 0,
                  "sex": 0, "father": -1, "father_age": 0, "n_sire": 0, "orn": 0, "pref_orn": 0, "pref_voice": 0, "voice_tr": 0, "hit_step": -1,
@@ -776,7 +779,8 @@ DEATH_PREDATED = 6       # 포식자에게 붙잡혀 죽음(animals.pred_kill)
  P_HID_INHERIT,                  # 유성생식에서 새끼의 뇌 크기(hidden_inherit): 0 큰 부모 쪽(옛) · 1 한쪽 부모를 반반으로
  P_ETA_GFLOOR,
  P_VIS_OCC, P_SC_EDIBLE,         # vision_body_occ · brain2_sc_food_edible(0 = 옛과 같다)
- N_FP) = range(94)
+ P_COLLIDE_MASS,                 # collide_mass(0 = 반씩 밀린다)
+ N_FP) = range(95)
 
 # ---- 정수 설정 칸 ----
 (Q_SEED, Q_GW, Q_GH, Q_FOOD_CAP, Q_N_PATCH, Q_PATCH_LIFE, Q_MAX_AGE, Q_MIN_AGENTS,
@@ -808,6 +812,7 @@ def pack_params(cfg):
     fp[P_VMAX] = cfg.v_max
     fp[P_MAX_TURN] = cfg.max_turn
     fp[P_PUSH] = cfg.collide_max_push
+    fp[P_COLLIDE_MASS] = float(bool(cfg.collide_mass))
     fp[P_E_START] = cfg.e_start
     fp[P_E_MAX] = cfg.e_max
     fp[P_E_REPRO] = cfg.e_repro
@@ -1975,8 +1980,15 @@ def move(s, fp, ip, basal_mult=1.0):
         s.age[i] += 1
 
 
+@njit(cache=True)
+def mark_bite_stun(alive, touch, stun, on):
+    """스텝 머리(collide가 닿음을 지우기 전): 지난 스텝에 공격을 맞은 개체를 적는다. 꺼져 있으면 모두 0."""
+    for i in range(stun.shape[0]):
+        stun[i] = 1 if (on and alive[i] and touch[i] >= TOUCH_HIT) else 0
+
+
 @njit(cache=True, parallel=True)
-def _collide_find(fp, ip, alive, x, y, dispx, dispy, touch, a_start, a_items):
+def _collide_find(fp, ip, alive, x, y, dispx, dispy, touch, a_start, a_items, mass):
     n = x.shape[0]
     gw = ip[Q_GW]
     gh = ip[Q_GH]
@@ -2020,7 +2032,7 @@ def _collide_find(fp, ip, alive, x, y, dispx, dispy, touch, a_start, a_items):
                         continue
                     hit = True
                     d = math.sqrt(d2)
-                    pen = 0.5 * (dmin - d)
+                    pen = mass[j] / (mass[i] + mass[j]) * (dmin - d)     # 내가 밀리는 몫(몸무게가 같으면 꼭 0.5)
                     if d > 1e-9:
                         px -= ddx / d * pen
                         py -= ddy / d * pen
@@ -2040,9 +2052,13 @@ def _collide_find(fp, ip, alive, x, y, dispx, dispy, touch, a_start, a_items):
 
 @njit(cache=True)
 def collide(s, fp, ip):
-    """겹친 원을 위치만 밀어낸다. 속도·에너지는 건드리지 않는다."""
-    _collide_find(fp, ip, s.alive, s.x, s.y, s.dispx, s.dispy, s.touch, s.a_start, s.a_items)
+    """겹친 원을 위치만 밀어낸다. 속도·에너지는 건드리지 않는다. collide_mass면 겹친 거리를 상대의 몸무게 몫만큼 내가 물러난다(상한 collide_max_push는 그대로)."""
     n = s.x.shape[0]
+    mass = np.ones(n, dtype=np.float64)
+    if fp[P_COLLIDE_MASS] != 0.0:
+        for i in range(n):
+            mass[i] = _hum_size(s.age[i], s.hum_p)      # 어른 = 1(hum_m0 = 갓난 3.4 kg ÷ 어른 60 kg). 자람이 꺼져 있으면 모두 1
+    _collide_find(fp, ip, s.alive, s.x, s.y, s.dispx, s.dispy, s.touch, s.a_start, s.a_items, mass)
     for i in range(n):
         if s.touch[i] > 0.0:
             s.x[i] = _wrap(s.x[i] + s.dispx[i], fp[P_W])
@@ -2314,6 +2330,8 @@ def eat(step, s, fp, ip):
                 s.hm_tot[HT_BRAIN_AD if s.age[i] >= s.hum_p[HU_ADULT_AGE] else HT_BRAIN_JUV] += c_soc       # 뇌 몫 재기(저장 안 함)
         if jaw_gate and s.jaw_ok[i] == 0:
             continue        # 몸 2.0: 턱 문이 닫혀 있으면 닿아도 못 먹는다(삼킬 수 없다)
+        if s.bite_stun[i] != 0:
+            continue        # hit_stops_eat: 맞은 다음 스텝
         if s.energy[i] >= e_max * s.hm_cap[i]:      # 인간 재료: 저장 상한 곱(꺼져 있으면 1.0이라 값이 안 바뀐다)
             continue
         xi = s.x[i]
@@ -2988,6 +3006,8 @@ def _reset_body(s, j, aid, parent, gen, tag, step, px, py, hd, e):
     for m in range(s.face.shape[1]):
         s.face[j, m] = 0.0
     s.lost[j] = 0.0
+    for m in range(3):
+        s.hit_hold[j, m] = 0.0
     for m in range(s.hit_in.shape[1]):
         s.hit_in[j, m] = 0.0
         s.touch_in[j, m] = 0.0

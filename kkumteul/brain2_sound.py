@@ -86,6 +86,37 @@ def _hit_out(alive, hit_in, ctc_bear, nsec, snd):
             snd[i, nsec + (2 if sn >= 0.0 else 3)] = 1.0
 
 
+@njit(cache=True)
+def _hold(alive, hit_in, ctc_bear, pain_new, heading, see_c, hold, held, nsec, half, fovea, near, steps):
+    """남은 아픔(brain2_hit_hold): 시야 밖에서 새로 맞으면 맞은 쪽(세계 각)과 아픔을 적는다. 뒤 스텝에 그 쪽이 시야 안이고 그 칸에 누가 보이면
+    held에 [아픔, 칸]을 한 번 내고 지운다. 시야 안에서 새로 맞으면 옛 길이 바로 묶으므로 남은 것을 버린다."""
+    two_pi = 2.0 * math.pi
+    for i in range(alive.shape[0]):
+        held[i, 0] = 0.0
+        held[i, 1] = 0.0
+        if not alive[i]:
+            continue
+        if pain_new[i, 0] > 0.0:
+            hold[i, 0] = 0.0
+            cs, sn = ctc_bear[i, 2], ctc_bear[i, 3]
+            if hit_in[i, nsec] > 0.0 and (cs != 0.0 or sn != 0.0):
+                hold[i, 0] = steps
+                hold[i, 1] = (heading[i] + math.atan2(sn, cs)) % two_pi
+                hold[i, 2] = pain_new[i, 0]
+            continue
+        if not hold[i, 0] > 0.0:
+            continue
+        hold[i, 0] -= 1.0
+        th = hold[i, 1] - heading[i]
+        th -= two_pi * math.floor((th + math.pi) / two_pi)
+        if -half <= th <= half:
+            q = min(max(sec_bin(th, half, 2.0 * half, nsec, fovea), 0), nsec - 1)
+            if see_c[i, q] > near:
+                held[i, 0] = hold[i, 2]
+                held[i, 1] = q
+                hold[i, 0] = 0.0
+
+
 def sense_pass(step: int, s, fp, ip, cfg) -> None:
     """감각 뒤 · brain2_pre 앞(격자는 이 스텝 맨 앞에 지은 것). 두 스위치 가운데 켜진 몫만 snd_in에 쓴다."""
     snd = s.snd_in
@@ -103,3 +134,6 @@ def sense_pass(step: int, s, fp, ip, cfg) -> None:
                         float(fp[P_H]), inv, int(math.ceil(top * inv)), 0.5 * float(fp[P_FOV]), nsec, float(fp[P_FOVEA]), snd)
     if cfg.brain2_sc_hit_out:
         _hit_out(s.alive, s.hit_in, s.ctc_bear, nsec, snd)
+    if cfg.brain2_hit_hold > 0:
+        _hold(s.alive, s.hit_in, s.ctc_bear, s.pain_new, s.heading, s.see_c, s.hit_hold, s.held_in, nsec, 0.5 * float(fp[P_FOV]),
+              float(fp[P_FOVEA]), float(cfg.brain2_amyg_near), float(cfg.brain2_hit_hold))

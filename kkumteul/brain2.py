@@ -319,6 +319,7 @@ BQ_HAB_TAU_REC = _bq("brain2_hab_tau_rec")
 BQ_THAL_KFLOOR = _bq("brain2_thal_kappa_floor")  # 시상 감각 습관화 κ의 아래 끝(0 = 유전자 그대로)
 BQ_SC_SOUND = _bq("brain2_sc_sound")             # 상구: 새로 커진 소리의 방위(0 = 끔)
 BQ_SC_HITOUT = _bq("brain2_sc_hit_out")          # 상구: 시야 밖에서 맞은 쪽(0 = 끔)
+BQ_HIT_HOLD = _bq("brain2_hit_hold")             # 시야 밖 맞음의 아픔이 남는 스텝(0 = 끔)
 
 # ---- 상태 · 유전자 블록 목록(조각마다 제 블록을 뒤에 덧붙인다) ----
 STATE_BLOCKS: list[tuple[str, str]] = []
@@ -1463,8 +1464,10 @@ def body_sens(s) -> np.ndarray:
     """몸 쪽 감각 묶음 (max_agents, 14 × 시야 칸 + 4) float32: [가까움 S · 서명 8S · 표정 3S · 맞음 S+1 · 닿음 S+1 · 새 통증 2].
     `see_slot`(누가 보이나 — 측정용) · 세계 좌표 · 개체 번호는 담지 않는다."""
     n = s.alive.shape[0]
-    return np.concatenate([s.see_c, s.see_sig.reshape(n, -1), s.see_face.reshape(n, -1), s.hit_in, s.touch_in, s.pain_new],
-                          axis=1).astype(np.float32, copy=False)
+    parts = [s.see_c, s.see_sig.reshape(n, -1), s.see_face.reshape(n, -1), s.hit_in, s.touch_in, s.pain_new]
+    if s.b2_p[BQ_HIT_HOLD] > 0.0:
+        parts.append(s.held_in)      # 남은 아픔이 이번 스텝에 묶이는 개체: [아픔, 방위 칸]. 꺼져 있으면 묶음의 폭이 옛 그대로다
+    return np.concatenate(parts, axis=1).astype(np.float32, copy=False)
 
 
 def brain2_pre(step, s, fp, ip) -> None:

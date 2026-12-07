@@ -312,9 +312,9 @@ def bush_pass(t, s, fp, ip):
 
 
 @njit(cache=True, inline="always")
-def _can_bite(alive, asleep, jaw_ok, energy, x, y, i, xc, yc, reach2, w, hgt, e_max, jaw_gate, hm_cap):
+def _can_bite(alive, asleep, jaw_ok, energy, x, y, i, xc, yc, reach2, w, hgt, e_max, jaw_gate, hm_cap, stun):
     # 배열을 직접 받는다: 상태 묶음(s.xxx)을 고리 안에서 꺼내면 꺼낼 때마다 참조 셈이 붙어 덤불 × 개체 칸 고리가 스텝 시간의 83%를 먹었다(12/03 측정)
-    if not alive[i] or asleep[i] > 0.0:
+    if not alive[i] or asleep[i] > 0.0 or stun[i] != 0:      # stun = hit_stops_eat: 맞은 다음 스텝
         return False
     if jaw_gate and jaw_ok[i] == 0:
         return False                 # 몸 2.0: 턱 문이 닫혀 있으면 못 뜯는다(보통 먹기와 같다)
@@ -358,6 +358,7 @@ def bush_eat(step, s, fp, ip):
     jaw_ok = s.jaw_ok
     energy = s.energy
     hm_cap = s.hm_cap
+    stun = s.bite_stun
     ax = s.x
     ay = s.y
     ids = s.ids
@@ -377,7 +378,7 @@ def bush_eat(step, s, fp, ip):
                 barred = int(s.f_ax[j])
             best = -1.0
             for i in range(n):
-                if not _can_bite(alive, asleep, jaw_ok, energy, ax, ay, i, xc, yc, reach2, w, hgt, e_max, jaw_gate, hm_cap) or ids[i] == barred:
+                if not _can_bite(alive, asleep, jaw_ok, energy, ax, ay, i, xc, yc, reach2, w, hgt, e_max, jaw_gate, hm_cap, stun) or ids[i] == barred:
                     continue
                 if ids[i] == o:
                     eater = i
@@ -401,7 +402,7 @@ def bush_eat(step, s, fp, ip):
             top = -1                 # 짝 거절: 이번 스텝 쥐기 힘이 가장 센 연 개체(먼저 뜯는 쪽)
             gtop = 0.0
             for i in range(n):
-                if _can_bite(alive, asleep, jaw_ok, energy, ax, ay, i, xc, yc, reach2, w, hgt, e_max, jaw_gate, hm_cap):
+                if _can_bite(alive, asleep, jaw_ok, energy, ax, ay, i, xc, yc, reach2, w, hgt, e_max, jaw_gate, hm_cap, stun):
                     if tk_open:
                         near += 1
                         gv = act[i, ACT_CARRY]
@@ -466,7 +467,7 @@ def bush_eat(step, s, fp, ip):
             # — 몫을 먼저 다 센 뒤 나누므로 칸 번호가 앞선 개체가 이기지 않는다
             want = 0.0
             for i in range(n):
-                if _can_bite(alive, asleep, jaw_ok, energy, ax, ay, i, xc, yc, reach2, w, hgt, e_max, jaw_gate, hm_cap):
+                if _can_bite(alive, asleep, jaw_ok, energy, ax, ay, i, xc, yc, reach2, w, hgt, e_max, jaw_gate, hm_cap, stun):
                     want += max(0.0, min(pick * _hum_size(age[i], hum_p), e_max * hm_cap[i] - energy[i]))
             if want > s.f_energy[j]:
                 scale = s.f_energy[j] / want
@@ -475,7 +476,7 @@ def bush_eat(step, s, fp, ip):
             if single:
                 if i != eater:
                     continue
-            elif not _can_bite(alive, asleep, jaw_ok, energy, ax, ay, i, xc, yc, reach2, w, hgt, e_max, jaw_gate, hm_cap):
+            elif not _can_bite(alive, asleep, jaw_ok, energy, ax, ay, i, xc, yc, reach2, w, hgt, e_max, jaw_gate, hm_cap, stun):
                 continue
             elif tk_open and act[i, ACT_CARRY] <= 0.0:
                 continue

@@ -85,6 +85,9 @@ class World:
     def set_config(self, cfg: Config) -> None:
         """배열 크기를 바꾸지 않는 설정만 바꿀 수 있다."""
         old = self.cfg
+        if old.brain2_hit_hold > 0 and cfg.brain2_hit_hold <= 0:
+            self.s.hit_hold[...] = 0.0
+            self.s.held_in[...] = 0.0
         for name in ("max_agents", "food_cap", "h_max", "vision_sectors", "n_spare_in",
                      "n_spare_out", "world_w", "world_h", "cell", "max_animals"):
             if getattr(old, name) != getattr(cfg, name):
@@ -573,6 +576,7 @@ class World:
             st.niche_world(t, s, fs, isp, g)
         if cfg.tool_enabled:
             tl.tool_pass(t, s, fp, ip)              # 도구: 빠진 돌 · 막대기 칸을 놓는다(spawn_food 앞 · 먹이 상한과 무관)
+        k.mark_bite_stun(s.alive, s.touch, s.bite_stun, cfg.hit_stops_eat)
         if cfg.bush_enabled:
             bl.bush_pass(t, s, fp, ip)              # 덤불: 빠진 칸을 놓고 다시 자라게 하고 상한 넘는 몫은 흩어진 먹이 유입으로(spawn_food 앞)
         k.spawn_food(t, s, fp, ip, g)

@@ -147,7 +147,7 @@ def egg_eat(step, s, fp, ip, ev):
         i = start + q
         if i >= n:
             i -= n
-        if not s.alive[i] or s.asleep[i] > 0.0 or s.act[i, ACT_ATTACK] <= 0.0:
+        if not s.alive[i] or s.asleep[i] > 0.0 or s.act[i, ACT_ATTACK] <= 0.0 or s.bite_stun[i] != 0:     # bite_stun = hit_stops_eat
             continue
         best = -1
         bd = reach2

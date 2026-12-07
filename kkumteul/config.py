@@ -46,6 +46,8 @@ class Config:
     v_max: float = 1.0            # 속도 상한(터널링 방지: 반지름 이하)
     max_turn: float = 0.3         # 회전 출력 1일 때 스텝당 방향 변화(rad)
     collide_max_push: float = 0.5  # 겹침을 한 스텝에 밀어내는 거리 상한
+    collide_mass: bool = False     # 켜면 겹친 두 몸이 몸무게(몸 크기 곱 — hum_growth)에 반비례해 밀린다(무거운 쪽이 덜 · 두 몸의 질량 × 거리가 같다). 끄면 반씩
+    hit_stops_eat: bool = False    # 켜면 공격을 맞은 다음 스텝에는 먹지 못한다(흩어진 먹이 · 사체 · 고기 · 덤불 · 알)
 
     # --- 에너지 (T09, T10, T13) ---
     e_start: float = 2.0          # 처음·재주입 개체의 에너지
@@ -812,6 +814,7 @@ class Config:
     brain2_sc_orient_mix: bool = False    # 향하기 반사를 돌기 명령에 더하지 않고 섞는다: 돌기 = (1 − w) × 문을 지난 명령 + w × sin(이긴 칸의 방위), w = min(1, brain2_sc_orient 유전자 × min(1, 이긴 칸의 두드러짐)). 근거: 상구는 향하기의 마지막 공통 길이고 겉질은 그 위에서 겨룬다. 더하는 꼴에서는 겉질 제안이 ±1로 꽉 차 있어(잰 값: 깬 개체의 90% 이상 |제안| ≥ 0.999) 반사가 방향을 바꾼 몫이 1.3%였다. 꺼짐 = 옛과 같다(더하기). 추력엔 안 닿는다
     brain2_sc_sound: bool = False         # 소리의 방위가 상구에 닿는다: 새로 커진 소리(신호 · 낱말)와 아픔 소리의 방위가 두드러짐 + w_move × 크기 × (1 − 거리 ÷ 반경). 시야 밖에서 이기면 그쪽 가장자리 칸으로 향한다. 켜면 body_orient_cry의 곧바로 돌리기는 꺼진다(돌지는 운동 길이 정한다). brain2_sc_orient_mix와 같이 켜야 뜻이 있다(더하는 꼴은 효과 1.3%). 갑작스런 소리 쪽 정향은 위둔덕의 타고난 길. 끄면 옛과 같다
     brain2_sc_hit_out: bool = False       # 시야 밖(옆 · 뒤)에서 맞은 쪽이 상구의 후보가 된다(w_hurt · 감점 없음). 켜면 body_orient_hit의 곧바로 돌리기는 꺼진다. body_dir가 필요하다. brain2_sc_orient_mix와 같이 켜야 뜻이 있다. 끄면 옛과 같다
+    brain2_hit_hold: int = 0              # 0 = 끔. 시야 밖에서 맞은 아픔이 이 스텝 수까지 남는다: 그 안에 맞은 쪽이 시야에 들어오고 누가 보이면 그 개체 하나에만 아픔을 한 번 더 묶는다(편도체). 사람 가벼운 타박 통증 5~7일 ≈ 2스텝(임시 결정). brain2_sc_hit_out이 필요하다
     # 되돌려 틀기(잠 — 설계 9 · "나" 단계 조각 11): 느린파 잠마다 해마 사건 칸 하나를 비평가 · Go/NoGo 문에 다시 틀어 준다. 켜려면 해마 brain2_hipp와 잠 brain2_sleep이 필요하다. 숫자는 모두 임시 결정이다
     brain2_replay: bool = False           # 되돌려 틀기 스위치(기본 꺼짐 — 꺼지면 앞 조각(상구) 코드와 비트까지 같다). 켜면 자는 동안 운동 통로의 명령도 0으로 둔다
     brain2_replay_rem: bool = False       # REM의 소거 쪽 배움 스위치(기본 꺼짐 · 켜려면 brain2_replay) — 자리만 있다: 편도체에 아직 안 넣었다(읽는 자리 RPO_REM이 REM 스텝 수만 센다)
@@ -1909,6 +1912,8 @@ class Config:
             raise ValueError("brain2_sc_sound · brain2_sc_hit_out은 brain2_enabled · brain2_sc · brain2_amyg가 필요하다")
         if self.brain2_sc_hit_out and not (self.body_enabled and self.body_dir):
             raise ValueError("brain2_sc_hit_out은 맞은 방위 body_dir가 필요하다")
+        if self.brain2_hit_hold < 0 or (self.brain2_hit_hold > 0 and not (self.brain2_sc_hit_out and self.body_amount)):
+            raise ValueError("brain2_hit_hold는 0 이상이고, 켜려면 brain2_sc_hit_out · body_amount가 필요하다")
         if self.brain2_sc_sound and self.body_pain_cry > 0.0 and not (self.body_dir or self.body_amount):
             raise ValueError("brain2_sc_sound가 아픔 소리를 들으려면 body_dir나 body_amount가 필요하다(맞은 기록 lost)")
         if not (0.0 <= self.body_jaw_reflex <= 1.0):
