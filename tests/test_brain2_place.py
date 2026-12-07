@@ -937,7 +937,7 @@ def test_checkpoint_still_refuses_other_versions(tmp_path):
     w = World(small("stage4", "conflict", "brain2_place"))
     w.run(5)
     path = ckpt.save(w, tmp_path / "ck")
-    for bad in (2, 18):
+    for bad in (2, b2.B2_VERSION + 1):
         meta = json.loads(path.with_suffix(".json").read_text())
         meta["b2_version"] = bad
         path.with_suffix(".json").write_text(json.dumps(meta))

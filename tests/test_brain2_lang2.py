@@ -209,7 +209,7 @@ def _as_v15(path):
     """저장한 체크포인트를 둘째 묶음 앞 배치(버전 15)로 고쳐 쓴다: b2 줄 끝 N_L2칸을 잘라 내고 기록의 버전 · sha256을 맞춘다."""
     with np.load(path) as z:
         arrays = dict((kk, z[kk]) for kk in z.files)
-    nb15 = arrays["b2"].shape[1] - b2.block_table(ckpt.read_config(path))["gate_e"][1] - b2.N_L2      # brain-innate의 gate_e(맨 끝 블록)도 버전 15에는 없었다
+    nb15 = arrays["b2"].shape[1] - sum(b2.block_table(ckpt.read_config(path))[k][1] for k in ("gate_e", "hab")) - b2.N_L2      # 뒤에 덧붙은 gate_e · hab도 버전 15에는 없었다
     arrays["b2"] = arrays["b2"][:, :nb15]
     with open(path, "wb") as f:
         np.savez(f, **arrays)
