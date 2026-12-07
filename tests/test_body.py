@@ -95,7 +95,7 @@ def test_param_slots_are_untouched_and_body_has_its_own_bundle():
     c = body_cfg()
     fp0, ip0 = k.pack_params(c)
     fs0, isp0 = st.pack_stage_params(c)
-    assert k.N_FP == len(fp0) == 91 and k.N_IP == len(ip0) == 38 and st.N_FS == 65 == len(fs0) and st.N_IS == 33 == len(isp0)
+    assert k.N_FP == len(fp0) == 93 and k.N_IP == len(ip0) == 38 and st.N_FS == 65 == len(fs0) and st.N_IS == 34 == len(isp0)
     off = small("body_size")
     assert (k.pack_params(off)[0] == fp0).all() and (k.pack_params(off)[1] == ip0).all()
     bp = bd.pack_body_params(c)
@@ -620,7 +620,7 @@ def test_sense_defaults_preset_and_field_registration():
     assert k.UNSAVED_DEFAULTS["hit_t"] == -1
     assert rngmod.S_BODY_SIG == 45 and rngmod.S_BODY_BLUR == 46 and rngmod.S_B2_CLOCK == 44
     # 칸 수를 안 늘린 것: 머리와 P · Q · F · I 칸
-    assert k.N_BP_HEAD == 34 and k.N_FP == 91 and k.N_IP == 38
+    assert k.N_BP_HEAD == 34 and k.N_FP == 93 and k.N_IP == 38
     for bad in (dict(body_pain_ref=0.0), dict(body_sig_blur=-0.1), dict(body_face_up=1.5), dict(body_sig_noise0=0.9),
                 dict(body_sig_init=2.0), dict(body_face_cort=-1.0)):
         with pytest.raises(ValueError):

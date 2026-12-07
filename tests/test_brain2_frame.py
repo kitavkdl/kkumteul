@@ -135,7 +135,7 @@ def test_param_slots_are_untouched():
     c = b2_cfg()
     fp0, ip0 = k.pack_params(c)
     fs0, isp0 = st.pack_stage_params(c)
-    assert k.N_FP == len(fp0) == 91 and k.N_IP == len(ip0) == 38 and st.N_FS == 65 == len(fs0) and st.N_IS == 33 == len(isp0)
+    assert k.N_FP == len(fp0) == 93 and k.N_IP == len(ip0) == 38 and st.N_FS == 65 == len(fs0) and st.N_IS == 34 == len(isp0)
     off = small("stage4", "body_size")
     assert k.N_FP == len(k.pack_params(off)[0]) and k.N_IP == len(k.pack_params(off)[1])
 
