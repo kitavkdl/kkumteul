@@ -133,6 +133,7 @@ class Config:
     sleep_recover: float = 0.01   # 잘 때 스텝당 풀리는 피로
     sleep_min_fatigue: float = 0.3  # 이보다 덜 피곤하면 잠들 수 없다
     sleep_basal: float = 0.6      # 자는 동안 기초 대사 배율
+    sleep_one: bool = False       # 몸의 잠 = 뇌 2.0 잠 스위치(켜면 피로는 잠을 켜고 끄지 않고 남아서 배움만 줄인다 · 꺼지면 옛 두 겹 그대로)
     sleep_forget: float = 0.01    # 자는 동안 약한 학습 흔적이 스텝마다 지워지는 정도
     sleep_keep: float = 0.3       # 이보다 센 학습 흔적은 자는 동안 지워지지 않는다
     perturb_sigma: float = 0.0    # 0보다 크면 학습 규칙이 노드 섭동으로 바뀐다: 은닉 뉴런이 움직임 출력(추력, 회전)으로
@@ -1971,6 +1972,8 @@ class Config:
             raise ValueError("brain2_replay_alpha_c · brain2_replay_drain은 0 ~ 1이어야 한다")
         if self.brain2_enabled and self.brain2_replay and not (self.brain2_hipp and self.brain2_sleep):
             raise ValueError("brain2_replay는 해마 brain2_hipp와 잠 brain2_sleep이 켜져 있어야 쓸 수 있다(되돌려 틀 사건 칸이 해마에 있고 느린파 잠이 있어야 튼다)")
+        if self.sleep_one and not (self.mind_enabled and self.brain2_enabled and self.brain2_sleep):
+            raise ValueError("sleep_one은 mind_enabled · brain2_enabled · brain2_sleep이 켜져 있어야 쓸 수 있다")
         if self.brain2_enabled and self.brain2_replay_rem and not self.brain2_replay:
             raise ValueError("brain2_replay_rem은 되돌려 틀기 brain2_replay가 켜져 있어야 쓸 수 있다")
         for name in ("brain2_cb_frac", "brain2_cb_eta", "brain2_cb_leak", "brain2_cb_use_pain", "brain2_cb_use_touch"):
