@@ -187,3 +187,13 @@ def test_config_checks():
         small(brain2_hit_hold=2)
     with pytest.raises(ValueError):
         small(brain2_hit_hold=-1)
+
+
+def test_world_run_with_all_three_on_keeps_ledger_closed():
+    """세계 길(감각 묶음에 두 칸이 덧붙어 편도체까지)이 도는지."""
+    from test_stages import rel_residual as res, small as ssmall
+    w = World(ssmall("stage4", "conflict", "brain2", body_sig=True, body_dir=True, body_face=True, body_amount=True,
+                     brain2_amyg=True, brain2_sc=True, brain2_sc_hit_out=True, brain2_sc_orient_mix=True, brain2_hit_hold=2,
+                     collide_mass=True, hit_stops_eat=True, human_enabled=True, hum_growth=True))
+    w.run(200)
+    assert res(w) < 1e-9
