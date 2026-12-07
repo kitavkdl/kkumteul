@@ -9,6 +9,7 @@ import numpy as np
 from . import animals as an
 from . import body as bd
 from . import brain2 as b2m
+from . import brain2_sound as b2snd
 from . import brain2_lang as lg
 from . import bush as bl
 from . import egg as eg
@@ -186,6 +187,8 @@ class World:
         # 뇌 2.0: 설정 묶음 · 배치표(스위치) · 유전자 표를 다시 채운다(저장 안 하는 배열이라 제자리에서)
         L, nb, ng = b2m.brain_layout(cfg)
         self.s.b2_p[:] = b2m.pack_brain_params(cfg)
+        if not cfg.brain2_sc_sound:
+            self.s.say_prev[...] = 0.0
         self.s.b2_l[:] = L
         gt, grp, om = b2m.brain_tables(cfg)
         self.s.b2_gt[:] = gt
@@ -641,6 +644,8 @@ class World:
                                        lg.log_window(cfg.lang_log_every, cfg.lang_log_len, t - 1))
                     if rec is not None and len(rec):
                         self.talk.append(rec)
+                if cfg.brain2_sc_sound or cfg.brain2_sc_hit_out:
+                    b2snd.sense_pass(t, s, fp, ip, cfg)     # 소리 · 시야 밖 맞음의 방위 → 상구
                 b2m.brain2_pre(t, s, fp, ip)        # 뇌 2.0: 뇌간 → 시상 → 뇌 블록 입력, mod = 앞 스텝의 도파민 터짐(body_gate 자리)
                 if not cfg.brain2_nm and cfg.body_da_learn:
                     bd.body_gate(s)                 # 조절물질 핵을 끈 병변이면 임시 도파민 문이 맡는다(몸 세계와 같게)

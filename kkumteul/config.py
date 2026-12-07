@@ -809,6 +809,8 @@ class Config:
     brain2_sc_food_value: bool = False    # 먹이 칸에도 "값" 항을 준다: 두드러짐 += brain2_sc_w_amyg(유전자) × min(1, 허기). 개체 칸은 편도체의 두려움 · 끌림(0 ~ 1)이 같은 무게로 더해지는데 먹이 칸에는 가까움 한 항뿐이라 배고파도 못 이겼다. 배부르면 0이다(허기가 먹이의 끌림을 키우는 시상하부 → 편도체 · 위둔덕의 길). 도는 것만이고 추력은 안 건드린다. brain2_sc_food가 켜져 있어야 닿는다 · 끄면 옛과 같다
     brain2_sc_hunger_gain: float = 0.0    # 먹이 칸 두드러짐에 곱하는 (1 + 이 값 × 허기) — 허기 = max(에너지 설정점 − 에너지 ÷ 번식 문턱, 0)(stem_step의 굶주림과 같은 식). 배고픈 동물의 먹이 쪽 시선이 더 센 감각 이득(허기가 냄새 · 맛을 키우는 시상 이득과 같은 결). 0 = 곱 1 · brain2_sc_food가 꺼져 있으면 아무 일도 없다. 켬 값은 임시 결정
     brain2_sc_orient_mix: bool = False    # 향하기 반사를 돌기 명령에 더하지 않고 섞는다: 돌기 = (1 − w) × 문을 지난 명령 + w × sin(이긴 칸의 방위), w = min(1, brain2_sc_orient 유전자 × min(1, 이긴 칸의 두드러짐)). 근거: 상구는 향하기의 마지막 공통 길이고 겉질은 그 위에서 겨룬다. 더하는 꼴에서는 겉질 제안이 ±1로 꽉 차 있어(잰 값: 깬 개체의 90% 이상 |제안| ≥ 0.999) 반사가 방향을 바꾼 몫이 1.3%였다. 꺼짐 = 옛과 같다(더하기). 추력엔 안 닿는다
+    brain2_sc_sound: bool = False         # 소리의 방위가 상구에 닿는다: 새로 커진 소리(신호 · 낱말)와 아픔 소리의 방위가 두드러짐 + w_move × 크기 × (1 − 거리 ÷ 반경). 시야 밖에서 이기면 그쪽 가장자리 칸으로 향한다. 켜면 body_orient_cry의 곧바로 돌리기는 꺼진다(돌지는 운동 길이 정한다). brain2_sc_orient_mix와 같이 켜야 뜻이 있다(더하는 꼴은 효과 1.3%). 갑작스런 소리 쪽 정향은 위둔덕의 타고난 길. 끄면 옛과 같다
+    brain2_sc_hit_out: bool = False       # 시야 밖(옆 · 뒤)에서 맞은 쪽이 상구의 후보가 된다(w_hurt · 감점 없음). 켜면 body_orient_hit의 곧바로 돌리기는 꺼진다. body_dir가 필요하다. brain2_sc_orient_mix와 같이 켜야 뜻이 있다. 끄면 옛과 같다
     # 되돌려 틀기(잠 — 설계 9 · "나" 단계 조각 11): 느린파 잠마다 해마 사건 칸 하나를 비평가 · Go/NoGo 문에 다시 틀어 준다. 켜려면 해마 brain2_hipp와 잠 brain2_sleep이 필요하다. 숫자는 모두 임시 결정이다
     brain2_replay: bool = False           # 되돌려 틀기 스위치(기본 꺼짐 — 꺼지면 앞 조각(상구) 코드와 비트까지 같다). 켜면 자는 동안 운동 통로의 명령도 0으로 둔다
     brain2_replay_rem: bool = False       # REM의 소거 쪽 배움 스위치(기본 꺼짐 · 켜려면 brain2_replay) — 자리만 있다: 편도체에 아직 안 넣었다(읽는 자리 RPO_REM이 REM 스텝 수만 센다)
@@ -1898,6 +1900,12 @@ class Config:
             raise ValueError("body_pain_cry는 0 ~ 1의 확률이고 body_cry_range는 0 이상이어야 한다")
         if self.body_orient_cry and self.body_pain_cry <= 0.0:
             raise ValueError("body_orient_cry는 아픔 소리 body_pain_cry > 0이 있어야 쓸 수 있다")
+        if (self.brain2_sc_sound or self.brain2_sc_hit_out) and not (self.brain2_enabled and self.brain2_sc and self.brain2_amyg):
+            raise ValueError("brain2_sc_sound · brain2_sc_hit_out은 brain2_enabled · brain2_sc · brain2_amyg가 필요하다")
+        if self.brain2_sc_hit_out and not (self.body_enabled and self.body_dir):
+            raise ValueError("brain2_sc_hit_out은 맞은 방위 body_dir가 필요하다")
+        if self.brain2_sc_sound and self.body_pain_cry > 0.0 and not (self.body_dir or self.body_amount):
+            raise ValueError("brain2_sc_sound가 아픔 소리를 들으려면 body_dir나 body_amount가 필요하다(맞은 기록 lost)")
         if not (0.0 <= self.body_jaw_reflex <= 1.0):
             raise ValueError("body_jaw_reflex는 0 ~ 1이어야 한다")
         if self.body_since_scale <= 0 or self.body_reflex_clip <= 0:

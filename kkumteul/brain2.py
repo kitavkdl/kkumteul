@@ -317,6 +317,8 @@ BQ_HAB_LIKE = _bq("brain2_hab_like")            # 좋아함 보상이 되풀이�
 BQ_HAB_TAU_UP = _bq("brain2_hab_tau_up")
 BQ_HAB_TAU_REC = _bq("brain2_hab_tau_rec")
 BQ_THAL_KFLOOR = _bq("brain2_thal_kappa_floor")  # 시상 감각 습관화 κ의 아래 끝(0 = 유전자 그대로)
+BQ_SC_SOUND = _bq("brain2_sc_sound")             # 상구: 새로 커진 소리의 방위(0 = 끔)
+BQ_SC_HITOUT = _bq("brain2_sc_hit_out")          # 상구: 시야 밖에서 맞은 쪽(0 = 끔)
 
 # ---- 상태 · 유전자 블록 목록(조각마다 제 블록을 뒤에 덧붙인다) ----
 STATE_BLOCKS: list[tuple[str, str]] = []
@@ -1064,6 +1066,7 @@ from . import brain2_lang as _lang  # noqa: E402
 _NO_SENS = np.zeros(1)      # 몸 쪽 감각 묶음이 없는 호출(조각 8 앞의 시험 · 편도체를 안 쓰는 호출)이 넘기는 빈 묶음
 _NO_EX = np.zeros(1)
 _NO_FOOD = np.zeros(1)      # "먹을 수 있는 먹이" 줄이 없는 호출
+_NO_SND = np.zeros(1)       # 방위 자극(snd_in) 줄이 없는 호출
 
 
 @njit(cache=True)
@@ -1075,11 +1078,11 @@ def agent_pre(b, g, L, P, obs, body, groups, key_id, step):
 @njit(cache=True)
 def agent_pre_s(b, g, L, P, obs, body, groups, key_id, step, sens, ex):
     """agent_pre_f를 "먹을 수 있는 먹이" 줄 없이 부르는 꼴(시험 · 뇌만 돌리는 도구)."""
-    agent_pre_f(b, g, L, P, obs, body, groups, key_id, step, sens, ex, _NO_FOOD)
+    agent_pre_f(b, g, L, P, obs, body, groups, key_id, step, sens, ex, _NO_FOOD, _NO_SND)
 
 
 @njit(cache=True)
-def agent_pre_f(b, g, L, P, obs, body, groups, key_id, step, sens, ex, see_food):
+def agent_pre_f(b, g, L, P, obs, body, groups, key_id, step, sens, ex, see_food, snd):
     """감각 뒤 · 겉질 앞: ① 뇌간 · 시상하부 → 맥락 층(시상 앞의 날감각) → ② 시상(obs를 제자리에서 덮음) → 펼침 층 · 편도체 → 뇌 블록 입력 칸 쓰기.
     sens = 몸 쪽 감각 묶음(14 × 시야 칸 + 4 칸 — 가까움 · 서명 · 표정 · 맞음 · 닿음 · 새 통증. see_slot · 세계 좌표 · 개체 번호는 안 준다), ex = 펼침 층의 연결 표."""
     r_prev = b[L[K_REW] + R_TOT]                       # 입력의 r은 앞 스텝의 것(stem_step이 덮기 전에 읽는다)
@@ -1099,7 +1102,7 @@ def agent_pre_f(b, g, L, P, obs, body, groups, key_id, step, sens, ex, see_food)
             for k in range(food.shape[0]):
                 food[k] = see_food[k]
     _core.thal_step(b, g, L, P, obs, groups)
-    _sc.sc_step(b, g, L, P, body, groups, sens, ex, food)        # 상구(조각 9): 두드러짐 · 겨루기 · 되돌아오기 억제 → 주목 칸(꺼져 있으면 편도체가 조각 8의 임시 대역을 쓴다)
+    _sc.sc_step(b, g, L, P, body, groups, sens, ex, food, snd)        # 상구(조각 9): 두드러짐 · 겨루기 · 되돌아오기 억제 → 주목 칸(꺼져 있으면 편도체가 조각 8의 임시 대역을 쓴다)
     _soc.soc_step(b, g, L, P, groups, sens, ex)            # 사회 예측(조각 13): 주목 대상의 다음 움직임 · 표정을 예측하고 빗나간 크기(기대 위반)를 낸다 — 노르아드레날린 터짐 · 문턱 · 편도체의 연합 가능성이 읽는다
     memo = np.empty(_amyg.SIGM_LEN)                        # 이 개체 · 이 스텝의 서명 부호를 적어 두는 자리(편도체가 펼친 것을 해마가 이어 쓴다 — 속도 장치)
     memo[0] = 0.0
@@ -1373,7 +1376,7 @@ def mutate_genes_v2(g, gt, seed, key_id, P, src, age_m, age_f):
 
 @njit(cache=True, parallel=True)
 def _pre_par(alive, ids, b2, b2g, L, P, obs, groups, step, energy, musc_f, temp_ref, pain, ate, touch, nm, age, hurt_last_col,
-             e_repro, max_age, temp_on, sens, ex, hm_out, see_food):
+             e_repro, max_age, temp_on, sens, ex, hm_out, see_food, snd_in):
     """개체마다 agent_pre. 병렬 커널이라 상태 묶음을 거치지 않고 배열을 직접 받는다(제 줄만 쓴다)."""
     n = alive.shape[0]
     for i in prange(n):
@@ -1382,7 +1385,7 @@ def _pre_par(alive, ids, b2, b2g, L, P, obs, groups, step, energy, musc_f, temp_
         body = np.zeros(N_BI)
         _fill_one(body, energy[i], musc_f[i], temp_ref[i], pain[i], ate[i], touch[i], nm[i], age[i], b2[i, hurt_last_col],
                   e_repro, max_age, temp_on, hm_out[i])
-        agent_pre_f(b2[i], b2g[i], L, P, obs[i], body, groups, ids[i], step, sens[i], ex, see_food[i])
+        agent_pre_f(b2[i], b2g[i], L, P, obs[i], body, groups, ids[i], step, sens[i], ex, see_food[i], snd_in[i])
 
 
 @njit(cache=True, parallel=True)
@@ -1470,7 +1473,7 @@ def brain2_pre(step, s, fp, ip) -> None:
     L = s.b2_l
     _pre_par(s.alive, s.ids, s.b2, s.b2g, L, s.b2_p, s.obs, s.b2_grp, step, s.energy, s.musc_f, s.temp_ref, s.pain, s.ate, s.touch,
              s.nm, s.age, L[K_HURT_LAST], fp[_P_E_REPRO], float(ip[_Q_MAX_AGE]), s.body_p[_BP_TEMP] != 0.0,
-             body_sens(s) if L[L_SW_AMYG] != 0 else np.zeros((s.alive.shape[0], 1), dtype=np.float32), s.b2_ex, s.hm_out, s.see_food)
+             body_sens(s) if L[L_SW_AMYG] != 0 else np.zeros((s.alive.shape[0], 1), dtype=np.float32), s.b2_ex, s.hm_out, s.see_food, s.snd_in)
     if L[L_SW_NM] != 0:
         a = s.alive
         s.mod[a] = s.b2[a, L[K_NM_BURST] + NM_DA]

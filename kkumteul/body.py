@@ -98,10 +98,10 @@ def pack_body_params(cfg) -> np.ndarray:
     # 물결 1.5: 스위치는 body_enabled가 켜져 있을 때만 뜻이 있다
     bp[BP_SIG], bp[BP_DIR], bp[BP_FACE] = float(on and cfg.body_sig), float(on and cfg.body_dir), float(on and cfg.body_face)
     bp[BP_AMOUNT], bp[BP_OWN] = float(on and cfg.body_amount), float(on and cfg.body_own)
-    bp[BP_ORIENT_HIT] = float(on and cfg.body_dir and cfg.body_orient_hit)
+    bp[BP_ORIENT_HIT] = float(on and cfg.body_dir and cfg.body_orient_hit and not cfg.brain2_sc_hit_out)   # 새 길(상구)이 켜지면 머리를 바로 돌리지 않는다
     bp[BP_CRY_P] = cfg.body_pain_cry if on else 0.0
     bp[BP_CRY_RANGE] = cfg.body_cry_range if cfg.body_cry_range > 0.0 else cfg.hear_range
-    bp[BP_ORIENT_CRY] = float(on and cfg.body_pain_cry > 0.0 and cfg.body_orient_cry)
+    bp[BP_ORIENT_CRY] = float(on and cfg.body_pain_cry > 0.0 and cfg.body_orient_cry and not cfg.brain2_sc_sound)
     bp[BP_SIG_INIT], bp[BP_SIG_SIGMA], bp[BP_SIG_NOISE0] = cfg.body_sig_init, cfg.body_sig_sigma, cfg.body_sig_noise0
     bp[BP_SIG_NOISE_SIGMA], bp[BP_SIG_NOISE_MAX], bp[BP_SIG_BLUR] = cfg.body_sig_noise_sigma, cfg.body_sig_noise_max, cfg.body_sig_blur
     bp[BP_PAIN_REF] = cfg.body_pain_ref

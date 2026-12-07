@@ -126,6 +126,7 @@ AGENT_FIELDS = [
     # 알 단속(egg_steps > 0 — egg.py). 꺼져 있으면 늘 기본값이라 해시에 안 들어간다. 알인 칸은 alive = False이고 egg_t > 0이다
     ("egg_t", np.int32, (), True),            # 알로 남은 스텝(0 = 알 아님)
     ("egg_sig", np.float32, ("8",), True),    # 알인 동안 맡겨 둔 제 드러난 서명(그동안 bsig 칸에는 어미의 서명이 보인다 — 깰 때 되돌린다)
+    ("say_prev", np.float32, (), True),       # 앞 스텝에 낸 소리 크기(brain2_sc_sound — 새로 커진 몫만 들린다). 꺼져 있으면 늘 0
     ("hnew", np.float32, ("H",), False),
     ("obs", np.float32, ("I",), False),
     ("act", np.float32, ("O",), False),
@@ -334,7 +335,7 @@ HASH_DEFAULTS = {"elig_in": 0, "elig_rec": 0, "a_held": -1, "a_held2": -1, "f_ho
                  "neu": 0, "sex_tot": 0,
                  "hm_musc": 0, "hm_wound": 0, "hm_T": 0, "hm_prl": 0, "hm_sick": 0, "hm_suck": 0, "hm_birth": 0, "hm_inf": 0, "hm_win": 0, "hm_imprint": 0,
                  "hm_gest": 0, "hm_mom": -1, "hm_link": 0, "hm_mc": 0, "hm_lact": 0, "hm_lsuck": 0, "hm_hold": 0, "hm_by": 0, "hm_gp": -1, "hm_F": 0,
-                 "hm_imm": 0, "hm_nut": 0, "hm_soc": 0, "hm_scar": 0}
+                 "hm_imm": 0, "hm_nut": 0, "hm_soc": 0, "hm_scar": 0, "say_prev": 0}
 # 저장하지 않는 필드 가운데 기본값이 0이 아닌 것(alloc_state가 채운다)
 UNSAVED_DEFAULTS = {"thr": -1, "mark_vslot": -2, "mark_vid": -2, "pun_role": -1, "hitby_id": -1, "hitby_t": -1, "hitby_own": -1,
                     "own_sig_id": -1, "sync_near": -1, "sync_take_id": -1, "hand_sig": np.nan, "jaw_ok": 1, "hit_t": -1,
@@ -343,7 +344,7 @@ OTHER_SCRATCH = ["a_start", "a_items", "f_start", "f_items", "cursor", "bbuf", "
                  "norm_tab", "norm_tab_role", "norm_hist", "norm_blind", "sync_tot", "body_p", "body_tot",
                  "b2_p", "b2_l", "b2_tot", "b2_gt", "b2_grp", "b2_om", "b2_ex", "pile_p", "pile_head", "pile_next", "bush_p", "tool_p", "atk_tot",
                  "sex_p", "b2_xmask", "b2_cuts", "hum_p", "hm_tot", "hm_env", "hm_rtot", "hm_dn", "hm_btot", "see_food",
-                 "aim_p", "aim_tot", "aim_flag", "gate_tot"]
+                 "aim_p", "aim_tot", "aim_flag", "gate_tot", "snd_in"]
 
 # ---- 졸업표(grad_tab[TAG_ROWS][N_GT], 저장하지 않는 세계 배열): 행은 태그(범위 밖은 접는다), 칸은 아래 GT_* ----
 TAG_ROWS = 8
@@ -1079,6 +1080,7 @@ def alloc_state(cfg) -> State:
     d["b2_tot"] = np.zeros(N_BT2, dtype=np.float64)      # 뇌 값 누계(저장 안 함)
     d["gate_tot"] = np.zeros(2)                            # 번식 문(repro_gate_min) 누계 [막힘, 지남] · 저장 안 함
     d["see_food"] = np.zeros((n, cfg.vision_sectors), dtype=np.float32)   # 시야 칸마다 먹을 수 있는 먹이의 가까움(brain2_sc_food_edible · 저장 안 함 — 감각이 스텝마다 다시 쓴다)
+    d["snd_in"] = np.zeros((n, cfg.vision_sectors + 4), dtype=np.float32)   # 상구로 가는 방위 자극(brain2_sound · 저장 안 함)
     from .brain2 import brain_tables, expand_table
     d["b2_gt"], d["b2_grp"], d["b2_om"] = brain_tables(cfg)    # 유전자 표(새 처음 값 · σ · 아래 · 위) · 감각 묶음 · 통로 출력 지도(저장 안 함)
     from .brain2 import gene_cuts
@@ -2998,6 +3000,7 @@ def _reset_body(s, j, aid, parent, gen, tag, step, px, py, hd, e):
     for m in range(3):
         s.own[j, m] = 0.0
     s.hit_tr[j] = 0.0
+    s.say_prev[j] = 0.0
     s.hit_t[j] = -1
     s.hit_amt[j] = 0.0
     s.hit_dx[j] = 0.0
