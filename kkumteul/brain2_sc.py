@@ -17,7 +17,7 @@ import math
 import numpy as np
 from numba import njit
 
-from .brain2 import (BI_ENERGY, BQ_AM_FRAC, BQ_AM_NEAR, BQ_HP_MATCH, BQ_SC_FOOD, BQ_VIS_OCC, BQ_SC_HGAIN, G_SETPOINT, SCO_FWIN, CA_FAM, CA_STR, CA_VAL, CA_W, G_SC_INH, G_SC_W, K_AM_E, K_AM_W,
+from .brain2 import (BQ_COMBO, CB_FEAT, K_COMBO, N_CF, BI_ENERGY, BQ_AM_FRAC, BQ_AM_NEAR, BQ_HP_MATCH, BQ_SC_FOOD, BQ_VIS_OCC, BQ_SC_HGAIN, G_SETPOINT, SCO_FWIN, CA_FAM, CA_STR, CA_VAL, CA_W, G_SC_INH, G_SC_W, K_AM_E, K_AM_W,
                      K_AM_ZCTX, K_HP_CA, K_SC_CPREV, K_SC_INH, K_SC_OUT, K_SC_SAL, K_SC_TOP, L_SW_AMYG, L_SW_HIPP, L_SW_SC,
                      N_CTX, N_SIG, N_US, N_Z, N_ZS, SCI_PEN, SCI_TAU, SCO_AMYG, SCO_COS, SCO_GAP, SCO_HIPP, SCO_HOLD, SCO_INH,
                      SCO_NCAND, SCO_PRE, SCO_PREV, SCO_SAL, SCO_SHIFT, SCO_SIN, SCO_TURN, SCO_WIN, SCW_AMYG, SCW_CORTEX, SCW_HIPP,
@@ -52,6 +52,11 @@ def sc_step(b, g, L, P, body, groups, sens, ex, food):
     o_cs = N_ZS * N_SIG + N_CTX * (nci + _CTX_BIAS)
     ko = L[K_SC_OUT]
     ksal, kcp, kin = L[K_SC_SAL], L[K_SC_CPREV], L[K_SC_INH]
+    combo = P[BQ_COMBO] > 0.5                                    # 조합 행동: 대상 고르기(kernels.aim_agent)가 읽을 특징을 방위 칸마다 남긴다
+    kf = L[K_COMBO] + CB_FEAT
+    if combo:
+        for q in range(S * N_CF):
+            b[kf + q] = 0.0
     if sens.shape[0] < SENS_PER * S + 4 or ex.shape[0] < o_cs + 2 * S:
         _clear(b, L)
         for k in range(S):
@@ -138,6 +143,11 @@ def sc_step(b, g, L, P, body, groups, sens, ex, food):
             fp = sens[ofc + k * 3]
             if fp == fp and fp > 0.0:
                 s += w_face * min(fp, 1.0)                      # 남의 표정의 통증 색
+            if combo:
+                o = kf + k * N_CF
+                b[o + 1] = min(abs(c - b[kcp + k]), 1.0)
+                b[o + 2] = min(fp, 1.0) if fp == fp and fp > 0.0 else 0.0
+                b[o + 3] = 1.0 if is_hit or is_tch else 0.0
             for i in range(N_ZS):
                 code[i] = 0.0
             if _sig_code(ex, sens, osg, k, nact, code):
@@ -151,6 +161,9 @@ def sc_step(b, g, L, P, body, groups, sens, ex, food):
                     f[u] = min(max(wz * (1.0 - inh_u[u]), 0.0), 1.0)
                 fear = min(f[US_PAIN] + f[US_OTHER], 1.0)
                 attr = min(f[US_FOOD] + f[US_TOUCH], 1.0)
+                if combo:
+                    b[kf + k * N_CF + 4] = fear
+                    b[kf + k * N_CF + 5] = attr
                 av = min(fear + attr, 1.0)
                 t_amyg[k] = w_amyg * av
                 s += t_amyg[k]
@@ -167,6 +180,9 @@ def sc_step(b, g, L, P, body, groups, sens, ex, food):
                         st = b[sb + CA_STR]
                         hv = min(abs(b[sb + CA_VAL]) * st, 1.0)
                         nv = 1.0 - min(max(b[sb + CA_FAM] * st, 0.0), 1.0)
+                        if combo:
+                            b[kf + k * N_CF + 6] = min(max(b[sb + CA_VAL] * st, -1.0), 1.0)
+                            b[kf + k * N_CF + 7] = 1.0 - nv
                     t_hipp[k] = w_hipp * hv + w_nov * nv
                     s += t_hipp[k]
         if fc_both > 0.0:

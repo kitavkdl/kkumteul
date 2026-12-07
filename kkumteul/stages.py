@@ -21,7 +21,7 @@ from .human import HT_BASAL_AD, HT_BASAL_JUV, HT_BRAIN_AD, HT_BRAIN_JUV, HU_ADUL
 from .human_horm import HU_HORM_ON
 from .human_body import voice_mult as _hum_voice
 from .animals import ANIMAL_PREY
-from .kernels import (AF_ALL, AF_ENERGY, AIM_ATTACK, AIM_GIVE, AIM_OFF, AIM_ON, AM_YIELD, AP_MODE, AP_PRED_R, AP_PREY_R, N_AIM_T, aim_agent,
+from .kernels import (AF_ALL, AF_ENERGY, AIM_ATTACK, AIM_GIVE, AIM_OFF, AIM_ON, AM_YIELD, AP_MODE, AP_PRED_R, AP_PREY_R, N_AIM_T, aim_agent, combo_commit,
                       aim_animal, aim_count)
 from .kernels import (C_TOOL_HITS, KIND_STICK, TP_REACH, TP_STRIKE, held_tool, AT_SOLO, AT_TEAM, BT_SLOTS, C_ATTACKS, C_FERTILE, C_GIFTS, C_NFIELD, C_NFOOD, KIND_A, L_BASAL, L_BRAIN, L_DISCARD, L_LOST,
                       L_MOVE, L_SPAWN, NT_ALIVE_STEPS, NT_ATK_COST, NT_ATK_VOL_MARKED, NT_ATK_VOL_PLAIN, NT_EXPO,
@@ -680,7 +680,7 @@ def _aim_strike(s, fs, isp, i, ext):
     아니면 머리 방향에 더 가까운 쪽(같으면 가까운 쪽) 하나만 맞는다. 동물 치기는 뇌 출력이 있을 때만 돌므로(충동만이면 아님) 그때만 견준다."""
     w = fs[F_W]
     hgt = fs[F_H]
-    n_r, near, near_front, pick, pcos, pd2, by_sc = aim_agent(s, i, w, hgt, isp[I_GW], isp[I_GH], fs[F_INV_CELL], _reach2(fs, ext), AF_ENERGY, 0.0)
+    n_r, near, near_front, pick, pcos, pd2, by_sc = aim_agent(s, i, w, hgt, isp[I_GW], isp[I_GH], fs[F_INV_CELL], _reach2(fs, ext), AF_ENERGY, 0.0, 1)
     aim_count(s.aim_tot, AIM_ATTACK, n_r, near, near_front, pick, by_sc)
     if pick < 0 or by_sc or s.aim_p[AP_PREY_R] <= 0.0 or s.act[i, ACT_ATTACK] <= 0.0:
         return pick
@@ -708,12 +708,14 @@ def give(s, fs, isp):
         mode = s.aim_p[AP_MODE]
         if mode != AIM_OFF:
             n_r, near, near_front, pick, _, _, by_sc = aim_agent(s, i, fs[F_W], fs[F_H], isp[I_GW], isp[I_GH], fs[F_INV_CELL],
-                                                                 _reach2(fs), AF_ALL, 0.0)
+                                                                 _reach2(fs), AF_ALL, 0.0, 0)
             aim_count(s.aim_tot, AIM_GIVE, n_r, near, near_front, pick, by_sc)
             if mode == AIM_ON:
                 best = pick
         if best < 0:
             continue
+        if mode == AIM_ON:
+            combo_commit(s, i, 0)
         amt = fs[F_GIVE_RATE] * g
         got = amt * (1.0 - fs[F_GIVE_LOSS])
         s.energy[i] -= amt
@@ -1316,6 +1318,8 @@ def attack(step, s, fs, isp):
                 best = pick
                 if best >= 0:
                     s.aim_flag[i] = 1       # 이 치기는 사람에게 갔다: 동물 치기는 건너뛴다(한 번에 한 대상)
+                    if s.act[i, ACT_ATTACK] > 0.0:      # 뇌가 낸 치기만 배운다(떨리는 손의 충동 치기는 고른 것이 아니다)
+                        combo_commit(s, i, 1)
         # 맞은 순간 대상이 표시돼 있는가(비용 앞에서 정한다: 아래 취소 점검이 쓴다. 이 차례 안에서는 안 바뀐다)
         marked_t = on and best >= 0 and _is_marked(step, s.mark_t[best], tau)
         # 2b. 벌주기 막기(겨루기 쌍둥이): 자발 공격이 표시된 대상을 겨누면 취소한다(비용·계수 없음, 대체 대상으로도 안 넘어간다).

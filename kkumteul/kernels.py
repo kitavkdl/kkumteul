@@ -514,7 +514,12 @@ N_ATK_T = 4
 # aim_tot[갈래 × N_AIM_T + 칸] 누계 · aim_flag[개체] = 이번 스텝의 치기가 사람에게 갔다(동물 치기는 건너뛴다). 셋 다 저장 안 함
 AIM_OFF, AIM_MEASURE, AIM_ON = 0, 1, 2     # 재기만(measure)은 세계 동작이 꺼짐과 같고 "켜면 누구였을까"만 센다
 AIM_MODES = {"off": AIM_OFF, "measure": AIM_MEASURE, "on": AIM_ON}
-(AP_MODE, AP_COS, AP_SC, AP_PREY_R, AP_PRED_R) = range(5)
+(AP_MODE, AP_COS, AP_SC, AP_PREY_R, AP_PRED_R, AP_COMBO, AP_CG, AP_WM) = range(8)
+# 조합 행동(aim_combo): AP_COMBO = b2의 조합 블록 시작 열(꺼졌으면 −1) · AP_CG = b2g의 조합 블록 시작 열 · AP_WM = 작업 기억 칸 열.
+# aim_tot 꼬리(CT0부터): 후보가 둘 이상인 고르기 수 · 옛 규칙과 다른 대상 · 주기와 치기의 대상이 갈림 · (임시) 방금 후보 수 · (임시) 고른 특징 − 평균 8칸
+CT0 = 40
+(CT_N, CT_RULE, CT_ACT, CT_PEND, CT_DIFF) = range(5)
+N_COMBO_T = 12
 (AIM_GIVE, AIM_ATTACK, AIM_ANIMAL, AIM_ITEM, AIM_INFANT) = range(5)
 AIM_KINDS = ("give", "attack", "animal", "item", "infant")
 (AM_N, AM_MULTI, AM_BACK, AM_NONE, AM_SC, AM_ANG, AM_FAR, AM_YIELD) = range(8)
@@ -531,13 +536,24 @@ N_AIM_T = 8
 
 
 def pack_aim_params(cfg):
-    from .brain2 import K_SC_OUT, L_SW_AMYG, L_SW_SC, SCO_WIN, brain_layout
+    from .brain2 import G_COMBO, K_COMBO, K_SC_OUT, K_WM, L_SW_AMYG, L_SW_SC, SCO_WIN, brain_layout
     L = brain_layout(cfg)[0]
     sc = L[K_SC_OUT] + SCO_WIN if L[L_SW_SC] != 0 and L[L_SW_AMYG] != 0 else -1
+    combo = (L[K_COMBO], L[G_COMBO], L[K_WM]) if cfg.aim_combo else (-1, 0, 0)
     an = cfg.prey_enabled or cfg.predator_enabled
     return np.array([AIM_MODES[cfg.aim_mode], math.cos(0.5 * cfg.aim_fov), sc,
                      cfg.prey_radius + cfg.agent_radius + 0.5 if an else 0.0,
-                     cfg.pred_radius + cfg.agent_radius + 0.5 if an else 0.0], dtype=np.float64)
+                     cfg.pred_radius + cfg.agent_radius + 0.5 if an else 0.0, combo[0], combo[1], combo[2]], dtype=np.float64)
+
+
+@njit(cache=True)
+def combo_commit(s, i, act):
+    """방금 aim_agent가 고른 대상에게 동작 act(0 주기 · 1 치기)를 실제로 했다: 후보가 둘 이상이었으면 흔적을 적는다(하나뿐이면 배울 것이 없다)."""
+    kc = int(s.aim_p[AP_COMBO])
+    if kc >= 0 and s.aim_tot[CT0 + CT_PEND] >= 2.0:
+        for f in range(8):
+            s.b2[i, kc + 16 + act * 8 + f] = s.aim_tot[CT0 + CT_DIFF + f]
+    s.aim_tot[CT0 + CT_PEND] = 0.0
 
 
 @njit(cache=True)
@@ -563,7 +579,7 @@ def aim_count(tot, kind, n_reach, near, near_front, pick, by_sc):
 
 
 @njit(cache=True)
-def aim_agent(s, i, w, hgt, gw, gh, inv_cell, r2, filt, max_age):
+def aim_agent(s, i, w, hgt, gw, gh, inv_cell, r2, filt, max_age, act=-1):
     """i가 손을 뻗을 개체. 후보 = 닿는 거리 안 ∩ 지금 머리 방향의 앞쪽 각(aim_fov) 안 — 등 뒤는 손이 안 닿는다.
     상구가 이긴 방위 칸의 개체(see_slot — 편도체 · 해마 · 표정 · 서명이 겨루기를 정한다)가 후보면 그 개체,
     아니면 머리 방향과 각이 가장 작은 후보(같으면 가까운 쪽) — 뇌가 몸을 돌려 고른다. 누구를 좋아하라는 규칙은 없고 난수도 없다.
@@ -596,6 +612,26 @@ def aim_agent(s, i, w, hgt, gw, gh, inv_cell, r2, filt, max_age):
     want_cos = -2.0
     want_d = math.inf
     n_reach = 0
+    # 조합 행동(act ≥ 0이고 켜져 있을 때): 점수 = Σ 무게[동작][특징] × 후보의 값. 두 동작을 함께 매겨 대상이 갈리는지도 센다. 같은 점수면 옛 규칙. 난수 없음
+    kc = int(s.aim_p[AP_COMBO]) if act >= 0 else -1
+    wt = np.zeros((2, 8))
+    fv = np.zeros(8)
+    fsum = np.zeros(8)
+    fbest = np.zeros((2, 8))
+    best = np.full(2, -1, dtype=np.int64)
+    bs = np.full(2, -math.inf)
+    bco = np.full(2, -2.0)
+    bdd = np.full(2, math.inf)
+    nf = 0
+    if kc >= 0:
+        kg = int(s.aim_p[AP_CG])
+        kw = int(s.aim_p[AP_WM])
+        for a in range(2):
+            for f in range(8):
+                v = float(s.b2g[i, kg + a * 8 + f]) + float(s.b2[i, kc + a * 8 + f])
+                for m in range(4):
+                    v += float(s.b2g[i, kg + 16 + a * 32 + m * 8 + f]) * float(s.b2[i, kw + m])
+                wt[a, f] = v
     for oy in range(-1, 2):
         yy = (cy + oy) % gh
         for ox in range(-1, 2):
@@ -623,6 +659,30 @@ def aim_agent(s, i, w, hgt, gw, gh, inv_cell, r2, filt, max_age):
                     near_front = ahead
                 if not ahead:
                     continue
+                if kc >= 0:
+                    nf += 1
+                    for f in range(8):
+                        fv[f] = 0.0
+                    fv[0] = 1.0 - math.sqrt(d2 / r2) if r2 > 0.0 else 0.0     # 가까움은 모든 후보를 같은 눈금(거리)으로
+                    for sec in range(s.see_slot.shape[1]):
+                        if s.see_slot[i, sec] == j:                           # 시야에 맺힌 후보만 나머지 특징이 있다
+                            for f in range(1, 8):
+                                fv[f] = s.b2[i, kc + 32 + sec * 8 + f]
+                            break
+                    for f in range(8):
+                        fsum[f] += fv[f]
+                    for a in range(2):
+                        sc = 0.0
+                        for f in range(8):
+                            sc += wt[a, f] * fv[f]
+                        tie = sc == bs[a] and best[a] != want and (j == want or co > bco[a] or (co == bco[a] and d2 < bdd[a]))
+                        if sc > bs[a] or tie:
+                            bs[a] = sc
+                            best[a] = j
+                            bco[a] = co
+                            bdd[a] = d2
+                            for f in range(8):
+                                fbest[a, f] = fv[f]
                 if j == want:
                     want_cos = co
                     want_d = d2
@@ -630,6 +690,19 @@ def aim_agent(s, i, w, hgt, gw, gh, inv_cell, r2, filt, max_age):
                     front_cos = co
                     front_d = d2
                     front = j
+    if kc >= 0:
+        s.aim_tot[CT0 + CT_PEND] = nf
+        if nf > 0:
+            pick = best[act]
+            if nf >= 2:
+                s.aim_tot[CT0 + CT_N] += 1.0
+                if pick != (want if want_cos > -2.0 else front):
+                    s.aim_tot[CT0 + CT_RULE] += 1.0
+                if best[0] != best[1]:
+                    s.aim_tot[CT0 + CT_ACT] += 1.0
+                for f in range(8):
+                    s.aim_tot[CT0 + CT_DIFF + f] = fbest[act, f] - fsum[f] / nf
+            return n_reach, near, near_front, pick, bco[act], bdd[act], pick == want
     if want_cos > -2.0:
         return n_reach, near, near_front, want, want_cos, want_d, True
     return n_reach, near, near_front, front, front_cos, front_d, False
@@ -1056,7 +1129,7 @@ def alloc_state(cfg) -> State:
     d["hm_dn"] = np.zeros(N_DN, dtype=np.float64)          # 인간 재료 환경 가지가 센 것(저장 안 함 · human_eat.DN_*)
     d["hm_btot"] = np.zeros(4, dtype=np.float64)           # 인간 재료 몸 통계 누계(저장 안 함 · human_body.BT_*)
     d["aim_p"] = pack_aim_params(cfg)                      # 대상 고르기 설정 묶음(저장 안 함)
-    d["aim_tot"] = np.zeros(len(AIM_KINDS) * N_AIM_T, dtype=np.float64)    # 대상 고르기 누계(저장 안 함)
+    d["aim_tot"] = np.zeros(CT0 + N_COMBO_T, dtype=np.float64)    # 대상 고르기 누계(저장 안 함)
     d["aim_flag"] = np.zeros(cfg.max_agents, dtype=np.int8)   # 이번 스텝의 치기가 사람에게 갔는가(저장 안 함)
     d["atk_tot"] = np.zeros(N_ATK_T, dtype=np.float64)     # 함께 쳐야 먹히는 치기 누계(저장 안 함 — 저장 필드를 늘리면 옛 해시가 깨진다)
     d["b2_p"] = pack_brain_params(cfg)                   # 뇌 2.0 설정 묶음(저장 안 함)

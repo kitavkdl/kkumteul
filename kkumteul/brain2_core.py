@@ -36,6 +36,7 @@ from .brain2 import (BQ_COST_ACT, BQ_COST_PLAST, BQ_COST_REST, BQ_EXPLORE, BQ_EX
                      K_STN, LOOP_OF, N_CH, N_LOOPS)
 from .brain2 import BQ_GATE_DA_CLIP, BQ_GATE_ELIG, BQ_GATE_ELIG_ACT, BQ_GATE_REQ, BQ_PFC_LEARN, CH_VOICE0, CH_VOICE1, K_CH_U, L_NC
 from .brain2 import BQ_DA_BASE_CLIP, BQ_DA_BASE_TAU, K_DA_BASE
+from .brain2 import BQ_COMBO, BQ_COMBO_DECAY, BQ_COMBO_ETA, CB_DW, CB_E, K_COMBO
 from .brain2 import BQ_HAB_ACT, BQ_HAB_LIKE, BQ_HAB_TAU_REC, BQ_HAB_TAU_UP, BQ_THAL_KFLOOR, K_HAB      # 무뎌짐
 from .brain2 import AO_ATT_C, AO_ATT_S, BQ_FEAR_DIR, BQ_GATE_ELIG_LAMBDA, G_AM_FLEE, K_GATE_E      # brain-innate: 두려움 방향 · 문 자격 흔적
 from .brain2 import AO_ATTR, AO_DW, AO_RISE, BQ_AM_NA, G_AM_OUT, K_AM_OUT, L_SW_AMYG
@@ -279,6 +280,18 @@ def _micro(y, i, nb, width):
 
 
 @njit(cache=True)
+def _combo_learn(b, L, P, da):
+    """조합 행동의 배움: 앞 스텝까지 고른 흔적(고른 상대의 특징 − 후보 평균 · stages가 적는다) × 지금 온 도파민 → 그 동작의 무게. 흔적은 가라앉는다."""
+    k = L[K_COMBO]
+    for q in range(16):
+        e = b[k + CB_E + q]
+        if e != 0.0:
+            b[k + CB_DW + q] = min(max(b[k + CB_DW + q] + P[BQ_COMBO_ETA] * da * e, -3.0), 3.0)
+            e *= P[BQ_COMBO_DECAY]
+            b[k + CB_E + q] = e if abs(e) > 1e-6 else 0.0
+
+
+@njit(cache=True)
 def bg_step(b, g, L, P, h, n_hidden, key_id, step, rfx_c=0.0, rfx_s=0.0, orx=0.0):
     """⑦ 기저핵: 입력 x̂ · 작업 기억 칸 · 사건 시계 · 비평가 · Go/NoGo 문(설계 6.0 ~ 6.2).
 
@@ -426,6 +439,8 @@ def bg_step(b, g, L, P, h, n_hidden, key_id, step, rfx_c=0.0, rfx_s=0.0, orx=0.0
         b[L[K_V_PREV]] = 0.0
     else:
         _critic(b, g, L, P)
+        if P[BQ_COMBO] > 0.5:
+            _combo_learn(b, L, P, _da_signal(b, g, L, P))
 
     # ---- ㉣ 문: 배움 → 나머지 고리 다섯의 문 ----
     kgp = L[K_GATE_PREV]
