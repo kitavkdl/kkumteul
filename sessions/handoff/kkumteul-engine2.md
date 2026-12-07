@@ -1,15 +1,19 @@
 # 꿈틀 엔진 둘째 줄 인수인계 (세션 `kkumteul-engine2`)
-마지막 갱신: 2026-12-07 16:46 ET · 열아홉째 세션: ③-1 무뎌짐 짓고 push · 팔 넷 재기 · 보고 끝 · **12/10 오전까지 쉼**
-요약: engine 곁에서 구현 · 측정하는 줄. **작업 폴더 = `.claude/worktrees/engine2`(가지 `engine2`)로 들어가서 일한다.** 이 인수인계는 메인 체크아웃 판이 기준. 보고는 announcement에 SendMessage로만. 겹치는 파일은 engine과 먼저 맞춘다. 무거운 작업은 공용 잠금(`kk-py.lock`, 임시 폴더)으로 한 번에 하나. **새 긴 판은 띄우지 않는다.** 모델은 sonnet + advisor opus 시험.
+마지막 갱신: 2026-12-07 17:16 ET · 스무째 세션: 흐린 기억 · 복기 · 감각 풀림 짓고 WIP push · 검증 묶음 도는 중(아직 main에 안 합침)
+요약: engine 곁에서 구현 · 측정하는 줄. **작업 폴더 = `.claude/worktrees/engine2`(가지 `engine2`)로 들어가서 일한다.** 이 인수인계는 메인 체크아웃 판이 기준. 보고는 announcement에 SendMessage로만(단계 끝 · 막힘). **새 긴 판은 띄우지 않는다.** 모델은 sonnet + advisor opus 시험.
 
 ## 다음 세션이 이어서 할 것
-**2026-12-10(목) 오전 전에는 아무 일도 시작하지 않는다**(사용량 아끼기 — announcement 12/07 14:54 전달: "지금 이제 꼭 고쳐야 하는 것들까지만 진행해주고 세계들 띄워놔주고 나머지는 목요일 오전까지만 연기"). 그 전에 이 인수인계를 받으면 확인 명령도 돌리지 말고 쉰다. 세션은 끄지 않는다.
 0. 사용자 최근 말(원문, 자동)
-- (이 세션에 사용자가 친 메시지 없음 — 자동 교대 · 알림으로만 진행) → 처리됨(위 전달대로)
-1. (12/10부터) **③-2 흐린 기억** → **③-3 잠 복기** — 지시 원문 `sessions/handoff/kkumteul-engine2-tasks.md` ③의 2 · 3번. 짓기 전 짧은 설계 요약을 announcement에. 완료 기준: 스위치(기본 꺼짐) · 끄면 옛 해시 · pytest · push · status.md · 보고.
-2. (12/10부터) **상구 역효과**(announcement 판단 대기, ③보다 앞세우지 않는다): 가림 스위치를 켜면 배고픈 어른이 상구로 먹이를 잡는 몫 0.079 → 0.031. 까닭은 추정. 값은 status.md 12/07 09:35.
-3. 무뎌짐 남은 것(급하지 않음): `brain2_thal_kappa_floor`와 `brain2_hab_like` 가운데 어느 쪽이 살림을 해치는지 안 갈랐다(둘 다 켠 팔 머릿수 546 · 굶음 0.0234). engine에는 `brain2_hab_act=0.5`만 켜라고 보냈다.
-- "치기 · 주기 대상 고르기" · 조합 행동은 engine 몫.
+- (이 세션에 사용자가 친 메시지 없음 — 자동 교대 · 알림으로만 진행) → 처리됨(아래 전달대로)
+- announcement가 전한 말(12/07 16:48, 14:54의 목요일 연기는 **취소**): "…구현할 것들 싹다 하고, 필요하면 crew 수 더 늘려서 진행하고, 필요하면 develop 까지 진행한 다음에 사전 테스트 비교적 짧은 스텝으로 실측하고 괜찮을 때까지 문제 생기면 알려주고…" → 아직(1번)
+
+1. **검증 묶음 결과 읽기**(systemd `kk-e2-verify` · 17:11 시작 · 스크립트 `runs/wk/blur-1207/verify.sh` · 로그 `verify.log`). 차례 A 기준 해시 → B 새 해시 → C 전체 pytest → D 실측 팔 셋(`m-floor` · `m-floor-need` · `m-mem`.log). **끝날 때까지 작업 폴더의 `kkumteul/` · `tests/`를 고치지 않는다.** 기다릴 때는 백그라운드 until 고리(`해시 같음|해시 다름|== C rc=|== 끝` 또는 유닛 비활성).
+   - 스크립트는 해시가 달라도 안 멈춘다 → `해시 다름` · 빈 `h-base.txt` · OOM이면 `systemctl --user stop kk-e2-verify` 뒤 고친다. 상한 3400M + swap 4G로 띄웠다(스왑 여유 3G뿐). 메모리로 죽으면 여유 날 때 `--max 6G`.
+   - C에서 볼 곳: `test_brain2_replay.py` · `test_brain2_blur.py`의 장부 시험(둘 다 아직 통과 확인 못 함 — blur의 나머지 5개는 통과) · 새 `brain2_*` 설정의 회로 분류를 보는 preflight 시험.
+2. 통과하면: origin/main 합치기(engine3 인수인계 커밋이 와 있음) → main push(**늦추지 말 것** — engine3가 `_bq` 뒤에 덧붙인다) → `docs/status.md` 관찰 · 기각 칸 · 갱신일 → announcement 보고.
+   - 보고에 넣을 것: ① "h_l 0.000"은 측정 도구 버그, 실제 h_l 평균 0.450 · 좋아함만 켜면 어른 굶음 0.0153/해(끔 0.0155) · 머릿수 615→576(끔 600) · 줄어든 좋아함 약 9% · 깬 때 D<1 몫 0.953 ② 감각은 `m-floor*`의 시야 · 냄새 통과 몫과 굶음(맛 묶음은 들어온 값 합이 0이면 "맛 입력 없음") ③ 설계 요약에 없던 둘: `brain2_thal_kappa_need`(몸의 모자람이 감각 습관화 아래 끝을 풂) · 또렷한 기억은 같은 일의 덜 아프거나 덜 놀란 뒤끝이 안 덮음 ④ 판정은 팔 하나라 "약하게".
+   - 켜는 값: `brain2_hipp_blur=0.5` · `brain2_replay_ctx=0.1` · `brain2_replay_rem=true` · `brain2_hab_act=0.5` · `brain2_hab_like=0.5` · `brain2_thal_kappa_floor`는 m-floor 결과를 보고 정함.
+3. 상구 먹이 문제는 engine3 몫이 됨(물으면 값 · 도구 자리를 답한다). `runs/wk/eye-occ-1207/ck/ckpt_000092400000.npz`는 engine3가 읽는 중 — 지우지 않는다.
 4. 뒤로 미룬 것:
 - (판을 다시 띄우면) 작업 폴더 `runs/wk/handoff-engine2.md` 맨 아래 12/06 칸부터. 구경꾼 "때리는 것을 본 뒤 때린 개체를 더 침"을 씨앗 둘로.
 - `dck/` 20GB쯤 — 옛 `d-on` · `d-off` · `d2-on` · `d3-on` · `d4-rp` 복사본은 지울 후보(지우기 전 announcement에 한 줄 물음).
@@ -24,21 +28,20 @@
 - 어른 굶음을 몸 · 뇌 잠 어긋남으로 풀기: `sleep_one` 끔 0.0149 · 켬 0.0151 — 약하게 없음.
 
 ## 시작 때 확인
+- `cat .claude/worktrees/engine2/runs/wk/blur-1207/verify.log | tail -30; systemctl --user list-units 'kk-*' --no-legend` — 검증 묶음이 어디까지 갔나
 - `git -C .claude/worktrees/engine2 status --short; git -C .claude/worktrees/engine2 log --oneline HEAD..origin/main` — 남은 변경 · main에 새로 온 것
-- `systemctl --user list-units 'kk-*' --no-legend` — 공용 잠금을 쓰는 작업
-- 끝난 것: 무뎌짐 스위치 셋(뇌 배치 18) — main bcf436e · status 3f38047 / 눈 가림 · 잠 잇기 — main 2b01365
+- 끝난 것: 무뎌짐 스위치 셋(뇌 배치 18) — main bcf436e / WIP 흐린 기억 · 복기 — 가지 engine2 8441e9d · 7c691855
 
 ## 교훈 (상황 → 찾을 곳)
-- 전체 시험은 `pytest -q tests`로(폴더 없이 부르면 `runs/wk/`의 얼린 사본까지 모아 오류). 약 65분 동안 잠금을 잡는다 — 시험만 고쳤으면 실패한 것만 다시.
-- 뇌 배치 버전 · 블록을 늘리면 → 옛 버전 거절 시험(이제 `B2_VERSION + 1`) · "맨 끝 블록"을 자르는 시험(`grep -rn '"gate_e", "hab"' tests`) · `state_hash` 꼬리 차례.
-- 캐시 없는 세계 컴파일은 20분 넘게 걸린다 → 합친 코드 해시는 전체 pytest가 데운 캐시로 한 번만 돌려 합치기 전 기준과 견준다.
-- `runs/wk/hab-1207/habmeas.py`의 "좋아함 h_l" 줄은 틀린 칸(12)을 읽는다 — h_l은 `K_HAB + L_NC`(16). 다시 쓸 때 고친다.
-- fp · isp 칸을 늘리면 → `grep -rn "N_FP ==\|N_IS ==" tests`.
-- numba 해시 · 측정 실행 → `memcap --bg --max 6G`(4G는 첫 컴파일에서 OOM). 캐시 폴더는 얼린 코드마다.
+- 전체 시험은 `pytest -q tests`로(폴더 없이 부르면 `runs/wk/`의 얼린 사본까지 모아 오류). 약 65분 동안 잠금을 잡는다.
+- 부위 파일을 고친 뒤 → **새 `NUMBA_CACHE_DIR`**(옛 캐시는 다른 파일의 수정을 못 봐 옛 코드가 돈다).
+- 잠금 규칙(12/07 16:48): `kk-py.lock`은 최대 메모리 4G 넘는 작업만 · 나머지는 available ≥ 상한 + 2G면 바로. 측정 팔 하나(데운 캐시)는 약 1.6G.
+- `memcap --bg <이름> --log <파일> --max N -- 명령` — 이름과 `--`를 빠뜨리면 안 돈다.
+- 뇌 배치 버전 · 블록을 늘리면 → 옛 버전 거절 시험(`B2_VERSION + 1`) · `grep -rn '"gate_e", "hab"' tests` · `state_hash` 꼬리 차례. fp · isp 칸은 `grep -rn "N_FP ==\|N_IS ==" tests`.
+- 무뎌짐 측정은 `runs/wk/hab-1207/habmeas2.py`(옛 `habmeas.py`의 h_l 줄은 틀린 칸).
 - 함수 앞에 새 함수를 끼울 때 → 그 위의 `@njit` 장식자를 확인.
-- 자기 작업 폴더 밖 쓰기는 훅이 막는다 → 작업 폴더 `runs/wk/` 안 얼린 사본에서.
+- 자기 작업 폴더 밖 쓰기는 훅이 막는다 → `runs/wk/` 안 얼린 사본에서.
 - 눈 · 감각을 고칠 때 → 감각 커널 · 상구(`brain2_sc.py`) · 몸 시야(`body._body_see_par`) 셋이 같은 일을 따로 한다.
 - 측정 도구 → `runs/wk/sleep-1207/sleepmeas.py` · `runs/wk/eye-occ-1207/eye3.py` · `eye4.py` · `hash.py`.
 - 옛 인수인계 초안은 stash `engine2-old-handoff-draft-1207`(1e51899). 공용 stash라 맨손 pop 금지.
 - 한 번 읽어 "있음"으로 보고하지 않는다 → 씨앗 · 대조 팔. Bash에서 `cd <폴더> && git …`는 훅에 막힘 → `git -C`. 레포 파일엔 "사용자".
-- sonnet + advisor 시험 기록 → advisor가 짚어 반영: 눈의 함정 셋 · 합친 코드 해시 · 메인 체크아웃 갱신 · hab 설계의 해시 꼬리 차례 · 시간 눈금 충돌 · 짓기 전 충동 분포 읽기. 다시 고친 일: 장식자 1 · OOM 1 · 칸 수 시험 1 · 버전 시험 10.

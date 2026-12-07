@@ -35,6 +35,7 @@ _B = human.HU_BODY0
 assert _B + 30 == human.HU_BODY_END
 HU_SUBFEC_Y, HU_SUBFEC_LO = human.HU_BODY2_0, human.HU_BODY2_0 + 1      # 몸 덧구간(160 ~ 169): 사춘기 불임기
 HU_VOICE_SIZE = human.HU_BODY2_0 + 2      # 소리 값(신호 · 말)도 몸 크기를 따른다(hum_voice_size · 0 = 옛)
+HU_SICK_SIZE = human.HU_BODY2_0 + 3       # 병의 굶주림을 몸 크기 기준으로(hum_sick_size · 0 = 옛)
 # 하위 스위치 비트(HU_SW)
 SW_GROWTH, SW_STORE, SW_FERT, SW_SEN, SW_MUSC, SW_WOUND = 1, 2, 4, 8, 16, 32
 
@@ -72,6 +73,7 @@ def pack(cfg, p) -> None:
     p[HU_PUB_Y], p[HU_DECL_Y], p[HU_MENO_Y] = cfg.hum_puberty_y, cfg.hum_fert_decline_y, cfg.hum_menopause_y
     p[HU_SUBFEC_Y], p[HU_SUBFEC_LO] = cfg.hum_subfec_y, cfg.hum_subfec_lo
     p[HU_VOICE_SIZE] = float(bool(cfg.hum_voice_size))
+    p[HU_SICK_SIZE] = float(bool(cfg.hum_sick_size))
     p[HU_SEN_START_Y], p[HU_SEN_RATE], p[HU_SEN_H0] = cfg.hum_sen_start_y, cfg.hum_sen_rate, cfg.hum_sen_h0
     p[HU_SEN_LATE_Y], p[HU_SEN_RATE_LATE], p[HU_SEN_FLOOR] = cfg.hum_sen_late_y, cfg.hum_sen_rate_late, cfg.hum_sen_floor
     p[HU_SEN_DOUBLING_Y] = cfg.hum_sen_doubling_y
@@ -117,6 +119,16 @@ def voice_mult(age, hu):
     if hu[HU_VOICE_SIZE] == 0.0:
         return 1.0
     return size_mult(age, hu)
+
+
+@njit(cache=True)
+def sick_ref(age, hu, e_ref):
+    """병의 굶주림을 재는 분모. hum_sick_size가 꺼져 있으면 e_ref 그대로(어른 기준). 켜지면 몸 크기만큼 — 저장 상한(hm_cap)과 같은 max(몸 크기, hum_store_floor)."""
+    if hu[HU_SICK_SIZE] == 0.0:
+        return e_ref
+    m = size_mult(age, hu)
+    floor = hu[HU_STORE_FLOOR]
+    return e_ref * (m if m > floor else floor)
 
 
 @njit(cache=True)

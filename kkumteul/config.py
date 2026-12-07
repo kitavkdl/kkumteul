@@ -1045,6 +1045,8 @@ class Config:
     hum_brn_newborn: float = 0.3   # 뇌 값 곱(어른 = 1): 갓난. 신생아 뇌 몫 52 ~ 60% — Kuzawa 2014 PNAS [V]. 임시 맞춤
     hum_brn_peak_y: float = 4.5    # 뇌 값 봉우리 나이(년): 4.2 ~ 4.4세 뇌 몫 봉우리 66% — Kuzawa 2014 [V]
     hum_brn_peak: float = 1.87     # 봉우리의 뇌 값 곱(이때 뇌가 쓰는 절대량이 어른의 약 1.9배 — Kuzawa 2014 [V])
+    hum_sick_size: bool = False    # 병의 굶주림(감염 약함 · 치명률 곱)을 제 몸 크기 기준으로 잰다: 분모 e_repro × max(몸 크기, hum_store_floor) — 저장 상한과 같은 눈금.
+                                   # 꺼짐 = 옛(갓난이를 어른 기준으로 재어 배가 차 있어도 굶주린 것으로 셌다). 어른은 같다. hum_growth가 필요하다
     hum_voice_size: bool = False   # B(하위): 소리 값(signal_cost · lang_cost)도 몸 크기를 따른다 — 이동 · 턱 · 쥐기 값과 같은 규칙. 꺼짐 = 옛(갓난이가 어른 값을 낸다: 갓난이 소모의 절반이었다 · 12/07 측정). 사람 아기의 울음은 대사를 13%쯤만 올린다 [2차 · 원문 미확인]
     hum_growth_store: bool = False  # B(하위): 에너지 저장 상한 = e_max × max(m, hum_store_floor). 먹기 · 덤불 뜯기 · 사냥감 먹기의 "배부름" 문턱에 걸린다(상한을 넘으면 더 안 먹음 · 이미 가진 에너지는 안 깎는다)
     hum_store_floor: float = 0.15  # 저장 상한 바닥(어른 대비). 임시
@@ -1762,6 +1764,8 @@ class Config:
             raise ValueError("hum_growth_store는 hum_growth가 켜져 있어야 쓸 수 있다")
         if self.hum_voice_size and not self.hum_growth:
             raise ValueError("hum_voice_size는 hum_growth가 켜져 있어야 쓸 수 있다")
+        if self.hum_sick_size and not self.hum_growth:
+            raise ValueError("hum_sick_size는 hum_growth가 켜져 있어야 쓸 수 있다")
 
     def _validate_sex(self) -> None:
         """유성생식 · 성선택 · 중립 표지 설정 검사."""

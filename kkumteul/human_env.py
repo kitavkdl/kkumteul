@@ -172,7 +172,7 @@ def temp_state(t, s, hu, fp):
 
 # ======================= Q. 질병 =======================
 @njit(cache=True)
-def _contact(step, seed, hu, fp, ip, alive, ids, x, y, energy, hm_sick, hm_imm, a_start, a_items, new, weak):
+def _contact(step, seed, hu, fp, ip, alive, ids, x, y, energy, hm_sick, hm_imm, a_start, a_items, new, weak, age):
     """닿음 전염: 앓지 않는 개체 j마다 닿는 거리(hum_contact_r) 안의 앓는 개체 수 k를 세어
     확률 1 − (1 − β × (1 − 면역) × 약함)^k로 한 번 뽑는다(스텝 · 받는 쪽 id로 난수 — 칸 순서와 무관). new[j]에 표시만 하고 상태는 안 바꾼다. 감염 수를 돌려준다."""
     n = x.shape[0]
@@ -215,7 +215,7 @@ def _contact(step, seed, hu, fp, ip, alive, ids, x, y, energy, hm_sick, hm_imm, 
                         k += 1
         if k == 0:
             continue
-        hunger = 1.0 - energy[j] / e_ref
+        hunger = 1.0 - energy[j] / human_body.sick_ref(age[j], hu, e_ref)
         if hunger < 0.0:
             hunger = 0.0
         elif hunger > 1.0:
@@ -231,7 +231,7 @@ def _contact(step, seed, hu, fp, ip, alive, ids, x, y, energy, hm_sick, hm_imm, 
 
 
 @njit(cache=True)
-def _env_each(step, seed, hu, fp, alive, ids, energy, hm_sick, hm_imm, new, weak):
+def _env_each(step, seed, hu, fp, alive, ids, energy, hm_sick, hm_imm, new, weak, age):
     """환경에서 오는 병: 앓지 않는 산 개체 j마다 확률 HU_ENV_EACH × (1 − 면역) × 약함(닿음 전염과 같은 식)으로 한 번 뽑는다(스텝 · id 난수 — 칸 순서와 무관).
     new[j]에 표시만 한다(이미 표시된 개체는 건너뛴다). 건수를 돌려준다."""
     p0 = hu[HU_ENV_EACH]
@@ -241,7 +241,7 @@ def _env_each(step, seed, hu, fp, alive, ids, energy, hm_sick, hm_imm, new, weak
     for j in range(alive.shape[0]):
         if not alive[j] or hm_sick[j] > 0.0 or new[j]:
             continue
-        hunger = 1.0 - energy[j] / e_ref
+        hunger = 1.0 - energy[j] / human_body.sick_ref(age[j], hu, e_ref)
         if hunger < 0.0:
             hunger = 0.0
         elif hunger > 1.0:
@@ -276,7 +276,7 @@ def _disease_step(t, s, hu, fp, ip) -> None:
         weak = 2.0 - human_horm.immune_factor(s, hu)      # 이음(호르몬 L): 오래 높은 스트레스가 면역을 낮춘다 → 옮을 확률 × (1 + hum_cort_immune × 느린 스트레스)
     if (int(hu[human_body.HU_SW]) & human_body.SW_SEN) != 0:
         human_body.weaken_by_age(a, s.age, hu, weak)       # 이음(몸 D): 늙어 쇠한 몸은 옮기 쉽다 → 옮을 확률 × (2 − sen(나이))
-    nc = _contact(t, seed, hu, fp, ip, a, s.ids, s.x, s.y, s.energy, sick, imm, s.a_start, s.a_items, new, weak)
+    nc = _contact(t, seed, hu, fp, ip, a, s.ids, s.x, s.y, s.energy, sick, imm, s.a_start, s.a_items, new, weak, s.age)
     s.hm_dn[DN_CONTACT] += nc
     # 바깥 저장소: 스텝당 hum_reservoir × 머릿수의 확률로 아무 개체 하나(작은 집단에서는 접촉 전염병이 끊기므로 바깥에서 가끔 들어온다)
     if hu[HU_RESERVOIR] > 0.0:
@@ -288,7 +288,7 @@ def _disease_step(t, s, hu, fp, ip) -> None:
                 s.hm_dn[DN_RESERVOIR] += 1.0
     # 환경에서 오는 병(hum_env_inf_y > 0): 개체마다 따로 — 한 스텝에 여럿이 걸릴 수 있다
     if hu[HU_ENV_EACH] > 0.0:
-        s.hm_dn[DN_ENV_EACH] += _env_each(t, seed, hu, fp, a, s.ids, s.energy, sick, imm, new, weak)
+        s.hm_dn[DN_ENV_EACH] += _env_each(t, seed, hu, fp, a, s.ids, s.energy, sick, imm, new, weak, s.age)
     sick[new] = 1.0
     # 곱: 앓는 동안 대사 ↑ · 힘 ↓ · 속도 ↓ (저장 칸 hm_sick에서 다시 셈)
     ill = a & (sick > 0.0)
@@ -440,7 +440,7 @@ def _reap(step, seed, hu, spy, e_ref, alive, ids, age, energy, ledger, hm_sick, 
             if inf_m > 0.0:
                 cfr *= 1.0 + inf_m * math.exp(-age[i] / inf_tau)
             if hung_k > 0.0:
-                hg = 1.0 - energy[i] / e_ref
+                hg = 1.0 - energy[i] / human_body.sick_ref(age[i], hu, e_ref)
                 if hg > 1.0:
                     hg = 1.0
                 if hg > 0.0:
