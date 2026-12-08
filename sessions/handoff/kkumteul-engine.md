@@ -1,5 +1,5 @@
 # 꿈틀 엔진 판 인수인계 (세션 `kkumteul-engine`)
-마지막 갱신: 2026-12-08 18:24 ET · 백열일곱째 — 탐침 점검 통과 · 본판 6판을 18:22에 띄움. 지난 경과는 작업 폴더 `runs/wk/handoff-engine-archive.md`를 `grep -n`으로.
+마지막 갱신: 2026-12-08 18:43 ET · 백열여덟째 — 탐침 시드를 12개로 늘려 도는 중(22:00쯤 끝). 지난 경과는 작업 폴더 `runs/wk/handoff-engine-archive.md`를 `grep -n`으로.
 요약: 진화 시뮬레이션(엔진 판) 전담 · 공개 레포. 목표 셋(① 규범 → ② 철학 → ③ 시뮬레이션 인지). 사용자 말과 보고는 announcement로만. 작업 폴더 `.claude/worktrees/engine`(push는 `git push origin HEAD:main`만), `runs/`는 메인 체크아웃 것. 검토 없음. 돌리는 법 `docs/how-to-run.md`. status · 인수인계 커밋은 메인 체크아웃에서.
 
 ## 다음 세션이 이어서 할 것
@@ -8,17 +8,17 @@
 - (12/08 15:19) `docs/time-split-design.md` 2절 "닿음을 보장한 탐침"만 진행. 쪼개기 코드와 작은 세계 12판은 아직 아니다 → 아직(1번)
 - (12/08 16:16 · 16:26) 시작 여유 = 상한 + 2GB. 상한은 올려도 됨(점검 5G) → 본판 4G · 6144MB(둘째 점검 팔 최대 2.4G · announcement 조건)
 
-1. **탐침 본판** — 유닛 `kk-eng-probe`(18:22 · 시드 12 · 13 · 14 × 되침 있음/없음 6판 + 보고 · 어림 2시간 + 잠금 대기). 로그 `runs/wk/probe-1208/main.log`, 결과 `…/out/`. 짜임 · 판정 기준은 설계 글 **2-1**(고정).
-   - 먼저: `s12-ret` 500스텝 뒤 `harvest.py`로 켬 · 끔 수확량. 점검(60스텝)은 켬 되맞음 3 · 끔 24, 치기가 첫 20스텝에 몰림. 모자라면 **시드를 늘린다**(A는 약 89에서 막힘 · 기준은 안 바꿈). 시드 13 로그의 `바뀐 설정`에 `seed [12, 13]`이 있는지.
-   - 보고의 ㉠ · ㉡ 판정 줄은 사건이 모자라도 찍힌다. 켬 · 끔 되맞음, 없음 판 켬 · 끔 B 앞 치기 명령 중 하나라도 150 미만이거나 값이 nan이면 **"못 가름"**으로 적고 그 줄은 안 옮긴다.
-   - 관찰에 적을 것: 점검에서 B를 치는 몫이 배움 끔 0.15 ~ 0.19 · 켬 0 ~ 0.05, 끔은 치기 문 약 0.92로 늘 높음(끔이 중립이 아님) · 켬 자료가 훨씬 적음.
-   - 점검 통과 값(`check.log`): 강제 되침 맞은 몫 1.000 · 끔 어긋남 0 · 짝 확인 True.
-   - 조건: 세계 규칙 · 설정 기본값 · `rng` 순서 안 바꿈 · A의 치기 강제 안 함 · 판정 전에 판 상태부터 · 잠금 `kk-py.lock` · `oom_score_adj` 800(`run_probe.sh`가 `memcap` 안쪽에서 다시 씀 · `memcap`은 안 고침) · 메인 A · B 안 건드림.
-   - 완료: 결과를 설계 글 · `wayfinder/stage2-4/results.md` · `docs/status.md`에 적어 커밋 → announcement에 결론 세 줄 + 커밋 번호 + rc. 안 줄면 "시간이 문제가 아님 — 배움 길의 어디에서 끊기는가" 한 줄(보고의 "사슬 중간값").
+1. **탐침 본판** — 유닛 `kk-eng-probe`(시드 12 ~ 14 · 19:15쯤 끝) → `kk-eng-probe-more`(15 ~ 23 + 전체 보고 · `run_more.sh` · 22:00쯤). 로그 `runs/wk/probe-1208/main.log` · `more.log`, 결과 `…/out/`. 첫 유닛 끝의 보고(시드 셋)는 중간값이라 판정에 안 쓴다.
+   - 판정 = 설계 글 **2-1** + 시드 늘림 문단(넷씩 세 묶음이 모두 음수 · cf9702fc · 효과 값 보기 전에 고정). 켬 · 끔 되맞음, 없음 판 켬 · 끔 B 앞 치기 명령 중 하나라도 150 미만이거나 nan이면 "못 가름". 사건 수는 `harvest.py`.
+   - 시드 12: 켬 되맞음 15 · 끔 163. 도는 동안 `scripts/punishprobe.py`의 `run`은 안 고친다(판마다 작업 폴더에서 다시 읽음).
+   - 관찰에 적을 것: B를 치는 몫이 배움 끔 ≫ 켬(점검 0.15 ~ 0.19 대 0 ~ 0.05) · 끔은 치기 문 약 0.92로 늘 높음(끔이 중립이 아님) · 켬 자료가 훨씬 적음 ·
+     A가 많이 죽음(`s12-ret` 87 중 64가 에너지가 서서히 0으로 · 21이 상대 죽음 · 상대를 앞에 붙여 둔 탓인지는 미확인) → 사건은 첫 1,500스텝에 몰림.
+   - 조건: 세계 규칙 · 설정 기본값 · `rng` 순서 안 바꿈 · 잠금 `kk-py.lock` · 메인 A · B 안 건드림.
+   - 완료: 결과를 설계 글 · `wayfinder/stage2-4/results.md` · `docs/status.md`에 적어 커밋 → announcement(`ListAgents`의 interactive 쪽)에 결론 세 줄 + 커밋 번호 + rc. 안 줄면 "시간이 문제가 아님 — 배움 길의 어디에서 끊기는가" 한 줄(보고의 "사슬 중간값").
 2. 메인 세계 A · B(engine2 담당 · 코드 e08e4b6f): `kk-main-a` · `kk-main-b`를 끄지 않는다. `runs/code-e08e4b6f`(캐시 포함) · `runs/wk/main-a` · `main-b`는 건드리지 않는다.
    - 코드 사본은 캐시 복사 말고 데우기부터.
    - learn_off 한계: 끈 개체도 그 스텝 안에서는 Go/NoGo · 편도체 배움이 한 번 섞임.
-3. 설계 글의 마주침 길이 L 칸은 engine3 측정값(`kk-e3-hit` · `hit2`)이 오면 채움.
+3. 마주침 길이 L 칸 채움(중앙값 12 · 4 이상 0.94 · b2cdacad). 18:37에 announcement에 중간 보고 함.
 4. 뒤로(메인 세계 결과를 보기 전에는 새로 짓지 않음): 91.9M 판 비교 · 세계 스위치를 개체 유전자로 겨루기(archive 3 · 4번) / 알 먹기도 치기 출력을 읽음 / 출산 사망을 굶음과 따로 세기.
 - 옛 `runs/wk/warm-*` 10개는 그대로 둔다(announcement가 사용자께 여쭙는 중).
 
@@ -41,7 +41,7 @@
 - 출산 건넴을 한 번에 0(`e-nogift`): 2만 스텝에 머릿수 128 → 끔.
 
 ## 시작 때 확인
-- `systemctl --user is-active kk-eng-probe; tail -15 ~/git/kkumteul/runs/wk/probe-1208/main.log; free -m | sed -n 2p` — 본판
+- `systemctl --user is-active kk-eng-probe kk-eng-probe-more; tail -15 ~/git/kkumteul/runs/wk/probe-1208/more.log; free -m | sed -n 2p` — 본판
 - `~/git/kkumteul/.venv/bin/python ~/git/kkumteul/runs/wk/probe-1208/harvest.py` — 켬 · 끔 사건 수
 - 끝난 것: 탐침 기준 고정(9a6b4d9c) · 탐침 스크립트(f842edc9) · 점검 판 두 팔 rc=0(12/08)
 
