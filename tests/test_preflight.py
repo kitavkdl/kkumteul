@@ -379,6 +379,15 @@ def test_live_problems_fail_only_on_enabled_common_acts(capsys):
     assert "던지기: 0" in capsys.readouterr().out
 
 
+def test_live_totals_count_words_outside_the_talk_log_window():
+    from kkumteul import brain2_lang as lg
+    tot = np.zeros(lg.N_WORDS + 1, dtype=np.int64)
+    tot[lg.N_WORDS] = 7
+    s = SimpleNamespace(counters=np.zeros(128, np.int64), ledger=np.zeros(32), hm_rtot=np.zeros(16))
+    w = SimpleNamespace(s=s, lang_tot=tot, drain_talk=lambda: np.empty(0))   # 기록 창 밖: talk 줄은 없고 낸 낱말은 있다
+    assert pf._live_totals(w)["말하기"] == 7
+
+
 def test_want_list_mismatch_fails():
     cfg = Config()
     assert pf.check_want(cfg, ["conflict_enabled=false"]) == []
