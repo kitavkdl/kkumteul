@@ -161,6 +161,8 @@ class World:
             pl.pile_off(self.s)     # 끈다: 남은 더미는 사체로, 흩어 돌려줄 쌓인 몫은 L_LOST로(장부가 닫히게)
         self.s.bush_p[:] = bl.pack_bush_params(cfg)      # 저장 안 하는 덤불 설정 묶음(bush.py가 읽는다)
         self.s.aim_p[:] = k.pack_aim_params(cfg)         # 저장 안 하는 대상 고르기 설정 묶음
+        if cfg.aim_combo and not old.aim_combo:
+            b2m.fill_combo(self.s, cfg)                  # 조합 행동을 새로 켠다: 타고난 무게를 개체마다 뽑는다(회로는 0에서 시작하지 않는다)
         self.s.tool_p[:] = k.pack_tool_params(cfg)       # 저장 안 하는 도구 설정 묶음(tool.py · 치기 · 이동이 읽는다)
         if cfg.hand2_enabled and not old.hand2_enabled:
             self.s.bout[self.s.alive, cfg.body_out0 + BOUT_SPARE] = -1.0     # 둘째 손을 새로 켠다: 쥐기 명령은 새 개체와 같게 놓은 쪽에서 출발(첫째 손의 calm_new_outputs와 같다)
@@ -280,6 +282,7 @@ class World:
         if ng_old < s.b2g.shape[1]:
             s.b2g[s.alive, ng_old:] = b2m.gene_defaults(self.cfg, False)[ng_old:]
             b2m.fill_ctx_m(s, self.cfg, ng_old)     # 조각 14: 작업 기억 → 겉질 이득의 무게 M(넘어온 개체는 0 — brain2_ctx_mig > 0이면 그 몫만큼 개체마다 뽑는다)
+        b2m.fill_combo(s, self.cfg)     # 위에서 기본값(0)으로 덮인 뒤에 뽑는다(결정적 — 두 번 불러도 같다)
 
     def set_b2g(self, specs: list[str]) -> list[str]:
         """갈래를 딸 때 산 개체 전원의 뇌 유전자 칸에 값을 써 넣는다(체크포인트의 유전자는 갈래 때 안 덮이므로 설정 처음 값이 산 개체에 안 먹는다 — 이 길로만 넣는다).
@@ -902,6 +905,10 @@ class World:
                 if name == "page_m" and not self.cfg.mut_model:
                     continue        # 새 변이 모형이 꺼져 있으면 낳은 부모 나이 칸은 해시에 안 넣는다(옛 해시와 같게)
                 v = getattr(s, name)[alive]
+                if name in ("b2", "b2g") and v.ndim == 2 and self.cfg.brain2_enabled:
+                    nc = b2m.block_table(self.cfg, genes=name == "b2g")["combo"][1]   # 조합 행동 꼬리(맨 끝)가 모두 0이면 넣지 않는다(꺼진 세계의 해시 = 옛 것). 다른 꼬리보다 먼저 뺀다
+                    if v.shape[1] > nc and not v[:, -nc:].any():
+                        v = v[:, :-nc]
                 if name == "b2" and v.ndim == 2 and self.cfg.brain2_enabled:
                     nh = b2m.block_table(self.cfg)["hab"][1]          # 무뎌짐 꼬리(맨 끝)가 모두 0이면 넣지 않는다(꺼진 세계의 해시 = 옛 것). gate_e보다 먼저 뺀다
                     if v.shape[1] > nh and not v[:, -nh:].any():
@@ -1061,6 +1068,9 @@ class World:
                 for q, kind in enumerate(k.AIM_KINDS):
                     for c_, col in enumerate(k.AIM_COLS):
                         out[f"aim_{kind}_{col}"] = int(s.aim_tot[q * k.N_AIM_T + c_])
+                if cfg.aim_combo:
+                    for c_, col in ((k.CT_N, "multi"), (k.CT_RULE, "not_rule"), (k.CT_ACT, "give_ne_attack")):
+                        out[f"combo_{col}"] = int(s.aim_tot[k.CT0 + c_])
             if cfg.sex_enabled or cfg.neutral_n > 0:
                 out.update(self.sex_stats())
             if cfg.sex_enabled:

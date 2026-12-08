@@ -171,6 +171,12 @@ class Config:
                                   # 가장 가까운 것. 치기 하나는 사람과 동물 가운데 하나만 맞힌다. norm_aim=marked의 조준도 대신한다.
                                   # measure = 동작은 off와 같고 on이면 누구였을지만 센다. 젖은 그대로(자동)
     aim_fov: float = 3.49         # 손이 닿는 앞쪽 각의 전체 크기(라디안, ±100° = 시야와 같게). (0, 2π]. 임시 결정
+    aim_combo: bool = False       # 조합 행동 ① 누구 × ② 동작(docs/combo-action-design.md): 주기 · 치기마다 "어떤 이를 찾는가"의 무게로 앞쪽 후보를 점수 매겨 대상을 고른다.
+                                  # 무게 = 타고난 값(개체마다 평균 0의 작은 무작위 · 대물림) + 작업 기억 칸 넷이 바꾸는 몫 + 살면서 배운 몫(도파민).
+                                  # aim_mode=on · brain2_sc · brain2_amyg가 켜져 있어야 한다. 끄면 비트까지 같다
+    aim_combo_eta: float = 0.05   # 배운 몫의 배움 속도. 임시 결정
+    aim_combo_decay: float = 0.9  # 고른 흔적이 스텝마다 남는 몫 [0, 1). 임시 결정
+    aim_combo_sd: float = 0.1     # 타고난 무게를 처음 뽑는 폭. 임시 결정
     hand_feels_infant: bool = False   # 손 감각 칸(carry_enabled)이 안은 아기도 느낀다(값 −1). 끄면 옛 동작(아기를 안아도 빈손 0). 임시 결정
     attack_solo_frac: float = 0.25  # 혼자 쳤을 때 피해에 곱하는 몫. [0, 1]. attack_team_steps가 0이면 안 쓴다. 임시 결정
     fight_extra: float = 0.0      # 맞공격 추가 손실(매-비둘기 판). 같은 스텝에 서로를 친 두 개체가 각자 이만큼 더 잃는다
@@ -1861,6 +1867,10 @@ class Config:
             raise ValueError("norm_coal_steps는 0 이상이어야 한다")
         if self.aim_mode not in ("off", "measure", "on"):
             raise ValueError("aim_mode는 off · measure · on 가운데 하나다")
+        if self.aim_combo and not (self.aim_mode == "on" and self.brain2_enabled and self.brain2_sc and self.brain2_amyg):
+            raise ValueError("aim_combo는 aim_mode=on · brain2_enabled · brain2_sc · brain2_amyg가 켜져 있어야 쓴다")
+        if not (self.aim_combo_eta >= 0.0 and 0.0 <= self.aim_combo_decay < 1.0 and self.aim_combo_sd >= 0.0):
+            raise ValueError("aim_combo_eta · aim_combo_sd는 0 이상, aim_combo_decay는 [0, 1)이어야 한다")
         if not 0.0 < self.aim_fov <= 6.2832:
             raise ValueError("aim_fov는 0보다 크고 2π 이하여야 한다")
         if self.attack_team_steps < 0:

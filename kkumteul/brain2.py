@@ -26,8 +26,8 @@ from .config import (ACT_ATTACK, ACT_CARRY, ACT_DEPOSIT, ACT_GIVE, ACT_REPRO, AC
                      TASTE_VAL, TASTE_VIS, N_TASTE_VIS, N_BRAIN_IN, NM_5HT, NM_CORT, NM_DA, NM_NA, NM_OXT)
 from .lexicon import LEX_GAIN as _LEX_GAIN, N_WORDS
 
-B2_VERSION = 18     # 배치가 바뀌면 올린다. L[0]에 실리고, 체크포인트의 것과 다르면 읽기를 거부한다(세계에 끼울 때 정한다)
-B2_READABLE = (3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18)    # 읽을 수 있는 체크포인트 버전: 3 → 4 → … → 18은 블록을 끝에만 덧붙였으므로 뒤를 채워 읽는다(World.load_arrays · checkpoint.load)
+B2_VERSION = 19     # 배치가 바뀌면 올린다. L[0]에 실리고, 체크포인트의 것과 다르면 읽기를 거부한다(세계에 끼울 때 정한다)
+B2_READABLE = (3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19)    # 읽을 수 있는 체크포인트 버전: 3 → 4 → … → 18은 블록을 끝에만 덧붙였으므로 뒤를 채워 읽는다(World.load_arrays · checkpoint.load)
 
 # ---- 크기 상수 ----
 N_CH = 16           # 통로 수
@@ -319,6 +319,11 @@ BQ_HP_BLUR_REF = _bq("brain2_hipp_blur_ref")
 BQ_HP_BLUR_LO = _bq("brain2_hipp_blur_lo")
 BQ_RP_CTX = _bq("brain2_replay_ctx")             # 복기가 겉질 되먹임 빠른 겹을 가르치는 빠르기(0 = 옛 꼴)
 BQ_RP_REM_A = _bq("brain2_replay_rem_alpha")     # REM의 아픔 소거 빠르기(brain2_replay_rem이 켜졌을 때만)
+# 조합 행동 ① × ②(주기 · 치기의 대상 고르기)
+BQ_COMBO = _bq("aim_combo")
+BQ_COMBO_ETA = _bq("aim_combo_eta")
+BQ_COMBO_DECAY = _bq("aim_combo_decay")
+BQ_COMBO_SD = _bq("aim_combo_sd")
 
 # ---- 상태 · 유전자 블록 목록(조각마다 제 블록을 뒤에 덧붙인다) ----
 STATE_BLOCKS: list[tuple[str, str]] = []
@@ -788,6 +793,15 @@ _flee_default = lambda c: float(c.brain2_fear_flee) if c.brain2_fear_dir else 0.
 _flee_sigma = lambda c: 0.05 if c.brain2_fear_dir else 0.0                             # noqa: E731
 G_AM_FLEE = _gene_block("am_flee", "1", _flee_default, _flee_default, _flee_sigma, 0.0, 5.0)   # 물러나기 세기(두려움 × 위협 방위 → 통로 문턱의 열고 닫는 크기)
 
+# ---- 조합 행동(버전 19): 주기 · 치기마다 "어떤 이를 찾는가". 상태 · 유전자 블록 모두 줄 맨 뒤 — 꺼져 있으면 0이라 상태 해시가 빼고 센다 ----
+# 특징 N_CF칸: 0 가까움(거리에서 직접) · 1 움직임 · 2 아파 보임 · 3 그 방위에서 맞음/닿음 · 4 두려움 · 5 끌림 · 6 기억의 값(±) · 7 낯익음. 동작 N_CACT: 0 주기 · 1 치기
+N_CF, N_CACT = 8, 2
+CB_DW, CB_E, CB_FEAT = 0, 16, 32     # K_COMBO 안: 배운 무게[동작 × 특징] · 고른 흔적[동작 × 특징] · 방위 칸마다 특징[칸 × 특징]
+CG_W0, CG_M = 0, 16                  # G_COMBO 안: 타고난 무게[동작 × 특징] · 작업 기억이 바꾸는 몫[동작 × 작업 기억 칸 × 특징]
+K_COMBO = _state_block("combo", "NSEC*8+32")
+_combo_sigma = lambda c: 0.05 if c.aim_combo else 0.0                                  # noqa: E731
+G_COMBO = _gene_block("combo", "NWM*16+16", 0.0, 0.0, _combo_sigma, -5.0, 5.0)          # 처음 값은 개체마다 뽑는다(draw_combo)
+
 GATE_MIN, GATE_MAX = 0.05, 10.0               # G · N의 아래 · 위 끝(설계 6.2: 위 끝에서 멈추고 보상이 돌아오면 다시 열린다)
 
 
@@ -1013,6 +1027,24 @@ def draw_wm_w(g, L, seed, key_id, sigma):
 
 
 @njit(cache=True)
+def draw_combo(g, L, seed, key_id, sigma):
+    """조합 행동의 타고난 무게(G_COMBO 전체)를 개체마다 N(0, σ)로 뽑는다. 난수는 S_B2_GENE: (개체 id, 유전자 칸 번호) — 제 블록의 칸이라 다른 뽑기와 안 겹친다."""
+    g0 = L[G_COMBO]
+    for i in range(16 + 16 * L[L_NWM]):
+        g[g0 + i] = sigma * _rng_normal(seed, _S_B2_GENE, key_id, g0 + i)
+
+
+def fill_combo(s, cfg) -> None:
+    """켜진 세계에서 조합 무게가 통째로 0인 개체(산 것 · 태아 · 알)에게 처음 값을 뽑아 준다 — 옛 배치에서 읽었거나 꺼 둔 채 저장한 것을 켜는 갈래."""
+    if not cfg.aim_combo:
+        return
+    c0, n = block_table(cfg, genes=True)["combo"]
+    for j in np.flatnonzero(np.asarray(s.alive, dtype=bool) | (np.asarray(s.egg_t) != 0)):
+        if not s.b2g[j, c0:c0 + n].any():
+            draw_combo(s.b2g[j], s.b2_l, int(cfg.seed), int(s.ids[j]), float(cfg.aim_combo_sd))
+
+
+@njit(cache=True)
 def draw_ctx_m(g, L, seed, key_id, sigma):
     """작업 기억 → 겉질 뉴런 이득의 무게 M(칸 4 × 은닉)을 개체마다 N(0, σ)로 뽑아 유전자 줄 g에 쓴다(출생 · 시험 틀이 부른다). 난수는 S_B2_GENE: (개체 id, 유전자 칸 번호) —
     유전자 칸 번호가 제 블록의 것이라 다른 블록의 뽑기 · 변이와 안 겹친다. σ가 0이면 0으로 둔다."""
@@ -1226,6 +1258,8 @@ def brain_tables(cfg) -> tuple:
     for b, e in enumerate(GENE_BLOCKS):
         if e[0] == "ctx_wm_m" and cuts[b + 1] > cuts[b]:      # 기본값 0 · 개체마다 뽑는 블록: 눈금 = 새 개체들 사이에 퍼진 폭(바닥 0.1로 떨어지지 않게). 임시 결정
             sc[cuts[b]:cuts[b + 1]] = max(float(cfg.brain2_ctx_wm_sigma), MUT_FLOOR)
+        if e[0] == "combo" and cuts[b + 1] > cuts[b]:
+            sc[cuts[b]:cuts[b + 1]] = max(float(cfg.aim_combo_sd), MUT_FLOOR)
     gt = np.stack([dflt, sig, lo, hi, hot_flags(len(sig), float(cfg.mut_hot_frac)), sc]).astype(np.float32)
     return gt, sense_groups(cfg), out_map_of(cfg)
 
@@ -1299,6 +1333,8 @@ def init_agent(b, g, L, P, gdef, key_id, fresh):
         draw_ctx_m(g, L, int(P[BQ_SEED]), key_id, P[BQ_CTX_WM_SIGMA])      # 조각 14: 작업 기억 → 겉질 이득의 무게 M
     elif P[BQ_CTX_MIG] > 0.0:
         draw_ctx_m(g, L, int(P[BQ_SEED]), key_id, P[BQ_CTX_WM_SIGMA] * P[BQ_CTX_MIG])   # 넘어온 개체: 기본 0(옛 신경망과 같게) — brain2_ctx_mig만큼만
+    if P[BQ_COMBO] > 0.5:
+        draw_combo(g, L, int(P[BQ_SEED]), key_id, P[BQ_COMBO_SD])          # 새 개체 · 넘어온 개체 모두(평균 0 — 어느 쪽을 좋아하라는 값은 없다)
     init_gate(b, g, L)
 
 
