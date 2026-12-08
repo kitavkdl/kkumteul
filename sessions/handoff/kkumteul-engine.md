@@ -13,7 +13,8 @@
    - 점검에서 볼 것: 설정 diff에 `seed` · `norm_measure` · `learn_off_frac`이 먹었는가 · 상대 맞힘이 세어지는가 · "강제 되침이 맞은 몫" 90% 이상(아니면 머리 방향 · `thr` · 격자부터) · 끔 배운 값 어긋남 0 · "짝 확인" True(False여도 안 막음 — 결과에 적기). 60스텝이라 치기가 0이면 `--steps`를 늘려 다시.
    - 통과하면: `systemd-run --user --unit=kk-eng-probe -p StandardOutput=append:<로그> -p StandardError=append:<로그> bash <run_probe.sh> main`(6판 + 보고). 고친 코드는 커밋 · push.
    - 조건(승인 전언): 세계 규칙 · 설정 기본값 · `rng` 순서 안 바꿈 · A의 치기 강제 안 함 · 판정 전에 판 상태부터 · 잠금 `kk-py.lock`으로 하나씩 · 여유 5G · 상한 3G · `oom_score_adj` 800 이상 · 메인 A · B 안 건드림.
-   - 또 3G에 걸려 죽으면 상한을 올리지 말고(승인 안 받음) announcement에 얼마로 · 왜 올려야 하는지 적어 보낸다.
+   - (16:26 승인) 점검 판이 3G에서 컴파일 중에 또 죽으면 묻지 말고 상한 5G · 시작 여유 7168MB로 올려 다시 건다(순위 800 · 공용 잠금 그대로). 결과(무엇으로 돌았는지 · rc)만 announcement에.
+   - `run_probe.sh`는 `memcap` 안쪽에서 800을 다시 쓴다(`memcap`이 500으로 덮어씀 · `memcap`은 안 고침).
    - 완료: 결과를 설계 글 · `wayfinder/stage2-4/results.md` · `docs/status.md`에 적어 커밋 → announcement에 결론 세 줄 + 커밋 번호. 안 줄면 "시간이 문제가 아님 — 배움 길의 어디에서 끊기는가" 한 줄(보고의 "사슬 중간값").
 2. 메인 세계 A · B(engine2 담당 · 코드 e08e4b6f): `kk-main-a` · `kk-main-b`를 끄지 않는다. `runs/code-e08e4b6f`(캐시 포함) · `runs/wk/main-a` · `main-b`는 건드리지 않는다.
    - 코드 사본은 캐시 복사 말고 데우기부터.
