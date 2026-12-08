@@ -68,10 +68,10 @@ def show2(lab: Lab, a, b, ca: float = 0.6, cb: float = 0.6, **kw) -> None:
 # 틀: 배치 · 버전 · 설정 · 끄기
 # =====================================================================================================================
 def test_layout_appends_only_and_version():
-    assert b2.B2_VERSION == 18 and b2.B2_READABLE == (3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18) and b2.SWITCHES[-15:-12] == ("amyg", "hipp", "sc")
-    names = [n for n, _ in b2.STATE_BLOCKS if n not in ("gate_e", "hab")]      # 맨 뒤에 덧붙인 블록(brain-innate · 무뎌짐)은 뺀다
+    assert b2.B2_VERSION == 19 and b2.B2_READABLE == (3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19) and b2.SWITCHES[-15:-12] == ("amyg", "hipp", "sc")
+    names = [n for n, _ in b2.STATE_BLOCKS if n not in ("gate_e", "hab", "combo")]      # 맨 뒤에 덧붙인 블록(brain-innate · 무뎌짐)은 뺀다
     assert names[-39:-34] == ["sc_cprev", "sc_inh", "sc_sal", "sc_top", "sc_out"] and names[-40] == "hp_out"      # 새 상태 블록은 끝에만(조각 11의 되돌려 틀기 · 조각 12가의 소뇌 · 조각 13의 사회 예측 · 조각 12나의 위치 어림 · 이어짐 지도 블록이 그 뒤에 덧붙었다)
-    gnames = [e[0] for e in b2.GENE_BLOCKS if e[0] != "am_flee"]
+    gnames = [e[0] for e in b2.GENE_BLOCKS if e[0] not in ("am_flee", "combo")]
     assert gnames[-18:-15] == ["sc_w", "sc_inh", "sc_orient"] and gnames[-19] == "hp_out"
     assert rngmod.S_B2_EXPAND == 48 and rngmod.S_BUSH == 49                                                 # 이 조각은 난수를 안 쓴다 — 용도 번호 그대로
     assert len(b2._BQ) == len(b2.pack_brain_params(Lab(n=1, **SC).cfg))
