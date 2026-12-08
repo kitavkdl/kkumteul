@@ -744,7 +744,7 @@ def test_blind_same_observations_as_outcome():
 def test_taste_off_list_is_shared():
     from kkumteul import knockout as ko
     assert ko.TASTE_OFF == ["taste_enabled=false", "taste_gene_enabled=false", "soc_taste_enabled=false",
-                            "teach_enabled=false"]
+                            "teach_enabled=false", "taste_act_sc=0", "taste_act_jaw=0"]
     for ch in ("taste", "taste_vis", "taste_val"):
         assert ko.OFF_RULES[ch] == ko.TASTE_OFF
         assert ko.OFF_RULES[ch] is not ko.TASTE_OFF         # 복사본(한쪽을 고쳐도 다른 쪽이 안 변함)
