@@ -19,7 +19,7 @@ from .config import (COAL_MARKED, NORM_COAL_ONS, ACT_ATTACK, ACT_DEPOSIT, ACT_GI
                      OBS_BLIND, OBS_OUTCOME, SRC_SIG, SRC_TAKE, TASTE_VIS)
 from .human import HT_BASAL_AD, HT_BASAL_JUV, HT_BRAIN_AD, HT_BRAIN_JUV, HU_ADULT_AGE
 from .human_horm import HU_HORM_ON
-from .human_body import voice_mult as _hum_voice
+from .human_body import path_mult as _hum_path, voice_mult as _hum_voice
 from .animals import ANIMAL_PREY
 from .kernels import (AF_ALL, AF_ENERGY, AIM_ATTACK, AIM_GIVE, AIM_OFF, AIM_ON, AM_YIELD, AP_MODE, AP_PRED_R, AP_PREY_R, N_AIM_T, aim_agent, combo_commit,
                       aim_animal, aim_count)
@@ -610,7 +610,7 @@ def after_move(s, fs, isp, basal_mult=1.0):
             if tn > 1.0:
                 tn = 1.0
             thrust = abs(float(s.act[i, ACT_THRUST]))
-            back = fs[F_THRUST_COST] * thrust * fs[F_PATH_BONUS] * tn   # 닦인 길은 덜 든다
+            back = fs[F_THRUST_COST] * thrust * fs[F_PATH_BONUS] * tn * _hum_path(s.age[i] - 1, s.hum_p)   # 닦인 길은 덜 든다. 몸 크기는 move와 같은 나이(move가 이미 하나 올렸다)
             s.energy[i] += back
             s.ledger[L_MOVE] -= back
             sp = math.sqrt(s.vx[i] * s.vx[i] + s.vy[i] * s.vy[i])
