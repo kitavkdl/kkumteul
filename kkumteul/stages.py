@@ -604,6 +604,7 @@ def after_move(s, fs, isp, basal_mult=1.0):
             s.energy[i] -= c
             s.ledger[L_BRAIN] += c
             s.hm_tot[HT_BRAIN_AD if adult else HT_BRAIN_JUV] += c
+            s.plast_tot[0] += c
         if niche:
             cell = _cell_of(s.x[i], s.y[i], fs[F_INV_CELL], gw, gh)
             tn = s.trail[cell] / fs[F_TRAIL_SAT]
