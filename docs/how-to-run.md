@@ -4,7 +4,7 @@
 경로는 모두 레포 뿌리 기준 상대 경로다. `runs/` 아래는 git에 올리지 않는다 — 띄우기 스크립트(`runs/wk/*.sh`)도 거기 있어, 새로 받은 레포에는 없다. 없으면 아래 명령 꼴을 그대로 쓴다.
 
 ## 0. 띄우기 전에 볼 것
-- `free -m`의 available 4GB 이상(판 하나 상한 4G · 실제 2 ~ 3GB), `cat /proc/loadavg` 10 아래. 동시에 3 ~ 4칸까지.
+- `free -m`의 available이 판 하나 상한 + 2GB 이상(상한 3G면 5GB · 12/08 사용자 결정), `cat /proc/loadavg` 10 아래. 동시에 3 ~ 4칸까지.
 - 도는 판 보기: `systemctl --user list-units 'kk-*'` · 판마다 `tail -1 runs/wk/<판>/stats.jsonl`(머릿수 `pop` · 재주입 `reseeds`는 꼭 같이 본다).
 - 도는 판을 멈추거나 설정을 바꾸는 일은 사용자에게 먼저 알린다.
 
