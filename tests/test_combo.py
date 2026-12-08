@@ -16,9 +16,10 @@ from test_stages import rel_residual, small  # noqa: E402
 from kkumteul import brain2 as b2m  # noqa: E402
 from kkumteul import brain2_core as core  # noqa: E402
 from kkumteul import brain2_sc as sc  # noqa: E402
+from kkumteul import checkpoint as ckpt  # noqa: E402
 from kkumteul import kernels as k  # noqa: E402
 from kkumteul import stages as st  # noqa: E402
-from kkumteul.config import ACT_ATTACK, ACT_CARRY, ACT_GIVE, ACT_THRUST, Config  # noqa: E402
+from kkumteul.config import ACT_ATTACK, ACT_CARRY, ACT_GIVE, ACT_THRUST, BOUT_SPARE, Config  # noqa: E402
 from kkumteul.world import World  # noqa: E402
 
 BRAIN = dict(brain2_amyg=True, brain2_sc=True, body_enabled=True, body_sig=True, body_dir=True, body_face=True, body_amount=True)
@@ -265,3 +266,33 @@ def test_batch20_run_keeps_ledger():
         assert s.gr_hold[s.gr_by[q] - 1] == q + 1
     held = np.concatenate([s.a_held[s.a_held >= 0], s.a_held2[s.a_held2 >= 0]])
     assert len(held) == len(np.unique(held))
+
+
+def test_switching_grab_on_redraws_only_the_grab_row_once(tmp_path):
+    base = ("stage4", "conflict", "brain2")
+    off, on = small(*base, **ON), small(*base, **ON, aim_grab=True)
+    w = World(off)
+    s = w.s
+    o = on.body_out0 + BOUT_SPARE + 1
+    a = np.flatnonzero(s.alive)
+    egg = int(np.flatnonzero(~s.alive)[0])
+    slots = np.append(a, egg)
+    s.bout[slots, o], s.Wout[slots, o] = 9.0, 5.0
+    h0 = w.state_hash()
+    w.set_config(off)                                # 끈 설정: 아무것도 안 바뀐다
+    assert w.state_hash() == h0
+    s.egg_t[egg], s.ids[egg] = 3, 10 ** 6
+    other = [q for q in range(on.n_out) if q != o]
+    W0, b0 = s.Wout[:, other].copy(), s.bout[:, other].copy()
+    w.set_config(on)
+    assert np.array_equal(s.Wout[:, other], W0) and np.array_equal(s.bout[:, other], b0)
+    assert (s.bout[slots, o] == -1.0).all()          # 알 · 태아 칸도 새 개체처럼 놓은 쪽
+    assert abs(float(s.Wout[slots, o].std()) / on.init_w_out - 1.0) < 0.1
+    s.egg_t[egg] = 0
+    s.Wout[a, o] = 2.0                               # 켠 뒤에 달라진 값은 다시 안 뽑는다
+    w.set_config(on)
+    assert (s.Wout[a, o] == 2.0).all()
+    path = ckpt.save(w, tmp_path / "ck")
+    for cfg in (None, on):                           # 이어 돌리기 · 같은 설정으로 갈라 읽기
+        w2, _ = ckpt.load(path, cfg)
+        assert (w2.s.Wout[a, o] == 2.0).all()
