@@ -312,6 +312,13 @@ BQ_HAB_LIKE = _bq("brain2_hab_like")            # 좋아함 보상이 되풀이�
 BQ_HAB_TAU_UP = _bq("brain2_hab_tau_up")
 BQ_HAB_TAU_REC = _bq("brain2_hab_tau_rec")
 BQ_THAL_KFLOOR = _bq("brain2_thal_kappa_floor")  # 시상 감각 습관화 κ의 아래 끝(0 = 유전자 그대로)
+BQ_THAL_KNEED = _bq("brain2_thal_kappa_need")    # 그 아래 끝을 몸의 모자람이 푸는 몫(0 = 옛 꼴)
+BQ_HP_BLUR = _bq("brain2_hipp_blur")             # 흐린 기억: 이 닮음 이상이면 섞는다(0 = 옛 꼴 — 덮어쓴다)
+BQ_HP_BLUR_VIVID = _bq("brain2_hipp_blur_vivid")
+BQ_HP_BLUR_REF = _bq("brain2_hipp_blur_ref")
+BQ_HP_BLUR_LO = _bq("brain2_hipp_blur_lo")
+BQ_RP_CTX = _bq("brain2_replay_ctx")             # 복기가 겉질 되먹임 빠른 겹을 가르치는 빠르기(0 = 옛 꼴)
+BQ_RP_REM_A = _bq("brain2_replay_rem_alpha")     # REM의 아픔 소거 빠르기(brain2_replay_rem이 켜졌을 때만)
 
 # ---- 상태 · 유전자 블록 목록(조각마다 제 블록을 뒤에 덧붙인다) ----
 STATE_BLOCKS: list[tuple[str, str]] = []
@@ -1137,7 +1144,7 @@ def agent_post(b, g, L, P, h, n_hidden, act, out_map, body, key_id, step):
     _core.bg_step(b, g, L, P, h, n_hidden, key_id, step, min(max(body[BI_RFX_C], -5.0), 5.0), min(max(body[BI_RFX_S], -5.0), 5.0),
                   min(max(body[BI_ORX], 0.0), 5.0))   # 인간 재료 — 호르몬: 어미 냄새 쪽 돌기 충동 · 굶주림 각성(0이면 옛과 같다)
     _replay.replay_step(b, g, L, P)                    # 되돌려 틀기(조각 11): 느린파 잠이면 사건 칸 하나를 비평가 · 문에 다시 틀어 준다(K_DW에 배움 값을 더한다 — bg_step 뒤)
-    _hipp.cortex_key(b, L, h, n_hidden)                # 해마의 사건 칸 열쇠: 이번 스텝 겉질의 가장 센 8칸(다음 스텝의 해마가 읽는다)
+    _hipp.cortex_key(b, L, P, h, n_hidden)              # 해마의 사건 칸 열쇠: 이번 스텝 겉질의 가장 센 8칸(다음 스텝의 해마가 읽는다)
     _core.nm_step(b, g, L, P, body)
     _core.motor_step(b, g, L, P, act, out_map)
     _lang.lang_post(b, g, L, P, h, n_hidden, act, out_map)   # 말 부위(조각 15): 문 지난 목소리 명령이 문턱 위면 낱말 하나(argmax — 난수 없음) · 평생 배움 값을 K_DW에 더한다(brain_cost 앞)

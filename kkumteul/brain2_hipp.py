@@ -24,7 +24,8 @@ from .brain2 import (AO_FEAR, AO_FOCUS, AO_SURP, AO_US0, BI_NM0, BQ_AM_FACE_ON, 
                      HO_SINCE, HO_VAL, HO_WROTE, HP_ID_CTX, HP_ID_CX, HP_STR_MIN, HPP_CA_GAIN, HPP_FAM_GAIN, HPP_OXT_FLOOR,
                      HPP_THETA, K_AM_OUT, K_AM_ZCTX, K_AM_ZS, K_GATE, K_HP_CA, K_HP_CKEY, K_HP_EV, K_HP_OUT, K_HP_XBAR, K_NM_BURST,
                      K_PERSIST, K_REW, K_X, L_H, L_NX, L_SW_HIPP, L_SW_PLACE, L_SW_SR, N_CA, N_CTX, N_HEV, N_HEV_CH, N_HEV_X, N_HO, N_SIG, N_US, N_ZS,
-                     NM_NA, NM_OXT, PS_FEAR, R_TOT, SENS_PER, US_OTHER, US_PAIN, US_TOUCH, BQ_SR_MIN, BQ_PL_SIG_ONLY, BQ_HP_AVER_FREE)
+                     NM_NA, NM_OXT, PS_FEAR, R_TOT, SENS_PER, US_OTHER, US_PAIN, US_TOUCH, BQ_SR_MIN, BQ_PL_SIG_ONLY, BQ_HP_AVER_FREE,
+                     BQ_HP_BLUR, BQ_HP_BLUR_LO, BQ_HP_BLUR_REF, BQ_HP_BLUR_VIVID, BQ_RP_CTX)
 from .brain2_amyg import _sig_code_m
 from .brain2_place import place_clear, place_fix, place_store, sr_clear, sr_step
 
@@ -168,11 +169,119 @@ def _clear_slot(b, base, w):
 
 
 # =====================================================================================================================
+# 흐린 기억(brain2_hipp_blur)
+# =====================================================================================================================
+@njit(cache=True)
+def _blend_set(old, b, base, n, beta):
+    """칸 번호 목록 둘(0 = 빈 자리 · 앞일수록 두드러짐)을 섞어 b[base : base + n]에 쓴다. old = 옛 목록 · b에는 새 목록이 들어 있다.
+    둘에 다 있는 번호는 남고(앞자리), 옛것에만 있는 것은 (1 − beta) 몫, 새것에만 있는 것은 beta 몫만 남는다. 번호는 정수부로 견준다."""
+    new = np.empty(n)
+    for i in range(n):
+        new[i] = b[base + i]
+        b[base + i] = 0.0
+    in_old = np.zeros(n)
+    in_new = np.zeros(n)
+    m = 0
+    n_o = 0
+    n_n = 0
+    for i in range(n):
+        v = int(old[i])
+        if v <= 0:
+            continue
+        for j in range(n):
+            if in_new[j] == 0.0 and int(new[j]) == v:
+                in_new[j] = 1.0
+                in_old[i] = 1.0
+                b[base + m] = new[j]
+                m += 1
+                break
+        if in_old[i] == 0.0:
+            n_o += 1
+    for j in range(n):
+        if in_new[j] == 0.0 and int(new[j]) > 0:
+            n_n += 1
+    k_o = int((1.0 - beta) * n_o + 0.5)
+    k_n = int(beta * n_n + 0.5)
+    for j in range(n):                                          # 새것만의 것을 앞에 — 다음에 또 섞이거나 흐려질 때 오래된 세부부터 빠진다
+        if k_n > 0 and m < n and int(new[j]) > 0 and in_new[j] == 0.0:
+            b[base + m] = new[j]
+            m += 1
+            k_n -= 1
+    for i in range(n):
+        if k_o > 0 and m < n and int(old[i]) > 0 and in_old[i] == 0.0:
+            b[base + m] = old[i]
+            m += 1
+            k_o -= 1
+
+
+@njit(cache=True)
+def _blend_event(old, b, base, beta):
+    """방금 쓴 사건 칸(b[base ...] = 새 일)에 옛 내용 old(HEV_W)를 섞는다. beta = 새 일의 몫. 열쇠 세 부분 · 상대 서명 · 열린 통로는 목록 섞기,
+    보상 · 아픔은 무게 평균, x̂ 조각은 칸마다 무게 평균(한쪽에만 있으면 그 몫만)한 뒤 큰 것부터 N_HEV_X칸. 세기(HEV_STR)는 안 건드린다."""
+    _blend_set(old[0:HEV_ZS_N], b, base, HEV_ZS_N, beta)
+    _blend_set(old[HEV_ZS_N:HEV_ZS_N + HEV_CTX_N], b, base + HEV_ZS_N, HEV_CTX_N, beta)
+    _blend_set(old[HEV_ZS_N + HEV_CTX_N:HEV_KEY_N], b, base + HEV_ZS_N + HEV_CTX_N, HEV_CX_N, beta)
+    _blend_set(old[HEV_SIG:HEV_SIG + 8], b, base + HEV_SIG, 8, beta)
+    _blend_set(old[HEV_CH:HEV_CH + N_HEV_CH], b, base + HEV_CH, N_HEV_CH, beta)
+    b[base + HEV_R] = (1.0 - beta) * old[HEV_R] + beta * b[base + HEV_R]
+    b[base + HEV_PAIN] = (1.0 - beta) * old[HEV_PAIN] + beta * b[base + HEV_PAIN]
+    code = np.zeros(2 * N_HEV_X)
+    val = np.zeros(2 * N_HEV_X)
+    m = 0
+    for q in range(N_HEV_X):
+        c = int(old[HEV_X + q])
+        if c > 0:
+            code[m] = c
+            val[m] = (1.0 - beta) * old[HEV_XV + q]
+            m += 1
+    for q in range(N_HEV_X):
+        c = int(b[base + HEV_X + q])
+        if c <= 0:
+            continue
+        v = beta * b[base + HEV_XV + q]
+        for j in range(m):
+            if code[j] == c:
+                val[j] += v
+                break
+        else:
+            code[m] = c
+            val[m] = v
+            m += 1
+    for q in range(N_HEV_X):
+        best = -1
+        bv = 0.0
+        for j in range(m):
+            if val[j] > bv:
+                bv = val[j]
+                best = j
+        if best < 0:
+            b[base + HEV_X + q] = 0.0
+            b[base + HEV_XV + q] = 0.0
+        else:
+            b[base + HEV_X + q] = code[best]
+            b[base + HEV_XV + q] = bv
+            val[best] = 0.0
+
+
+@njit(cache=True)
+def _fade_event(b, base, frac):
+    """약해진 사건 칸의 세부를 지운다: 열쇠 세 부분과 x̂ 조각에서 앞의 frac 몫 자리만 남긴다(뒤일수록 덜 두드러진 칸). 같은 frac으로 또 불러도 같다."""
+    for part in range(4):
+        off = 0 if part == 0 else (HEV_ZS_N if part == 1 else (HEV_ZS_N + HEV_CTX_N if part == 2 else HEV_X))
+        n = HEV_ZS_N if part == 0 else (HEV_CTX_N if part == 1 else (HEV_CX_N if part == 2 else N_HEV_X))
+        for q in range(int(math.ceil(n * frac)), n):
+            b[base + off + q] = 0.0
+            if part == 3:
+                b[base + HEV_XV + q] = 0.0
+
+
+# =====================================================================================================================
 # 겉질 열쇠
 # =====================================================================================================================
 @njit(cache=True)
-def cortex_key(b, L, h, n_hidden):
-    """겉질 뒤(agent_post): 이번 스텝 겉질의 |활동|이 가장 센 8칸의 번호 + 1을 K_HP_CKEY에 적는다(다음 스텝의 사건 칸 열쇠). 해마가 꺼져 있으면 아무것도 안 한다."""
+def cortex_key(b, L, P, h, n_hidden):
+    """겉질 뒤(agent_post): 이번 스텝 겉질의 |활동|이 가장 센 8칸의 번호 + 1을 K_HP_CKEY에 적는다(다음 스텝의 사건 칸 열쇠). 해마가 꺼져 있으면 아무것도 안 한다.
+    복기가 겉질을 가르칠 때(brain2_replay_ctx)는 활동이 음인 칸에 0.5를 더해 부호를 담는다 — 열쇠를 견주는 곳은 모두 정수부만 읽는다."""
     if L[L_SW_HIPP] == 0:
         return
     kk = L[K_HP_CKEY]
@@ -193,6 +302,8 @@ def cortex_key(b, L, h, n_hidden):
             break
         used[best] = 1.0
         b[kk + q] = best + 1
+        if P[BQ_RP_CTX] > 0.0 and h[best] < 0.0:
+            b[kk + q] += 0.5
 
 
 # =====================================================================================================================
@@ -240,6 +351,9 @@ def hipp_step(b, g, L, P, body, groups, sens, ex, memo):
                     sr_clear(b, L, e)
             else:
                 b[base + HEV_STR] = st
+                if P[BQ_HP_BLUR] > 0.0 and st < P[BQ_HP_BLUR_REF]:          # 흐린 기억: 약해진 칸은 덜 두드러진 것부터 지워진다
+                    lo = min(max(P[BQ_HP_BLUR_LO], 0.0), 1.0)
+                    _fade_event(b, base, lo + (1.0 - lo) * st / max(P[BQ_HP_BLUR_REF], 1e-6))
 
     # ---- 옥시토신 · 쓰기 곱 ----
     oxt = min(max(body[BI_NM0 + NM_OXT] + g[L[G_NM_BIAS] + NM_OXT], 0.0), 1.0)      # 깔린 옥시토신(몸 수치 + 치우침 — nm_step의 깔림과 같은 식 · 이번 스텝 값)
@@ -340,9 +454,8 @@ def hipp_step(b, g, L, P, body, groups, sens, ex, memo):
     _top_cells(b[L[K_AM_ZCTX]:L[K_AM_ZCTX] + N_CTX], N_CTX, HEV_CTX_N, ckey, HEV_ZS_N, HP_ID_CTX, 0.0)
     kk = L[K_HP_CKEY]
     for q in range(HEV_CX_N):
-        v = int(b[kk + q])
-        if v > 0:
-            ckey[HEV_ZS_N + HEV_CTX_N + q] = HP_ID_CX + v
+        if b[kk + q] > 0.0:
+            ckey[HEV_ZS_N + HEV_CTX_N + q] = HP_ID_CX + b[kk + q]       # 정수부 = 칸 번호 · 0.5 = 음의 활동(brain2_replay_ctx)
     mark = np.zeros(HP_ID_CX + L[L_H] + 2)
     ncur = np.zeros(3)
     for q in range(HEV_KEY_N):
@@ -403,6 +516,10 @@ def hipp_step(b, g, L, P, body, groups, sens, ex, memo):
     write = total > g[gpar + HPP_THETA]
     if write and (na + surp) < 0.3 and 0.0 < since <= P[BQ_HP_REFR]:    # 낯섦뿐인 쓰기는 앞 쓰기에서 몇 스텝 지나야(낯설어서 스텝마다 쓰이지 않게). since 0 = 아직 쓴 적 없음
         write = False
+    if write and P[BQ_HP_BLUR] > 0.0 and best_e >= 0 and simmax >= P[BQ_HP_EV_MERGE]:
+        st = b[kev + best_e * HEV_W + HEV_STR]
+        if st >= P[BQ_HP_BLUR_VIVID] and (min(1.0, P[BQ_HP_S_NOV] * nov + na + surp) < st or b[kev + best_e * HEV_W + HEV_PAIN] > b[ka + AO_US0 + US_PAIN]):
+            write = False                                           # 또렷한 기억은 같은 일의 덜 아프거나 덜 놀란 뒤끝이 덮지 않는다
     wrote = 0.0
     s_cur = -1                                                      # 이어짐 지도가 보는 "지금 가장 닮은 칸"(쓴 스텝은 쓴 칸 — 그 칸이 지금의 일이다)
     if best_e >= 0 and simmax >= P[BQ_SR_MIN]:
@@ -410,7 +527,25 @@ def hipp_step(b, g, L, P, body, groups, sens, ex, memo):
     if write:
         tgt = -1
         merged = False
-        if best_e >= 0 and simmax >= P[BQ_HP_EV_MERGE]:
+        mix = False
+        blur = P[BQ_HP_BLUR]
+        vivid = P[BQ_HP_BLUR_VIVID]
+        soft = blur > 0.0 and na + surp < vivid                     # 흐린 기억: 아주 놀란 일은 옛 꼴(제 칸에 또렷이), 평범한 일은 닮은 칸에 섞는다
+        if soft:
+            bs = 0.0
+            for e in range(N_HEV):
+                st = b[kev + e * HEV_W + HEV_STR]
+                if HP_STR_MIN < st < vivid and sims[e] > bs:        # 또렷한 칸에는 평범한 일이 안 섞인다
+                    bs = sims[e]
+                    tgt = e
+            if tgt >= 0 and bs >= blur:
+                merged = True
+                mix = True
+            else:
+                tgt = -1
+        if mix:
+            pass
+        elif not soft and best_e >= 0 and simmax >= P[BQ_HP_EV_MERGE]:
             tgt = best_e                                            # 같은 일이면 그 칸을 덮는다
             merged = True
         else:
@@ -426,6 +561,7 @@ def hipp_step(b, g, L, P, body, groups, sens, ex, memo):
         base = kev + tgt * HEV_W
         s_w = min(1.0, P[BQ_HP_S_NOV] * nov + na + surp)
         old_s = b[base + HEV_STR]
+        old_ev = b[base:base + (HEV_W if mix else 0)].copy()
         _clear_slot(b, base, HEV_W)
         s_cur = tgt
         if not merged and old_s > HP_STR_MIN and L[L_SW_SR] != 0:    # 조각 12나: 다른 일이 칸을 덮으면 이어짐 지도의 그 칸 행 · 열을 비운다(같은 일을 덮는 쓰기는 그대로 둔다)
@@ -472,6 +608,8 @@ def hipp_step(b, g, L, P, body, groups, sens, ex, memo):
             b[base + HEV_CH + nch] = bc + 1
             nch += 1
         b[base + HEV_STR] = max(old_s if merged else 0.0, s_w)
+        if mix:
+            _blend_event(old_ev, b, base, min(max(s_w / max(s_w + old_s, 1e-9), 0.0), 1.0))
         dw += s_w
         wrote = 1.0
         since = 1.0

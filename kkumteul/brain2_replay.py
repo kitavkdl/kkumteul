@@ -8,7 +8,8 @@
                ③ 튼 칸은 세기가 준다(해마 → 겉질로 옮겨 감).
   칸 고르기: 매끄러운 가중 순번(스텝마다 외상 += 가중 ÷ 가중 합 · 외상이 가장 큰 칸을 고르고 1을 뺀다). 가중 = 세기 × |값|, 값 = min(보상, −아픔).
              난수 없이 세기 × |값|에 비례해 돌고, 고르는 대상은 어제의 칸만이 아니라 모든 칸이다(새것만 틀면 옛것이 덮여 지워진다).
-  REM(SL_STAGE == 2)의 소거 쪽 배움은 스위치(brain2_replay_rem)와 읽는 자리(RPO_REM)만 두었다 — 편도체에 넣지 않았다(구현 계획 "조각 11을 지으며 정해진 것").
+  REM(SL_STAGE == 2 · 스위치 brain2_replay_rem): 아팠던 사건의 맥락에서 편도체의 아픔 억제(소거)만 키운다(_rem_extinct). RPO_REM은 그런 REM 스텝 수.
+  겉질 패턴의 복기(brain2_replay_ctx)는 겉질 커널(brain2_ctx)이 앞 스텝에 튼 칸(RPO_SLOT)을 읽어 한다.
   자는 동안 운동 통로의 문은 닫힌다: 되돌려 틀기가 켜져 있으면 motor_step이 자는 동안 운동 통로의 명령을 0으로 둔다(brain2_core).
 
 생물학에 없는 지름길은 없다: 읽는 것은 해마 사건 칸에 담긴 것(앞 스텝 x̂의 조각 · 열린 통로 · 보상 · 아픔)뿐이다. 에너지는 만들지 않는다 —
@@ -23,11 +24,50 @@ from .brain2 import (BQ_GATE_DA_CLIP, BQ_PFC_LEARN, BQ_RP_DRAIN, BQ_RP_MIN, BQ_R
                      L_NC, L_NX, L_SW_CRITIC, L_SW_GATE, L_SW_HIPP, L_SW_NM, L_SW_REPLAY, L_SW_REPLAY_REM, L_SW_SLEEP, N_HEV,
                      N_HEV_CH, N_HEV_X, N_RPO, NM_DA, RPO_DELTA, RPO_DRAIN, RPO_DW, RPO_IDLE, RPO_N, RPO_NELIG, RPO_REM,
                      RPO_SLOT, RPO_STEPS, RPO_STR, RPO_V, RPO_VAL, RPP_ALPHA_C, RPP_ALPHA_G, SL_STAGE)
+from .brain2 import BQ_RP_REM_A, HEV_CTX_N, HEV_ZS_N, HP_ID_CTX, K_AM_E, L_SW_AMYG, N_CTX, US_PAIN      # REM의 아픔 소거
 from .brain2_hipp import _clear_slot
 
 _DT_MAX = 20.0          # brain2_core와 같은 안전 끈들(δ̃ · 보상 · 비평가 가중치)
 _R_MAX = 10.0
 _V_MAX = 50.0
+
+
+@njit(cache=True)
+def _rem_extinct(b, L, P):
+    """REM 한 스텝(설계 9): 아팠던 사건 칸 하나를 노르아드레날린 없이 되돌려 튼다 — 편도체의 두려움 가중치는 그대로 두고, 그 사건의 맥락 칸에서
+    아픔 통로의 억제(소거)만 키운다(합이 1을 넘지 않게 · 감정의 날을 무디게). 칸은 REM 스텝 수로 돌려 고른다(난수 없음). 억제는 원래대로 새고, 다시 아프면 풀린다."""
+    kev = L[K_HP_EV]
+    n_el = 0
+    for e in range(N_HEV):
+        if b[kev + e * HEV_W + HEV_STR] > HP_STR_MIN and b[kev + e * HEV_W + HEV_PAIN] > 0.0:
+            n_el += 1
+    if n_el == 0:
+        return
+    pick = int(b[L[K_RP_OUT] + RPO_REM]) % n_el
+    ke = L[K_AM_E] + US_PAIN * N_CTX
+    for e in range(N_HEV):
+        base = kev + e * HEV_W
+        if not (b[base + HEV_STR] > HP_STR_MIN and b[base + HEV_PAIN] > 0.0):
+            continue
+        if pick > 0:
+            pick -= 1
+            continue
+        edot = 0.0
+        n = 0
+        for q in range(HEV_CTX_N):
+            i = int(b[base + HEV_ZS_N + q]) - HP_ID_CTX - 1
+            if 0 <= i < N_CTX:
+                edot += b[ke + i]
+                n += 1
+        if n == 0:
+            return
+        add = min(max(P[BQ_RP_REM_A], 0.0), 1.0) * max(1.0 - edot, 0.0) / n
+        for q in range(HEV_CTX_N):
+            i = int(b[base + HEV_ZS_N + q]) - HP_ID_CTX - 1
+            if 0 <= i < N_CTX:
+                b[ke + i] += add
+        b[L[K_DW]] += add * n
+        return
 
 
 @njit(cache=True)
@@ -54,7 +94,9 @@ def replay_step(b, g, L, P):
         stage = b[L[K_SLEEP] + SL_STAGE]
     if stage > 1.5:
         if L[L_SW_REPLAY_REM] != 0:
-            b[ko + RPO_REM] += 1.0                                  # 자리만: REM의 소거 쪽 배움은 아직 안 넣었다
+            b[ko + RPO_REM] += 1.0
+            if L[L_SW_AMYG] != 0:
+                _rem_extinct(b, L, P)
         return
     if stage < 0.5:
         return

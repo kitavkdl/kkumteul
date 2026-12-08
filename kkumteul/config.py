@@ -809,7 +809,7 @@ class Config:
     brain2_sc_orient_mix: bool = False    # 향하기 반사를 돌기 명령에 더하지 않고 섞는다: 돌기 = (1 − w) × 문을 지난 명령 + w × sin(이긴 칸의 방위), w = min(1, brain2_sc_orient 유전자 × min(1, 이긴 칸의 두드러짐)). 근거: 상구는 향하기의 마지막 공통 길이고 겉질은 그 위에서 겨룬다. 더하는 꼴에서는 겉질 제안이 ±1로 꽉 차 있어(잰 값: 깬 개체의 90% 이상 |제안| ≥ 0.999) 반사가 방향을 바꾼 몫이 1.3%였다. 꺼짐 = 옛과 같다(더하기). 추력엔 안 닿는다
     # 되돌려 틀기(잠 — 설계 9 · "나" 단계 조각 11): 느린파 잠마다 해마 사건 칸 하나를 비평가 · Go/NoGo 문에 다시 틀어 준다. 켜려면 해마 brain2_hipp와 잠 brain2_sleep이 필요하다. 숫자는 모두 임시 결정이다
     brain2_replay: bool = False           # 되돌려 틀기 스위치(기본 꺼짐 — 꺼지면 앞 조각(상구) 코드와 비트까지 같다). 켜면 자는 동안 운동 통로의 명령도 0으로 둔다
-    brain2_replay_rem: bool = False       # REM의 소거 쪽 배움 스위치(기본 꺼짐 · 켜려면 brain2_replay) — 자리만 있다: 편도체에 아직 안 넣었다(읽는 자리 RPO_REM이 REM 스텝 수만 센다)
+    brain2_replay_rem: bool = False       # REM의 소거 쪽 배움 스위치(기본 꺼짐 · 켜려면 brain2_replay): 아팠던 사건의 맥락에서 편도체의 아픔 억제만 키운다(세기 brain2_replay_rem_alpha · 읽는 자리 RPO_REM = REM 스텝 수)
     brain2_replay_n: int = 1              # 느린파 잠 한 스텝에 되돌려 트는 사건 칸 수(1 = 옛 꼴 · 최대 8 = 사건 칸 수). 해마 잔물결(sharp-wave ripple)의 재생은 겪은 때보다 약 10 ~ 20배 압축된다(Nádasdy 1999 · Lee & Wilson 2002 · Davidson 2009) — 이 세계 한 스텝 안의 횟수로 옮긴 값은 임시 결정(제안 8)
     brain2_replay_pe: float = 0.0         # 칸 고르기 가중 = 세기 × (|값| + 이 값 × |값 − 비평가의 예측|): 놀람(예측 오차)이 큰 사건을 더 자주 튼다(0 = 옛 꼴 — 세기 × |값|만). 보상 · 새로움 뒤 재생이 는다(Singer & Frank 2009 · Ambrose 2016) · 얻을 것이 큰 사건이 먼저(Mattar & Daw 2018). 몫 1.0은 임시 결정
     brain2_place_val: float = 0.0         # 조건 장소 선호(해마 → 측좌핵 · VTA): 좋았던 곳(위치 어림의 pl_out)에 가까울수록 떠올린 값에 (이 값 × 그 사건의 보상 × exp(−거리 ÷ 폭))을 더한다 — 이어짐 지도의 값과 같은 길(유전자 sr_gain)로 비평가의 V에만 닿는다. 타고난 보상 r · 에너지 · 운동에는 안 닿는다(다가갈 때 δ > 0 · 가도 보상이 없으면 배우는 가중치가 지운다). 0 = 옛 꼴. brain2_place · brain2_sr이 켜져 있어야 닿는다. 켬 값 1.0은 임시 결정(해마 CA1 · 복측 해마 → 측좌핵이 장소 – 보상 기억을 싣는다: Trouche 2019 · LeGates 2018)
@@ -964,6 +964,14 @@ class Config:
     brain2_thal_kappa_floor: float = 0.0  # 시상 감각 습관화의 세기 κ(유전자)의 아래 끝 — 감각 습관화는 사람이 타고난다. 통증 묶음에는 안 씌운다(통각은 잘 안 길든다). 켬 0.7(새 개체 설계값). 0 ~ 1
     brain2_hab_tau_up: float = 20.0       # 동작 무뎌짐이 쌓이는 시간(스텝). 임시 결정 — 뇌 시계의 하루 = brain2_sleep_period
     brain2_hab_tau_rec: float = 60.0      # 무뎌짐이 돌아오는 시간(스텝 · 동작 · 좋아함). 임시 결정
+    brain2_thal_kappa_need: float = 0.0   # 감각 습관화의 아래 끝을 몸의 모자람이 푸는 몫: κ 아래 끝 × (1 − 이 값 × min(충동 D, 1)). 배고프거나 다치면 감각에 덜 길든다. 0 = 안 푼다(옛 꼴). 0 ~ 1
+    # ---- 흐린 기억: 닮은 일은 덮지 않고 섞여 공통 패턴이 되고, 약해지면 덜 두드러진 칸부터 지워진다. 아주 놀란 일은 안 섞고 따로 또렷이 남는다. 새 저장 칸은 없다. 값은 임시 결정
+    brain2_hipp_blur: float = 0.0         # 0 = 끔(옛 꼴 — 닮음 brain2_hipp_ev_merge 이상이면 덮어쓴다). 0보다 크면 사건 칸 닮음이 이 이상일 때 섞는다(켬 0.5). 0 ~ 1
+    brain2_hipp_blur_vivid: float = 0.8   # 노르아드레날린 터짐 + 놀람이 이 이상인 일은 안 섞는다 · 세기가 이 이상인 칸에는 평범한 일이 안 섞인다
+    brain2_hipp_blur_ref: float = 0.5     # 사건 칸 세기가 이 아래로 내려가면 세부가 지워지기 시작한다
+    brain2_hipp_blur_lo: float = 0.5      # 아주 약해진 칸에 남는 몫(열쇠 부분마다 · x̂ 조각). 1이면 안 지워진다
+    brain2_replay_ctx: float = 0.0        # 복기가 겉질 패턴도 가르친다(느린파 잠): 튼 사건의 겉질 칸끼리 되먹임 빠른 겹 += 이 값 × 두 칸 활동의 부호 곱 × 시냅스 위 끝 → 같은 스텝의 "옮기기"가 굳은 겹으로 가져간다. 켜려면 brain2_replay · brain2_ctx_w3. 0 = 끔(켬 0.1 임시 결정). 0 ~ 1
+    brain2_replay_rem_alpha: float = 0.05  # REM(brain2_replay_rem) 한 스텝에, 아팠던 사건의 맥락 칸에서 편도체의 아픔 억제(소거)가 자라는 몫(남은 틈의). 두려움 가중치는 그대로 — 감정의 날만 무뎌진다. 임시 결정. 0 ~ 1
 
     # --- 기록 ---
     stats_every: int = 5000
@@ -2078,6 +2086,10 @@ class Config:
             raise ValueError("brain2_gate_elig_lambda는 0 이상 1 미만 · brain2_amyg_ph_now · feed_g_init는 0 ~ 1 · brain2_fear_flee는 0 ~ 5여야 한다")
         if not (0.0 <= self.brain2_hab_act <= 5.0) or not (0.0 <= self.brain2_hab_like <= 1.0) or not (0.0 <= self.brain2_thal_kappa_floor <= 1.0) or not (self.brain2_hab_tau_up >= 1.0 and self.brain2_hab_tau_rec >= 1.0):
             raise ValueError("brain2_hab_act는 0 ~ 5 · brain2_hab_like · brain2_thal_kappa_floor는 0 ~ 1 · brain2_hab_tau_up · rec는 1 이상이어야 한다")
+        if not all(0.0 <= v <= 1.0 for v in (self.brain2_thal_kappa_need, self.brain2_hipp_blur, self.brain2_hipp_blur_lo, self.brain2_replay_ctx, self.brain2_replay_rem_alpha)) or not (self.brain2_hipp_blur_vivid > 0.0 and self.brain2_hipp_blur_ref > 0.0):
+            raise ValueError("brain2_thal_kappa_need · brain2_hipp_blur · blur_lo · brain2_replay_ctx · rem_alpha는 0 ~ 1, brain2_hipp_blur_vivid · blur_ref는 0보다 커야 한다")
+        if self.brain2_enabled and self.brain2_replay_ctx > 0.0 and not (self.brain2_replay and self.brain2_ctx_w3):
+            raise ValueError("brain2_replay_ctx는 brain2_replay와 brain2_ctx_w3가 켜져 있어야 쓸 수 있다")
         if self.brain2_enabled and self.brain2_fear_dir and not self.brain2_amyg:
             raise ValueError("brain2_fear_dir은 편도체 brain2_amyg가 켜져 있어야 쓸 수 있다(위협의 방위와 두려움이 편도체 출력이다)")
         if self.lang_log_every < 0 or self.lang_log_len < 0 or abs(self.lang_dir_gain) > 3.0:
