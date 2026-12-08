@@ -7,7 +7,7 @@ from kkumteul.world import World
 
 
 def test_learn_off_blocks_taste_block_only_for_marked():
-    cfg = Config.from_dict({}).with_overrides(["preset=ext", "food_kinds_enabled=true", "taste_enabled=true"])
+    cfg = Config.from_dict({}).with_overrides(["preset=taste", "food_kinds_enabled=true", "taste_enabled=true"])
     w = World(cfg)
     s = w.s
     w.run(3)
@@ -25,7 +25,7 @@ def test_learn_off_blocks_taste_block_only_for_marked():
 
 def _meal(field_only, kind):
     """kind 먹이 하나를 개체의 발밑에 놓고 먹게 해, 맛 기억이 움직였는지 본다."""
-    cfg = Config.from_dict({}).with_overrides(["preset=ext", "food_kinds_enabled=true", "taste_enabled=true",
+    cfg = Config.from_dict({}).with_overrides(["preset=taste", "food_kinds_enabled=true", "taste_enabled=true",
                                                "soc_taste_enabled=true", f"taste_field_only={'true' if field_only else 'false'}"])
     w = World(cfg)
     s = w.s
