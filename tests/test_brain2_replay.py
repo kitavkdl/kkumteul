@@ -281,8 +281,8 @@ def test9_value_uses_pain_when_reward_is_silent():
     assert seen[0] == pytest.approx(-0.9) and seen[1] == pytest.approx(0.7)
 
 
-def test9_rem_switch_is_a_place_only():
-    """REM의 소거 쪽 배움은 아직 안 넣었다: 스위치를 켜면 REM 스텝 수만 센다(켜지 않으면 안 센다) · 비평가 · 문 · 편도체는 안 바뀐다."""
+def test9_rem_with_no_memory_only_counts():
+    """아팠던 사건이 없으면 REM 스위치는 REM 스텝 수만 센다(켜지 않으면 안 센다) · 비평가 · 문 · 편도체는 안 바뀐다. 아팠던 사건이 있을 때는 test_brain2_blur.py."""
     outs = []
     for rem in (False, True):
         lab = mk(0, brain2_replay_rem=rem, brain2_hipp_theta=99.0)

@@ -37,7 +37,7 @@ from .brain2 import (BQ_COST_ACT, BQ_COST_PLAST, BQ_COST_REST, BQ_EXPLORE, BQ_EX
 from .brain2 import BQ_GATE_DA_CLIP, BQ_GATE_ELIG, BQ_GATE_ELIG_ACT, BQ_GATE_REQ, BQ_PFC_LEARN, CH_VOICE0, CH_VOICE1, K_CH_U, L_NC
 from .brain2 import BQ_DA_BASE_CLIP, BQ_DA_BASE_TAU, K_DA_BASE
 from .brain2 import BQ_COMBO, BQ_COMBO_DECAY, BQ_COMBO_ETA, CB_DW, CB_E, K_COMBO
-from .brain2 import BQ_HAB_ACT, BQ_HAB_LIKE, BQ_HAB_TAU_REC, BQ_HAB_TAU_UP, BQ_THAL_KFLOOR, K_HAB      # 무뎌짐
+from .brain2 import BQ_HAB_ACT, BQ_HAB_LIKE, BQ_HAB_TAU_REC, BQ_HAB_TAU_UP, BQ_THAL_KFLOOR, BQ_THAL_KNEED, K_HAB      # 무뎌짐
 from .brain2 import AO_ATT_C, AO_ATT_S, BQ_FEAR_DIR, BQ_GATE_ELIG_LAMBDA, G_AM_FLEE, K_GATE_E      # brain-innate: 두려움 방향 · 문 자격 흔적
 from .brain2 import AO_ATTR, AO_DW, AO_RISE, BQ_AM_NA, G_AM_OUT, K_AM_OUT, L_SW_AMYG
 from .brain2 import BQ_HP_ACH, G_HP_OUT, HO_DW, HO_FAM, HO_NOV, HO_NOV_SLOW, HO_VAL, K_HP_OUT, L_SW_HIPP, W_NOV
@@ -209,6 +209,8 @@ def thal_step(b, g, L, P, obs, groups):
     sigma = max(P[BQ_THAL_SIGMA], 1e-3)
     off = 0
     kfloor = min(max(P[BQ_THAL_KFLOOR], 0.0), 1.0)
+    if P[BQ_THAL_KNEED] > 0.0:                                  # 몸의 모자람이 크면 아래 끝이 풀린다(배고플 때 먹이 신호에 덜 길든다) · 유전자 몫은 그대로
+        kfloor *= 1.0 - min(P[BQ_THAL_KNEED], 1.0) * min(max(b[L[K_DRIVE] + DR_NOW], 0.0), 1.0)
     for m in range(ns):
         start, n, kind = groups[m, 0], groups[m, 1], groups[m, 2]
         t = gt + m * N_TH

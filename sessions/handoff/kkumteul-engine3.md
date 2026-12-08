@@ -1,24 +1,39 @@
 # 꿈틀 엔진 셋째 줄 인수인계 (세션 `kkumteul-engine3`)
-마지막 갱신: 2026-12-07 16:52 ET · announcement가 새로 만듦(첫 세션)
-요약: engine · engine2 곁에서 구현 · 측정하는 셋째 줄. 공개 레포. **작업 폴더 = `.claude/worktrees/engine3`(가지 `engine3` · `git push origin HEAD:main`)로 들어가서 일한다.** 보고는 announcement에 SendMessage로만(단계가 끝났을 때 · 막혔을 때). 검토 없음. 돌리는 법 `docs/how-to-run.md`, 지금 상태 `docs/status.md`. **긴 판은 띄우지 않는다.**
+마지막 갱신: 2026-12-07 19:15 ET · 측정을 15a30b47로 다시 걸어 둠(meas-b · meas2-b) · 실측 값은 아직
+요약: engine · engine2 곁에서 구현 · 측정하는 셋째 줄. 공개 레포. **작업 폴더 = `.claude/worktrees/engine3`(가지 `engine3-wip` · main에 올릴 때는 `engine3`에 합쳐 `git push origin HEAD:main`).** 보고는 announcement에 SendMessage로만. 검토 없음. 돌리는 법 `docs/how-to-run.md`, 상태 `docs/status.md`. **긴 판은 띄우지 않는다.**
 
 ## 다음 세션이 이어서 할 것
-0. 사용자 말(announcement 전언 · 12/07): 16:48 "구현할 것들 싹다 하고, 필요하면 crew 수 더 늘려서 진행하고 … 사전 테스트 비교적 짧은 스텝으로 실측하고 괜찮을 때까지 문제 생기면 알려주고 시간이 더 필요한 것만 남았을 때 메인 세계 최대 3개(비교군 한개 해서 2개 권장)만 띄워서" · 06:11 "뇌를 복잡하고 많은 기능과 수준높은걸 할 수 있게 만들어놓고 그걸 쓸 수 있는 방법을 주지 않았다는 말이잖아 … 지금과 같은 문제가 더 있었는지를 꼭 찾아줘"
-1. **상구의 먹이 겨루기**: 눈 가림 스위치(`vision_body_occ` · `brain2_sc_food_edible`)를 켜면 눈에 든 먹이 칸은 1.3~1.6 → 2.4~2.8인데, 배고픈 어른의 상구가 먹이를 잡는 몫은 0.079 → 0.038로 준다. 상구 주의의 0.92 이상을 개체가 가져간다. 까닭(추정): 같은 칸에 개체가 같이 보여 먹이가 진다. 배고플 때 먹이가 겨룰 수 있게 고치고 같은 값으로 다시 잰다. 도구 자리는 engine2 작업 폴더 `runs/wk/eye-occ-1207/`(eye3.py · eye4.py).
-2. **소리 · 냄새의 방위를 상구 주의에** 넣기(지금은 없다).
-3. **행동을 뇌가 정하지 않고 프로그램이 정하는 곳**: 짝 고르기가 뇌를 안 거침(수컷의 뜻 없음) · 어미가 젖 줄 상대를 못 고름 · 세로토닌/코르티솔이 치기 명령을 직접 줄임(호르몬은 뇌를 거쳐서만) · 덤불 독차지 `bush_single`(주인이 나눌 길 없음).
-4. **짝 유대와 아비의 자식 기억**: 재료로만(알아볼 수 있게 할 뿐, 돌보게 하지 않는다).
+0. 사용자 말(announcement 전언 · 12/07)
+- 16:48 "구현할 것들 싹다 하고 … 사전 테스트 비교적 짧은 스텝으로 실측하고 괜찮을 때까지 문제 생기면 알려주고 시간이 더 필요한 것만 남았을 때 메인 세계 최대 3개(비교군 한개 해서 2개 권장)만 띄워서" → 구현함 · 실측 도는 중(1번)
+- 18:09 "덤불 독차지는 그냥 자연스럽게 독차지가 되어야지 무조건 소유로 낙인을 찍는건 말이 안된다고 생각하기는 하는데 나는" → 메인 세계 · 비교군 `bush_single=0`, 대신할 장치 지음 · 실측 도는 중
+1. **결과 읽고 announcement에 보고**(`runs/wk/sc-food-1207/` · 작업 폴더 기준)
+   - `kk-e3-verify` → `summary.txt`. `failed`로 끝난다: `test_brain_choice` · `test_sex` · `test_preflight`. 앞 둘은 시험 쪽 실수(그 시험만 다시 돌려 통과 확인), preflight는 스위치 분류 빠짐(15a30b47에서 고침). **그 밖의 rc≠0과 `해시 같음` 줄을 본다.**
+   - `kk-e3-measure-b`(15a30b47 · `measure-b.sh` · 팔 11 × 2,000스텝) → `meas-b/<팔>.txt`, `meas-b/done` / `failed`. 해시가 같을 때만 돈다. `bush-own-human`(0.014)은 이제 참고 값. 옛 `kk-e3-measure` · `kk-e3-measure2`는 preflight에서 스스로 실패하고 끝난다(`meas/` · `meas2/`는 보지 않는다).
+   - `kk-e3-measure2-b`(15a30b47 · `measure2-b.sh` · `meas2.py`) → `meas2-b/`: 시험 7파일 → 끈 상태 해시 → 40스텝 예비 → 첫째 측정 끝나면 `base`(옛 반사) · `hit-new` · `hit-hold` · `pick032` · `pick032-push` · `pick032-push-stun` · `pick016-push-stun`. `meas2-b/done` / `failed` · 로그 `measure2-b.log`.
+   - announcement(18:50): 팔마다 머릿수 · 어른 굶음(병사 뺀 값) · 병사를 따로 · 맞음은 맞게 묶인 몫과 옛 반사 대비 크기. `hit_stops_eat`(1스텝 ≈ 3일 못 먹음)은 `pick032-push` 대 `pick032-push-stun`을 보고 announcement가 켤지 정한다. main에는 시험 묶음 · 해시 통과 뒤에만.
+   - 걸어 둔 스크립트는 도는 동안 고치지 않는다(멈추고 고친다).
+   - 보고할 값: 맞음 = **때린 그 개체에 묶인 몫**(`hit-hold` 대 `base`. "때린 개체를 아는 맞음"이 맞음의 절반 아래면 믿지 않는다) / 덤불 = 머릿수 · 어른 굶음 · 치기 · 한 마리 몫(주인 규칙 · ÷n · 0.014 · 0.032 · 0.16) · 갓난이 움직임 · 안긴 아기 거리 / 눈 값 항 · 소리 칸 몫 · 짝 팔의 태어남 · 번식 문 값 분포(`repro_gate_min` 값은 이걸 보고).
+   - 켤 기준(announcement 18:20): `brain2_hit_hold`는 때린 개체를 묶는 몫이 옛 반사만큼 나올 때만 메인 세계에. 아니면 옛 반사 유지.
+   - 통과하면 `engine3`에 합쳐 push · `docs/status.md`. 완료 기준: 시험 통과 + 끈 상태 해시 같음 + 보고.
+2. 시험 없던 스위치 5개는 `tests/test_gate_mate_sound.py`(16개 통과 · 15a30b47).
+
+## 지은 스위치 (`engine3-wip` · 모두 기본 꺼짐)
+- 7aa937a4: `mate_consent` · `nurse_front` · `body_horm_brain` · `brain2_sc_food_value` · `mate_oxt`
+- 14b86157: `repro_gate_min` · `mate_touch` · `mate_choice_sc`
+- dea8f0e4: `brain2_sc_sound` · `brain2_sc_hit_out`
+- 2ce96b32: `bush_pick`(0 = ÷n). 사람 기준 ≈ 0.032(임시 결정 · 근거는 `bush.py` 머리말)
+- 72082b6a: `collide_mass` · `hit_stops_eat`(젖 · 건네받기는 안 막음) · `brain2_hit_hold`(권장 2 · 임시 결정). 시험 `tests/test_push_stun_hold.py`
+
+## 알아 둘 것
+- 낱말 "mine"의 덤불 쪽은 주인 표지만 읽는다 → `bush_single`을 끄면 든 것에만 남는다.
+- 아비의 자식 기억은 안 지었다(아비 id 기록 · 닿음 옥시토신 · `mate_oxt`뿐).
 
 ## 지킬 것
-- 사람이 타고나는 생리와 환경만 넣는다. 특정 행동을 이끌려는 장치 금지. 값은 사람 실측이 기본.
-- 하나씩 스위치(기본 꺼짐) · 끄면 옛 해시 그대로 · 에너지 장부 시험 · `rng.py`의 새 용도는 맨 뒤에.
-- 겹침: `brain2_sc.py`에서 겉질 → 상구(`sc_top`)와 시선 출력은 engine 몫, 겨루기 값과 감각 입력은 이 세션 몫. engine은 치기 · 주기 대상 고르기와 조합 행동(`docs/combo-action-design.md`), engine2는 무뎌짐 · 기억 · 복기. 배치 버전(`B2_VERSION`)이나 `config.py` 끝을 고치기 전에 둘과 맞춘다.
-- 시험: 파일 하나씩 따로 프로세스로. 전체 pytest는 셋을 합친 뒤 한 번만(여기서 안 돌린다). `kk-py.lock`은 최대 메모리가 4G를 넘는 작업만, 나머지는 available이 (그 작업 상한 + 2GB) 이상이면 바로. `memcap`으로 감싸고 rc 137(메모리 상한)을 꼭 확인한다. 기다리는 동안에는 다음 것을 짓는다.
-- 재기: 스위치 끔/켬을 같은 체크포인트(`d2-on` 91,700,000 또는 `e-fed` 91,884,482)에서 2,000~3,000스텝. 머릿수 · 어른 굶음/해 · 병사(`deaths_sick`, `deaths_starve`에 섞여 있으니 뺀다)를 같이 적는다.
-
-## 결정 대기 (사용자)
-(없음)
+- 사람이 타고나는 생리와 환경만. 특정 행동을 이끄는 장치(지키면 이득 등) 금지. 값은 사람 실측이 기본. 하나씩 스위치 · 끄면 옛 해시 · 에너지 장부 시험.
+- 겹침: engine = `sc_top` · 시선 · 대상 고르기(`aim_agent`는 읽기만) · 조합 행동 · **뇌 배치 19**(바꾸려면 main에 오른 뒤 20). engine2 = 무뎌짐 · 기억 · 복기.
+- 시험은 파일 하나씩(전체 pytest는 세 줄을 합친 뒤 한 번). 새 캐시에서는 파일 하나가 10분을 넘을 수 있다 → 백그라운드로. `kk-py.lock`은 4G 넘는 작업만, `memcap`, rc 137 확인.
 
 ## 시작 때 확인
-- `git -C .claude/worktrees/engine3 status --short; git -C .claude/worktrees/engine3 log --oneline HEAD..origin/main`
-- `free -m | sed -n 2p; systemctl --user list-units 'kk-*' --no-legend`
+- `systemctl --user list-units 'kk-*' --no-legend; free -m` — 시험 · 측정이 도는지
+- `D=.claude/worktrees/engine3/runs/wk/sc-food-1207; cat $D/summary.txt; tail -n 6 $D/measure-b.log $D/measure2-b.log; ls $D/meas-b/done $D/meas-b/failed $D/meas2-b/done $D/meas2-b/failed 2>/dev/null` — 어디까지
+- `git -C .claude/worktrees/engine3 log --oneline -3 engine3-wip` — WIP 커밋 위치
