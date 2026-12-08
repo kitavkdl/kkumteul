@@ -626,6 +626,7 @@ class Config:
     brain2_w_fatigue: float = 0.3
     brain2_w_temp: float = 0.3
     brain2_w_hurt: float = 0.5
+    brain2_hurt_decay: float = 0.0    # 0 = 끔(옛: 독의 아픔 충동은 한 스텝만 선다). 0보다 크면 충동이 읽는 독 아픔이 스텝마다 이 몫씩 가라앉는다. 맞은 아픔은 안 섞인다. 통증과 같은 빠르기는 0.1(body_pain_decay) · 1은 옛과 같다
     # 타고난 보상(4.1)
     brain2_w_pain: float = 1.0
     brain2_w_tonic: float = 0.1
@@ -2054,13 +2055,15 @@ class Config:
                      "brain2_nm_rbar_life", "brain2_nm_stress_tau"):
             if getattr(self, name) <= 0:
                 raise ValueError(f"{name}은 양수여야 한다(나누는 값에는 하한이 있어야 한다)")
-        for name in ("brain2_w_energy", "brain2_w_fatigue", "brain2_w_temp", "brain2_w_hurt", "brain2_cost_rest",
+        for name in ("brain2_w_energy", "brain2_w_fatigue", "brain2_w_temp", "brain2_w_hurt", "brain2_hurt_decay", "brain2_cost_rest",
                      "brain2_cost_act", "brain2_cost_plast", "brain2_gate_alpha_g", "brain2_gate_alpha_n",
                      "brain2_critic_alpha", "brain2_wm_sigma", "brain2_wm_k", "brain2_nm_gain", "brain2_nm_na_pain",
                      "brain2_nm_opi_ate", "brain2_nm_opi_touch", "brain2_nm_drive_gain", "brain2_thal_ach",
                      "brain2_thal_pain_close", "brain2_thal_na_dishab", "brain2_thal_gain_taste", "brain2_clk_event"):
             if getattr(self, name) < 0:
                 raise ValueError(f"{name}은 0 이상이어야 한다(음수 값은 에너지를 만든다)")
+        if self.brain2_hurt_decay > 1:
+            raise ValueError("brain2_hurt_decay는 0 ~ 1이어야 한다")
         if not (self.brain2_critic_gamma <= self.brain2_critic_gamma_max <= 0.98):
             raise ValueError("brain2_critic_gamma <= brain2_critic_gamma_max <= 0.98 이어야 한다(할인율 상한)")
         if not (self.brain2_sleep_off < self.brain2_sleep_on):

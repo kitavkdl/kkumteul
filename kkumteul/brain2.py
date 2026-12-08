@@ -341,6 +341,7 @@ BQ_SC_WCORTEX = _bq("brain2_sc_w_cortex")        # 겉질 → 상구(0 = 끔)
 BQ_SC_GAZE = _bq("brain2_sc_gaze")               # 시선 → 상구(0 = 끔)
 BQ_TASTE_SC = _bq("taste_act_sc")                # 나쁜 맛 기억이 상구의 먹이 두드러짐을 깎는 몫(0 = 끔)
 BQ_TASTE_VIS0 = _bq("taste_vis0")                # 물든 먹이 시야 첫 칸(obs 안 · −1 = 없음)
+BQ_HURT_DECAY = _bq("brain2_hurt_decay")         # 충동이 읽는 독 아픔이 스텝마다 가라앉는 몫(0 = 끔: 한 스텝만)
 
 # ---- 상태 · 유전자 블록 목록(조각마다 제 블록을 뒤에 덧붙인다) ----
 STATE_BLOCKS: list[tuple[str, str]] = []
@@ -1560,7 +1561,12 @@ def _inherit_par(alive, birth_step, parent, ids, hurt, b2, b2g, L, P, gt, seed, 
                         break
                 if empty:
                     init_agent(b2[j], b2g[j], L, P, gt[0], ids[j], True)
-        b2[j, kh] = hurt[j]
+        h = hurt[j]
+        if P[BQ_HURT_DECAY] > 0.0 and birth_step[j] != step:
+            left = b2[j, kh] * (1.0 - P[BQ_HURT_DECAY])      # 남은 독 아픔. 새로 먹으면 큰 쪽(= 새 값)
+            if left > h and left > 1e-6:
+                h = left
+        b2[j, kh] = h
 
 
 def body_sens(s) -> np.ndarray:
