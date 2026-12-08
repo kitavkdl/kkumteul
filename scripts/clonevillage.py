@@ -41,7 +41,7 @@ RESET = {"h": 0.0, "horm": 0.0, "mod": 0.0, "exp_r": 0.0, "epost": 0.0, "epre_h"
          "hm_imprint": 0.0}      # hm_imprint = 낳아 준 개체의 서명 각인(서명을 새로 정하므로 처음으로)
 # 그대로 두는 것 — 몸 · 자리 · 나이 · 호르몬 · 그 스텝의 감각과 마지막 신호(저장 필드 가운데 위 둘에 안 드는 것)
 KEEP = ("alive", "ids", "parent", "gen", "tag", "birth_step", "x", "y", "vx", "vy", "heading", "energy", "age", "n_off", "eaten",
-        "touch", "ate", "e_prev", "fatigue", "asleep", "sig", "a_held", "a_held2", "loot", "loot_t", "musc_a", "musc_f", "nm", "pain", "hurt",
+        "touch", "ate", "ate_bad", "e_prev", "fatigue", "asleep", "sig", "a_held", "a_held2", "loot", "loot_t", "musc_a", "musc_f", "nm", "pain", "hurt",
         "temp_ref", "bal", "since", "see_slot", "see_c", "see_sig", "see_face", "face", "lost", "hit_in", "touch_in", "ctc_bear",
         "pain_new", "e_last", "held_last", "own", "hit_tr", "egg_t", "egg_sig", "page_m",
         "sex", "father", "father_age", "n_sire", "voice_tr", "hit_step",
