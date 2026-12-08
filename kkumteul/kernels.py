@@ -1021,7 +1021,9 @@ BP_JAW = 1           # 턱 문(body_jaw이고 body_muscle일 때만 1)
 BP_JAW_OUT = 2       # 턱 출력의 절대 번호
 BP_JAW_BIAS = 3      # 턱 출력의 처음 편향
 BP_REFLEX0 = 4       # 반사 처음 값 5 × 6 = 30칸(샘 × 6 + 몸 감각)
-N_BP_HEAD = 34
+BP_WALK_GAIN = 34      # body_walk_gain(0 = 끔)
+BP_WALK_COL = 35       # act의 걷기 빠르기 칸
+N_BP_HEAD = 36
 
 
 # ---- 유성생식 · 성선택 설정 묶음 sex_p(저장 안 하는 세계 배열, float64): 칸 수가 고정인 P_*·Q_*에 안 더하고 따로 둔다(evo-sex) ----
@@ -1951,6 +1953,18 @@ def huddle(s, fp, ip, on):
 
 
 @njit(cache=True)
+def walk_mult(s, i):
+    """걷기 빠르기 곱 m(body_walk_gain). 꺼져 있으면 1.0. move와 after_move(닦인 길 환급)가 같은 값을 쓴다."""
+    gain = s.body_p[BP_WALK_GAIN]
+    if gain <= 0.0:
+        return 1.0
+    u = float(s.act[i, int(s.body_p[BP_WALK_COL])])
+    if u != u:
+        return 1.0
+    return 1.0 + gain * min(max(u, -1.0), 1.0)
+
+
+@njit(cache=True)
 def move(s, fp, ip, basal_mult=1.0):
     n = s.x.shape[0]
     w = fp[P_W]
@@ -1986,6 +2000,8 @@ def move(s, fp, ip, basal_mult=1.0):
         f = thrust * fp[P_THRUST] * frc     # 인간 재료: 힘 곱
         if thrust < 0.0:
             f *= fp[P_BACK]
+        m = walk_mult(s, i)
+        f *= m
         vx = (s.vx[i] + f * math.cos(hd)) * keep
         vy = (s.vy[i] + f * math.sin(hd)) * keep
         # 따름 반응(셋째 판 F1): 미숙기 새끼가 부모에게서 juv_follow_r보다 멀면 부모 쪽으로 끈다.
@@ -2002,9 +2018,12 @@ def move(s, fp, ip, basal_mult=1.0):
                     vy += follow * vm * ddy / dd
                     c_follow = fp[P_THRUST_COST] * follow   # 끌림도 이동이다: 추력 follow를 낸 것처럼 매긴다
         sp = math.sqrt(vx * vx + vy * vy)
-        if sp > vm:
-            vx *= vm / sp
-            vy *= vm / sp
+        cap = vm
+        if m != 1.0:
+            cap = vm * (min(m, 1.0) if c_follow > 0.0 else m)     # 따름 끌림은 m의 값을 안 내므로 상한을 올리지 않는다
+        if sp > cap:
+            vx *= cap / sp
+            vy *= cap / sp
         s.vx[i] = vx
         s.vy[i] = vy
         s.x[i] = _wrap(s.x[i] + vx, w)
@@ -2014,6 +2033,9 @@ def move(s, fp, ip, basal_mult=1.0):
         c_move = fp[P_THRUST_COST] * abs(thrust) + fp[P_TURN_COST] * abs(turn)
         if thrust < 0.0:
             c_move += fp[P_THRUST_COST] * abs(thrust) * (fp[P_BACK_COST] - 1.0)
+        if m != 1.0:      # 추력 몫만 × m²(돌기는 그대로) · 공짜 속도 없음
+            c_thr = fp[P_THRUST_COST] * abs(thrust) * (fp[P_BACK_COST] if thrust < 0.0 else 1.0)
+            c_move += c_thr * (m * m - 1.0)
         mult = 1.0
         if s.a_held[i] >= 0:
             if is_tool(s.f_kind[s.a_held[i]]):

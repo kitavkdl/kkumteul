@@ -332,6 +332,8 @@ BQ_COMBO_SD = _bq("aim_combo_sd")
 BQ_SC_SOUND = _bq("brain2_sc_sound")             # 상구: 새로 커진 소리의 방위(0 = 끔)
 BQ_SC_HITOUT = _bq("brain2_sc_hit_out")          # 상구: 시야 밖에서 맞은 쪽(0 = 끔)
 BQ_HIT_HOLD = _bq("brain2_hit_hold")             # 시야 밖 맞음의 아픔이 남는 스텝(0 = 끔)
+BQ_SC_WCORTEX = _bq("brain2_sc_w_cortex")        # 겉질 → 상구(0 = 끔)
+BQ_SC_GAZE = _bq("brain2_sc_gaze")               # 시선 → 상구(0 = 끔)
 
 # ---- 상태 · 유전자 블록 목록(조각마다 제 블록을 뒤에 덧붙인다) ----
 STATE_BLOCKS: list[tuple[str, str]] = []
@@ -612,7 +614,7 @@ K_SC_TOP = _state_block("sc_top", "NSEC")        # 겉질의 내림이 방위 �
 K_SC_OUT = _state_block("sc_out", f"{N_SCO}")    # 상구 출력 · 읽는 자리(SCO_*)
 
 _sc_w = lambda c: [c.brain2_sc_w_near, c.brain2_sc_w_move, c.brain2_sc_w_hurt, c.brain2_sc_w_touch, c.brain2_sc_w_face,
-                   c.brain2_sc_w_amyg, c.brain2_sc_w_hipp, c.brain2_sc_w_nov, c.brain2_sc_w_cortex]
+                   c.brain2_sc_w_amyg, c.brain2_sc_w_hipp, c.brain2_sc_w_nov, 0.0]   # 겉질 칸의 유전자는 0에서 — 설정값은 sc_top_write가 더한다
 _sc_inh = lambda c: [c.brain2_sc_inh_pen, c.brain2_sc_inh_tau]
 G_SC_W = _gene_block("sc_w", f"{N_SCW}", _sc_w, _sc_w, 0.05, 0.0, 5.0)                   # 두드러짐의 타고난 무게
 G_SC_INH = _gene_block("sc_inh", "2", _sc_inh, _sc_inh, 0.05, 0.0, 50.0)                 # 되돌아오기 억제: 감점 크기 · 가라앉는 시간 상수
@@ -1192,6 +1194,7 @@ def agent_post(b, g, L, P, h, n_hidden, act, out_map, body, key_id, step):
     _hipp.cortex_key(b, L, P, h, n_hidden)              # 해마의 사건 칸 열쇠: 이번 스텝 겉질의 가장 센 8칸(다음 스텝의 해마가 읽는다)
     _core.nm_step(b, g, L, P, body)
     _core.motor_step(b, g, L, P, act, out_map)
+    _sc.sc_top_write(b, g, L, P, act)                  # 겉질 · 시선 → 상구의 내림(다음 스텝의 sc_step이 읽는다 · 꺼져 있으면 아무것도 안 한다)
     _lang.lang_post(b, g, L, P, h, n_hidden, act, out_map)   # 말 부위(조각 15): 문 지난 목소리 명령이 문턱 위면 낱말 하나(argmax — 난수 없음) · 평생 배움 값을 K_DW에 더한다(brain_cost 앞)
     _cb.cb_post(b, g, L, P, h, n_hidden, act, out_map)  # 소뇌(조각 12가): 명령 사본 · 감각 · 겉질 맥락 → 다음 스텝의 감각 예측. 배움 값을 K_DW에 더한다(brain_cost 앞)
     _place.place_post(b, g, L, P, act, out_map, key_id, step)   # 위치 어림(조각 12나): 문을 지난 명령의 사본으로 경로 적분 → "좋았던 곳의 방향"(brain_cost 앞 — 난수는 새 용도 S_B2_PLACE)

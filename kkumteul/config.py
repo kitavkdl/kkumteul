@@ -179,6 +179,7 @@ class Config:
     aim_combo_eta: float = 0.05   # 배운 몫의 배움 속도. 임시 결정
     aim_combo_decay: float = 0.9  # 고른 흔적이 스텝마다 남는 몫 [0, 1). 임시 결정
     aim_combo_sd: float = 0.1     # 타고난 무게를 처음 뽑는 폭. 임시 결정
+    body_walk_gain: float = 0.0   # 걷기 빠르기 출력(BOUT_WALK): m = 1 + 이 값 × 출력(−1 ~ 1). 추력의 힘 · 속도 상한 × m, 추력 비용 × m². 0 = 끔. [0, 0.5] · body_enabled 필요. 임시 결정
     hand_feels_infant: bool = False   # 손 감각 칸(carry_enabled)이 안은 아기도 느낀다(값 −1). 끄면 옛 동작(아기를 안아도 빈손 0). 임시 결정
     attack_solo_frac: float = 0.25  # 혼자 쳤을 때 피해에 곱하는 몫. [0, 1]. attack_team_steps가 0이면 안 쓴다. 임시 결정
     fight_extra: float = 0.0      # 맞공격 추가 손실(매-비둘기 판). 같은 스텝에 서로를 친 두 개체가 각자 이만큼 더 잃는다
@@ -808,7 +809,8 @@ class Config:
     brain2_sc_w_amyg: float = 1.0         # 편도체 값: 그 칸 개체의 서명에 선 두려움 · 끌림의 크기(min(1, 두려움 + 끌림))
     brain2_sc_w_hipp: float = 0.5         # 해마 개체 칸의 |값| × 세기(꺼림 · 호감 어느 쪽이든 크면 눈에 띈다). 해마가 꺼져 있으면 0
     brain2_sc_w_nov: float = 0.2          # 해마의 낯섦: 개체 칸에 없는(또는 낯익지 않은) 개체일수록 눈에 띈다(1 − 낯익음 × 세기)
-    brain2_sc_w_cortex: float = 0.0       # 겉질의 내림(주의): 겉질 출력 칸을 늘릴 수 없어 지금은 자리만 있다(블록 sc_top = 0). 무게를 키워도 쓰는 곳이 없다
+    brain2_sc_w_cortex: float = 0.0       # 겉질 → 상구(sc_top): 작업 기억이 바꾸는 몫(G_COMBO의 CG_M × 작업 기억, 두 동작 평균) × (유전자 + 이 값)을 방위 칸 두드러짐에 더한다. 다음 스텝의 상구가 읽는다. 0 = 끔(옛과 같다). aim_combo 필요. 임시 결정
+    brain2_sc_gaze: float = 0.0           # 시선 출력(BOUT_GAZE · 날값 −1 오른 ~ +1 왼)이 가리키는 방위 칸 두드러짐에 이 크기까지 더한다. 0 = 끔. brain2_sc 필요. 임시 결정
     brain2_sc_inh_pen: float = 0.3        # 되돌아오기 억제의 감점 크기(유전자 처음 값): 방금 본 칸은 이만큼 깎인다. 0이면 한 칸에 머문다 · 아픔 · 닿음이 들어온 방위는 감점을 뚫는다
     brain2_sc_inh_tau: float = 8.0        # 감점이 가라앉는 시간 상수(스텝 · 유전자 처음 값): 매 스텝 감점 × exp(−1 ÷ 이 값)
     brain2_sc_orient: float = 0.2         # 향하기 반사의 세기(유전자 처음 값): 돌기 명령에 더하는 기울임 = 이 값 × sin(이긴 칸의 방위) × min(1, 이긴 칸의 두드러짐). 0이면 반사 없음
@@ -2030,6 +2032,12 @@ class Config:
                      "brain2_sc_w_amyg", "brain2_sc_w_hipp", "brain2_sc_w_nov", "brain2_sc_w_cortex", "brain2_sc_inh_pen"):
             if getattr(self, name) < 0.0:
                 raise ValueError(f"{name}은 0 이상이어야 한다")
+        if self.brain2_sc_w_cortex > 0.0 and not self.aim_combo:
+            raise ValueError("brain2_sc_w_cortex > 0은 aim_combo가 켜져 있어야 쓴다")
+        if self.brain2_sc_gaze < 0.0 or (self.brain2_sc_gaze > 0.0 and not (self.brain2_enabled and self.brain2_sc and self.brain2_amyg)):
+            raise ValueError("brain2_sc_gaze는 0 이상이고, 켜려면 brain2_enabled · brain2_sc · brain2_amyg가 필요하다")
+        if not 0.0 <= self.body_walk_gain <= 0.5 or (self.body_walk_gain > 0.0 and not self.body_enabled):
+            raise ValueError("body_walk_gain은 0 ~ 0.5이고, 켜려면 body_enabled가 필요하다")
         if self.brain2_sc_hunger_gain < 0.0:
             raise ValueError("brain2_sc_hunger_gain은 0 이상이어야 한다")
         if self.brain2_sc_inh_tau <= 0.0 or not (0.0 <= self.brain2_sc_orient <= 1.0):

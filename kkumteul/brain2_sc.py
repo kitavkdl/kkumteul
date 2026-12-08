@@ -17,12 +17,13 @@ import math
 import numpy as np
 from numba import njit
 
-from .brain2 import (BQ_COMBO, CB_FEAT, K_COMBO, N_CF, BQ_SC_HITOUT, BQ_SC_SOUND, BQ_SC_FVAL, BI_ENERGY, BQ_AM_FRAC, BQ_AM_NEAR, BQ_HP_MATCH, BQ_SC_FOOD, BQ_VIS_OCC, BQ_SC_HGAIN, G_SETPOINT, SCO_FWIN, CA_FAM, CA_STR, CA_VAL, CA_W, G_SC_INH, G_SC_W, K_AM_E, K_AM_W,
+from .brain2 import (BQ_OUT0, BQ_SC_GAZE, BQ_SC_WCORTEX, CG_M, G_COMBO, K_WM, L_NWM, BQ_COMBO, CB_FEAT, K_COMBO, N_CF, BQ_SC_HITOUT, BQ_SC_SOUND, BQ_SC_FVAL, BI_ENERGY, BQ_AM_FRAC, BQ_AM_NEAR, BQ_HP_MATCH, BQ_SC_FOOD, BQ_VIS_OCC, BQ_SC_HGAIN, G_SETPOINT, SCO_FWIN, CA_FAM, CA_STR, CA_VAL, CA_W, G_SC_INH, G_SC_W, K_AM_E, K_AM_W,
                      K_AM_ZCTX, K_HP_CA, K_SC_CPREV, K_SC_INH, K_SC_OUT, K_SC_SAL, K_SC_TOP, L_SW_AMYG, L_SW_HIPP, L_SW_SC,
                      N_CTX, N_SIG, N_US, N_Z, N_ZS, SCI_PEN, SCI_TAU, SCO_AMYG, SCO_COS, SCO_GAP, SCO_HIPP, SCO_HOLD, SCO_INH,
                      SCO_NCAND, SCO_PRE, SCO_PREV, SCO_SAL, SCO_SHIFT, SCO_SIN, SCO_TURN, SCO_WIN, SCW_AMYG, SCW_CORTEX, SCW_HIPP,
                      SCW_HURT, SCW_MOVE, SCW_NEAR, SCW_NOV, SCW_TOUCH, SCW_FACE, SENS_PER, US_FOOD, US_OTHER, US_PAIN, US_TOUCH)
 from .brain2_amyg import _CTX_BIAS, _sig_code
+from .config import BOUT_GAZE
 from .brain2_hipp import _ca_find
 
 
@@ -77,7 +78,6 @@ def sc_step(b, g, L, P, body, groups, sens, ex, food, snd):
     w_amyg = max(g[gw + SCW_AMYG], 0.0)
     w_hipp = max(g[gw + SCW_HIPP], 0.0)
     w_nov = max(g[gw + SCW_NOV], 0.0)
-    w_cortex = max(g[gw + SCW_CORTEX], 0.0)
     pen = max(g[gi + SCI_PEN], 0.0)
     tau = max(g[gi + SCI_TAU], 1.0)
     kw0, ke0, kzc, kca = L[K_AM_W], L[K_AM_E], L[K_AM_ZCTX], L[K_HP_CA]
@@ -148,7 +148,7 @@ def sc_step(b, g, L, P, body, groups, sens, ex, food, snd):
             s += w_hurt
         if is_tch:
             s += w_touch
-        s += w_cortex * b[ktop + k]                             # 겉질의 내림(자리만 — 블록이 0이다)
+        s += b[ktop + k]                                        # 겉질 · 시선의 내림(sc_top_write가 무게까지 곱해 적는다 · 꺼져 있으면 0)
         if sv > 0.0:
             s += w_move * min(sv, 1.0)
             if not (vis or is_hit or is_tch or is_food):
@@ -200,7 +200,7 @@ def sc_step(b, g, L, P, body, groups, sens, ex, food, snd):
                     t_hipp[k] = w_hipp * hv + w_nov * nv
                     s += t_hipp[k]
         if fc_both > 0.0:
-            sf = w_near * fc_both * fgain + fval + w_cortex * b[ktop + k]
+            sf = w_near * fc_both * fgain + fval + b[ktop + k]
             if is_hit:
                 sf += w_hurt
             if is_tch:
@@ -284,3 +284,43 @@ def sc_step(b, g, L, P, body, groups, sens, ex, food, snd):
     for k in range(S):                                           # 이번 스텝의 방위 칸 가까움을 적어 둔다(움직임 = 다음 스텝과의 바뀜)
         c = sens[oc + k]
         b[kcp + k] = c if c == c else 0.0
+
+
+@njit(cache=True)
+def sc_top_write(b, g, L, P, act):
+    """겉질 → 상구(sc_top). motor_step 뒤에 불러 다음 스텝의 sc_step이 읽는다. 칸마다 새로 적는다(쌓이지 않는다).
+    ① brain2_sc_w_cortex > 0: 이번 스텝의 특징(CB_FEAT) · (작업 기억 × CG_M, 동작 둘 평균)의 곱을 ±1로 자르고 (유전자 + 설정)을 곱한다.
+       특징 0(가까움)은 sc_step이 안 적어 0이다(가까움은 상구의 w_near가 이미 본다).
+    ② brain2_sc_gaze > 0: 시선 출력(문을 안 지나는 날값)이 가리키는 방위에 삼각 모양으로 더한다(칸 0 = 오른쪽 끝, S − 1 = 왼쪽 끝).
+    sc_step은 후보 칸에만 더하므로 빈 방위를 후보로 만들지 않는다."""
+    wc = P[BQ_SC_WCORTEX]
+    gz = P[BQ_SC_GAZE]
+    if (wc <= 0.0 and gz <= 0.0) or L[L_SW_SC] == 0 or L[L_SW_AMYG] == 0:
+        return
+    ktop = L[K_SC_TOP]
+    S = L[K_SC_OUT] - ktop                                      # sc_top 블록 길이(바로 뒤가 sc_out)
+    wf = np.zeros(N_CF)
+    w = 0.0
+    if wc > 0.0:
+        w = max(g[L[G_SC_W] + SCW_CORTEX], 0.0) + wc
+        kg, kw, nwm = L[G_COMBO] + CG_M, L[K_WM], L[L_NWM]
+        for a in range(2):
+            for m in range(nwm):
+                for f in range(N_CF):
+                    wf[f] += 0.5 * g[kg + (a * nwm + m) * N_CF + f] * b[kw + m]
+    pos = -10.0
+    o = int(P[BQ_OUT0]) + BOUT_GAZE
+    if gz > 0.0 and o < act.shape[0]:
+        u = act[o]
+        if u == u:
+            pos = (min(max(u, -1.0), 1.0) + 1.0) * 0.5 * (S - 1)
+    kf = L[K_COMBO] + CB_FEAT
+    for k in range(S):
+        v = 0.0
+        if wc > 0.0:
+            for f in range(N_CF):
+                v += wf[f] * b[kf + k * N_CF + f]
+            v = w * min(max(v, -1.0), 1.0)
+        if pos >= 0.0:
+            v += gz * max(0.0, 1.0 - abs(k - pos))
+        b[ktop + k] = v

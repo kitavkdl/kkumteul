@@ -165,6 +165,8 @@ class World:
             pl.pile_off(self.s)     # 끈다: 남은 더미는 사체로, 흩어 돌려줄 쌓인 몫은 L_LOST로(장부가 닫히게)
         self.s.bush_p[:] = bl.pack_bush_params(cfg)      # 저장 안 하는 덤불 설정 묶음(bush.py가 읽는다)
         self.s.aim_p[:] = k.pack_aim_params(cfg)         # 저장 안 하는 대상 고르기 설정 묶음
+        if (old.brain2_sc_w_cortex > 0.0 or old.brain2_sc_gaze > 0.0) and cfg.brain2_enabled and not (cfg.brain2_sc_w_cortex > 0.0 or cfg.brain2_sc_gaze > 0.0):
+            self.s.b2[:, self.s.b2_l[b2m.K_SC_TOP]:self.s.b2_l[b2m.K_SC_OUT]] = 0.0     # 상구의 내림을 끈다: 낡은 값이 남지 않게
         if cfg.aim_combo and not old.aim_combo:
             b2m.fill_combo(self.s, cfg)                  # 조합 행동을 새로 켠다: 타고난 무게를 개체마다 뽑는다(회로는 0에서 시작하지 않는다)
         self.s.tool_p[:] = k.pack_tool_params(cfg)       # 저장 안 하는 도구 설정 묶음(tool.py · 치기 · 이동이 읽는다)
