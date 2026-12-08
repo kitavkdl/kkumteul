@@ -123,6 +123,7 @@ class Config:
     hebb_decay: float = 0.001     # 배운 것이 스텝마다 흐려지는 정도
     plast_cost: float = 0.002     # 스텝당 학습 비용 = plast_cost * (학습률 / eta_max) * (활성 뉴런 수 / h_max)
     eta_gene_floor: float = 0.0   # 학습률 유전자의 아래 끝(0 = 끔 · 옛과 같다). 켜면 태어날 때 유전자가 이 값 아래로 못 내려가고, 학습 비용도 max(유전자, 이 값)에 붙는다 — 가소성 없이 태어나는 사람은 없다. `brain2_ctx_eta_floor`와 같은 값으로 켠다(임시 결정)
+    learn_off_frac: float = 0.0   # 평생 배움이 없는 개체의 몫(0 ~ 1 · 0 = 끔 · 옛과 비트까지 같다). 개체 id 해시로 정해 s.learn_off에 적고 스텝 끝에 배운 값을 갓난 값으로 되돌린다(learn_off.py). 타고난 회로 · 몸 · 진화 · 비용 규칙은 그대로. 유전 아님
     n_proto: int = 8              # 개체가 기억하는 감각 패턴 수
     proto_lr: float = 0.05        # 패턴이 새 경험 쪽으로 움직이는 정도
     link_cap: float = 20.0        # 패턴 사이 연결 세기 상한
@@ -1600,6 +1601,8 @@ class Config:
                 raise ValueError(f"{name}은 0 이상이어야 한다")
         if not 0.0 <= self.eta_gene_floor <= self.eta_max:
             raise ValueError("eta_gene_floor는 0 이상 eta_max 이하여야 한다")
+        if not 0.0 <= self.learn_off_frac <= 1.0:
+            raise ValueError("learn_off_frac은 0 ~ 1이다")
         for name in ("eta_init", "eta_max", "plast_cost", "signal_cost", "give_rate", "deposit_rate",
                      "wear_rate", "trail_decay", "soil_decay", "hebb_decay", "fatigue_rate", "sleep_recover"):
             if getattr(self, name) < 0:

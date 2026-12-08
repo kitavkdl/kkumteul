@@ -837,9 +837,8 @@ GATE_MIN, GATE_MAX = 0.05, 10.0               # G · N의 아래 · 위 끝(설�
 
 
 @njit(cache=True)
-def init_gate(b, g, L):
-    """태어난 개체(또는 넘어온 개체)의 문 상태: G · N = 유전자 처음 값(통로마다 한 값을 모든 입력 칸에) · 시상밑핵 s = 1. 나머지 평생 상태는 0.
-    출생을 맡는 init_agent(조각 7)와 시험 틀(Lab)이 부른다."""
+def init_go_nogo(b, g, L):
+    """갓 태어난 개체의 G · N = 유전자 처음 값(통로마다 한 값을 모든 입력 칸에). init_gate와 learn_off.reset이 부른다."""
     nx, nc = L[L_NX], L[L_NC]
     kg, kn, g0, n0 = L[K_GO], L[K_NOGO], L[G_GO0], L[G_NOGO0]
     for c in range(nc):
@@ -848,6 +847,13 @@ def init_gate(b, g, L):
         for i in range(nx):
             b[kg + c * nx + i] = gv
             b[kn + c * nx + i] = nv
+
+
+@njit(cache=True)
+def init_gate(b, g, L):
+    """태어난 개체(또는 넘어온 개체)의 문 상태: G · N = 유전자 처음 값(통로마다 한 값을 모든 입력 칸에) · 시상밑핵 s = 1. 나머지 평생 상태는 0.
+    출생을 맡는 init_agent(조각 7)와 시험 틀(Lab)이 부른다."""
+    init_go_nogo(b, g, L)
     for k in range(6):
         b[L[K_STN] + k] = 1.0
 
