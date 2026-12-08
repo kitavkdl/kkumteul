@@ -1,5 +1,5 @@
 # 꿈틀 엔진 판 인수인계 (세션 `kkumteul-engine`)
-마지막 갱신: 2026-12-08 16:18 ET · 백열일곱째 — 점검 판 첫 시도는 3G에 걸려 죽음 · 시작 여유 5G로 다시 걸어 둠. 지난 경과는 작업 폴더 `runs/wk/handoff-engine-archive.md`를 `grep -n`으로.
+마지막 갱신: 2026-12-08 16:18 ET · 백열일곱째 — 점검 판 첫 시도는 3G에 걸려 죽음 · 상한 5G · 여유 7168MB로 다시 걸어 둠. 지난 경과는 작업 폴더 `runs/wk/handoff-engine-archive.md`를 `grep -n`으로.
 요약: 진화 시뮬레이션(엔진 판) 전담 · 공개 레포. 목표 셋(① 규범 → ② 철학 → ③ 시뮬레이션 인지). 사용자 말과 보고는 announcement로만. 작업 폴더 `.claude/worktrees/engine`(가지 `taste-path-1208` = main 05f38528), `runs/`는 메인 체크아웃 것. 검토 없음. 돌리는 법 `docs/how-to-run.md`. status · 인수인계 커밋은 메인 체크아웃에서.
 
 ## 다음 세션이 이어서 할 것
@@ -9,11 +9,12 @@
 - (12/08 15:19) `docs/time-split-design.md` 2절 "닿음을 보장한 탐침"만 진행. 쪼개기 코드와 작은 세계 12판은 아직 아니다 → 아직(1번)
 
 1. **탐침 돌리기** — 짜임 · 판정 기준은 설계 글 **2-1**(고정 · 결과를 보고 바꾸지 않는다). `scripts/punishprobe.py`는 **한 번도 실행 안 함**(문법 · 참조 이름만 확인).
-   - 점검 판: 유닛 `kk-eng-probe-check`(16:18 다시 띄움 · 여유 5G를 기다림 · engine3 점검 판이 `kk-py.lock`을 쥔 다음 차례). 첫 시도(15:53 ~ 16:06)는 첫 컴파일 중 3G에 걸려 rc=137 · 캐시 428개 파일이 남아 이어 컴파일. 로그 `runs/wk/probe-1208/check.log`, 띄우기 `runs/wk/probe-1208/run_probe.sh check|main`(코드 · 저장 · 캐시도 그 폴더).
+   - 점검 판: 유닛 `kk-eng-probe-check`(16:27 상한 5G로 다시 띄움). 첫 시도는 3G 컴파일 중 rc=137, 둘째(3G · 16:18 ~ 16:27)는 지시로 멈춤 · 캐시 520개 파일이 남아 이어 컴파일. 로그 `runs/wk/probe-1208/check.log`, 띄우기 `runs/wk/probe-1208/run_probe.sh check|main`(코드 · 저장 · 캐시도 그 폴더).
    - 점검에서 볼 것: 설정 diff에 `seed` · `norm_measure` · `learn_off_frac`이 먹었는가 · 상대 맞힘이 세어지는가 · "강제 되침이 맞은 몫" 90% 이상(아니면 머리 방향 · `thr` · 격자부터) · 끔 배운 값 어긋남 0 · "짝 확인" True(False여도 안 막음 — 결과에 적기). 60스텝이라 치기가 0이면 `--steps`를 늘려 다시.
    - 통과하면: `systemd-run --user --unit=kk-eng-probe -p StandardOutput=append:<로그> -p StandardError=append:<로그> bash <run_probe.sh> main`(6판 + 보고). 고친 코드는 커밋 · push.
-   - 조건(승인 전언): 세계 규칙 · 설정 기본값 · `rng` 순서 안 바꿈 · A의 치기 강제 안 함 · 판정 전에 판 상태부터 · 잠금 `kk-py.lock`으로 하나씩 · 여유 5G · 상한 3G · `oom_score_adj` 800 이상 · 메인 A · B 안 건드림.
-   - 또 3G에 걸려 죽으면 상한을 올리지 말고(승인 안 받음) announcement에 얼마로 · 왜 올려야 하는지 적어 보낸다.
+   - 조건(승인 전언): 세계 규칙 · 설정 기본값 · `rng` 순서 안 바꿈 · A의 치기 강제 안 함 · 판정 전에 판 상태부터 · 잠금 `kk-py.lock`으로 하나씩 · 여유 7168MB · 상한 5G · `oom_score_adj` 800 이상 · 메인 A · B 안 건드림.
+   - (16:26 지시) 탐침 상한 **5G** · 시작 여유 **7168MB**로 올림(`run_probe.sh` 반영 · 점검 · 본 판 같이). 순위 800 · 공용 잠금 그대로. 또 죽으면 결과(무엇으로 돌았는지 · rc)를 announcement에.
+   - `run_probe.sh`는 `memcap` 안쪽에서 800을 다시 쓴다(`memcap`이 500으로 덮어씀 · `memcap`은 안 고침).
    - 완료: 결과를 설계 글 · `wayfinder/stage2-4/results.md` · `docs/status.md`에 적어 커밋 → announcement에 결론 세 줄 + 커밋 번호. 안 줄면 "시간이 문제가 아님 — 배움 길의 어디에서 끊기는가" 한 줄(보고의 "사슬 중간값").
 2. 메인 세계 A · B(engine2 담당 · 코드 e08e4b6f): `kk-main-a` · `kk-main-b`를 끄지 않는다. `runs/code-e08e4b6f`(캐시 포함) · `runs/wk/main-a` · `main-b`는 건드리지 않는다.
    - 코드 사본은 캐시 복사 말고 데우기부터.
@@ -23,7 +24,7 @@
 - 옛 `runs/wk/warm-*` 10개는 그대로 둔다(announcement가 사용자께 여쭙는 중).
 
 ## 시험 · 서버 규칙
-- 새 시험 · 측정은 available ≥ 상한 + 2GB(탐침은 5G)이고 다른 무거운 kk 작업이 둘 이하일 때만 하나씩. 같은 시험을 유닛 안팎에서 겹쳐 띄우지 않는다.
+- 새 시험 · 측정은 available ≥ 상한 + 2GB(탐침은 7168MB)이고 다른 무거운 kk 작업이 둘 이하일 때만 하나씩. 같은 시험을 유닛 안팎에서 겹쳐 띄우지 않는다.
 - pytest는 파일 하나씩 따로 프로세스(`memcap --max 3 ~ 4G` · `<레포>/.venv/bin/python`).
 - 꺼짐 해시 `runs/wk/offhash20.py <코드 폴더>`(off a4c6a76d · combo adc00a52 · combo_tool fc7c18a9) · 사람 해시 `runs/wk/build-1207b/humhash.py`. 해시는 `logs/offhash.log`를 본다.
 
