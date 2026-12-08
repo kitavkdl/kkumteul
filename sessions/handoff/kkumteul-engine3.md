@@ -1,16 +1,19 @@
 # 꿈틀 엔진 셋째 줄 인수인계 (세션 `kkumteul-engine3`)
-마지막 갱신: 2026-12-08 08:57 ET · 메인 A·B 치기 차이 읽기 끝(3f0df1f8) · announcement의 다음 일 대기
+마지막 갱신: 2026-12-08 15:10 ET · 치기 진단 판 사슬을 걸어 둠(메모리 문턱 대기 · 아직 한 스텝도 안 돎)
 요약: engine · engine2 곁에서 구현 · 측정하는 셋째 줄. 공개 레포. **작업 폴더 = `.claude/worktrees/engine3`(가지 `engine3-wip`).** 보고는 announcement에 SendMessage로만. 검토 없음. 돌리는 법 `docs/how-to-run.md`, 상태 `docs/status.md`.
 
 ## 다음 세션이 이어서 할 것
-- 사용자 취침 중(12/08 01:11 ET부터 · 깨어남 확인 못 함) — 전역 sleep 문서대로(화면 최소 · 끝에 3줄).
-
 0. 사용자 직접 말: 없음(announcement 전언만).
 
-1. **announcement의 다음 일 대기.** 메인 A·B 치기 읽기는 끝(결과 `wayfinder/stage2-4/results.md` 마지막 절 · 3f0df1f8 · announcement에 보고 보냄): 배움 켠 A는 사람 · 사냥감 모두 덜 친다(약하게) — 가려 삼가는 것은 아니라 ①의 재료로 안 셈. 모름: 어느 배움 부품인지 · 개체 기억 치기 제동(`brain2_hipp_out_strike` · `fam_strike`)의 몫. 새 일 없이 스스로 판을 걸지 않는다.
+1. **"평생 배움의 생존 이득이 그냥 덜 치기 때문인가" 진단**(사용자 방향 12/08 15:01 · announcement 전언 · 시간 쪼개기보다 먼저)
+   - 건 것: 유닛 `kk-e3-hit` = `runs/wk/learn-1208/chain_hit.sh`: 점검 50스텝(`h-pre.log`) → 씨앗 12(`h-ga12`, (가) 재현 · 대조 `h-cmp.log`) → 씨앗 13 → 14. 판마다 약 40분.
+   - **새 스크립트는 문법만 확인했고 돌려 본 적 없다.** `h-pre.log`부터 본다. 실패하면 고쳐서 새 유닛 이름으로 다시 건다.
+   - 확인: `h-cmp.log`가 모든 칸 "같음"인가 · 도는 파이썬의 `/proc/<PID>/oom_score_adj`가 800인가.
+   - 도구: `meas_hit.py`(`meas_learn.py` + 읽기) · `code_hit/`((가) 얼린 `code`에 치기 사건 기록만 `s.atk_tot`에 더함) · `run_hit.sh` · 캐시 `nbc_hit`.
+   - 결과 `out/<이름>.hit.npz`: 개체 × 나이 칸(젖~7 · 7~15 · 15~30 · 30~40 · 40살+)의 `steps eaten strike cost hit_p gain_p taken_p lost_p prey meat lost_all wound_e` / `opp`[창 5 · 20 · 100, 켬0 · 끔1, 때린이0 · 맞은 뒤 남1 · 안 맞음2, 기회 · 친 것] / `run_weaned` · `run_adult`(닿는 거리에 이어 머문 스텝 히스토그램).
+   - 읽을 것: ㉠ 켬/끔의 친 수 · 맞은 수 차이 ㉡ 개체-스텝당 싸움 순 에너지(`cost + lost_all + wound_e − gain_p − meat`) 차이 대 먹은 양 차이(`eaten`에는 `gain_p` · `meat`가 안 들어감) ㉢ 7살까지 산 개체를 젖~7살의 치기율로 나눠도 그 뒤 생존 차이가 남는가 ㉣ 나이 칸별 먹은 양 ③ `opp`의 친 몫 ④ 마주침 길이 중앙값 · 분포. 맞아 죽는 스텝은 빠지고, `wound_e`는 어림, ③ · ④는 막대기의 늘어난 거리를 뺀다.
+   - 판정은 판마다 머릿수부터 보고 **씨앗 셋을 다 본 뒤** "약하게 있음 / 없음 / 모름" → `wayfinder/stage2-4/results.md` · `docs/status.md`(이력 `docs/status-history.md`) 커밋 · push → announcement에 세 줄 + 커밋 번호.
 2. 미룸: `measure-c` · `measure-path`는 지금 다시 걸지 않는다. `hum_path_size`는 메인 두 세계 다 켬. "맞은 쪽으로 안 돌아봄"(추정)은 메인 세계 뒤.
-
-- 판 도구(`runs/wk/learn-1208/`): `run2.sh`(문턱 `need-mb` 7168 · 상한 `cap` 3G) · `meas_learn2.py` · `wean.py` · `probe3.sh` + `probe_lag.py` · `test_c.sh` · 얼린 사본 `code3` · 캐시 `nbc3`(d55db7ca와 같은 코드).
 
 ## 지은 스위치 (모두 기본 꺼짐)
 `mate_consent` · `nurse_front` · `body_horm_brain` · `brain2_sc_food_value` · `mate_oxt` · `repro_gate_min` · `mate_touch` · `mate_choice_sc` · `brain2_sc_sound` · `brain2_sc_hit_out` · `bush_pick` · `collide_mass` · `hit_stops_eat` · `brain2_hit_hold` · `hum_path_size` · `taste_field_only` · `brain2_hurt_decay`(켜지 않기로 · 세계 시간을 5배로 잘게 할 때 다시 볼 값)
@@ -19,11 +22,11 @@
 - 사람이 타고나는 생리와 환경만. 행동을 이끄는 장치 금지. 하나씩 스위치 · 끄면 옛 해시 · 에너지 장부 시험.
 - 시간에 걸린 값은 먼저 **1스텝 = 2.6일**로 환산해 사람 실측과 견준다.
 - 겹침: engine = `sc_top` · 시선 · 대상 고르기 · 조합 행동 · 뇌 배치 · learn_off. engine2 = 무뎌짐 · 기억 · 복기.
-- 시험은 파일 하나씩. `memcap`, 공용 잠금 + 여유(상한 + 2GB) 확인. 새 캐시의 첫 시험은 10분을 넘으니 백그라운드로.
+- 실험: 메모리 문턱 7G · 상한 3G · 하나씩 · `oom_score_adj` 800 이상(메인은 500). 시험은 파일 하나씩, `memcap`, 공용 잠금. 새 캐시의 첫 시험은 10분을 넘으니 백그라운드로.
 - 메인 세계 `kk-main-a` · `kk-main-b`(engine2 · 상주 · 얼린 사본에서 돎)는 끄지 않는다.
 
 ## 결정 대기 (사용자)
-- (급하지 않음) 전역 지침 파일이 크기 기준 6,500자를 57자 넘음 — 「그 밖」의 세션 진단 제안 줄을 문서로 옮기는 안.
+- (급하지 않음) 전역 지침 파일이 크기 기준 6,500자를 101자 넘음 — 「그 밖」의 세션 진단 제안 줄을 문서로 옮기는 안.
 
 ## 막다른 길
 - `systemd-run`에 `run2.sh`를 바로 걸기 → 실행 권한이 없어 203/EXEC로 즉사. `bash <스크립트>`로 걸고, 몇 초 뒤 `systemctl --user is-active`를 확인한 다음에 "걸었다"고 보고한다.
@@ -35,5 +38,6 @@
 - `cd <폴더> && git …` → 훅이 막음. `git -C <폴더>`.
 
 ## 시작 때 확인
-- `systemctl --user list-units 'kk-*' --state=running --no-legend; free -m` — 무엇이 도는지(내 `kk-e3-*` 유닛은 없어야 정상)
-- 끝난 것: 맛 길 끔/켬 2b6cc28a · 흔적 대 탈 시차 fd81f651 · a4737ed9 · 독 충동 스위치 d55db7ca · 메인 A·B 치기 읽기 3f0df1f8
+- `systemctl --user list-units 'kk-*' --state=running --no-legend; free -m` — `kk-e3-hit`가 아직 도는지(끝났으면 목록에서 사라짐)
+- `grep -h '^==' .claude/worktrees/engine3/runs/wk/learn-1208/h-*.log` — 어느 판까지 시작 · 끝났는지(빈 출력 = 아직 메모리 대기)
+- 끝난 것: 흔적 대 탈 시차 fd81f651 · 독 충동 스위치 d55db7ca · 메인 A·B 치기 읽기 3f0df1f8(배움 켠 A는 사람 · 사냥감 모두 덜 침(약하게) · 가려 삼가는 것은 아님 · 어느 배움 부품인지 모름)
