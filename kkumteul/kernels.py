@@ -1797,7 +1797,7 @@ def _put_thing(obs, see_food, i, depth, bin2sec, nsec, lo, hi_a, c, val, edible,
 
 @njit(cache=True, parallel=True)
 def _sense_par(step, fp, ip, alive, x, y, heading, vx, vy, energy, age, touch, ate, obs,
-               fx, fy, f_alive, f_kind, f_holder, a_start, a_items, f_start, f_items, taste_m, f_energy, hm_by, see_food):
+               fx, fy, f_alive, f_kind, f_holder, a_start, a_items, f_start, f_items, taste_m, f_energy, hm_by, see_food, learn_off):
     # 주의: prange 안에서 상태 묶음을 거쳐 배열에 쓰면 numba가 그 쓰기를 조용히 버린다.
     # 병렬 커널은 반드시 배열을 직접 받는다.
     n = x.shape[0]
@@ -1926,7 +1926,7 @@ def _sense_par(step, fp, ip, alive, x, y, heading, vx, vy, energy, age, touch, a
                     if d2 > vr2:
                         continue
                     _see(obs, i, 1, nsec, ddx, ddy, math.sqrt(d2), a_rad, hi, fov, vrange, np.float32(1.0), fovea)
-        if taste:
+        if taste and learn_off[i] == 0:      # 평생 배움 끔 개체는 맛 기억 · 보고 배운 것을 뇌가 못 읽는다(값은 그대로 낸다)
             # 맛 블록: 먹이 시야 칸을 그 모양(부호)의 기억으로 물들인다. 잡음 전 부호로 모양을 읽는다.
             # 꺼져 있으면 위에서 0으로 비운 그대로 둔다
             m_pos = taste_m[i, 0]
@@ -1965,7 +1965,7 @@ def _sense_par(step, fp, ip, alive, x, y, heading, vx, vy, energy, age, touch, a
 def sense(step, s, fp, ip):
     _sense_par(step, fp, ip, s.alive, s.x, s.y, s.heading, s.vx, s.vy, s.energy, s.age, s.touch,
                s.ate, s.obs, s.fx, s.fy, s.f_alive, s.f_kind, s.f_holder, s.a_start, s.a_items, s.f_start, s.f_items,
-               s.taste_m, s.f_energy, s.hm_by, s.see_food)
+               s.taste_m, s.f_energy, s.hm_by, s.see_food, s.learn_off)
 
 
 # ---- 뇌 ----
