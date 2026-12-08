@@ -1,5 +1,5 @@
 # 꿈틀 엔진 둘째 줄 인수인계 (세션 `kkumteul-engine2`)
-마지막 갱신: 2026-12-07 20:08 ET · 스물넷째 세션: 조합 행동 조각 셋 코드를 씀(WIP · 시험 전)
+마지막 갱신: 2026-12-07 21:30 ET · 스물다섯째 세션: 조합 행동 조각 셋 시험 · 짧은 실측 끝, test7 하나만 남음
 요약: engine 곁에서 구현 · 측정하는 줄. **작업 폴더 = `.claude/worktrees/engine2`(가지 `engine2`)로 들어가서 일한다.** 이 인수인계는 메인 체크아웃 판이 기준. 보고는 announcement에 SendMessage로만. **새 긴 판은 띄우지 않는다.** 모델은 sonnet + advisor opus 시험.
 
 ## 다음 세션이 이어서 할 것
@@ -7,14 +7,12 @@
 - (이 세션에 사용자가 친 메시지 없음 — 자동 교대 · 알림으로만 진행) → 처리됨(해당 없음)
 - announcement가 전한 말(12/07 16:48): "…구현할 것들 싹다 하고, 필요하면 crew 수 더 늘려서 진행하고, 필요하면 develop 까지 진행한 다음에 사전 테스트 비교적 짧은 스텝으로 실측하고 괜찮을 때까지 문제 생기면 알려주고…" → 진행 중(1 · 2번)
 
-1. **★ 조합 행동 조각 셋 시험** — 코드는 `combo-e2` 0d6e9708(자리 `runs/wk/combo-1207/` · 로컬만, push 안 함 · 통째로 main에 올리지 않음). 불러오기만 확인했다. 다시 읽지 말고 `git show 0d6e9708`.
-   - 스위치(모두 0 = 끔): `brain2_sc_w_cortex`(겉질 → 상구, `aim_combo` 필요) · `brain2_sc_gaze`(시선 → 상구) · `body_walk_gain`(≤ 0.5, `body_enabled`).
-   - 순서: ① 끈 해시 기준을 **1e2388a2에서 새로** 따고 0d6e9708과 비교(`aim_mode=on` + `mut_model=1` · 도구 `runs/wk/eye-occ-1207/hash.py` · aim_combo 켠 판도 같아야 함) ② 시험 새로 쓰기(`tests/test_combo.py` 곁): sc_top이 안 쌓임 · 끄면 비워짐 · 시선 +1 = 왼쪽 끝 칸 · 걷기 켠 **장부 시험은 `niche_enabled` + `body_enabled`로**(꺼지면 환급 길이 안 돎) ③ 관련 시험 `test_combo · test_aim · test_brain2_sc* · test_body · test_preflight`.
-   - 파이썬을 새 가지 코드로 돌리려면 `-P` + `PYTHONPATH`(안 그러면 cwd의 옛 `kkumteul/`이 먼저 불러와짐). MemAvailable 확인 · memcap · 새 `NUMBA_CACHE_DIR`(engine · engine3 작업이 여럿 돌아 20:07에 2G뿐).
-   - 켜기 전에 잰다: 시선 = 후보 칸 안에서 `K_SC_SAL` + 시선 항의 argmax가 이긴 칸(`SCO_WIN`/`SCO_FWIN`)과 다른 몫 · 걷기 = `act[BOUT_WALK]` 분포를 보고 폭 정하기.
-   - 적어 둘 것: 위치 어림(place)은 명령 사본이라 m을 모름. 닦인 길 환급에 몸 크기 곱이 없어 niche + 자람이면 아기에게 에너지가 생길 수 있음(옛 코드 · 안 고침 · 실행 확인 전 · announcement에 알림).
-   - **끝나면 announcement에 알림.** engine이 ① × ②를 main에 올렸으면 main을 합친다. 새 블록 없음(배치 20은 engine) · 붙잡기는 engine · 감각 입력은 engine3.
-2. **합침 가지 마무리**(announcement 알림을 기다림) — `merge-1207`(push 안 함) · 자리 `runs/wk/merge-1207/`. engine · engine3가 끝나면 새 커밋을 합치고 1번 조각까지 넣어 전체 pytest 한 번(컴파일 켠 · 새 캐시) + 긴 세계 · 장부 시험 5개. 남은 `kk-e2-mergetest` failed 유닛의 로그는 그때 한 번 본다.
+1. **조합 행동 조각 셋 — 시험 · 실측 끝** — `combo-e2` e8a5753b(코드 0d6e9708 + `tests/test_combo_sc.py` · 자리 `runs/wk/combo-1207/` · 로컬만, push 안 함 · 통째로 main에 올리지 않음). 도구 · 로그 `runs/wk/combo-hash/`.
+   - 관련 시험 442 통과 · 1 실패 · 1 건너뜀. 끈 해시 = 바탕 1e2388a2(옛 세계 · 체크포인트 설정 `aim_mode=on` · `aim_combo` 켬).
+   - 짧은 실측(92.4M 체크포인트 1200스텝 · 씨앗 하나): 대조 / 겉질 1.0 / 셋 다(시선 0.25 · 걷기 0.2 · 임시) — 산 수 620/625/620 · 굶음 205/195/201 · 장부 잔차 바뀜 셋 다 0.017. 해로움 안 보임 · 효과 판정 없음. 겉질 항은 약함(중앙값 0.023 대 1·2등 차 0.215). 시선 · 걷기 출력은 ±1에 몰림.
+   - **남은 하나: `test_brain2_sc::test7_sc_off_is_bit_identical…`(고정 해시)** — 그 세계를 컴파일 없이 돌리면 바탕과 조합 가지가 같음 → 합치며 들어온 쪽 탓으로 **추정**(engine: 6dcca0a4에서는 73개 통과). 확인 = 메모리가 풀리면 `runs/wk/combo-hash/base7.sh`(바탕에서 그 시험만)를 memcap --bg로. 바탕에서도 나면 6dcca0a4..1e2388a2의 engine3 변경부터.
+2. **합침 가지 마무리** — `merge-1207`(push 안 함) · 자리 `runs/wk/merge-1207/`. 넣을 것: engine 배치 20(로컬 `engine` 2978b3cf · WIP · 시험 통과 알림을 기다림) · engine3 909d9689(`hum_path_size` · `hum_p` 칸 +4) · combo-e2. `stages.after_move`의 환급 줄은 걷기 m² 와 몸 크기 곱을 둘 다 살린다. 그 뒤 전체 pytest 한 번(컴파일 켠 · 새 캐시) + 긴 세계 · 장부 시험 5개. 남은 `kk-e2-mergetest` failed 유닛 로그는 그때 한 번.
+   - **메모리 규칙(announcement 12/07 21:18)**: 새 시험은 available > 상한 + 2G이고 다른 kk-* 무거운 작업이 둘 이하일 때 하나씩.
 3. 상구 먹이 문제는 engine3 몫(물으면 값 · 도구 자리를 답한다). `runs/wk/eye-occ-1207/ck/ckpt_000092400000.npz`는 engine3도 읽는다 — 지우지 않는다.
 4. 뒤로 미룬 것:
 - (판을 다시 띄우면) `runs/wk/handoff-engine2.md` 맨 아래 12/06 칸부터. 구경꾼 "때리는 것을 본 뒤 때린 개체를 더 침"을 씨앗 둘로.
