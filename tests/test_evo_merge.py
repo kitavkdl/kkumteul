@@ -62,7 +62,7 @@ def test_fp_slots_and_rng_numbers_do_not_collide():
     names = [n for n in dir(k) if n.startswith("P_") and isinstance(getattr(k, n), int)]
     vals = [getattr(k, n) for n in names]
     assert len(set(vals)) == len(vals) and max(vals) == k.N_FP - 1          # 실수 설정 칸 번호가 겹치지 않는다(가지 셋이 저마다 끝에 덧붙였다)
-    assert k.P_FEED_G_INIT != k.P_MUT_MODEL and k.P_MUT_BASE_F == 85 and k.P_FOVEA == 87 == k.N_FP - 6 and k.P_HID_INHERIT == 89
+    assert k.P_FEED_G_INIT != k.P_MUT_MODEL and k.P_MUT_BASE_F == 85 and k.P_FOVEA == 87 == k.N_FP - 7 and k.P_HID_INHERIT == 89
     streams = [getattr(rngmod, n) for n in dir(rngmod) if n.startswith("S_") and isinstance(getattr(rngmod, n), int)]
     assert len(set(streams)) == len(streams)
     w = World(cfg_of())

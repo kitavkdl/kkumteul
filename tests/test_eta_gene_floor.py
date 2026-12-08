@@ -28,7 +28,7 @@ def _run(steps, eta0=None, **kw):
 
 def test_off_by_default_slots_are_last_and_bad_values_are_refused():
     assert Config().eta_gene_floor == 0.0
-    assert k.P_ETA_GFLOOR == k.N_FP - 3 and st.F_ETA_GFLOOR == st.N_FS - 1
+    assert k.P_ETA_GFLOOR == k.N_FP - 4 and st.F_ETA_GFLOOR == st.N_FS - 1
     with pytest.raises(ValueError):
         small("stage4", eta_gene_floor=-0.1)
     with pytest.raises(ValueError):
