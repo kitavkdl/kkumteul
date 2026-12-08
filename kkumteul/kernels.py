@@ -327,7 +327,7 @@ LIFETIME_FLEX = ("epost", "epre_h", "epre_in", "Hin", "Hrec", "proto", "link", "
 PERTURB_FLEX = ("elig_in", "elig_rec")
 # 나중에 생긴 저장 필드의 기본값. 값이 모두 기본값이면 상태 해시에 넣지 않고(그 필드가 생기기 전 해시와 같게),
 # 이 필드가 없는 옛 체크포인트를 읽으면 기본값으로 둔다(alloc_state가 이 값으로 채운다). 새 저장 필드는 여기에 더한다.
-HASH_DEFAULTS = {"elig_in": 0, "elig_rec": 0, "a_held": -1, "a_held2": -1, "f_holder": -1, "f_dropped": 0, "taste_m": 0, "taste_g": 0, "soc_g": 0,
+HASH_DEFAULTS = {"gr_hold": 0, "gr_by": 0, "elig_in": 0, "elig_rec": 0, "a_held": -1, "a_held2": -1, "f_holder": -1, "f_dropped": 0, "taste_m": 0, "taste_g": 0, "soc_g": 0,
                  "show_g": 0, "feed_g": 0, "know_age": -1, "mark_t": -1, "pun_t": -1, "mem": 0,
                  "loot": 0, "loot_t": -1,
                  "musc_a": 0, "musc_f": 0, "nm": 0, "reflex": 0, "pain": 0, "hurt": 0, "temp_ref": 0, "bal": 0, "since": 0,
@@ -344,8 +344,7 @@ HASH_DEFAULTS = {"elig_in": 0, "elig_rec": 0, "a_held": -1, "a_held2": -1, "f_ho
 # 저장하지 않는 필드 가운데 기본값이 0이 아닌 것(alloc_state가 채운다)
 UNSAVED_DEFAULTS = {"thr": -1, "mark_vslot": -2, "mark_vid": -2, "pun_role": -1, "hitby_id": -1, "hitby_t": -1, "hitby_own": -1,
                     "own_sig_id": -1, "sync_near": -1, "sync_take_id": -1, "hand_sig": np.nan, "jaw_ok": 1, "hit_t": -1,
-                    "hm_met": 1.0, "hm_spd": 1.0, "hm_frc": 1.0, "hm_brn": 1.0, "hm_cap": 1.0,
-                    "gr_hold": 0, "gr_by": 0}
+                    "hm_met": 1.0, "hm_spd": 1.0, "hm_frc": 1.0, "hm_brn": 1.0, "hm_cap": 1.0}
 OTHER_SCRATCH = ["a_start", "a_items", "f_start", "f_items", "cursor", "bbuf", "dbuf", "dbuf_f", "grad_tab",
                  "norm_tab", "norm_tab_role", "norm_hist", "norm_blind", "sync_tot", "body_p", "body_tot",
                  "b2_p", "b2_l", "b2_tot", "b2_gt", "b2_grp", "b2_om", "b2_ex", "pile_p", "pile_head", "pile_next", "bush_p", "tool_p", "atk_tot",
@@ -1388,6 +1387,7 @@ def held_tool(s, i):
     return kk
 
 
+@njit(cache=True)
 def _hand_class(s, j):
     """든 것의 갈래: 0 빈손 · 1 먹이(도구가 아닌 것) · 2 돌 · 3 막대기."""
     if j < 0:
