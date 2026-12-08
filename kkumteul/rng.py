@@ -118,7 +118,7 @@ S_PRED_IMMIG = 87         # 포식자 느린 유입(pred_immig_p > 0일 때만):
 S_TOOL = 88               # 도구(tool_enabled): 도구 번호 kk(돌이 먼저, 막대기가 그 뒤)의 자리 (kk, 0 x · 1 y). 상태 없는 해시
 S_THROW = 89              # 던지기(throw_enabled): 던진 도구가 후보에 맞는가의 동전 (스텝, 던진 개체 칸 + 손 × max_agents). 상태 없는 해시
 S_PRED_MOB = 90           # 함께 맞서기(pred_mob_p > 0): 맞은 포식자가 물러나는가의 동전 (포식자 칸 j, 스텝). 상태 없는 해시
-S_OUT_RESEED = 91         # 출력 줄 다시 뽑기(시선 · 걷기를 새로 켜는 순간에만): (개체 id, 출력 번호 × h_max + 은닉 칸). 상태 없는 해시라 다른 난수에 안 닿는다
+S_OUT_RESEED = 91         # 출력 줄 다시 뽑기(시선 · 걷기 · 붙잡기를 새로 켜는 순간에만): (개체 id, 출력 번호 × h_max + 은닉 칸). 상태 없는 해시라 다른 난수에 안 닿는다
 S_HUM_BIRTH_DEATH = 92    # 출산 때 어미 사망(hum_birth_death > 0일 때만): (스텝, 어미 id) — 출산마다 한 번. 상태 없는 해시
 S_HERB = 93               # 약초(herb_enabled): 새 포기가 나는가와 자리 (스텝, 0 동전 · 1 x · 2 y). 상태 없는 해시. herb_enabled가 꺼지면 한 번도 안 뽑는다
 

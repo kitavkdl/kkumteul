@@ -168,7 +168,8 @@ class World:
         self.s.bush_p[:] = bl.pack_bush_params(cfg)      # 저장 안 하는 덤불 설정 묶음(bush.py가 읽는다)
         self.s.aim_p[:] = k.pack_aim_params(cfg)         # 저장 안 하는 대상 고르기 설정 묶음
         new_cols = [cfg.body_out0 + col for col, now, was in ((BOUT_GAZE, cfg.brain2_sc_gaze, old.brain2_sc_gaze),
-                                                              (BOUT_WALK, cfg.body_walk_gain, old.body_walk_gain))
+                                                              (BOUT_WALK, cfg.body_walk_gain, old.body_walk_gain),
+                                                              (BOUT_SPARE + 1, cfg.aim_grab, old.aim_grab))
                     if cfg.body_enabled and now > 0.0 and not was > 0.0]
         if new_cols:
             self.reseed_out_rows(cfg, new_cols)          # 새로 읽기 시작하는 출력 줄(켜는 순간에만 — 이어 돌릴 때는 old도 켜져 있다)
@@ -177,7 +178,7 @@ class World:
         if any(getattr(cfg, q) and not getattr(old, q) for q in ("aim_combo", "aim_last", "aim_hand", "aim_grab")):
             b2m.fill_combo(self.s, cfg)                  # 조합 행동을 새로 켠다: 타고난 무게를 개체마다 뽑는다(회로는 0에서 시작하지 않는다)
         if cfg.aim_grab and not old.aim_grab:
-            self.s.bout[self.s.alive, cfg.body_out0 + BOUT_SPARE + 1] = -1.0     # 붙잡기 명령은 놓은 쪽에서 출발
+            self.s.bout[self.s.alive | (self.s.egg_t != 0), cfg.body_out0 + BOUT_SPARE + 1] = -1.0     # 붙잡기 명령은 놓은 쪽에서 출발(알 · 태아도 — 위의 다시 뽑기가 편향을 0으로 둔다)
         if old.aim_grab and not cfg.aim_grab:
             self.s.gr_hold[:] = 0
             self.s.gr_by[:] = 0
