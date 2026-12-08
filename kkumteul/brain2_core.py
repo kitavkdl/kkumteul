@@ -11,7 +11,7 @@ import math
 import numpy as np
 from numba import njit
 
-from .brain2 import (AX_PAIN, AX_STRESS, BI_ATE, BI_CARE, BI_ENERGY, BI_FATIGUE, BI_HURT, BI_NM0, BI_PAIN, BI_TEMP, BI_TOUCH,
+from .brain2 import (AX_PAIN, AX_STRESS, BI_ATE, BI_CARE, BI_DISLIKE, BI_ENERGY, BI_FATIGUE, BI_HURT, BI_NM0, BI_PAIN, BI_TEMP, BI_TOUCH,
                      BQ_DRIVE_M, BQ_DRIVE_N, BQ_NM_ACH_AWAKE, BQ_NM_ACH_REM, BQ_NM_ACH_SWS, BQ_NM_DECAY,
                      BQ_NM_DRIVE_GAIN, BQ_NM_NA_PAIN, BQ_NM_OPI_ATE, BQ_NM_OPI_TAU, BQ_NM_OPI_TOUCH, BQ_NM_RBAR_LIFE,
                      BQ_NM_RBAR_TAU, BQ_NM_STRESS_TAU, BQ_WAKE_PAIN, DE_TILDE, DR_NOW, DR_PREV, G_DRIVE_W, G_NM_BIAS,
@@ -603,7 +603,7 @@ def nm_step(b, g, L, P, body):
     if L[L_SW_SOC] != 0 and P[BQ_SOC_NA] > 0.0:                 # 사회 예측(조각 13): 남이 평소와 달랐다(기대 위반이 문턱을 넘은 만큼)가 노르아드레날린 터짐을 더 세게 터뜨린다
         na = max(na, math.tanh(P[BQ_SOC_NA] * b[L[K_SOC_OUT] + SOO_EXCESS]))
     care = min(max(body[BI_CARE], 0.0), _DEV_MAX)               # 인간 재료 — 호르몬: 아기와 닿음 · 젖 물림 × (옥시토신 + 프로락틴)의 보상(꺼져 있으면 0 · 뇌 신호까지만)
-    opi = max(math.tanh(P[BQ_NM_OPI_ATE] * ate + P[BQ_NM_OPI_TOUCH] * touch + care), decay * b[kq + NM_OPI])
+    opi = max(math.tanh(P[BQ_NM_OPI_ATE] * ate * (1.0 - min(max(body[BI_DISLIKE], 0.0), 1.0)) + P[BQ_NM_OPI_TOUCH] * touch + care), decay * b[kq + NM_OPI])
     for k in range(7):
         b[kb + k] = 0.0
     b[kb + NM_DA] = _da_burst(b, g, L)                          # 도파민 터짐(δ̃가 바닥 발화가 낮아 내려갈 폭이 좁다 — Bayer & Glimcher 2005)

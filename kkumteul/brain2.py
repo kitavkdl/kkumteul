@@ -60,7 +60,8 @@ BI_RFX_C = BI_AGE + 1
 BI_RFX_S = BI_AGE + 2
 BI_CARE = BI_AGE + 3
 BI_ORX = BI_AGE + 4       # 굶주림 각성(오렉신 → 걷기 중추): 앞 통로의 문턱을 내리는 크기(호르몬 가지가 셈 · 꺼져 있으면 0)
-N_BI = BI_ORX + 1
+BI_DISLIKE = BI_ORX + 1   # 지난 끼니가 독이었던 몫(taste_act_nolike · 꺼져 있으면 0) — 좋아함의 먹음 몫만 깎는다
+N_BI = BI_DISLIKE + 1
 
 # ---- 세계 배열 b2_tot(저장하지 않는 누계) 칸: 뇌 값을 갈래별로 ----
 BT2_REST, BT2_ACT, BT2_PLAST, N_BT2 = range(4)
@@ -338,6 +339,8 @@ BQ_HAND = _bq("aim_hand")
 BQ_GRAB = _bq("aim_grab")
 BQ_SC_WCORTEX = _bq("brain2_sc_w_cortex")        # 겉질 → 상구(0 = 끔)
 BQ_SC_GAZE = _bq("brain2_sc_gaze")               # 시선 → 상구(0 = 끔)
+BQ_TASTE_SC = _bq("taste_act_sc")                # 나쁜 맛 기억이 상구의 먹이 두드러짐을 깎는 몫(0 = 끔)
+BQ_TASTE_VIS0 = _bq("taste_vis0")                # 물든 먹이 시야 첫 칸(obs 안 · −1 = 없음)
 
 # ---- 상태 · 유전자 블록 목록(조각마다 제 블록을 뒤에 덧붙인다) ----
 STATE_BLOCKS: list[tuple[str, str]] = []
@@ -1152,6 +1155,16 @@ _NO_SND = np.zeros(1)       # 방위 자극(snd_in) 줄이 없는 호출
 
 
 @njit(cache=True)
+def taste_food(food, obs, v0, ts):
+    """조건 맛 혐오: 물든 시야 칸 obs[v0 + k]가 음수(나쁜 기억)면 그 방위의 먹이 가까움 food[k]를 그 값 × ts만큼 낮춘다(제자리). 배움 끈 개체는 칸이 0."""
+    if ts > 0.0 and v0 >= 0 and v0 + food.shape[0] <= obs.shape[0]:
+        for k in range(food.shape[0]):
+            m = obs[v0 + k]
+            if m < 0.0:
+                food[k] = max(food[k] + ts * m, 0.0)
+
+
+@njit(cache=True)
 def agent_pre(b, g, L, P, obs, body, groups, key_id, step):
     """조각 7까지의 호출 꼴(몸 쪽 감각 묶음 없음). 편도체 스위치가 꺼져 있으면 agent_pre_s와 같다."""
     agent_pre_s(b, g, L, P, obs, body, groups, key_id, step, _NO_SENS, _NO_EX)
@@ -1183,6 +1196,7 @@ def agent_pre_f(b, g, L, P, obs, body, groups, key_id, step, sens, ex, see_food,
         if P[BQ_SC_EDIBLE] > 0.5 and see_food.shape[0] >= food.shape[0]:     # 돌 · 막대 · 빈 덤불을 뺀 가까움(감각 커널이 따로 낸다)
             for k in range(food.shape[0]):
                 food[k] = see_food[k]
+        taste_food(food, obs, int(P[BQ_TASTE_VIS0]), P[BQ_TASTE_SC])
     _core.thal_step(b, g, L, P, obs, groups)
     _sc.sc_step(b, g, L, P, body, groups, sens, ex, food, snd)        # 상구(조각 9): 두드러짐 · 겨루기 · 되돌아오기 억제 → 주목 칸(꺼져 있으면 편도체가 조각 8의 임시 대역을 쓴다)
     _soc.soc_step(b, g, L, P, groups, sens, ex)            # 사회 예측(조각 13): 주목 대상의 다음 움직임 · 표정을 예측하고 빗나간 크기(기대 위반)를 낸다 — 노르아드레날린 터짐 · 문턱 · 편도체의 연합 가능성이 읽는다
@@ -1334,7 +1348,7 @@ def refuse_brain2(cfg, who: str = "") -> None:
 
 
 @njit(cache=True)
-def _fill_one(body, energy, musc_f, temp_ref, pain, ate, touch, nm, age, hurt_last, e_repro, max_age, temp_on, hmo):
+def _fill_one(body, energy, musc_f, temp_ref, pain, ate, touch, nm, age, hurt_last, e_repro, max_age, temp_on, hmo, bad):
     """한 개체의 몸 신호 묶음(BI_*)을 세계 상태에서 채운다. 추위는 몸의 온도 감각과 같은 차(지금 추위 − 적응 기준)."""
     for q in range(body.shape[0]):
         body[q] = 0.0
@@ -1348,6 +1362,7 @@ def _fill_one(body, energy, musc_f, temp_ref, pain, ate, touch, nm, age, hurt_la
     body[BI_HURT] = hurt_last
     body[BI_PAIN] = pain
     body[BI_ATE] = ate / e_repro
+    body[BI_DISLIKE] = bad
     body[BI_TOUCH] = min(max(touch, 0.0), 1.0)           # 몸의 반사와 같은 눈금(맞은 닿음 2.0도 1)
     for g in range(5):
         body[BI_NM0 + g] = nm[g]
@@ -1359,19 +1374,19 @@ def _fill_one(body, energy, musc_f, temp_ref, pain, ate, touch, nm, age, hurt_la
 
 
 @njit(cache=True)
-def _body_all(alive, energy, musc_f, temp_ref, pain, ate, touch, nm, age, b2, L, e_repro, max_age, temp_on, out, hm_out):
+def _body_all(alive, energy, musc_f, temp_ref, pain, ate, touch, nm, age, b2, L, e_repro, max_age, temp_on, out, hm_out, ate_bad):
     kh = L[K_HURT_LAST]
     for i in range(alive.shape[0]):
         if alive[i]:
             _fill_one(out[i], energy[i], musc_f[i], temp_ref[i], pain[i], ate[i], touch[i], nm[i], age[i], b2[i, kh],
-                      e_repro, max_age, temp_on, hm_out[i])
+                      e_repro, max_age, temp_on, hm_out[i], ate_bad[i])
 
 
 def body_signals(s, fp, ip) -> np.ndarray:
     """세계 상태에서 몸 신호 묶음 (max_agents, N_BI)을 채운다(`_fill_body` — 죽은 칸은 0). 갈고리 둘이 쓰는 것과 같은 식."""
     out = np.zeros((s.alive.shape[0], N_BI), dtype=np.float64)
     _body_all(s.alive, s.energy, s.musc_f, s.temp_ref, s.pain, s.ate, s.touch, s.nm, s.age, s.b2, s.b2_l,
-              fp[_P_E_REPRO], float(ip[_Q_MAX_AGE]), s.body_p[_BP_TEMP] != 0.0, out, s.hm_out)
+              fp[_P_E_REPRO], float(ip[_Q_MAX_AGE]), s.body_p[_BP_TEMP] != 0.0, out, s.hm_out, s.ate_bad)
     return out
 
 
@@ -1465,7 +1480,7 @@ def mutate_genes_v2(g, gt, seed, key_id, P, src, age_m, age_f):
 
 @njit(cache=True, parallel=True)
 def _pre_par(alive, ids, b2, b2g, L, P, obs, groups, step, energy, musc_f, temp_ref, pain, ate, touch, nm, age, hurt_last_col,
-             e_repro, max_age, temp_on, sens, ex, hm_out, see_food, snd_in):
+             e_repro, max_age, temp_on, sens, ex, hm_out, see_food, snd_in, ate_bad):
     """개체마다 agent_pre. 병렬 커널이라 상태 묶음을 거치지 않고 배열을 직접 받는다(제 줄만 쓴다)."""
     n = alive.shape[0]
     for i in prange(n):
@@ -1473,13 +1488,13 @@ def _pre_par(alive, ids, b2, b2g, L, P, obs, groups, step, energy, musc_f, temp_
             continue
         body = np.zeros(N_BI)
         _fill_one(body, energy[i], musc_f[i], temp_ref[i], pain[i], ate[i], touch[i], nm[i], age[i], b2[i, hurt_last_col],
-                  e_repro, max_age, temp_on, hm_out[i])
+                  e_repro, max_age, temp_on, hm_out[i], ate_bad[i])
         agent_pre_f(b2[i], b2g[i], L, P, obs[i], body, groups, ids[i], step, sens[i], ex, see_food[i], snd_in[i])
 
 
 @njit(cache=True, parallel=True)
 def _post_par(alive, ids, b2, b2g, L, P, h, n_hidden, act, out_map, step, energy, musc_f, temp_ref, pain, ate, touch, nm, age,
-              hurt_last_col, e_repro, max_age, temp_on, hm_out):
+              hurt_last_col, e_repro, max_age, temp_on, hm_out, ate_bad):
     """개체마다 agent_post. 이번 스텝의 뇌 값(에너지)을 개체마다 돌려준다(빼기 · 장부는 순차 꼬리가 한다)."""
     n = alive.shape[0]
     cost = np.zeros(n)
@@ -1488,7 +1503,7 @@ def _post_par(alive, ids, b2, b2g, L, P, h, n_hidden, act, out_map, step, energy
             continue
         body = np.zeros(N_BI)
         _fill_one(body, energy[i], musc_f[i], temp_ref[i], pain[i], ate[i], touch[i], nm[i], age[i], b2[i, hurt_last_col],
-                  e_repro, max_age, temp_on, hm_out[i])
+                  e_repro, max_age, temp_on, hm_out[i], ate_bad[i])
         cost[i] = agent_post(b2[i], b2g[i], L, P, h[i], int(n_hidden[i]), act[i], out_map, body, ids[i], step)
     return cost
 
@@ -1564,7 +1579,7 @@ def brain2_pre(step, s, fp, ip) -> None:
     L = s.b2_l
     _pre_par(s.alive, s.ids, s.b2, s.b2g, L, s.b2_p, s.obs, s.b2_grp, step, s.energy, s.musc_f, s.temp_ref, s.pain, s.ate, s.touch,
              s.nm, s.age, L[K_HURT_LAST], fp[_P_E_REPRO], float(ip[_Q_MAX_AGE]), s.body_p[_BP_TEMP] != 0.0,
-             body_sens(s) if L[L_SW_AMYG] != 0 else np.zeros((s.alive.shape[0], 1), dtype=np.float32), s.b2_ex, s.hm_out, s.see_food, s.snd_in)
+             body_sens(s) if L[L_SW_AMYG] != 0 else np.zeros((s.alive.shape[0], 1), dtype=np.float32), s.b2_ex, s.hm_out, s.see_food, s.snd_in, s.ate_bad)
     if L[L_SW_NM] != 0:
         a = s.alive
         s.mod[a] = s.b2[a, L[K_NM_BURST] + NM_DA]
@@ -1575,7 +1590,7 @@ def brain2_post(step, s, fp, ip, basal_mult=1.0) -> None:
     L = s.b2_l
     cost = _post_par(s.alive, s.ids, s.b2, s.b2g, L, s.b2_p, s.h, s.n_hidden, s.act, s.b2_om, step, s.energy, s.musc_f, s.temp_ref,
                      s.pain, s.ate, s.touch, s.nm, s.age, L[K_HURT_LAST], fp[_P_E_REPRO], float(ip[_Q_MAX_AGE]),
-                     s.body_p[_BP_TEMP] != 0.0, s.hm_out)
+                     s.body_p[_BP_TEMP] != 0.0, s.hm_out, s.ate_bad)
     _cost_tail(s.alive, s.energy, s.ledger, s.b2_tot, s.b2, L, cost, s.hm_brn, s.age, s.hum_p[_HU_ADULT_AGE], s.hm_tot)
 
 

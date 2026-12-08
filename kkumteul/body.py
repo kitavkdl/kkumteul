@@ -21,7 +21,7 @@ from .config import (ACT_ATTACK, ACT_CARRY, ACT_REPRO, ACT_SIG0, ACT_THRUST, ACT
                      IN_HEAR, IN_KIN, M_GRIP, M_JAW, M_LEG_BACK, M_LEG_FWD, M_STRIKE, M_TURN_L, M_TURN_R, M_VOICE0,
                      M_VOICE1, N_INTERNAL, N_MUSCLE, N_NM, N_REFLEX_IN, NM_5HT, NM_CORT, NM_DA, NM_NA, NM_OXT, RS_ATE,
                      RS_COLD, RS_FATIGUE, RS_HUNGER, RS_PAIN, RS_TOUCH, FACE_ANGER, FACE_FEAR, FACE_PAIN, N_FACE, N_SIG)
-from .kernels import (BP_WALK_COL, BP_WALK_GAIN, mut_age_mult, BP_JAW, BP_JAW_BIAS, BP_JAW_OUT, BP_ON, BP_REFLEX0, L_BASAL, L_BRAIN, L_MOVE, N_BP_HEAD, P_A_RAD,
+from .kernels import (BP_WALK_COL, BP_WALK_GAIN, mut_age_mult, BP_JAW, BP_JAW_BIAS, BP_JAW_OUT, BP_ON, BP_REFLEX0, BP_TASTE_JAW, BP_TASTE_NOLIKE, BP_TASTE_REF, BP_TASTE_THETA, L_BASAL, L_BRAIN, L_MOVE, N_BP_HEAD, P_A_RAD,
                       P_BASAL, P_E_MAX, P_E_REPRO, P_FACE_ECC, P_VIS_OCC, P_FOV, P_FOVEA, P_INV_CELL, P_H, P_MAX_TURN, P_VMAX, P_VRANGE, P_W, Q_GH, Q_GW, Q_MUT,
                       Q_SECTORS, Q_SEED, TOUCH_HIT, _wdiff)
 from .human_body import size_mult as _hum_size   # 인간 재료 — 몸 크기 곱(human_body는 kernels · body를 안 불러온다)
@@ -89,6 +89,10 @@ def pack_body_params(cfg) -> np.ndarray:
         bp[BP_S_5HT] = bp[BP_S_CORT] = 0.0
     bp[BP_JAW_THETA] = cfg.body_jaw_theta
     bp[BP_JAW_REFLEX] = cfg.body_jaw_reflex if (on and cfg.body_jaw and cfg.body_muscle) else 0.0
+    bp[BP_TASTE_JAW] = cfg.taste_act_jaw
+    bp[BP_TASTE_THETA] = cfg.body_jaw_theta
+    bp[BP_TASTE_REF] = bp[BP_JAW_REFLEX]
+    bp[BP_TASTE_NOLIKE] = cfg.taste_act_nolike
     bp[BP_C_JAW], bp[BP_C_GRIP], bp[BP_C_GLAND] = cfg.body_cost_jaw, cfg.body_cost_grip, cfg.body_cost_gland
     bp[BP_A_NA], bp[BP_A_CORT] = cfg.body_arousal_na, cfg.body_arousal_cort
     bp[BP_OXT_CORT], bp[BP_OXT_SOCIAL] = cfg.body_oxt_cort, cfg.body_oxt_social

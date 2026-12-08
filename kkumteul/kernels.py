@@ -12,7 +12,7 @@ from collections import namedtuple
 import numpy as np
 from numba import njit, prange
 
-from .config import (ACT_ATTACK, ACT_CARRY, ACT_DEPOSIT, BOUT_SPARE, ACT_GIVE, ACT_REPRO, ACT_SIG0, ACT_SIG1, ACT_THRUST, ACT_TURN, FIRST_MEALS, N_NORM_IN, N_REWARD, NM_OXT,
+from .config import (M_JAW, ACT_ATTACK, ACT_CARRY, ACT_DEPOSIT, BOUT_SPARE, ACT_GIVE, ACT_REPRO, ACT_SIG0, ACT_SIG1, ACT_THRUST, ACT_TURN, FIRST_MEALS, N_NORM_IN, N_REWARD, NM_OXT,
                      N_TASTE_IN, N_TASTE_VIS, SOC_BLIND, SOC_INERT, SOC_MODES, SOC_WHAT, TASTE_VAL, TASTE_VIS,
                      TEACH_ANY, TEACH_COSTONLY, TEACH_DRIFT, TEACH_KNOWER, TEACH_MODES, TEACH_WHENS, WHEN_MEAL)
 from .human_eat import DN_HERB_ILL, DN_HERB_WELL, HU_DIS_ON, HU_NUT_ON, N_DN, eat_hook as _hum_eat_hook, milk_fill as _hum_milk_fill      # 인간 재료 — 환경: 먹을 때의 갈고리(kernels를 안 불러온다)
@@ -244,6 +244,7 @@ AGENT_FIELDS = [
     ("hm_F", np.float32, (), True),           # 근친 계수 F(0)
     ("hw_near", np.float32, (), False),       # 둘레의 깨어 있는 다른 어른 수(저장 안 함 · 세계 가지가 스텝 머리에 셈 · 포식자 규칙 · 평생 통계가 읽는다)
     ("hm_cap", np.float64, (), False),        # 에너지 저장 상한 곱(몸 · hum_growth_store · 기본 1 → e_max × 1)
+    ("ate_bad", np.float32, (), True),        # 이번 스텝에 독 끼니를 먹었으면 taste_act_nolike(다음 스텝의 뇌가 좋아함을 깎는다). 꺼져 있으면 늘 0
     # 평생 배움 끔(learn_off_frac — learn_off.py). 개체 id에서 다시 셈하는 0/1이라 저장 · 해시에 안 넣는다. 꺼진 세계에서는 늘 0
     ("learn_off", np.int8, (), False),
     # 뇌 2.0(brain2_enabled가 꺼져 있으면 (max_agents, 1)의 0 — 기본값이면 해시에 안 들어간다). 칸 자리는 brain2.py의 배치표가 정한다
@@ -331,7 +332,7 @@ LIFETIME_FLEX = ("epost", "epre_h", "epre_in", "Hin", "Hrec", "proto", "link", "
 PERTURB_FLEX = ("elig_in", "elig_rec")
 # 나중에 생긴 저장 필드의 기본값. 값이 모두 기본값이면 상태 해시에 넣지 않고(그 필드가 생기기 전 해시와 같게),
 # 이 필드가 없는 옛 체크포인트를 읽으면 기본값으로 둔다(alloc_state가 이 값으로 채운다). 새 저장 필드는 여기에 더한다.
-HASH_DEFAULTS = {"gr_hold": 0, "gr_by": 0, "elig_in": 0, "elig_rec": 0, "a_held": -1, "a_held2": -1, "f_holder": -1, "f_dropped": 0, "taste_m": 0, "taste_g": 0, "soc_g": 0,
+HASH_DEFAULTS = {"ate_bad": 0, "gr_hold": 0, "gr_by": 0, "elig_in": 0, "elig_rec": 0, "a_held": -1, "a_held2": -1, "f_holder": -1, "f_dropped": 0, "taste_m": 0, "taste_g": 0, "soc_g": 0,
                  "show_g": 0, "feed_g": 0, "know_age": -1, "mark_t": -1, "pun_t": -1, "mem": 0,
                  "loot": 0, "loot_t": -1,
                  "musc_a": 0, "musc_f": 0, "nm": 0, "reflex": 0, "pain": 0, "hurt": 0, "temp_ref": 0, "bal": 0, "since": 0,
@@ -1098,7 +1099,11 @@ BP_JAW_BIAS = 3      # 턱 출력의 처음 편향
 BP_REFLEX0 = 4       # 반사 처음 값 5 × 6 = 30칸(샘 × 6 + 몸 감각)
 BP_WALK_GAIN = 34      # body_walk_gain(0 = 끔)
 BP_WALK_COL = 35       # act의 걷기 빠르기 칸
-N_BP_HEAD = 36
+BP_TASTE_JAW = 36    # taste_act_jaw(0 = 끔)
+BP_TASTE_THETA = 37  # 턱 문턱(body_jaw_theta)
+BP_TASTE_REF = 38    # 뇌줄기 섭식 반사의 에너지 문턱(body_jaw_reflex · 저장 상한의 몫)
+BP_TASTE_NOLIKE = 39 # taste_act_nolike(0 = 끔)
+N_BP_HEAD = 40
 
 
 # ---- 유성생식 · 성선택 설정 묶음 sex_p(저장 안 하는 세계 배열, float64): 칸 수가 고정인 P_*·Q_*에 안 더하고 따로 둔다(evo-sex) ----
@@ -2496,6 +2501,17 @@ def carry2(step, s, fp, ip):
 
 # ---- 먹기 ----
 @njit(cache=True)
+def _taste_takes(s, i, rej, e_max):
+    """나쁜 맛 기억(rej: 0 ~ 1)이 있는 먹이를 그래도 무는가: 턱 힘이 오른 문턱을 넘거나, 반사가 설 만큼 배고프다."""
+    bp = s.body_p
+    theta = bp[BP_TASTE_THETA]
+    if s.musc_a[i, M_JAW] >= theta + rej * (1.0 - theta):
+        return True
+    ref = bp[BP_TASTE_REF] * (1.0 - rej)
+    return ref > 0.0 and not s.asleep[i] > 0.0 and s.act[i, int(bp[BP_JAW_OUT])] >= 0.0 and s.energy[i] < ref * e_max * s.hm_cap[i]
+
+
+@njit(cache=True)
 def eat(step, s, fp, ip):
     n = s.x.shape[0]
     kinds = ip[Q_KINDS] != 0
@@ -2527,11 +2543,14 @@ def eat(step, s, fp, ip):
     bp = s.body_p
     body_on = bp[BP_ON] != 0.0
     jaw_gate = body_on and bp[BP_JAW] != 0.0
+    t_jaw = bp[BP_TASTE_JAW] if (jaw_gate and taste) else 0.0
+    t_nolike = bp[BP_TASTE_NOLIKE]
     juv_solid = s.hum_p[HU_JUV_SOLID] != 0.0       # 미숙기 효율을 사체 · 고기에도(hum_juv_solid)
     hum_env = s.hum_p[HU_NUT_ON] != 0.0 or s.hum_p[HU_DIS_ON] != 0.0       # 인간 재료 환경: 영양소 · 상한 먹이 갈고리를 쓰는가(꺼져 있으면 아래 호출이 없다)
     hum_after = float(ip[Q_SPOIL_AFTER])
     for i in range(n):
         s.ate[i] = 0.0
+        s.ate_bad[i] = 0.0
         s.meal_o[i] = 0.0       # 이번 스텝의 끼니 기록(보고 배우기용). 죽은 칸·배불러 건너뛰는 개체도 비운다
         if not s.alive[i]:
             continue
@@ -2602,6 +2621,10 @@ def eat(step, s, fp, ip):
                     ddy = _wdiff(s.fy[j] - yi, hgt)
                     if ddx * ddx + ddy * ddy > r2:
                         continue
+                    if t_jaw > 0.0 and s.learn_off[i] == 0 and (ip[Q_TASTE_FIELD] == 0 or s.f_kind[j] == KIND_A or s.f_kind[j] == KIND_B):
+                        rej = t_jaw * -float(s.taste_m[i, 1 if (s.f_kind[j] == KIND_B or s.f_kind[j] == KIND_HERB) else 0])
+                        if rej > 0.0 and not _taste_takes(s, i, min(rej, 1.0), e_max):
+                            continue        # 조건 맛 혐오: 입 앞의 이것은 안 문다(다른 먹이는 이어서 본다)
                     _drop_food_slot(s, j, field_cap)
                     s.counters[C_EATEN] += 1
                     fk = s.f_kind[j]
@@ -2635,6 +2658,7 @@ def eat(step, s, fp, ip):
                         s.ledger[L_LOST] += s.f_energy[j] + fp[P_POISON] * pm
                         s.counters[C_POISONED] += 1
                         s.ate[i] = 1.0
+                        s.ate_bad[i] = t_nolike
                         if body_on:
                             s.hurt[i] = 1.0     # 독의 아픔(다음 스텝 body_sense가 통증으로 읽는다)
                         continue
@@ -3116,6 +3140,7 @@ def _reset_body(s, j, aid, parent, gen, tag, step, px, py, hd, e):
     s.eaten[j] = 0.0
     s.touch[j] = 0.0
     s.ate[j] = 0.0
+    s.ate_bad[j] = 0.0
     for k in range(s.h.shape[1]):
         s.h[j, k] = 0.0
     # 평생 상태는 물려받지 않는다

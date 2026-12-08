@@ -52,7 +52,8 @@ CHANNELS = ("hear", "kin", "saweat", "social", "trail", "vision", "taste", "tast
             "norm", "norm_vis", "norm_scalars", "norm_mem")
 # 맛 장치를 끄는 한 묶음. 맛 기억·배움 속도 유전자·보고 배우기·보여 주기(teach)는 서로 기대므로(설정 검사) 함께 꺼야 한다
 # (feed_enabled는 맛과 무관해 안 넣는다). 판정 도구(taste_judge·hand_learner)도 이 목록을 쓴다 — 여기 한 곳만 고치면 된다
-TASTE_OFF = ["taste_enabled=false", "taste_gene_enabled=false", "soc_taste_enabled=false", "teach_enabled=false"]
+TASTE_OFF = ["taste_enabled=false", "taste_gene_enabled=false", "soc_taste_enabled=false", "teach_enabled=false",
+             "taste_act_sc=0", "taste_act_jaw=0"]
 # 규범 장치를 끄는 한 묶음. 의존 키(표시 원천·잡음·관찰 모드·막기)를 함께 기본으로 되돌려야 그것들을 켠 체크포인트
 # 규칙에 한꺼번에 덮어써도 설정 검사에 안 걸린다. norm_impulse(위반 공급)는 감각이 아니라 안 건드린다
 NORM_OFF = ["norm_enabled=false", "norm_mode=full", "norm_mark_src=take", "norm_mark_noise=0",

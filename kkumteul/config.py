@@ -341,6 +341,12 @@ class Config:
     huddle_exp: float = 0.33      # 머릿수 지수. 지구: 한 마리 대사가 대략 N^-0.33(Gilbert et al. 2010 [2차]).
                                   # 셋이 붙으면 약 0.37, 넷 이상은 상한에서 멈춘다. 임시 결정
 
+    # --- 맛 기억 → 행동의 타고난 길(조건 맛 혐오 · 모두 0 = 꺼짐 = 옛과 비트까지 같다). 세기는 동물 자료를 본뜬 임시 결정: 한 번의 짝지음으로 그 먹이 섭취가
+    # 크게 줄되(Garcia & Koelling 1966) 굶주림이 심하면 다시 먹는다. 좋은 기억에 더 끌리는 길은 넣지 않았다(조건 선호는 혐오보다 약하고, 잘 먹은 끼니가 모두 +1이라 먹이 전체의 이득이 돼 버린다)
+    taste_act_sc: float = 0.0     # 상구: 먹이 칸의 두드러짐 −= 이 값 × 그 칸의 물든 시야 값(음수일 때만). 권장 0.7. taste_enabled · brain2_sc_food 필요
+    taste_act_jaw: float = 0.0    # 턱: 입 앞 먹이의 기피 r = 이 값 × max(−맛 기억, 0). 턱 문턱이 θ + r(1 − θ)로 오르고 뇌줄기 섭식 반사는 에너지가 반사 문턱 × (1 − r)
+                                  # 아래일 때만(막는 규칙이 아니다 — 센 턱 명령이나 굶주림이 이긴다). 권장 0.7. taste_enabled · 턱 문(body_jaw) 필요
+    taste_act_nolike: float = 0.0 # 독 끼니의 좋아함(아편계 터짐)의 먹음 몫을 이 값만큼 깎는다(1 = 없앰). 아픔 길 · 편도체의 먹이 US · 먹음 감각은 그대로. 권장 1.0. brain2 필요
     # --- 맛 기억 (기본은 꺼짐. 켜려면 맛 블록 크기: preset=taste) ---
     taste_enabled: bool = False   # 개체마다 보이는 모양 둘(+로 보이는 먹이, -로 보이는 먹이)의 먹은 결과를 기억한다.
                                   # 기억으로 물든 시야 8칸과 기억 값 2칸이 확장 블록 뒤 맛 블록으로 들어온다.
@@ -1327,6 +1333,11 @@ class Config:
         return self.norm_in0 + N_NORM_IN
 
     @property
+    def taste_vis0(self) -> int:
+        """기억으로 물든 먹이 시야 첫 칸의 입력 번호(맛 장치가 안 돌면 −1)."""
+        return self.taste_in0 + TASTE_VIS if self.taste_enabled and self.n_in >= self.taste_in0 + N_TASTE_IN else -1
+
+    @property
     def brain_in0(self) -> int:
         """뇌 2.0 블록의 첫 입력 번호(몸 2.0 블록 바로 뒤)."""
         return self.body_in0 + N_BODY_IN
@@ -1522,6 +1533,13 @@ class Config:
             raise ValueError("huddle_enabled는 겨울(season_enabled)이 켜져 있어야 쓸 수 있다")
         if not (0.0 <= self.huddle_cap < 1.0) or self.huddle_exp < 0.0:
             raise ValueError("huddle_cap는 0 이상 1 미만, huddle_exp는 0 이상이어야 한다")
+        for name in ("taste_act_sc", "taste_act_jaw", "taste_act_nolike"):
+            if not 0.0 <= getattr(self, name) <= 1.0:
+                raise ValueError(f"{name}은 0 ~ 1이어야 한다")
+        if self.taste_act_sc > 0 and not (self.taste_enabled and self.brain2_sc_food):
+            raise ValueError("taste_act_sc는 taste_enabled · brain2_sc_food가 켜져 있어야 한다")
+        if self.taste_act_jaw > 0 and not (self.taste_enabled and self.body_enabled and self.body_jaw and self.body_muscle):
+            raise ValueError("taste_act_jaw는 taste_enabled · body_enabled · body_jaw · body_muscle이 켜져 있어야 한다")
         if self.taste_enabled and self.n_spare_in < N_STAGE_IN + N_EXT_IN + N_TASTE_IN:
             raise ValueError("맛 기억 장치는 맛 블록 크기가 필요하다: preset=taste")
         if self.taste_enabled and self.vision_sectors != N_TASTE_VIS:

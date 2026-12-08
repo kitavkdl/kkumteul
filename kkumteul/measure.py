@@ -131,7 +131,7 @@ def inject_agent(world: World, genomes: dict, row: int, tag: int, x: float, y: f
     s.ledger[k.L_INJECT] += _hw_eff(cfg).e_start
     s.age[j] = age
     s.n_off[j] = 0
-    s.eaten[j] = s.touch[j] = s.ate[j] = 0.0
+    s.eaten[j] = s.touch[j] = s.ate[j] = s.ate_bad[j] = 0.0
     s.h[j] = 0.0
     # 평생 상태는 갓 태어난 개체와 같게 둔다(안 그러면 켠 세계의 생물을 학습이 꺼진 채로 재게 된다)
     s.e_prev[j] = _hw_eff(cfg).e_start

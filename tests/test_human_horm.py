@@ -67,7 +67,7 @@ def test_layout_and_rng_untouched():
         assert info[n][1] == np.float64 and info[n][3] is False
     assert names.index("hm_win") < names.index("hm_imprint") < names.index("b2")
     assert (cfgmod.BIN_GONAD, cfgmod.BIN_KIN, cfgmod.BIN_MOM_C, cfgmod.BIN_MOM_S) == (42, 44, 45, 46) and cfgmod.N_BODY_IN == 48
-    assert b2.N_BI == b2.BI_ORX + 1 and b2.BI_ORX == b2.BI_CARE + 1 and b2.BI_RFX_C == b2.BI_AGE + 1
+    assert b2.N_BI == b2.BI_DISLIKE + 1 and b2.BI_DISLIKE == b2.BI_ORX + 1 and b2.BI_ORX == b2.BI_CARE + 1 and b2.BI_RFX_C == b2.BI_AGE + 1
 
 
 # ---- 꺼짐 = 옛과 같음 ----
