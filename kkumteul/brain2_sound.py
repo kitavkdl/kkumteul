@@ -30,6 +30,7 @@ def _emit(step, seed, alive, ids, sig, said, lost, say_prev, hear, cry_p, cry_ra
         loud = 0.5 * (abs(float(sig[j, 0])) + abs(float(sig[j, 1])))
         if said[j] > 0.0 and loud < 1.0:
             loud = 1.0
+        loud = float(np.float32(loud))   # say_prev(float32)와 같은 정밀도로 — 안 그러면 JIT를 끈 때 늘 나는 소리가 1e-8짜리 새 소리로 샌다
         up = loud - float(say_prev[j])
         say_prev[j] = loud
         if up > 0.0:
