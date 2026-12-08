@@ -345,3 +345,15 @@
 - 회로 스위치가 켜져 있어도 유전자 값이 0일 수 있다(`*_mig`) → 체크포인트에서 중앙값 · 같은 체크포인트에서 가른 판은 독립 반복이 아니다
 - 체크포인트를 지울 일 → 사용자 승인 원문 확인 · `runs/ckpt-keep.txt` · 도는 판의 `--from`
 - 공개 레포 커밋이 호칭 검사에 막힘 → "사용자"로 · push `cannot lock ref` → `pull --rebase` 뒤 다시
+
+## 2026-12-08 06:47 ET 서른두째 세션이 옮긴 것
+- (12/07 18:09) "덤불 독차지는 그냥 자연스럽게 독차지가 되어야지 무조건 소유로 낙인을 찍는건 말이 안된다고 생각하기는 하는데 나는" → 처리됨(메인 세계 `bush_single=false` · 7팔에서 쏠림이 늘지 않아 새 값은 모두 끔 47dd869f · 자연스러운 독차지인지는 기준을 안 재서 모름)
+- (12/08 00:41) "ㅇㅇ 멈추는 걸로 하자. 크게 필요없잖아" → 처리됨(`kk-e3-measure-c` · `kk-e3-measure-path` 멈춤)
+- (12/08 00:51) "그리고 필요하면 fable로 작업 진행해도 되는거임 ㅇㅇ. 그리고 100명 정도 선으로 미니세계 굴리는거 맞지?" → 처리됨(메모리에 적음 · 이번 비교는 약 650마리 지금 세계로 간다고 답함, 반대 없음)
+- (12/08 01:07) "다음 내용 확인해봐: Ran search food_kinds and taste usage across codebase ⏎ Analyzed human_eat.py:L1-123 ⏎ Analyzed human.py:L1-88 ⏎ Analyzed config.py:L340-395 ⏎ Analyzed config.py:L1515-1585 ⏎ Analyzed world.py:L1120-1210 ⏎ Ran check taste and poison interactions in brain2, bush, and kernels ⏎ Analyzed brain2.py:L875-950 ⏎ Analyzed brain2_sc.py:L1-120 ⏎ Analyzed bush.py:L490-525 ⏎ Ran search taste input …(잘림)" → 처리됨(외부 검토의 함정 네 가지를 대조해 답하고 engine3 · engine에 보냄, 1번)
+- (12/08 01:10) "ㅇㅇ 지워도 됨. 그리고 나 이제 자러 갈게." → 처리됨(죽은 시험의 체크포인트 7개 지움 · 취침 알림)
+   - A 인자: `runs/wk/e-fed.sets` + `hum_sick_size=1 hum_path_size=1 aim_mode=on hum_birth_gift=0.3 bush_single=false brain2_hipp_blur=0.5 brain2_replay_ctx=0.1 brain2_replay_rem=true brain2_hab_act=0.5 brain2_hab_like=0.5`. `kappa_floor` · `kappa_need`는 끔. 실제 쓴 파일은 `runs/wk/main-a-1208.sets`(조합 스위치 넷 · 새 개체 출력 이득 다섯 더함).
+   - B: 평생 배움만 끔. 소뇌는 두 세계 다 켬(끄면 감각이 망가져 비교가 안 됨 · 사용자에게 표로 보여 드림). 실제로 안 배우는지는 실측에서 배움 값 배열로 확인한 뒤에 "꺼짐"이라고 적는다.
+   - `hum_birth_gift` 0.3은 "크게 나쁜 값 없음"으로 고른 것. 실측에서 아이 굶음이 많으면 0.5부터 본다.
+   - 후보: 겉질 → 상구 · 시선 0.25 · 걷기 0.2(굶음이 늘면 이 둘부터 끈다). 값을 보고 정함: `hit_stops_eat` · `brain2_hit_hold` · `bush_pick` 0.032 · 조합 행동과 붙잡기(285f1af1에서 고침 · 3,000스텝 103,524 → 31,739번 · 메인 세계에는 켬).
+- 끝난 것: 합친 코드 main(5044964f) · 드문 행동 점검(0916859b) · 건넴 비교(b8df7d52)
