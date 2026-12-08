@@ -25,7 +25,7 @@ def test_defaults_off_and_layout():
     c = Config()
     assert c.herb_enabled is False
     assert rng.S_HERB == 93 and k.KIND_HERB == 8 and k.KIND_HERB in k.ALWAYS_EDIBLE
-    assert human.N_HU == 180 and human.HU_HERB_END == 180 and human_eat.N_DN == 14
+    assert human.N_HU == 190 and human.HU_HERB_END == 180 and human_eat.N_DN == 14
     for bad in (dict(herb_rate=1.5), dict(herb_effect=-0.1), dict(herb_bitter=2.0), dict(herb_cap=-1), dict(herb_harm=-1.0)):
         with pytest.raises(ValueError):
             small("stage4", "conflict", **bad)

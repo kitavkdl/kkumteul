@@ -42,9 +42,9 @@ _B = human.HU_REPRO0
 (HU_CARRY_ON, HU_WALK, HU_INFANT_SPD, HU_CARRY_AGE, HU_CARRY_REACH, HU_INFANT_LOAD, HU_DROP_WOUND) = range(_B + 11, _B + 18)
 (HU_LACT_ON, HU_WEAN, HU_DRY, HU_LACT_PRL, HU_MILK1, HU_MILK2, HU_MILK_SWITCH, HU_MILK_LOSS, HU_LACT_AMEN) = range(_B + 18, _B + 27)
 (HU_INBREED_ON, HU_INBREED_K, HU_INBREED_AGE) = range(_B + 27, _B + 30)
-HU_FECUND_GENE, HU_FECUND_EXP = _B + 30, _B + 31     # 잉태 확률 유전 형질(hum_fecund_gene): 유전자 칸 번호 + 1(0 = 안 씀) · 주기당 → 스텝당 지수(365.25 ÷ (주기 일수 × 한 해 스텝 수))
-HU_BIRTH_DEATH = _B + 32                              # 출산 때 어미 사망 확률(hum_birth_death · 0 = 안 씀)
-HU_REPRO_USED_END = _B + 33      # 이 뒤로 번식 구간 끝(human.HU_REPRO_END)까지는 예비
+HU_REPRO_USED_END = _B + 30      # 이 뒤로 번식 구간 끝(human.HU_REPRO_END)까지는 예비(지금은 꽉 참 — 더할 칸은 아래 덧구간 human.HU_REPRO2_0 ~)
+HU_FECUND_GENE, HU_FECUND_EXP = human.HU_REPRO2_0, human.HU_REPRO2_0 + 1     # 잉태 확률 유전 형질(hum_fecund_gene): 유전자 칸 번호 + 1(0 = 안 씀) · 주기당 → 스텝당 지수(365.25 ÷ (주기 일수 × 한 해 스텝 수))
+HU_BIRTH_DEATH = human.HU_REPRO2_0 + 2                                        # 출산 때 어미 사망 확률(hum_birth_death · 0 = 안 씀)
 assert HU_REPRO_USED_END <= human.HU_REPRO_END
 
 # ---- 통계 누계 hm_rtot(세계 배열 · 저장 안 함 · float64) 칸(HRT_*). World.summary가 창 안의 변화로 낸다 ----

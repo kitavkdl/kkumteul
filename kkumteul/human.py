@@ -31,7 +31,8 @@ HU_ENV2_0, HU_ENV2_END = 140, 160       # 환경 가지(human_env)의 덧구간.
 HU_BODY2_0, HU_BODY2_END = 160, 170     # 몸 가지(human_body)의 덧구간(10 ~ 39가 차서 더함 · 저장 안 하는 배열이라 늘려도 옛 체크포인트와 무관)
 HU_HERB0, HU_HERB_END = 170, 180        # 약초 칸(herb_*): 환경 가지가 차서 뒤에 더함(저장 안 하는 배열). 일곱 칸 — 순서는 HU_HERB_* 이름대로
 (HU_HERB_ON, HU_HERB_EFFECT, HU_HERB_HARM, HU_HERB_BITTER, HU_HERB_CAP, HU_HERB_RATE, HU_HERB_ENERGY) = range(HU_HERB0, HU_HERB0 + 7)
-N_HU = 180
+HU_REPRO2_0, HU_REPRO2_END = 180, 190  # 번식 가지(human_repro)의 덧구간: 40 ~ 69가 차서 뒤에 더함(저장 안 하는 배열 · 잉태 확률 유전자 · 출산 때 어미 사망)
+N_HU = 190
 
 # ---- 생애 눈금: max_age ↔ 85세 (1년 = max_age ÷ 85 스텝) ----
 LIFE_YEARS = 85.0
