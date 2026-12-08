@@ -67,7 +67,7 @@ from .config import ACT_CARRY
 from .kernels import (BSP_REG_FOOD, BSP_REG_K, BSP_REG_R, region_center, region_point, BP_JAW, BP_ON, BT_EATEN, BT_FIRST_AMT, BT_FIRST_HIT, BT_FIRST_N, BT_IN, BT_LOST, BT_OPEN2, BT_OPENN, BT_OVER, BT_SHARED,
                       BT_SLOTS, BT_SOLO, BT_TK_NEAR, BT_TK_NONE, BT_TK_OPENED, BT_TKSOLO, C_EATEN, C_FOOD_CURSOR,
                       KIND_BUSH, KIND_CORPSE, L_SPAWN, P_E_MAX, P_H, P_TASTE_RATE, P_W, Q_FIELD_CAP, Q_JUV_COUNT, Q_JUV_STEPS, Q_SEED,
-                      Q_SOC, Q_TASTE_GENE, Q_TASTE_IN0, TOUCH_HIT, _note_know, _place_food, _poison_slot, _wdiff, C_NFOOD)
+                      Q_SOC, Q_TASTE_FIELD, Q_TASTE_GENE, Q_TASTE_IN0, TOUCH_HIT, _note_know, _place_food, _poison_slot, _wdiff, C_NFOOD)
 from .human_body import size_mult as _hum_size
 from .human_eat import nut_fill as _hum_nut_fill
 from .rng import S_BUSH, S_BUSH_ROT, hash_u64, u01
@@ -337,7 +337,7 @@ def bush_eat(step, s, fp, ip):
     w = fp[P_W]
     hgt = fp[P_H]
     e_max = fp[P_E_MAX]
-    taste = ip[Q_TASTE_IN0] >= 0
+    taste = ip[Q_TASTE_IN0] >= 0 and ip[Q_TASTE_FIELD] == 0     # taste_field_only: 덤불 끼니는 맛 기억 · 끼니 기록에 안 적는다
     rate0 = fp[P_TASTE_RATE]
     gene = taste and ip[Q_TASTE_GENE] != 0
     soc = taste and ip[Q_SOC] != 0

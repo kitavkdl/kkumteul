@@ -111,7 +111,7 @@ def test_rng_stream_appended_at_end():
 
 def test_fixed_slot_counts_untouched():
     from kkumteul import stages as st
-    assert k.N_FP == 94 and k.N_IP == 38 and st.N_FS == 65 and st.N_IS == 34
+    assert k.N_FP == 94 and k.N_IP == 39 and st.N_FS == 65 and st.N_IS == 34
     assert k.N_LEDGER == 8 and k.N_COUNTERS_BASE == 24 and k.N_BUDGET_BASE == 2
 
 

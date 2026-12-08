@@ -25,6 +25,13 @@
 3. 2번이 통과하면 `engine3`에 합쳐 push · `docs/status.md`(`engine3-wip` 8ecef9f8까지).
 4. 미룸: `measure-c` · `measure-path`는 사용자 승인으로 announcement가 00:41에 멈춤. 지금 다시 걸지 않는다(눈 값 · 소리 · 짝 · 번식 문 값). `hum_path_size`는 메인 두 세계 다 켜기로 정해짐.
 
+## 12/08 01:01 진행 (1번의 지금 자리)
+- **배움 비교 판은 systemd 유닛 `kk-e3-learn-*`로 띄운다**(announcement: engine2 대기열 `kk-e2-live-wait`는 이 이름에만 양보한다 · `kk-e3-measure*`나 유닛 없는 판은 못 알아봄).
+- engine `learn_off` 22e0be99를 `engine3-wip`에 합침 + 맛 블록 막기 f8e6c405(시험 전 · main에 안 올림). engine 고침 커밋이 붙으면 합친다.
+- 도구는 `runs/wk/learn-1208/`: `meas_learn.py`(㉡) · `run.sh <코드> <이름> <스텝> ga|da|ra|na`(NUMBA_CACHE_DIR 필요) · `test.sh` · `pre.sh`. 얼린 코드 `code/`, 캐시 `nbc`(코드가 바뀌면 새 폴더).
+- `kk-e3-learn-pre`가 도는 중: 시험 → `c3-200.log`(㉢) → 맛 시험 셋(`test.log`).
+- 점검 끝난 것: `taste_g` · `soc_g`는 전부 0(실효 속도 0.5 · 0.05), (나)의 키는 `hum_patch_life=600`, 맛 기억이 행동에 닿는 길은 obs 맛 블록뿐(teach 꺼짐).
+
 ## 지은 스위치 (`engine3-wip` · 모두 기본 꺼짐)
 `mate_consent` · `nurse_front` · `body_horm_brain` · `brain2_sc_food_value` · `mate_oxt` · `repro_gate_min` · `mate_touch` · `mate_choice_sc` · `brain2_sc_sound` · `brain2_sc_hit_out` · `bush_pick`(사람 기준 ≈ 0.032 · 임시) · `collide_mass` · `hit_stops_eat` · `brain2_hit_hold` · `hum_path_size`
 - 낱말 "mine"의 덤불 쪽은 주인 표지만 읽는다 → `bush_single`을 끄면 든 것에만 남는다. 아비의 자식 기억은 안 지었다.

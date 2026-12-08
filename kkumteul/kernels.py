@@ -936,7 +936,7 @@ DEATH_PREDATED = 6       # 포식자에게 붙잡혀 죽음(animals.pred_kill)
  Q_KIND_SEED, Q_KIND_STEP0, Q_SOC, Q_SOC_MODE,
  Q_JUV, Q_JUV_COUNT, Q_JUV_STEPS, Q_TEACH, Q_TEACH_MODE, Q_TEACH_WHEN, Q_FEED,
  # 규범의 씨앗(뒤에만 덧붙인다): process_deaths가 표시 에피소드를 닫고 죽은 개체의 먹은 양을 모을 때만 읽는다
- Q_NORM, Q_NORM_TAU, Q_STARVE_OFF, N_IP) = range(39)
+ Q_NORM, Q_NORM_TAU, Q_STARVE_OFF, Q_TASTE_FIELD, N_IP) = range(40)
 
 
 def pack_params(cfg):
@@ -1045,6 +1045,7 @@ def pack_params(cfg):
     ip[Q_TASTE_GENE] = int(cfg.taste_gene_enabled and taste_on)
     # 보고 배우기: 맛 블록이 실제로 쓰일 때만(아니면 배움도 비용도 없다)
     ip[Q_SOC] = int(cfg.soc_taste_enabled and taste_on)
+    ip[Q_TASTE_FIELD] = int(cfg.taste_field_only and taste_on)
     ip[Q_SOC_MODE] = SOC_MODES[cfg.soc_taste_mode]
     # 부모의 학습 보조 투자. 곁 계수기·졸업표는 juv_enabled나 juv_measure 둘 중 하나면 돈다(Q_JUV_COUNT)
     soc_on = bool(ip[Q_SOC])
@@ -2610,7 +2611,7 @@ def eat(step, s, fp, ip):
                     s.n_meal[i] += 1
                     if poison:
                         s.n_poison[i] += 1
-                    if taste:
+                    if taste and (ip[Q_TASTE_FIELD] == 0 or fk == KIND_A or fk == KIND_B):    # taste_field_only: A · B 들판 먹이만
                         # 먹은 순간: 보인 모양의 칸이 결과(독 -1, 아니면 +1) 쪽으로 움직인다
                         mc = 1 if (fk == KIND_B or fk == KIND_HERB) else 0
                         o = -1.0 if poison else 1.0
