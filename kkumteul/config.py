@@ -326,7 +326,7 @@ class Config:
     pred_meat: int = 6                # 쓰러지면 남기는 고기 알 수(몸 에너지를 나눈다). 임시 결정
     pred_carcass: int = 0             # 1이면 포식자가 잡아먹고 남긴 몫(1 − pred_eff)이 사라지지 않고 그 자리에 주검(사람) · 고기(초식 동물)로 남는다. 0 = 옛 동작(L_LOST)
     pred_mob_p: float = 0.0           # 함께 맞서기: 겨누거나 붙잡은 포식자가 한 번의 맞섬(pred_grab스텝) 동안 한 명에게 계속 맞을 때 물러날 확률. n명이면 1 − (1 − p)^n, 무리형은 n ÷ 곁(pred_share_r)의 무리 수. 0 = 꺼짐. 제안 0.5 — 사례(O'Connell 1988 · Boesch 1991)에서 어림 · 잰 값 아님 · 임시
-    pred_throw_release: int = 0       # 1이면 던진 도구에 맞은 포식자도 붙잡은 것을 놓고 물러난다(가까이서 친 것과 같게). 0 = 옛 동작
+    pred_throw_release: int = 0       # 1이면 던진 도구에 맞은 포식자도 붙잡은 것을 놓고 물러난다(가까이서 친 것과 같게 · 붙잡힌 이가 던져도 놓는다). 2면 붙잡힌 이가 아닌 다른 이가 던져 맞혔을 때만 놓는다(구하러 온 이 · review 지적). 0 = 옛 동작
     pred_life: int = 30000            # 포식자 수명(스텝, 다하면 L_LOST). 임시 결정
     pred_immig_p: float = 0.0         # 느린 유입: 0이면 한 종이 0마리인 스텝에 바로 들여온다(옛 동작). 0보다 크면 0마리인 스텝마다 이 확률로만(종마다 따로 · 스텝당). 임시 결정
     pred_human_hungry: float = -1.0   # 음수면 늘 사람(개체)도 겨눈다(옛 동작). 0 이상이면 새 대상을 고를 때 포식자 몸 에너지가 이 값 미만일 때만 사람이 후보(이어받기 포함). 임시 결정
@@ -1146,6 +1146,12 @@ class Config:
     hum_inbreed: bool = False      # 근친의 값: 근친 계수 F인 새끼는 어린 시절 사망 위험이 오름(sex_enabled 필요). 피하게 만드는 장치는 없음
     hum_inbreed_k: float = 0.04    # 사촌 사이(F = 1/16)의 새끼가 hum_inbreed_age_y까지 더 죽는 확률. Bittles & Neel 1994 [2차] +3.5 ~ 4.4%. F에 비례
     hum_inbreed_age_y: float = 10.0 # 근친 위험이 적용되는 나이(년). Bittles & Neel 1994 [2차] 10세까지
+    # ---- 출산 때 어미 사망(birth-death) ----
+    hum_birth_death: float = 0.0   # 출산 한 번당 어미가 죽을 확률(0 = 옛 · 난수도 안 뽑음). 어미의 에너지를 0으로 만들어(L_LOST) 다음 스텝 process_deaths가 굶주림과 같은 길로 죽인다(사망 기록의 원인 칸은 굶어 죽음 · 센 수는 통계 hm_birth_death). 갓난이는 살아서 태어난다. hum_preg 필요.
+                                   # 사람 값 임신당 약 1 ~ 2%: Hiwi 55 ~ 75번에 한 번(Hill · Hurtado · Walker 2007 [V]) · 전근대 영국 교구 1.2%(최고 1.7% — Reid · Cambridge Group [V 2차]). 권하는 켬 값 0.015 · 임시 결정. docs/research/raw/maternal-mortality.md
+    # ---- 잉태 확률 유전 형질(fecund-gene) ----
+    hum_fecund_gene: bool = False  # 켜면 주기당 잉태 확률이 개체마다 유전자(뇌 2.0 유전자 블록 "fecund" · 처음 값 = hum_fecund · 범위 0.01 ~ 0.95 · 변이 σ 0.1)가 되고, 번식 루프가 암컷 자신의 값을 스텝당 확률로 바꿔 쓴다(hum_fecund 대신).
+                                   # 꺼짐 = 옛(고정 hum_fecund · 비트까지 같음). brain2_enabled · human_enabled가 켜져 있고 hum_fecund < 1이어야 쓴다. 끝없는 상승은 임신 · 수유의 에너지 대가(hum_preg · hum_lact · hum_lact_amen)가 막는다 — 새 대가 장치는 없다
     # ---- 인간 재료 — 호르몬(hum-horm이 이 아래에 덧붙인다 · hum_p 칸 70 ~ 99) ----
     # 호르몬은 뇌 신호와 몸의 사실까지만 준다(행동 출력을 고치는 새 길 없음). human_enabled와 hum_horm_enabled 둘 다 켜져야 돈다.
     # 사람 값은 년 단위로 적고 human.years로 스텝으로 옮긴다(1년 = max_age ÷ 85). 값은 모두 임시 결정(출처 · 확인 수준은 줄마다).
@@ -1256,6 +1262,15 @@ class Config:
     hum_pred_n: int = 3            # 이만큼 이상이 모여 있으면 덤비지 않는다(조사 3절 제안 3마리 이상). 임시 결정
     hum_pred_p: float = 0.0        # 무리 앞에서도 덤비는 확률(0 = 늘 물러남 · 조사 3절 제안 0.3). 0보다 크면 난수(S_HUM_WORLD_PRED_GROUP). 임시 결정
     hum_life_stat: bool = False    # 평생 둘레 몫 hm_soc를 재고 summary에 life_solo · life_group · 사망 원인 몫(dshare_*)을 낸다(세계에는 영향 없음)
+
+    # ---- 약초(herb) — 병에 듣는 풀. 환경 재료만: 행동 규칙 · 보상 · 끌림 장치는 없다. 조사 docs/research/raw/herb-self-medication.md ----
+    herb_enabled: bool = False     # 켜면 세계에 약초 먹이 칸(KIND_HERB)이 드문드문 난다(스텝당 herb_rate 확률로 한 포기 · 산 포기가 herb_cap 미만일 때). 먹으면: 앓는 중이면 남은 앓음 × (1 − herb_effect) · 건강하면 에너지 herb_harm를 잃고(장부 L_LOST) · 맛 기억의 음의 칸이 −herb_bitter 쪽으로 움직인다(이미 있는 맛 길 그대로). 병 장치(human_enabled + hum_disease)가 없으면 앓음 효과는 닿을 데가 없다
+    herb_rate: float = 0.2         # 스텝당 새 포기가 날 확률(0 ~ 1). 임시 결정 · 근거 없음. 앓는 기간이 3스텝쯤이라(hum_sick_y 0.0238년) 포기가 아주 드물면 앓는 동안 마주칠 일이 없다
+    herb_cap: int = 300            # 한꺼번에 산 포기 수 상한(512 × 512 세계). 임시 결정
+    herb_energy: float = 0.0       # 포기 하나의 영양(먹이 에너지). 0 = 영양 없음(생기는 에너지 없음). 0보다 크면 놓일 때 L_SPAWN에 적는다
+    herb_effect: float = 0.5       # 앓는 중에 먹으면 남은 앓는 기간 × (1 − 이값). 임시 결정 · Huffman 1993: 먹은 뒤 20 ~ 24시간 안에 눈에 띄게 회복(앓는 기간 약 8.7일 기준이면 절반쯤 줄어드는 크기) · 알 수 130 → 15(한 증례). 강하게 0.8
+    herb_harm: float = 0.1         # 건강할 때 먹으면 잃는 에너지(독 poison 1.0 · 먹이 한 알 1.0과 같은 단위 — 먹이 한 알의 10%). 임시 결정 · [미확인] 건강한 개체의 해를 잰 값은 못 찾았다(vernonioside · sesquiterpene lactone의 세포독성은 정성만)
+    herb_bitter: float = 0.5       # 먹을 때 맛 기억의 음의 칸이 움직이는 목표(−이값 · 0 ~ 1). 쓴맛 = 속의 vernonioside 쪽. 임시 결정
 
     # ---- 파생 값 ----
     @property
@@ -1489,6 +1504,8 @@ class Config:
                      "pred_share_r", "pred_basal", "pred_strike", "pred_regen"):
             if getattr(self, name) < 0.0:
                 raise ValueError(f"{name}는 0 이상이어야 한다")
+        if self.pred_throw_release not in (0, 1, 2):
+            raise ValueError("pred_throw_release는 0 · 1 · 2 가운데 하나다")
         if not (0.0 <= self.pred_mob_p < 1.0):
             raise ValueError("pred_mob_p는 0 이상 1 미만이어야 한다")
         if not (0.0 < self.pred_eff <= 1.0):
@@ -1660,11 +1677,18 @@ class Config:
                 raise ValueError(f"지역 가장자리 사이({gap:.1f})가 시야 · 듣기 거리보다 가깝다: bush_regions를 줄이거나 bush_region_r을 줄인다")
         self._validate_sex()
         self._validate_human()
+        self._validate_herb()
         self._validate_human_horm()
         if self.egg_steps < 0:
             raise ValueError("egg_steps는 0 이상이어야 한다")
         if self.egg_steps > 0 and not (self.conflict_enabled and self.body_enabled and self.body_sig and self.body_face):
             raise ValueError("egg_steps를 켜려면 conflict_enabled(알은 치기 출력으로 먹는다) · body_enabled · body_sig · body_face(알이 보이는 꼴)가 켜져 있어야 한다")
+
+    def _validate_herb(self) -> None:
+        if not (0.0 <= self.herb_rate <= 1.0) or not (0.0 <= self.herb_effect <= 1.0) or not (0.0 <= self.herb_bitter <= 1.0):
+            raise ValueError("herb_rate · herb_effect · herb_bitter는 0과 1 사이여야 한다")
+        if self.herb_cap < 0 or self.herb_energy < 0.0 or self.herb_harm < 0.0:
+            raise ValueError("herb_cap · herb_energy · herb_harm은 0 이상이어야 한다")
 
     def _validate_human(self) -> None:
         """인간 재료 설정 검사(뼈대). 뒤 장치는 이 안에 제 검사를 덧붙인다."""
@@ -1690,6 +1714,12 @@ class Config:
             raise ValueError("hum_birth_gift는 0 이상 1 미만이어야 한다")
         if not (0.0 < self.hum_fecund <= 1.0):
             raise ValueError("hum_fecund는 0 초과 1 이하여야 한다")
+        if not (0.0 <= self.hum_birth_death <= 1.0):
+            raise ValueError("hum_birth_death는 0 이상 1 이하여야 한다")
+        if self.hum_birth_death > 0.0 and not self.hum_preg:
+            raise ValueError("hum_birth_death는 hum_preg(임신 — 출산이 있어야 한다)가 켜져 있어야 쓸 수 있다")
+        if self.hum_fecund_gene and not (self.brain2_enabled and self.human_enabled and self.hum_fecund < 1.0):
+            raise ValueError("hum_fecund_gene은 brain2_enabled · human_enabled가 켜지고 hum_fecund < 1일 때만 쓸 수 있다(유전자는 뇌 2.0 유전자 줄에 실린다)")
         for name in ("hum_preg_loss", "hum_preg_slow", "hum_miscarry", "hum_milk_loss", "hum_lact_amen", "hum_infant_spd"):
             if getattr(self, name) > 1.0:
                 raise ValueError(f"{name}은 1 이하여야 한다")

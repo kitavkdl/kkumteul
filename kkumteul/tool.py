@@ -134,6 +134,8 @@ def throw_pass(t, s, fp, ip, fa, ia):
                 s.fy[j] = s.an_y[best]
                 s.an_thr_n[best] += 1       # attack_animals가 an_natt · an_dmg에 합쳐 포화 · 쓰러짐 · 아묾을 한 길로 처리한다
                 s.an_thr_d[best] += dmg
+                if s.an_tgt[best] != i:
+                    s.an_thr_o[best] += 1       # 던진 이 ≠ 붙잡힌 이(구하러 온 이) — pred_throw_release=2는 이 수만 센다
                 continue
             s.fx[j] = s.x[best]
             s.fy[j] = s.y[best]

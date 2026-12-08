@@ -29,7 +29,10 @@ HU_GRASP_K = HU_HORM0 + 22            # 호르몬 가지의 손 쥐기 반사가
 HU_ENV0, HU_ENV_END = 100, 140
 HU_ENV2_0, HU_ENV2_END = 140, 160       # 환경 가지(human_env)의 덧구간. 100 ~ 124만 환경 가지 몫이고 125 ~ 139는 세계 가지 몫이다
 HU_BODY2_0, HU_BODY2_END = 160, 170     # 몸 가지(human_body)의 덧구간(10 ~ 39가 차서 더함 · 저장 안 하는 배열이라 늘려도 옛 체크포인트와 무관)
-N_HU = 170
+HU_HERB0, HU_HERB_END = 170, 180        # 약초 칸(herb_*): 환경 가지가 차서 뒤에 더함(저장 안 하는 배열). 일곱 칸 — 순서는 HU_HERB_* 이름대로
+(HU_HERB_ON, HU_HERB_EFFECT, HU_HERB_HARM, HU_HERB_BITTER, HU_HERB_CAP, HU_HERB_RATE, HU_HERB_ENERGY) = range(HU_HERB0, HU_HERB0 + 7)
+HU_REPRO2_0, HU_REPRO2_END = 180, 190  # 번식 가지(human_repro)의 덧구간: 40 ~ 69가 차서 뒤에 더함(저장 안 하는 배열 · 잉태 확률 유전자 · 출산 때 어미 사망)
+N_HU = 190
 
 # ---- 생애 눈금: max_age ↔ 85세 (1년 = max_age ÷ 85 스텝) ----
 LIFE_YEARS = 85.0
@@ -60,6 +63,13 @@ def pack_human_params(cfg) -> np.ndarray:
     human_horm.pack(cfg, p)
     human_env.pack(cfg, p)
     human_world.pack(cfg, p)
+    p[HU_HERB_ON] = float(bool(cfg.herb_enabled))      # 약초는 human_enabled와 무관하게 켜진다(앓음 효과만 병 장치가 있어야 닿는다)
+    p[HU_HERB_EFFECT] = cfg.herb_effect
+    p[HU_HERB_HARM] = cfg.herb_harm
+    p[HU_HERB_BITTER] = cfg.herb_bitter
+    p[HU_HERB_CAP] = float(cfg.herb_cap)
+    p[HU_HERB_RATE] = cfg.herb_rate
+    p[HU_HERB_ENERGY] = cfg.herb_energy
     return p
 
 

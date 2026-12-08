@@ -15,9 +15,9 @@ from numba import njit, prange
 from .config import (ACT_ATTACK, ACT_CARRY, ACT_DEPOSIT, BOUT_SPARE, ACT_GIVE, ACT_REPRO, ACT_SIG0, ACT_SIG1, ACT_THRUST, ACT_TURN, FIRST_MEALS, N_NORM_IN, N_REWARD, NM_OXT,
                      N_TASTE_IN, N_TASTE_VIS, SOC_BLIND, SOC_INERT, SOC_MODES, SOC_WHAT, TASTE_VAL, TASTE_VIS,
                      TEACH_ANY, TEACH_COSTONLY, TEACH_DRIFT, TEACH_KNOWER, TEACH_MODES, TEACH_WHENS, WHEN_MEAL)
-from .human_eat import HU_DIS_ON, HU_NUT_ON, N_DN, eat_hook as _hum_eat_hook, milk_fill as _hum_milk_fill      # 인간 재료 — 환경: 먹을 때의 갈고리(kernels를 안 불러온다)
-from .human import HE_DEFAULTS, HT_BASAL_AD, HT_BASAL_JUV, HT_BRAIN_AD, HT_BRAIN_JUV, HU_ADULT_AGE, HU_BIRTH_GIFT, HU_FECUND, HU_GRASP_K, HU_HORM0, HU_JUV_SOLID, HU_ON, HU_WALK_EXP, N_HE, N_HT, pack_human_params   # 인간 재료 뼈대(kernels를 안 불러온다)
-from .human_repro import (HU_CARRY_AGE, HU_CARRY_ON, HU_CARRY_REACH, HU_DROP_WOUND, HU_DRY, HU_GEST, HU_INBREED_AGE, HU_INBREED_K, HU_INBREED_ON, HU_INFANT_LOAD,   # 인간 재료 번식(kernels를 안 불러온다)
+from .human_eat import DN_HERB_ILL, DN_HERB_WELL, HU_DIS_ON, HU_NUT_ON, N_DN, eat_hook as _hum_eat_hook, milk_fill as _hum_milk_fill      # 인간 재료 — 환경: 먹을 때의 갈고리(kernels를 안 불러온다)
+from .human import HE_DEFAULTS, HT_BASAL_AD, HT_BASAL_JUV, HT_BRAIN_AD, HT_BRAIN_JUV, HU_ADULT_AGE, HU_BIRTH_GIFT, HU_FECUND, HU_GRASP_K, HU_HORM0, HU_HERB_BITTER, HU_HERB_EFFECT, HU_HERB_HARM, HU_JUV_SOLID, HU_ON, HU_WALK_EXP, N_HE, N_HT, pack_human_params   # 인간 재료 뼈대(kernels를 안 불러온다)
+from .human_repro import (HRT_BIRTH_DEATH, HU_BIRTH_DEATH, HU_FECUND_EXP, HU_FECUND_GENE, HU_CARRY_AGE, HU_CARRY_ON, HU_CARRY_REACH, HU_DROP_WOUND, HU_DRY, HU_GEST, HU_INBREED_AGE, HU_INBREED_K, HU_INBREED_ON, HU_INFANT_LOAD,   # 인간 재료 번식(kernels를 안 불러온다)
                           HU_LACT_AMEN, HU_LACT_ON, HU_LACT_PRL, HU_MILK1, HU_MILK2, HU_MILK_LOSS, HU_MILK_SWITCH, HU_MISC_HIT, HU_MISCARRY, HU_PREG_LOSS,
                           HU_PREG_ON, HU_PREG_STARVE, HU_RMR_BRAIN, HU_TRI1, HU_TRI2, HU_TRI3, HU_WEAN, N_HRT, HRT_BIRTH, HRT_CONCEIVE, HRT_FATE_MISC,
                           HRT_GEST_LOSS, HRT_INBRED_DEATH, HRT_MILK, HRT_MILK_LOSS, HRT_MISC_BASE, HRT_MISC_HIT, HRT_MISC_STARVE, HRT_MOM_DIED)
@@ -26,7 +26,7 @@ from .visionmap import sec_bin
 from .rng import (S_MUT_OLD, laplace, S_BIRTH_ORDER, S_BIRTH_POS, S_ENERGY_NOISE, S_FOOD, S_KIND, S_INIT_AGE, S_INIT_GENOME, S_INIT_POS, S_MUT_GENE,
                   S_MUT_W, S_NOISE, S_PASSIVE, S_PATCH, S_RESEED, S_SOC_BLIND, S_CROSS, S_CROSS_B2, S_NEUTRAL, S_ORNAMENT, S_SEX, S_SEX_SPARE, S_HUM_FERT,
                   S_SOC_GENE, S_TASTE_GENE, S_TEACH_GENE, S_FEED_GENE, normal,
-                  S_HUM_FECUND, S_HUM_GRASP, S_HUM_INBREED, S_HUM_LACT, S_HUM_MISCARRY, S_HUM_TRAUMA,
+                  S_HUM_BIRTH_DEATH, S_HUM_FECUND, S_HUM_GRASP, S_HUM_INBREED, S_HUM_LACT, S_HUM_MISCARRY, S_HUM_TRAUMA,
                   soc_pair_key, u01)
 
 # ---- 상태 묶음 ----
@@ -284,6 +284,7 @@ ANIMAL_FIELDS = [
     ("an_dmg", np.float64, False),    # 이번 스텝에 받은 피해
     ("an_thr_n", np.int32, False),    # 던져 맞은 도구 수(throw_enabled — tool.throw_pass가 적고 attack_animals가 an_natt · an_dmg에 합친 뒤 비운다)
     ("an_thr_d", np.float64, False),  # 그 피해의 합
+    ("an_thr_o", np.int32, False),    # 그 가운데 붙잡힌 이(an_tgt)가 아닌 다른 개체가 던진 수(pred_throw_release=2가 읽는다)
     ("an_sync_n", np.int32, False),   # 때 맞춤: 이번 스텝의 곁 인원
     ("an_sync_k", np.int32, False),   # 그 가운데 울린 수
     ("an_sync_dem", np.float64, False),   # 이번 스텝에 이 몸에서 바란 양의 합(빈 자리에 자른 뒤)
@@ -301,7 +302,8 @@ KIND_BUSH = 5        # 붙박이 열매 덤불(bush_enabled). 사라지지 않�
 KIND_STONE = 6       # 돌(tool_enabled). 물리 성질만 있는 도구 칸: 에너지 0 · 못 먹고 · 안 썩고 · 상한과 들판 알 수에 안 걸리고 · 사라지지 않는다. 들 수 있다.
                      # 시야에서는 +0.5, 손 감각에서는 0.5. 놓는 길은 tool.py의 tool_pass
 KIND_STICK = 7       # 막대기(tool_enabled). 돌과 같되 시야 · 손 감각이 −0.5이고 쥐면 치기의 닿는 거리가 늘어난다
-ALWAYS_EDIBLE = (KIND_CORPSE, KIND_MEAT, KIND_PILE, KIND_BUSH)    # 독이 아니고 들판 알 수에도 세지 않는 종류(한 곳에서만 정한다)
+KIND_HERB = 8        # 약초(herb_enabled). 늘 먹을 수 있는 먹이(독 아님 · 안 썩음). 시야 값 −0.25(맛 기억의 음의 칸으로 물든다) · 먹으면 앓음이 줄거나(앓는 중) 에너지를 조금 잃는다(건강). herb.py
+ALWAYS_EDIBLE = (KIND_CORPSE, KIND_MEAT, KIND_PILE, KIND_BUSH, KIND_HERB)    # 독이 아니고 들판 알 수에도 세지 않는 종류(한 곳에서만 정한다)
 TOUCH_HIT = 2.0      # 이번 스텝에 공격을 맞은 개체의 닿음 감각(그냥 닿으면 1.0)
 
 
@@ -1630,7 +1632,7 @@ def spoil_food(step, s, fp, ip, rate_mult=1.0):
     rate = fp[P_SPOIL_RATE] * rate_mult
     floor = fp[P_SPOIL_MIN]
     for j in range(s.fx.shape[0]):
-        if not s.f_alive[j] or step - s.f_born[j] < after or s.f_kind[j] == KIND_PILE or s.f_kind[j] == KIND_BUSH or is_tool(s.f_kind[j]):
+        if not s.f_alive[j] or step - s.f_born[j] < after or s.f_kind[j] == KIND_PILE or s.f_kind[j] == KIND_BUSH or s.f_kind[j] == KIND_HERB or is_tool(s.f_kind[j]):
             continue    # 더미는 pile.py의 pile_pass가 따로 썩히고, 덤불 · 도구는 안 썩는다
         r = rate
         if s.f_kind[j] == KIND_MEAT:
@@ -1876,7 +1878,7 @@ def _sense_par(step, fp, ip, alive, x, y, heading, vx, vy, energy, age, touch, a
                     ddy = _wdiff(fy[j] - yi, hgt)
                     d2 = ddx * ddx + ddy * ddy
                     h = f_holder[j]
-                    tool = f_kind[j] >= KIND_STONE      # 도구(돌 · 막대기): 냄새가 없고 시야 값이 먹이(±1)와 다르다
+                    tool = f_kind[j] == KIND_STONE or f_kind[j] == KIND_STICK      # 도구(돌 · 막대기): 냄새가 없고 시야 값이 먹이(±1)와 다르다
                     if h >= 0:
                         # 남이 든 알은 시야에서만 든 개체 머리 앞(몸 반지름 + 알 반지름)에 있는 것으로 본다.
                         # 든 개체가 이쪽을 보면 알이 앞에 보이고, 등을 돌리면 몸 뒤에 가려진다. 냄새는 저장된 자리 그대로
@@ -1900,6 +1902,8 @@ def _sense_par(step, fp, ip, alive, x, y, heading, vx, vy, energy, age, touch, a
                         fv = np.float32(0.5)
                     elif f_kind[j] == KIND_STICK:
                         fv = np.float32(-0.5)
+                    elif f_kind[j] == KIND_HERB:
+                        fv = np.float32(-0.25)
                     if not occ:
                         _see(obs, i, 0, nsec, ddx, ddy, math.sqrt(d2), f_rad, hi, fov, vrange, fv, fovea)
                     eat_it = edible_on and not tool and not (f_kind[j] == KIND_BUSH and f_energy[j] <= 0.0)
@@ -2605,12 +2609,14 @@ def eat(step, s, fp, ip):
                         s.n_poison[i] += 1
                     if taste:
                         # 먹은 순간: 보인 모양의 칸이 결과(독 -1, 아니면 +1) 쪽으로 움직인다
-                        mc = 1 if fk == KIND_B else 0
+                        mc = 1 if (fk == KIND_B or fk == KIND_HERB) else 0
                         o = -1.0 if poison else 1.0
+                        if fk == KIND_HERB:
+                            o = -s.hum_p[HU_HERB_BITTER]        # 약초의 쓴맛: 이미 있는 맛 길(음의 칸)로만 전해진다
                         s.taste_m[i, mc] += rate * (o - s.taste_m[i, mc])
                         if juv_count and s.age[i] <= juv_steps:
                             _note_know(s, i, kp, 1, fp)     # 앎 도우미: 미숙기 새끼의 자기 끼니(읽기 전용 계수)
-                        if soc:
+                        if soc and fk != KIND_HERB:
                             # 끼니 기록: 독 우선, 아니면 마지막 좋은 알(독 분기의 continue보다 앞에서 적는다)
                             if poison:
                                 s.meal_k[i] = mc
@@ -2635,6 +2641,16 @@ def eat(step, s, fp, ip):
                     s.energy[i] += gain
                     s.eaten[i] += gain
                     s.ledger[L_LOST] += s.f_energy[j] - gain
+                    if fk == KIND_HERB:
+                        # 약초의 물리 · 화학: 앓는 중이면 남은 앓음이 줄고, 건강하면 작은 해(에너지 손실 · 장부 L_LOST). 행동 규칙은 없다
+                        if s.hm_sick[i] > 0.0:
+                            s.hm_sick[i] = np.float32(s.hm_sick[i] * (1.0 - s.hum_p[HU_HERB_EFFECT]))
+                            s.hm_dn[DN_HERB_ILL] += 1.0
+                        else:
+                            hh = s.hum_p[HU_HERB_HARM]
+                            s.energy[i] -= hh
+                            s.ledger[L_LOST] += hh
+                            s.hm_dn[DN_HERB_WELL] += 1.0
                     if hum_env:
                         # 인간 재료 환경: 영양소 저장고가 차고 상한 먹이면 확률로 앓는다(저장 칸에 바로 쌓는다 — 곱 칸은 다음 스텝 머리에서 다시 센다)
                         rs = fp[P_SPOIL_RATE] * fp[P_MEAT_SPOIL] if fk == KIND_MEAT else fp[P_SPOIL_RATE]
@@ -4228,6 +4244,12 @@ def _deliver(s, j, m, step, fp, ip, hu, nb):
             s.energy[m] -= amt
             s.energy[j] += amt
     _postpartum(s, m, j, hu)
+    bd = hu[HU_BIRTH_DEATH]
+    if bd > 0.0 and u01(ip[Q_SEED], S_HUM_BIRTH_DEATH, step, s.ids[m]) < bd:
+        # 출산 때 어미 사망(hum_birth_death): 어미 에너지를 0으로(남은 에너지는 L_LOST) — 죽음은 다음 스텝 process_deaths가 굶주림과 같은 길로 맡는다(human_env.reap과 같은 꼴). 갓난이는 살아 있다
+        s.ledger[L_LOST] += s.energy[m]
+        s.energy[m] = 0.0
+        s.hm_rtot[HRT_BIRTH_DEATH] += 1.0
 
 
 @njit(cache=True)
@@ -4610,6 +4632,9 @@ def process_births(step, s, fp, ip):
     hum_fert = hu[HU_ON] != 0.0 and (int(hu[HU_SW]) & SW_FERT) != 0     # 인간 재료 — 몸의 번식 창(hum_fertile)
     fec = hu[HU_FECUND]
     fec_on = hu[HU_ON] != 0.0 and 0.0 < fec < 1.0                       # 인간 재료 — 주기당 잉태 확률(hum_fecund < 1일 때만 · 스텝당 값으로 실려 온다)
+    fgc = int(hu[HU_FECUND_GENE]) - 1                                   # 인간 재료 — 잉태 확률 유전 형질(hum_fecund_gene): 뇌 2.0 유전자 줄 안의 칸 번호(−1 = 안 씀)
+    fgene = fec_on and fgc >= 0 and s.b2g.shape[1] > fgc
+    fgex = hu[HU_FECUND_EXP]
     for q in range(n):
         i = start + q
         if i >= n:
@@ -4637,7 +4662,11 @@ def process_births(step, s, fp, ip):
                 continue
             if fert < 1.0 and u01(ip[Q_SEED], S_HUM_FERT, step, s.ids[i]) >= fert:
                 continue
-        if fec_on and u01(ip[Q_SEED], S_HUM_FECUND, step, s.ids[i]) >= fec:
+        if fgene:
+            # 암컷 자신의 주기당 잉태 확률 유전자를 스텝당 확률로(같은 난수 S_HUM_FECUND · 같은 호출 순서 — 고정 값 대신 개체 값만 다르다)
+            if u01(ip[Q_SEED], S_HUM_FECUND, step, s.ids[i]) >= 1.0 - (1.0 - s.b2g[i, fgc]) ** fgex:
+                continue
+        elif fec_on and u01(ip[Q_SEED], S_HUM_FECUND, step, s.ids[i]) >= fec:
             continue                # 이 스텝에는 잉태가 안 된다(주기당 잉태 확률 · 번식 창 · 수유 무월경과 곱)
         if lact_on and s.hm_lsuck[i] > 0 and hu[HU_LACT_AMEN] > 0.0:
             # 수유 중 번식력↓(수유 무월경): 지난 hum_dry_y 안에 젖을 물렸으면 잉태 확률 × (1 − hum_lact_amen). 난수 rng 69

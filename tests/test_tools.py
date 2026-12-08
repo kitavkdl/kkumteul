@@ -763,12 +763,13 @@ def test_throw_hits_animal_through_an_dmg_and_skips_melee_that_step():
         if int(s.counters[k.C_THROW_HITS]) > h0:
             break
     assert s.an_thr_n[j] == 1 and s.an_thr_d[j] == pytest.approx(cfg.attack_damage * cfg.tool_strike_mult)
+    assert s.an_thr_o[j] == 1                                                         # 던진 이(i)는 이 동물의 붙잡은 대상(an_tgt)이 아니다
     assert (s.fx[stone], s.fy[stone]) == (104.0, 100.0)
     e0 = s.energy[i]
     an.attack_animals(w.step_no, s, w.fa, w.ia)                                     # 던진 쪽은 근접 치기를 안 한다 · 던져 맞은 피해는 an_dmg 길로
     assert s.a_hit[i] == -1 and s.energy[i] == e0 and s.counters[k.C_PREY_HITS] == 0      # 반격도 없다(멀다)
     assert s.an_hp[j] == pytest.approx(cfg.prey_hp - cfg.attack_damage * cfg.tool_strike_mult)
-    assert s.an_thr_n[j] == 0 and s.an_thr_d[j] == 0.0 and s.an_rest[j] == 0
+    assert s.an_thr_n[j] == 0 and s.an_thr_d[j] == 0.0 and s.an_thr_o[j] == 0 and s.an_rest[j] == 0
     # 던진 표시가 없으면(같은 거리에서 근접 치기) 옛 길 그대로
     s.thr[:] = -1
     s.an_x[j] = 101.0

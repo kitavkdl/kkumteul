@@ -27,8 +27,8 @@ from .config import (ACT_ATTACK, ACT_CARRY, ACT_DEPOSIT, ACT_GIVE, ACT_REPRO, AC
                      TASTE_VAL, TASTE_VIS, N_TASTE_VIS, N_BRAIN_IN, NM_5HT, NM_CORT, NM_DA, NM_NA, NM_OXT)
 from .lexicon import LEX_GAIN as _LEX_GAIN, N_WORDS
 
-B2_VERSION = 20     # 배치가 바뀌면 올린다. L[0]에 실리고, 체크포인트의 것과 다르면 읽기를 거부한다(세계에 끼울 때 정한다)
-B2_READABLE = (3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20)    # 읽을 수 있는 체크포인트 버전: 3 → 4 → … → 18은 블록을 끝에만 덧붙였으므로 뒤를 채워 읽는다(World.load_arrays · checkpoint.load)
+B2_VERSION = 21     # 배치가 바뀌면 올린다. L[0]에 실리고, 체크포인트의 것과 다르면 읽기를 거부한다(세계에 끼울 때 정한다)
+B2_READABLE = (3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21)    # 읽을 수 있는 체크포인트 버전: 3 → 4 → … → 18은 블록을 끝에만 덧붙였으므로 뒤를 채워 읽는다(World.load_arrays · checkpoint.load)
 
 # ---- 크기 상수 ----
 N_CH = 16           # 통로 수
@@ -827,6 +827,11 @@ K_COMBO2 = _state_block("combo2", "39")
 _combo2_on = lambda c: c.aim_last or c.aim_hand or c.aim_grab                           # noqa: E731
 _combo2_sigma = lambda c: 0.05 if _combo2_on(c) else 0.0                                # noqa: E731
 G_COMBO2 = _gene_block("combo2", "64", 0.0, 0.0, _combo2_sigma, -5.0, 5.0)              # 처음 값은 개체마다 뽑는다(draw_combo2)
+
+# ---- fecund-gene(버전 21): 주기당 잉태 확률 유전자(hum_fecund_gene) — 줄 맨 뒤에 덧붙인다(상태 해시는 combo2보다 먼저 뺀다). 꺼진 세계에서는 처음 값 0 · σ 0 · 상태 해시가 빼고 센다(World.state_hash) ----
+_fecund_default = lambda c: float(c.hum_fecund) if c.hum_fecund_gene else 0.0      # noqa: E731 — 처음 값 = 팔의 hum_fecund(꺼진 세계는 0)
+_fecund_sigma = lambda c: 0.1 if c.hum_fecund_gene else 0.0                        # noqa: E731 — 임시 결정: σ = MUT_SIGMA_REF(0.1) = 다른 일반 블록과 같은 눈금(새 변이 모형에서는 눈금 = 처음 값 · 칸 변이 크기 mut_size × 0.22)
+G_FECUND = _gene_block("fecund", "1", _fecund_default, _fecund_default, _fecund_sigma, 0.01, 0.95)   # 주기당 잉태 확률(0 < p < 1 안쪽으로 묶는다 — 번식 루프가 암컷 자신의 값을 스텝당 확률로 바꿔 쓴다)
 
 GATE_MIN, GATE_MAX = 0.05, 10.0               # G · N의 아래 · 위 끝(설계 6.2: 위 끝에서 멈추고 보상이 돌아오면 다시 열린다)
 

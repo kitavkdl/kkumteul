@@ -52,12 +52,14 @@ assert N_ENV_SLOTS <= 25 + 20
 
 # ---- 세계 배열 hm_dn(저장 안 하는 누계, float64): 환경 가지가 센 것. 이 프로세스가 돈 것만(체크포인트에 안 실린다) ----
 # 뒤 넷(덧붙임): 환경에서 온 병 건수 · 병으로 죽은 수를 나이 띠로(첫해 · 1 ~ 15세 · 15세 이상 — 죽음 기록의 사인은 굶음과 같은 칸이라 여기서 가른다)
+# 맨 뒤 둘(약초): 앓는 중에 약초를 먹은 수 · 건강할 때 먹은 수(kernels.eat가 쓴다)
 (DN_CONTACT, DN_SPOIL, DN_RESERVOIR, DN_SICK_DEATH, DN_NUT_DEATH, DN_SLEEP, DN_ALIVE, DN_SICK_STEPS,
- DN_ENV_EACH, DN_SICK_D_Y0, DN_SICK_D_JUV, DN_SICK_D_AD) = range(12)
-N_DN = 12
+ DN_ENV_EACH, DN_SICK_D_Y0, DN_SICK_D_JUV, DN_SICK_D_AD, DN_HERB_ILL, DN_HERB_WELL) = range(14)
+N_DN = 14
 
 # 먹이 종류(kernels.KIND_*)의 숫자 — kernels를 안 불러오려고 여기에 적는다(바뀌면 tests/test_human_env.py가 잡는다)
 _KIND_CORPSE, _KIND_MEAT, _KIND_PILE, _KIND_BUSH = 2, 3, 4, 5
+_KIND_HERB = 8
 
 # 먹이 종류별 영양 함량(먹은 에너지 1당 저장고가 차는 몫의 상대값): [0] 동물성에 많은 것(단백질 · 지방) · [1] 식물성에 많은 것(비타민 C).
 # 임시 결정(미확인): 풀 · 덤불은 [1]이 많고 [0]은 적다 / 사체 · 고기는 [0]이 많고 [1]은 적다 / 더미는 들어간 것을 몰라 반반.
@@ -110,8 +112,8 @@ def eat_hook(step, seed, hu, i, uid, fk, gain, over, spoil_rate, hm_nut, hm_sick
     nut_fill(hu, hm_nut, i, gain, fk)
     if hu[HU_DIS_ON] == 0.0 or hu[HU_SPOIL_ON] == 0.0 or hu[HU_SPOIL_SICK] <= 0.0 or over <= 0.0:
         return
-    if fk == _KIND_PILE or fk == _KIND_BUSH:
-        return              # 더미는 pile.py가 따로 썩히고 덤불은 안 썩는다
+    if fk == _KIND_PILE or fk == _KIND_BUSH or fk == _KIND_HERB:
+        return              # 더미는 pile.py가 따로 썩히고 덤불 · 약초는 안 썩는다
     if hm_sick[i] > 0.0:
         return
     deg = 1.0 - math.exp(over * math.log(1.0 - min(spoil_rate, 0.999999)))

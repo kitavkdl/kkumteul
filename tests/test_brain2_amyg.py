@@ -99,12 +99,12 @@ def wz(lab: Lab, u: int = b2.US_PAIN) -> float:
 # 틀: 배치 · 연결 표 · 끄기
 # =====================================================================================================================
 def test_layout_appends_only_and_version():
-    assert b2.B2_VERSION == 20 and b2.B2_READABLE == (3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20) and b2.SWITCHES[-15:-6] == ("amyg", "hipp", "sc", "replay", "replay_rem", "cb", "soc", "place", "sr")
+    assert b2.B2_VERSION == 21 and b2.B2_READABLE == (3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21) and b2.SWITCHES[-15:-6] == ("amyg", "hipp", "sc", "replay", "replay_rem", "cb", "soc", "place", "sr")
     names = [n for n, _ in b2.STATE_BLOCKS if n not in ("gate_e", "hab", "combo", "combo2")]      # 맨 뒤에 덧붙인 블록(brain-innate · 무뎌짐)은 뺀다
     i = names.index("am_w")
     assert names[i:i + 13] == ["am_w", "am_e", "am_assoc", "am_zbar", "am_zs", "am_zlast", "am_zctx", "am_refr", "am_fpain", "am_cslow",
                                "am_clife", "am_cage", "am_out"] and names[i - 1] == "ch_u"            # 새 상태 블록은 끝에만(조각 10의 해마 블록이 그 뒤에 덧붙었다)
-    gnames = [e[0] for e in b2.GENE_BLOCKS if e[0] not in ("am_flee", "combo", "combo2")]
+    gnames = [e[0] for e in b2.GENE_BLOCKS if e[0] not in ("am_flee", "combo", "combo2", "fecund")]
     j = gnames.index("am_us")
     assert gnames[j:j + 5] == ["am_us", "am_scale", "am_alpha", "am_par", "am_out"] and gnames[j - 1] == "gate"
     assert rngmod.S_B2_EXPAND == 48 and rngmod.S_BODY_BLUR == 46                                   # 난수 용도는 끝에 덧붙였다

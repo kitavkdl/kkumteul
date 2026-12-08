@@ -52,7 +52,7 @@ def test_layout_slots_rng_and_fields():
     slots = [getattr(human_eat, n) for n in human_eat._NAMES]
     assert len(set(slots)) == len(slots) == human_eat.N_ENV_SLOTS
     assert all(100 <= v < 125 or 140 <= v < 160 for v in slots)                    # 환경 가지 몫(125 ~ 139는 세계 가지 몫)
-    assert human.N_HU == 170 and (human.HU_ENV0, human.HU_ENV_END, human.HU_ENV2_0, human.HU_ENV2_END) == (100, 140, 140, 160)
+    assert human.N_HU == 190 and (human.HU_ENV0, human.HU_ENV_END, human.HU_ENV2_0, human.HU_ENV2_END) == (100, 140, 140, 160)
     assert (rng.S_PATHOGEN, rng.S_RESERVOIR, rng.S_HUM_ENV_DEATH, rng.S_HUM_ENV_SPOIL) == (28, 29, 75, 76)
     assert rng.S_HUM_ENV_EACH == 77 and rng.S_HUM_ENV_SPARE_2 == 78 and rng.S_HUM_ENV_SPARE_3 == 79
     info = {f[0]: f for f in k.AGENT_FIELDS}

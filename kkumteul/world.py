@@ -13,6 +13,7 @@ from . import brain2_sound as b2snd
 from . import brain2_lang as lg
 from . import bush as bl
 from . import egg as eg
+from . import herb as hb
 from . import human
 from . import human_body, human_env, human_horm, human_repro, human_world
 from . import pile as pl
@@ -241,6 +242,11 @@ class World:
                 b2m.ctx_prune_clear(self.s)
         self._sync_sex_arrays(cfg)
         self.s.hum_p[:] = human.pack_human_params(cfg)    # 인간 재료: 설정 묶음을 새 설정으로(켜고 끄는 갈래)
+        if cfg.hum_fecund_gene and not old.hum_fecund_gene and self.s.b2g.shape[1] > 1:
+            # 잉태 확률 유전 형질을 켜는 갈래: 값이 0(안 쓰던 칸)인 산 개체 · 태아 · 알 칸에 처음 값 hum_fecund를 넣는다(0 그대로면 영영 불임). 이미 값이 있으면(진화한 값) 건드리지 않는다
+            c = b2m.block_table(cfg, True)["fecund"][0]
+            m = (self.s.alive | (self.s.egg_t != 0)) & (self.s.b2g[:, c] == 0.0)
+            self.s.b2g[m, c] = np.float32(cfg.hum_fecund)
         self.s.hm_cap[:] = 1.0                            # 인간 재료 — 몸: 저장 상한 곱은 켜져 있으면 다음 스텝 머리가 다시 채운다
 
     # ---- 유성생식 · 성선택 · 중립 표지 ----
@@ -300,6 +306,10 @@ class World:
         ng_old = self.b2_filled_from[1] if self.b2_filled_from else 0
         if ng_old < s.b2g.shape[1]:
             s.b2g[s.alive, ng_old:] = b2m.gene_defaults(self.cfg, False)[ng_old:]
+            if self.cfg.hum_fecund_gene:
+                c = b2m.block_table(self.cfg, True)["fecund"][0]
+                if c >= ng_old:         # 안 태어난 칸(태아 · 알)도: 0인 채 태어나면 그 계통은 영영 불임이다
+                    s.b2g[~s.alive & (s.egg_t != 0), c] = np.float32(self.cfg.hum_fecund)
             b2m.fill_ctx_m(s, self.cfg, ng_old)     # 조각 14: 작업 기억 → 겉질 이득의 무게 M(넘어온 개체는 0 — brain2_ctx_mig > 0이면 그 몫만큼 개체마다 뽑는다)
         b2m.fill_combo(s, self.cfg)     # 위에서 기본값(0)으로 덮인 뒤에 뽑는다(결정적 — 두 번 불러도 같다)
 
@@ -607,6 +617,8 @@ class World:
         k.mark_bite_stun(s.alive, s.touch, s.bite_stun, cfg.hit_stops_eat)
         if cfg.bush_enabled:
             bl.bush_pass(t, s, fp, ip)              # 덤불: 빠진 칸을 놓고 다시 자라게 하고 상한 넘는 몫은 흩어진 먹이 유입으로(spawn_food 앞)
+        if cfg.herb_enabled:
+            hb.herb_pass(t, s, fp, ip)              # 약초: 드문드문 새 포기를 놓는다(spawn_food 앞 · 먹이 상한과 무관 · 영양 0이면 에너지가 안 들어온다)
         k.spawn_food(t, s, fp, ip, g)
         if cfg.spoil_enabled:
             k.spoil_food(t, s, fp, ip, self.spoil_mult(t))
@@ -945,7 +957,7 @@ class World:
                 v = getattr(s, name)[alive]
                 if name in ("b2", "b2g") and v.ndim == 2 and self.cfg.brain2_enabled:
                     tab = b2m.block_table(self.cfg, genes=name == "b2g")
-                    for tail in ("combo2", "combo"):      # 조합 행동 꼬리(맨 끝 둘)가 모두 0이면 넣지 않는다(꺼진 세계의 해시 = 옛 것). 다른 꼬리보다 먼저, 뒤의 것부터 뺀다
+                    for tail in (("fecund",) if name == "b2g" else ()) + ("combo2", "combo"):      # 맨 끝 꼬리(잉태 확률 유전자 · 조합 행동 둘)가 모두 0이면 넣지 않는다(꺼진 세계의 해시 = 옛 것). 다른 꼬리보다 먼저, 뒤의 것부터 뺀다
                         nc = tab[tail][1]
                         if v.shape[1] > nc and not v[:, -nc:].any():
                             v = v[:, :-nc]
@@ -1324,6 +1336,8 @@ class World:
             out["hm_miscarry"] = int(d[R.HRT_MISC_BASE] + d[R.HRT_MISC_HIT] + d[R.HRT_MISC_STARVE])
             out["hm_mom_died"] = int(d[R.HRT_MOM_DIED])
             out["hm_birth"] = int(d[R.HRT_BIRTH])
+            if hu[R.HU_BIRTH_DEATH] != 0.0:
+                out["hm_birth_death"] = int(d[R.HRT_BIRTH_DEATH])
         if hu[R.HU_LACT_ON] != 0.0:
             out["hm_milk"] = float(d[R.HRT_MILK])
         if hu[R.HU_INBREED_ON] != 0.0:
