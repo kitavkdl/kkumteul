@@ -831,7 +831,8 @@ G_COMBO2 = _gene_block("combo2", "64", 0.0, 0.0, _combo2_sigma, -5.0, 5.0)      
 # ---- fecund-gene(버전 21): 주기당 잉태 확률 유전자(hum_fecund_gene) — 줄 맨 뒤에 덧붙인다(상태 해시는 combo2보다 먼저 뺀다). 꺼진 세계에서는 처음 값 0 · σ 0 · 상태 해시가 빼고 센다(World.state_hash) ----
 _fecund_default = lambda c: float(c.hum_fecund) if c.hum_fecund_gene else 0.0      # noqa: E731 — 처음 값 = 팔의 hum_fecund(꺼진 세계는 0)
 _fecund_sigma = lambda c: 0.1 if c.hum_fecund_gene else 0.0                        # noqa: E731 — 임시 결정: σ = MUT_SIGMA_REF(0.1) = 다른 일반 블록과 같은 눈금(새 변이 모형에서는 눈금 = 처음 값 · 칸 변이 크기 mut_size × 0.22)
-G_FECUND = _gene_block("fecund", "1", _fecund_default, _fecund_default, _fecund_sigma, 0.01, 0.95)   # 주기당 잉태 확률(0 < p < 1 안쪽으로 묶는다 — 번식 루프가 암컷 자신의 값을 스텝당 확률로 바꿔 쓴다)
+_fecund_lo = lambda c: 0.01 if c.hum_fecund_gene else 0.0                          # noqa: E731 — 꺼진 세계의 값 0이 끝 안에 들도록
+G_FECUND = _gene_block("fecund", "1", _fecund_default, _fecund_default, _fecund_sigma, _fecund_lo, 0.95)   # 주기당 잉태 확률(0 < p < 1 안쪽으로 묶는다 — 번식 루프가 암컷 자신의 값을 스텝당 확률로 바꿔 쓴다)
 
 GATE_MIN, GATE_MAX = 0.05, 10.0               # G · N의 아래 · 위 끝(설계 6.2: 위 끝에서 멈추고 보상이 돌아오면 다시 열린다)
 
@@ -1104,7 +1105,7 @@ def gene_bounds(cfg) -> tuple:
     for e in GENE_BLOCKS:
         n = _eval_len(e[1], dims)
         sig.append(np.full(n, e[4](cfg) if callable(e[4]) else e[4]))      # σ가 함수면 설정을 읽는다(말 부위: 꺼진 세계에서는 0)
-        lo.append(np.full(n, e[5]))
+        lo.append(np.full(n, e[5](cfg) if callable(e[5]) else e[5]))      # 아래 끝도 함수면 설정을 읽는다(꺼진 블록의 값 0)
         hi.append(np.full(n, e[6]))
     if not sig:
         return (np.zeros(1, np.float32), np.full(1, -np.inf, np.float32), np.full(1, np.inf, np.float32))
