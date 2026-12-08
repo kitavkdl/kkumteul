@@ -1,18 +1,15 @@
 # 꿈틀 엔진 셋째 줄 인수인계 (세션 `kkumteul-engine3`)
-마지막 갱신: 2026-12-08 06:58 ET · (라) · (나) 보고 · 문서 끝(24c0030f) · (다) 맛 길 끔/켬 판은 메모리 문턱에서 대기
+마지막 갱신: 2026-12-08 07:55 ET · (다) 맛 길 끔/켬 결과 반영 · 걸어 둔 판 없음
 요약: engine · engine2 곁에서 구현 · 측정하는 셋째 줄. 공개 레포. **작업 폴더 = `.claude/worktrees/engine3`(가지 `engine3-wip`).** 보고는 announcement에 SendMessage로만. 검토 없음. 돌리는 법 `docs/how-to-run.md`, 상태 `docs/status.md`.
 
 ## 다음 세션이 이어서 할 것
 - 사용자 취침 중(12/08 01:11 ET부터) — 전역 sleep 문서대로(화면 최소 · 끝에 3줄).
 
-1. **(다) 맛 길 끔/켬 비교(announcement 지시).** 자리 `runs/wk/learn-1208/`(작업 폴더 아래). 유닛 `kk-e3-learn-chain6`(`chain6.sh` → `run2.sh` · `meas_learn2.py` · 얼린 사본 `code2` = f19662fa · 캐시 `nbc2`): 200스텝 점검 `c3-b200` → `b-da0`(맛 길 끔) → `b-da1`(켬 0.7 / 0.7 / 1.0). 판 하나 25~40분.
-   - 메모리: 상한 `cap` 파일(3G) · 문턱 `need-mb` 파일(7168). **announcement 결정(12/08 06:50): 7G 그대로 대기, 낮추지 않는다**(메인 A · B가 먼저). 600분 안에 안 뜨면 "메모리 때문에 못 돌림"으로 적고, 결과 없음을 음성으로 세지 않는다.
-   - 대기 셸은 걸지 않는다 — announcement가 감시하고 chain6이 끝나면 메시지로 깨운다.
-   - 점검 판 `c3-b200`: rc=0(06:57). eat 끼니 746 = 들판 A/B 510 + 236 → "덤불 뺀 독 몫"이 곧 들판 독 몫이다.
-   - 읽는 순서: 들판 독 몫(로그의 "덤불 뺀 독 몫" · 배움 켬/끔 무리 따로) → 1,000스텝당 독 → `wean.py out/b-da0.npz` · `b-da1.npz` 생존. 맛 길 끔 판의 값을 바탕으로 켬 판을 견준다. 덤불 뜯기는 거절 대상 아님.
-   - 뒤: announcement 보고 → `wayfinder/stage2-4/results.md` · `docs/status.md` · `docs/status-history.md`(origin/main에서 딴 임시 worktree에서 `git -C`로 커밋 · push). 한계(engine): 독 끼니에도 편도체 먹이 US · 옛 보상(rw × ate)은 그대로 · 돌은 A, 막대는 B 기억에 물듦.
+1. **announcement의 다음 지시를 받는다.** 맛 길 결과를 보낸 상태 — 판을 더 띄울지는 announcement가 정한다. 스스로 띄우지 않는다.
 2. 미룸: `measure-c` · `measure-path`는 지금 다시 걸지 않는다. `hum_path_size`는 메인 두 세계 다 켬. "맞은 쪽으로 안 돌아봄"(추정)은 메인 세계 뒤.
-3. 메인 세계 `kk-main-a` · `kk-main-b`(engine2 · 06:44부터 상주)는 끄지 않는다.
+3. 메인 세계 `kk-main-a` · `kk-main-b`(engine2 · 상주)는 끄지 않는다.
+
+- 판을 다시 띄우게 되면: `runs/wk/learn-1208/`의 `run2.sh`(문턱 `need-mb` 7168 · 상한 `cap` 3G — **문턱은 낮추지 않는다**, announcement 12/08) · `meas_learn2.py`(덤불 뺀 독 몫) · `wean.py` · 얼린 사본 `code2`(f19662fa) · 캐시 `nbc2`.
 
 ## 지은 스위치 (모두 기본 꺼짐)
 `mate_consent` · `nurse_front` · `body_horm_brain` · `brain2_sc_food_value` · `mate_oxt` · `repro_gate_min` · `mate_touch` · `mate_choice_sc` · `brain2_sc_sound` · `brain2_sc_hit_out` · `bush_pick` · `collide_mass` · `hit_stops_eat` · `brain2_hit_hold` · `hum_path_size` · `taste_field_only`(가지에만)
@@ -33,6 +30,5 @@
 - `cd <폴더> && git …` → 훅이 막음. `git -C <폴더>`.
 
 ## 시작 때 확인
-- `systemctl --user list-units 'kk-*' --state=running --no-legend; free -m` — 무엇이 도는지
-- `D=.claude/worktrees/engine3/runs/wk/learn-1208; grep -h '^==' $D/c3-b200.log $D/b-da*.log | cut -c1-300; cat $D/need-mb $D/cap` — 판이 어디까지
-- 끝난 것: (가) 7eb977f7 · (다) 8c64a3e5 · (라)(나) 24c0030f · 덤불 · 맞음 7팔 47dd869f(메인 세계 모두 끔)
+- `systemctl --user list-units 'kk-*' --state=running --no-legend; free -m` — 무엇이 도는지(내 유닛 `kk-e3-learn-*`는 없어야 정상)
+- 끝난 것: (가) 7eb977f7 · (다) 8c64a3e5 · (라)(나) 24c0030f · (다) 맛 길 끔/켬(이 인수인계와 같은 커밋) · 덤불 · 맞음 7팔 47dd869f(메인 세계 모두 끔)
