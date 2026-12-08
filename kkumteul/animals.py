@@ -529,6 +529,7 @@ def attack_animals(step, s, fa, ia):
     for j in range(n_an):
         s.an_thr_n[j] = 0        # 던져 맞은 몫은 이 스텝에서 다 썼다
         s.an_thr_d[j] = 0.0
+        s.an_thr_o[j] = 0
     return killed
 
 
@@ -1191,8 +1192,8 @@ def _hit_predators(step, s, fa, ia, cap):
     for j in range(n_an):
         if not s.an_alive[j] or not _is_pred(s.an_kind[j]) or s.an_natt[j] == 0:
             continue
-        if ia[AI_P_THR_REL] != 0 and s.an_thr_n[j] > 0:
-            other[j] = True     # ponytail: 던진 이가 누구인지는 안 가린다(붙잡힌 이가 던져 맞혀도 놓는다) — 가려야 하면 throw_pass가 던진 이를 남기게
+        if (ia[AI_P_THR_REL] == 1 and s.an_thr_n[j] > 0) or (ia[AI_P_THR_REL] == 2 and s.an_thr_o[j] > 0):
+            other[j] = True     # 1 = 던진 이가 누구든(붙잡힌 이가 던져 맞혀도 놓는다 · 옛 동작) · 2 = 붙잡힌 이가 아닌 다른 이가 던져 맞혔을 때만(구하러 온 이)
         d = s.an_dmg[j]
         wound(s, j, cap if d > cap else d)
         if other[j] and s.an_tgt[j] != -1 and s.an_timer[j] > 0:

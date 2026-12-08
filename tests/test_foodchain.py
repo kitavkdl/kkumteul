@@ -435,6 +435,26 @@ def test_pred_throw_release_switch():
         assert (s.an_tgt[j] == -1) == bool(on) and s.counters[k.C_RESCUES] == on
 
 
+def test_pred_throw_release_2_only_when_someone_else_threw():
+    """pred_throw_release=2: 붙잡힌 이가 던져 맞혀도 안 놓고(an_thr_o 0), 다른 이가 던져 맞히면 놓는다(an_thr_o 1). 1은 옛대로 둘 다 놓는다."""
+    for mode, thr_o, want_free in ((1, 0, True), (2, 0, False), (2, 1, True), (0, 1, False)):
+        w = _arena(1, pred_throw_release=mode)
+        s = w.s
+        vic = int(np.flatnonzero(s.alive)[0])
+        s.x[vic], s.y[vic] = 100.0, 100.0
+        j = _put_pred(w, 103.5, 100.0)
+        _pred_steps(w, 2, idx=[vic])
+        assert s.an_tgt[j] == vic and s.an_timer[j] > 0
+        s.an_thr_n[j] = 1
+        s.an_thr_o[j] = thr_o
+        s.an_thr_d[j] = 0.2
+        _pred_steps(w, 1, idx=[vic])
+        assert (s.an_tgt[j] == -1) == want_free, (mode, thr_o)
+        assert s.an_thr_o[j] == 0 and s.an_thr_n[j] == 0         # 이 스텝에서 비운다
+    with pytest.raises(ValueError):
+        _arena(1, pred_throw_release=3)
+
+
 def test_pred_mob_p_drives_off_predator():
     """pred_mob_p: 붙잡은 포식자가 (던진 것에) 계속 맞으면 확률로 놓는다. 0이면 옛 동작(안 놓고 잡아먹는다). 장부는 닫힌다."""
     out = {}

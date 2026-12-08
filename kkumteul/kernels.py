@@ -284,6 +284,7 @@ ANIMAL_FIELDS = [
     ("an_dmg", np.float64, False),    # 이번 스텝에 받은 피해
     ("an_thr_n", np.int32, False),    # 던져 맞은 도구 수(throw_enabled — tool.throw_pass가 적고 attack_animals가 an_natt · an_dmg에 합친 뒤 비운다)
     ("an_thr_d", np.float64, False),  # 그 피해의 합
+    ("an_thr_o", np.int32, False),    # 그 가운데 붙잡힌 이(an_tgt)가 아닌 다른 개체가 던진 수(pred_throw_release=2가 읽는다)
     ("an_sync_n", np.int32, False),   # 때 맞춤: 이번 스텝의 곁 인원
     ("an_sync_k", np.int32, False),   # 그 가운데 울린 수
     ("an_sync_dem", np.float64, False),   # 이번 스텝에 이 몸에서 바란 양의 합(빈 자리에 자른 뒤)
