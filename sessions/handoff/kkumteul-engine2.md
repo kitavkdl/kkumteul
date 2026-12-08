@@ -7,6 +7,8 @@
 - (이 세션에 사용자가 친 메시지 없음 — 자동 교대 · 알림으로만 진행) → 처리됨(해당 없음)
 - announcement가 전한 말(12/07 16:48): "…구현할 것들 싹다 하고, 필요하면 crew 수 더 늘려서 진행하고, 필요하면 develop 까지 진행한 다음에 사전 테스트 비교적 짧은 스텝으로 실측하고 괜찮을 때까지 문제 생기면 알려주고…" → 진행 중(1 · 2번)
 
+★ **새 일(announcement 19:55)** — `docs/combo-action-design.md`의 남은 ③ · ④를 engine과 나눠 짓는다. 어느 조각인지는 **engine이 정해 보낸다**(announcement 제안: 걷기 빠르기 `BOUT_WALK` · 시선 출력). 기다리는 동안 설계 문서의 ③ · ④를 읽는다. 완료 기준: 스위치 기본 꺼짐 · 끄면 옛 해시 · 관련 시험 통과. 전체 pytest · 긴 시험 5개는 이 조각들까지 합친 뒤 한 번만(announcement가 알림). 머릿수 30 → 10 건은 닫힘.
+
 1. **병사 측정 읽기**(systemd `kk-e2-sick` · 팔 `s-off` · `s-mem` · `s-blur` · `s-floor` · `s-floor-need`.log · 폴더 `runs/wk/blur-1207/`). announcement가 `sick-done` / `sick-failed`를 지켜보다 "확인해"를 보냄. 대기 고리를 걸지 않는다.
    - 맞게 돌았는지: 머릿수가 앞 측정과 같아야 함(끔 600 · mem 611 · floor 547 · floor-need 579). `s-blur`(기억만 · 무뎌짐 없음)는 새 팔.
    - 보고: 병사 · 병사 뺀 어른 굶음 → `docs/status.md` 관찰 줄에 덧붙이고 main push. announcement는 켬(기억 묶음 다섯) · 끔(`kappa_floor` · `kappa_need`) 권고를 받았고 병사 값을 보고 확정.
