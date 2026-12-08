@@ -4,8 +4,8 @@
 
 ## 다음 세션이 이어서 할 것
 0. 사용자 말(announcement 전언 · 12/07 16:48 · 지금 유효): "세계 필요한것만 남기고 체크포인트만 저장하고 끄고, 구현할 것들 싹다 하고, 필요하면 [세션] 수 더 늘려서 진행하고, 필요하면 develop 까지 진행한 다음에 사전 테스트 비교적 짧은 스텝으로 실측하고 괜찮을 때까지 문제 생기면 알려주고 시간이 더 필요한 것만 남았을 때 메인 세계 최대 3개(비교군 한개 해서 2개 권장)만 띄워서 진행해줘" → 아직(1 ~ 4번)
-1. **짧은 측정 읽기**: 유닛 `kk-e-combo`(`runs/wk/measure-combo.sh` · available 6GB가 비면 시작 · 2만 스텝) → `runs/wk/combo-1207` 요약의 `combo_multi` · `combo_not_rule` · `combo_give_ne_attack` → `docs/status.md` 관찰 칸. 로그 `runs/wk/combo-1207.unit.log`.
-2. **③ · ④ 짓기**(`docs/combo-action-design.md` 끝 "짓기 나눔"): 손 고르기 · 건네기 · 붙잡기/뿌리치기 + "방금 그 상대" 칸 · 배치 **20** · 하나씩 스위치 · 기본 꺼짐. `sc_top` · 시선 · 걷기 빠르기는 engine2 몫(새 블록 없음). announcement에 알린 어림 = 12/08 오전.
+1. **짧은 측정 읽기**(③ · ④를 짓는 틈에 · 기다리지 않는다): 유닛 `kk-e-combo3k`(`runs/wk/measure-combo.sh` · 3,000스텝 · 켬 → 끔 · available 5GB) → `runs/wk/combo-1207-on` 요약의 `combo_multi` · `combo_not_rule` · `combo_give_ne_attack`(끈 팔은 `-off`) → `docs/status.md` 관찰 칸. 너무 적게 세어지면 늘린다. 로그 `runs/wk/combo-1207.unit.log`.
+2. **③ · ④ 짓기 — 바로 시작**(`docs/combo-action-design.md` 끝 "짓기 나눔"): 손 고르기 · 건네기 · 붙잡기/뿌리치기 + "방금 그 상대" 칸 · 배치 **20** · 하나씩 스위치 · 기본 꺼짐. `sc_top` · 시선 · 걷기 빠르기는 engine2 몫(새 블록 없음). announcement에 알린 어림 = 12/08 오전.
    - ① × ②의 임시 값: 배움 속도 0.05 · 흔적 0.9 · 처음 폭 0.1.
 3. **건넴 값 비교**: engine3의 길 환급 고침 스위치가 main에 든 뒤(engine3 인수인계에서 이름 확인), 그 스위치와 `hum_sick_size`를 둘 다 켜고 `hum_birth_gift` 0.5 · 0.3 · 0.15. 아이 병사(첫해 · 1~15세)를 따로 적는다. engine3 측정과 안 겹치게 free를 본다.
 4. **마지막**: 셋 합친 뒤 전체 pytest(engine2가 한 번) → 짧은 사전 실측 → 메인 세계 2개 권장(최대 3). 틀 `runs/wk/launch-fed.sh`. engine2 권고(새것): 켜기 `brain2_hipp_blur=0.5` · `brain2_replay_ctx=0.1` · `brain2_replay_rem` · `brain2_hab_act=0.5` · `brain2_hab_like=0.5` / 끄기 kappa_floor · kappa_need. 눈 고침 안 켬 · `norm_aim` 그대로.
@@ -29,8 +29,8 @@
 - 출산 건넴을 한 번에 0(`e-nogift`): 2만 스텝에 머릿수 128 → 끔.
 
 ## 시작 때 확인
-- `free -m | sed -n 2p; cat /proc/loadavg; systemctl --user list-units 'kk-*' --no-legend | cut -c1-40` — `kk-e-combo`와 다른 engine 일
-- `ls runs/wk/combo-1207 && tail -3 runs/wk/combo-1207.unit.log` — 측정이 시작 · 끝났는지
+- `free -m | sed -n 2p; cat /proc/loadavg; systemctl --user list-units 'kk-*' --no-legend | cut -c1-40` — `kk-e-combo3k`와 다른 engine 일
+- `ls -d runs/wk/combo-1207-*; tail -4 runs/wk/combo-1207.unit.log` — 측정이 시작 · 끝났는지
 - 끝난 것: 조합 ① × ② push(0e5f39ff · 시험 19파일 + 병합 뒤 5파일 · 꺼짐 해시 같음) · 병 고침 `hum_sick_size`
 
 ## 교훈 (상황 → 찾을 곳)
