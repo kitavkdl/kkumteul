@@ -209,8 +209,10 @@ def test_birth_death_one_kills_the_mother_at_every_birth_but_the_baby_lives():
     assert s.alive[j] and s.energy[j] > 0.0 and s.birth_step[j] == 10 + G         # 갓난이는 살아서 태어난다
     assert s.energy[0] == 0.0 and s.alive[0]                                       # 어미는 에너지 0 — 죽음은 process_deaths가
     assert tot_energy(w) == pytest.approx(tot0, rel=1e-12)                         # 어미 에너지는 L_LOST 장부로(새로 생기거나 사라지지 않는다)
+    mom_id = int(s.ids[0])
     nd = k.process_deaths(10 + G + 1, s, w.fp, w.ip)
-    assert nd == 1 and not s.alive[0] and s.alive[j] and s.dbuf[0, 2] == k.DEATH_STARVE      # 굶어 죽음과 같은 길(원인 칸 · 계수기)
+    row = [r for r in range(nd) if int(s.dbuf[r, 0]) == mom_id]       # 손 세계의 곁 개체(에너지 0 · 늙음)도 같은 스텝에 죽을 수 있어 어미 줄을 id로 찾는다
+    assert nd >= 1 and not s.alive[0] and s.alive[j] and len(row) == 1 and s.dbuf[row[0], 2] == k.DEATH_STARVE      # 굶어 죽음과 같은 길(원인 칸 · 계수기)
     w.check_sane()
 
 
