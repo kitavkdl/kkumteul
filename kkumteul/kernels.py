@@ -244,11 +244,11 @@ AGENT_FIELDS = [
     ("hm_F", np.float32, (), True),           # 근친 계수 F(0)
     ("hw_near", np.float32, (), False),       # 둘레의 깨어 있는 다른 어른 수(저장 안 함 · 세계 가지가 스텝 머리에 셈 · 포식자 규칙 · 평생 통계가 읽는다)
     ("hm_cap", np.float64, (), False),        # 에너지 저장 상한 곱(몸 · hum_growth_store · 기본 1 → e_max × 1)
+    # 평생 배움 끔(learn_off_frac — learn_off.py). 개체 id에서 다시 셈하는 0/1이라 저장 · 해시에 안 넣는다. 꺼진 세계에서는 늘 0
+    ("learn_off", np.int8, (), False),
     # 뇌 2.0(brain2_enabled가 꺼져 있으면 (max_agents, 1)의 0 — 기본값이면 해시에 안 들어간다). 칸 자리는 brain2.py의 배치표가 정한다
     ("b2", np.float32, ("B2",), True),        # 개체마다 뇌 2.0 평생 상태 한 줄
     ("b2g", np.float32, ("B2G",), True),      # 개체마다 뇌 2.0 유전자 한 줄
-    # 평생 배움 끔(learn_off_frac — learn_off.py). 개체 id에서 다시 셈하는 0/1이라 저장 · 해시에 안 넣는다. 꺼진 세계에서는 늘 0
-    ("learn_off", np.int8, (), False),
 ]
 FOOD_FIELDS = [
     ("fx", np.float64, True),
