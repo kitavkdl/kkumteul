@@ -177,6 +177,11 @@ class Config:
     aim_combo_eta: float = 0.05   # 배운 몫의 배움 속도. 임시 결정
     aim_combo_decay: float = 0.9  # 고른 흔적이 스텝마다 남는 몫 [0, 1). 임시 결정
     aim_combo_sd: float = 0.1     # 타고난 무게를 처음 뽑는 폭. 임시 결정
+    aim_last: bool = False        # 조합 ④ "방금 그 상대": 마지막으로 고른 상대의 서명을 붙들고 ①의 9번째 특징으로 더한다. aim_combo · body_sig 필요
+    aim_last_sim: float = 0.9     # 보이는 서명이 붙든 것과 이만큼(코사인) 닮아야 "그 이". 임시 결정
+    aim_hand: bool = False        # 조합 ③ 무엇으로: 빈손 · 첫째 손 · 둘째 손을 골라 치고, 물건 손을 골라 주면 그 물건을 건넨다. aim_combo · carry_enabled 필요
+    aim_grab: bool = False        # 붙잡기: 몸 출력 빈칸(BOUT_SPARE + 1)이 켜지면 빈 첫째 손으로 앞의 개체를 잡는다. aim_combo · body_enabled 필요
+    aim_grab_cost: float = 0.02   # 잡고 있는 한 스텝의 에너지(출력 1일 때 · 장부 L_MOVE). 임시 결정
     hand_feels_infant: bool = False   # 손 감각 칸(carry_enabled)이 안은 아기도 느낀다(값 −1). 끄면 옛 동작(아기를 안아도 빈손 0). 임시 결정
     attack_solo_frac: float = 0.25  # 혼자 쳤을 때 피해에 곱하는 몫. [0, 1]. attack_team_steps가 0이면 안 쓴다. 임시 결정
     fight_extra: float = 0.0      # 맞공격 추가 손실(매-비둘기 판). 같은 스텝에 서로를 친 두 개체가 각자 이만큼 더 잃는다
@@ -1869,6 +1874,14 @@ class Config:
             raise ValueError("aim_mode는 off · measure · on 가운데 하나다")
         if self.aim_combo and not (self.aim_mode == "on" and self.brain2_enabled and self.brain2_sc and self.brain2_amyg):
             raise ValueError("aim_combo는 aim_mode=on · brain2_enabled · brain2_sc · brain2_amyg가 켜져 있어야 쓴다")
+        if (self.aim_last or self.aim_hand or self.aim_grab) and not self.aim_combo:
+            raise ValueError("aim_last · aim_hand · aim_grab은 aim_combo가 켜져 있어야 쓴다")
+        if self.aim_last and not (self.body_enabled and self.body_sig and -1.0 <= self.aim_last_sim <= 1.0):
+            raise ValueError("aim_last는 body_enabled · body_sig가 켜져 있고 aim_last_sim이 [-1, 1]이어야 한다")
+        if self.aim_hand and not self.carry_enabled:
+            raise ValueError("aim_hand는 carry_enabled가 켜져 있어야 쓴다")
+        if self.aim_grab and not (self.body_enabled and self.aim_grab_cost >= 0.0):
+            raise ValueError("aim_grab은 body_enabled가 켜져 있고 aim_grab_cost가 0 이상이어야 한다")
         if not (self.aim_combo_eta >= 0.0 and 0.0 <= self.aim_combo_decay < 1.0 and self.aim_combo_sd >= 0.0):
             raise ValueError("aim_combo_eta · aim_combo_sd는 0 이상, aim_combo_decay는 [0, 1)이어야 한다")
         if not 0.0 < self.aim_fov <= 6.2832:

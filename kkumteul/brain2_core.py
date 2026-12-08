@@ -37,6 +37,7 @@ from .brain2 import (BQ_COST_ACT, BQ_COST_PLAST, BQ_COST_REST, BQ_EXPLORE, BQ_EX
 from .brain2 import BQ_GATE_DA_CLIP, BQ_GATE_ELIG, BQ_GATE_ELIG_ACT, BQ_GATE_REQ, BQ_PFC_LEARN, CH_VOICE0, CH_VOICE1, K_CH_U, L_NC
 from .brain2 import BQ_DA_BASE_CLIP, BQ_DA_BASE_TAU, K_DA_BASE
 from .brain2 import BQ_COMBO, BQ_COMBO_DECAY, BQ_COMBO_ETA, CB_DW, CB_E, K_COMBO
+from .brain2 import BQ_GRAB, BQ_HAND, BQ_LAST, C2_DW, C2_E, K_COMBO2
 from .brain2 import BQ_HAB_ACT, BQ_HAB_LIKE, BQ_HAB_TAU_REC, BQ_HAB_TAU_UP, BQ_THAL_KFLOOR, BQ_THAL_KNEED, K_HAB      # 무뎌짐
 from .brain2 import AO_ATT_C, AO_ATT_S, BQ_FEAR_DIR, BQ_GATE_ELIG_LAMBDA, G_AM_FLEE, K_GATE_E      # brain-innate: 두려움 방향 · 문 자격 흔적
 from .brain2 import AO_ATTR, AO_DW, AO_RISE, BQ_AM_NA, G_AM_OUT, K_AM_OUT, L_SW_AMYG
@@ -291,6 +292,14 @@ def _combo_learn(b, L, P, da):
             b[k + CB_DW + q] = min(max(b[k + CB_DW + q] + P[BQ_COMBO_ETA] * da * e, -3.0), 3.0)
             e *= P[BQ_COMBO_DECAY]
             b[k + CB_E + q] = e if abs(e) > 1e-6 else 0.0
+    if P[BQ_LAST] > 0.5 or P[BQ_HAND] > 0.5 or P[BQ_GRAB] > 0.5:          # 둘째 묶음(그 이 · 손 · 잡기)도 같은 식
+        k = L[K_COMBO2]
+        for q in range(15):
+            e = b[k + C2_E + q]
+            if e != 0.0:
+                b[k + C2_DW + q] = min(max(b[k + C2_DW + q] + P[BQ_COMBO_ETA] * da * e, -3.0), 3.0)
+                e *= P[BQ_COMBO_DECAY]
+                b[k + C2_E + q] = e if abs(e) > 1e-6 else 0.0
 
 
 @njit(cache=True)

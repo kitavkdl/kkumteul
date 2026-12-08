@@ -161,8 +161,13 @@ class World:
             pl.pile_off(self.s)     # 끈다: 남은 더미는 사체로, 흩어 돌려줄 쌓인 몫은 L_LOST로(장부가 닫히게)
         self.s.bush_p[:] = bl.pack_bush_params(cfg)      # 저장 안 하는 덤불 설정 묶음(bush.py가 읽는다)
         self.s.aim_p[:] = k.pack_aim_params(cfg)         # 저장 안 하는 대상 고르기 설정 묶음
-        if cfg.aim_combo and not old.aim_combo:
+        if any(getattr(cfg, q) and not getattr(old, q) for q in ("aim_combo", "aim_last", "aim_hand", "aim_grab")):
             b2m.fill_combo(self.s, cfg)                  # 조합 행동을 새로 켠다: 타고난 무게를 개체마다 뽑는다(회로는 0에서 시작하지 않는다)
+        if cfg.aim_grab and not old.aim_grab:
+            self.s.bout[self.s.alive, cfg.body_out0 + BOUT_SPARE + 1] = -1.0     # 붙잡기 명령은 놓은 쪽에서 출발
+        if old.aim_grab and not cfg.aim_grab:
+            self.s.gr_hold[:] = 0
+            self.s.gr_by[:] = 0
         self.s.tool_p[:] = k.pack_tool_params(cfg)       # 저장 안 하는 도구 설정 묶음(tool.py · 치기 · 이동이 읽는다)
         if cfg.hand2_enabled and not old.hand2_enabled:
             self.s.bout[self.s.alive, cfg.body_out0 + BOUT_SPARE] = -1.0     # 둘째 손을 새로 켠다: 쥐기 명령은 새 개체와 같게 놓은 쪽에서 출발(첫째 손의 calm_new_outputs와 같다)
@@ -688,6 +693,8 @@ class World:
             an.prey_breed_pass(t, s, self.fa, self.ia)     # 초식 동물: 대사 · 달아나기 · 뜯기 · 굶음 · 나뉨
         if cfg.predator_enabled:
             an.pred_move(t, s, self.fa, self.ia)           # 포식자: 대사 · 쫓기 · 붙잡은 대상 묶기
+        if cfg.aim_grab:
+            st.grab_hold(s, fs, isp)                       # 붙잡힌 이는 이동 뒤에 손 닿는 거리 안으로 묶인다(격자를 짓기 전)
         if cfg.hum_carry_infant and s.hum_p[human.HU_ON] != 0.0 and s.hm_by.any():
             # 인간 재료 안김: 들린 아기는 든 개체의 자리에 겹쳐 있으므로 충돌 격자에서 뺀다(서로 밀리지 않게)
             k.build_grid(s.x, s.y, s.alive & (s.hm_by == 0), inv_cell, gw, gh, s.a_start, s.a_items, s.cursor)
@@ -698,6 +705,8 @@ class World:
             k.carry(t, s, fp, ip)
             if cfg.hand2_enabled:
                 k.carry2(t, s, fp, ip)              # 둘째 손: 첫째 손이 집은 뒤라 같은 물건을 두 손이 집지 않는다
+        if cfg.aim_grab:
+            st.grab_new(t, s, fs, isp)              # 물건 집기 뒤: 첫째 손이 비어 있을 때만 사람을 잡는다
             if cfg.throw_enabled:
                 tl.throw_pass(t, s, fp, ip, self.fa, self.ia)     # 던지기: 이번 스텝에 놓은 도구 가운데 치기 출력이 > 0인 손의 것을 날린다(맞히면 피해)
         k.eat(t, s, fp, ip)
@@ -906,9 +915,13 @@ class World:
                     continue        # 새 변이 모형이 꺼져 있으면 낳은 부모 나이 칸은 해시에 안 넣는다(옛 해시와 같게)
                 v = getattr(s, name)[alive]
                 if name in ("b2", "b2g") and v.ndim == 2 and self.cfg.brain2_enabled:
-                    nc = b2m.block_table(self.cfg, genes=name == "b2g")["combo"][1]   # 조합 행동 꼬리(맨 끝)가 모두 0이면 넣지 않는다(꺼진 세계의 해시 = 옛 것). 다른 꼬리보다 먼저 뺀다
-                    if v.shape[1] > nc and not v[:, -nc:].any():
-                        v = v[:, :-nc]
+                    tab = b2m.block_table(self.cfg, genes=name == "b2g")
+                    for tail in ("combo2", "combo"):      # 조합 행동 꼬리(맨 끝 둘)가 모두 0이면 넣지 않는다(꺼진 세계의 해시 = 옛 것). 다른 꼬리보다 먼저, 뒤의 것부터 뺀다
+                        nc = tab[tail][1]
+                        if v.shape[1] > nc and not v[:, -nc:].any():
+                            v = v[:, :-nc]
+                        else:
+                            break
                 if name == "b2" and v.ndim == 2 and self.cfg.brain2_enabled:
                     nh = b2m.block_table(self.cfg)["hab"][1]          # 무뎌짐 꼬리(맨 끝)가 모두 0이면 넣지 않는다(꺼진 세계의 해시 = 옛 것). gate_e보다 먼저 뺀다
                     if v.shape[1] > nh and not v[:, -nh:].any():
@@ -1070,6 +1083,10 @@ class World:
                         out[f"aim_{kind}_{col}"] = int(s.aim_tot[q * k.N_AIM_T + c_])
                 if cfg.aim_combo:
                     for c_, col in ((k.CT_N, "multi"), (k.CT_RULE, "not_rule"), (k.CT_ACT, "give_ne_attack")):
+                        out[f"combo_{col}"] = int(s.aim_tot[k.CT0 + c_])
+                for on, c_, col in ((cfg.aim_hand, k.CT_OVER, "hand_over"), (cfg.aim_grab, k.CT_GRAB, "grab"),
+                                    (cfg.aim_grab, k.CT_FREE, "grab_free"), (cfg.aim_last, k.CT_LAST, "last_pick")):
+                    if on:
                         out[f"combo_{col}"] = int(s.aim_tot[k.CT0 + c_])
             if cfg.sex_enabled or cfg.neutral_n > 0:
                 out.update(self.sex_stats())

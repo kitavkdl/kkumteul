@@ -234,6 +234,8 @@ AGENT_FIELDS = [
     ("hm_lsuck", np.int32, (), True),         # 마지막으로 젖을 물린 뒤 "최근"인 남은 스텝
     ("hm_hold", np.int32, (), True),          # 든 아기 칸 + 1(0 = 안 듦)
     ("hm_by", np.int32, (), True),            # 나를 든 개체 칸 + 1(0 = 안 들림)
+    ("gr_hold", np.int32, (), True),          # 붙잡기(aim_grab): 내가 잡은 개체 칸 + 1(0 = 안 잡음 · −1 = 이번 스텝에 뿌리쳐짐)
+    ("gr_by", np.int32, (), True),            # 나를 잡은 개체 칸 + 1(0 = 안 잡힘)
     ("hm_gp", np.int64, ("4",), True),        # 조부모 id 넷(−1)
     ("hm_F", np.float32, (), True),           # 근친 계수 F(0)
     ("hw_near", np.float32, (), False),       # 둘레의 깨어 있는 다른 어른 수(저장 안 함 · 세계 가지가 스텝 머리에 셈 · 포식자 규칙 · 평생 통계가 읽는다)
@@ -338,7 +340,8 @@ HASH_DEFAULTS = {"elig_in": 0, "elig_rec": 0, "a_held": -1, "a_held2": -1, "f_ho
 # 저장하지 않는 필드 가운데 기본값이 0이 아닌 것(alloc_state가 채운다)
 UNSAVED_DEFAULTS = {"thr": -1, "mark_vslot": -2, "mark_vid": -2, "pun_role": -1, "hitby_id": -1, "hitby_t": -1, "hitby_own": -1,
                     "own_sig_id": -1, "sync_near": -1, "sync_take_id": -1, "hand_sig": np.nan, "jaw_ok": 1, "hit_t": -1,
-                    "hm_met": 1.0, "hm_spd": 1.0, "hm_frc": 1.0, "hm_brn": 1.0, "hm_cap": 1.0}
+                    "hm_met": 1.0, "hm_spd": 1.0, "hm_frc": 1.0, "hm_brn": 1.0, "hm_cap": 1.0,
+                    "gr_hold": 0, "gr_by": 0}
 OTHER_SCRATCH = ["a_start", "a_items", "f_start", "f_items", "cursor", "bbuf", "dbuf", "dbuf_f", "grad_tab",
                  "norm_tab", "norm_tab_role", "norm_hist", "norm_blind", "sync_tot", "body_p", "body_tot",
                  "b2_p", "b2_l", "b2_tot", "b2_gt", "b2_grp", "b2_om", "b2_ex", "pile_p", "pile_head", "pile_next", "bush_p", "tool_p", "atk_tot",
@@ -514,12 +517,18 @@ N_ATK_T = 4
 # aim_tot[갈래 × N_AIM_T + 칸] 누계 · aim_flag[개체] = 이번 스텝의 치기가 사람에게 갔다(동물 치기는 건너뛴다). 셋 다 저장 안 함
 AIM_OFF, AIM_MEASURE, AIM_ON = 0, 1, 2     # 재기만(measure)은 세계 동작이 꺼짐과 같고 "켜면 누구였을까"만 센다
 AIM_MODES = {"off": AIM_OFF, "measure": AIM_MEASURE, "on": AIM_ON}
-(AP_MODE, AP_COS, AP_SC, AP_PREY_R, AP_PRED_R, AP_COMBO, AP_CG, AP_WM) = range(8)
+(AP_MODE, AP_COS, AP_SC, AP_PREY_R, AP_PRED_R, AP_COMBO, AP_CG, AP_WM,
+ AP_C2, AP_C2G, AP_LAST, AP_LAST_SIM, AP_HAND, AP_GRAB_COL, AP_GRAB_COST) = range(15)
 # 조합 행동(aim_combo): AP_COMBO = b2의 조합 블록 시작 열(꺼졌으면 −1) · AP_CG = b2g의 조합 블록 시작 열 · AP_WM = 작업 기억 칸 열.
 # aim_tot 꼬리(CT0부터): 후보가 둘 이상인 고르기 수 · 옛 규칙과 다른 대상 · 주기와 치기의 대상이 갈림 · (임시) 방금 후보 수 · (임시) 고른 특징 − 평균 8칸
 CT0 = 40
-(CT_N, CT_RULE, CT_ACT, CT_PEND, CT_DIFF) = range(5)
-N_COMBO_T = 12
+(CT_N, CT_RULE, CT_ACT, CT_PEND, CT_DIFF) = range(5)      # CT_DIFF는 9칸(특징 8 + "방금 그 이")
+(CT_OVER, CT_GRAB, CT_FREE, CT_LAST) = range(13, 17)      # 물건을 건넴 · 붙잡음 · 뿌리침 · "방금 그 이"를 고름
+N_COMBO_T = 20
+# 조합 둘째 묶음의 블록 안 자리(brain2.py의 C2_* · G2_*와 같은 값 — 시험이 맞춰 본다)
+K2_DW, K2_E, K2_SIG, K2_HAS = 0, 15, 30, 38
+K2_LAST, K2_HAND, K2_GRAB = 0, 3, 7
+K2G_LAST0, K2G_LASTM, K2G_HAND, K2G_GRAB0, K2G_GRABM = 0, 3, 20, 24, 32
 (AIM_GIVE, AIM_ATTACK, AIM_ANIMAL, AIM_ITEM, AIM_INFANT) = range(5)
 AIM_KINDS = ("give", "attack", "animal", "item", "infant")
 (AM_N, AM_MULTI, AM_BACK, AM_NONE, AM_SC, AM_ANG, AM_FAR, AM_YIELD) = range(8)
@@ -536,24 +545,61 @@ N_AIM_T = 8
 
 
 def pack_aim_params(cfg):
-    from .brain2 import G_COMBO, K_COMBO, K_SC_OUT, K_WM, L_SW_AMYG, L_SW_SC, SCO_WIN, brain_layout
+    from .brain2 import G_COMBO, G_COMBO2, K_COMBO, K_COMBO2, K_SC_OUT, K_WM, L_SW_AMYG, L_SW_SC, SCO_WIN, brain_layout
     L = brain_layout(cfg)[0]
     sc = L[K_SC_OUT] + SCO_WIN if L[L_SW_SC] != 0 and L[L_SW_AMYG] != 0 else -1
     combo = (L[K_COMBO], L[G_COMBO], L[K_WM]) if cfg.aim_combo else (-1, 0, 0)
+    c2 = (L[K_COMBO2], L[G_COMBO2]) if cfg.aim_last or cfg.aim_hand or cfg.aim_grab else (-1, 0)
+    grab = cfg.body_out0 + BOUT_SPARE + 1 if cfg.aim_grab else -1
     an = cfg.prey_enabled or cfg.predator_enabled
     return np.array([AIM_MODES[cfg.aim_mode], math.cos(0.5 * cfg.aim_fov), sc,
                      cfg.prey_radius + cfg.agent_radius + 0.5 if an else 0.0,
-                     cfg.pred_radius + cfg.agent_radius + 0.5 if an else 0.0, combo[0], combo[1], combo[2]], dtype=np.float64)
+                     cfg.pred_radius + cfg.agent_radius + 0.5 if an else 0.0, combo[0], combo[1], combo[2],
+                     c2[0], c2[1], float(cfg.aim_last), cfg.aim_last_sim, float(cfg.aim_hand), grab, cfg.aim_grab_cost], dtype=np.float64)
 
 
 @njit(cache=True)
-def combo_commit(s, i, act):
-    """방금 aim_agent가 고른 대상에게 동작 act(0 주기 · 1 치기)를 실제로 했다: 후보가 둘 이상이었으면 흔적을 적는다(하나뿐이면 배울 것이 없다)."""
+def combo_commit(s, i, act, j):
+    """방금 aim_agent가 고른 대상 j에게 동작 act(0 주기 · 1 치기 · 2 붙잡기)를 실제로 했다: 후보가 둘 이상이었으면 흔적을 적는다(하나뿐이면 배울 것이 없다).
+    aim_last면 후보 수와 상관없이 j의 서명을 붙든다(시야에 없던 상대면 비운다)."""
     kc = int(s.aim_p[AP_COMBO])
+    k2 = int(s.aim_p[AP_C2])
     if kc >= 0 and s.aim_tot[CT0 + CT_PEND] >= 2.0:
-        for f in range(8):
-            s.b2[i, kc + 16 + act * 8 + f] = s.aim_tot[CT0 + CT_DIFF + f]
+        if act < 2:
+            for f in range(8):
+                s.b2[i, kc + 16 + act * 8 + f] = s.aim_tot[CT0 + CT_DIFF + f]
+        else:
+            for f in range(8):
+                s.b2[i, k2 + K2_E + K2_GRAB + f] = s.aim_tot[CT0 + CT_DIFF + f]
+        if s.aim_p[AP_LAST] > 0.0:
+            s.b2[i, k2 + K2_E + K2_LAST + act] = s.aim_tot[CT0 + CT_DIFF + 8]
     s.aim_tot[CT0 + CT_PEND] = 0.0
+    if kc >= 0 and s.aim_p[AP_LAST] > 0.0:
+        seen = -1
+        for sec in range(s.see_slot.shape[1]):
+            if s.see_slot[i, sec] == j:
+                seen = sec
+                break
+        s.b2[i, k2 + K2_HAS] = 1.0 if seen >= 0 else 0.0
+        for c in range(8):
+            s.b2[i, k2 + K2_SIG + c] = s.see_sig[i, seen, c] if seen >= 0 else 0.0
+
+
+@njit(cache=True)
+def _last_like(s, i, k2, sec):
+    """방위 칸 sec에 보이는 서명이 i가 붙든 서명과 닮은 정도(코사인 · 아래 끝 0). 멀수록 흐려지는 크기에는 안 휜다."""
+    ab = 0.0
+    aa = 0.0
+    bb = 0.0
+    for c in range(8):
+        x = float(s.see_sig[i, sec, c])
+        y = float(s.b2[i, k2 + K2_SIG + c])
+        ab += x * y
+        aa += x * x
+        bb += y * y
+    if aa <= 0.0 or bb <= 0.0:
+        return 0.0
+    return max(ab / math.sqrt(aa * bb), 0.0)
 
 
 @njit(cache=True)
@@ -614,15 +660,18 @@ def aim_agent(s, i, w, hgt, gw, gh, inv_cell, r2, filt, max_age, act=-1):
     n_reach = 0
     # 조합 행동(act ≥ 0이고 켜져 있을 때): 점수 = Σ 무게[동작][특징] × 후보의 값. 두 동작을 함께 매겨 대상이 갈리는지도 센다. 같은 점수면 옛 규칙. 난수 없음
     kc = int(s.aim_p[AP_COMBO]) if act >= 0 else -1
-    wt = np.zeros((2, 8))
-    fv = np.zeros(8)
-    fsum = np.zeros(8)
-    fbest = np.zeros((2, 8))
-    best = np.full(2, -1, dtype=np.int64)
-    bs = np.full(2, -math.inf)
-    bco = np.full(2, -2.0)
-    bdd = np.full(2, math.inf)
+    wt = np.zeros((3, 9))     # 동작 셋(주기 · 치기 · 붙잡기) × 특징 아홉(마지막 = "방금 그 이" · aim_last가 꺼지면 값이 늘 0)
+    fv = np.zeros(9)
+    fsum = np.zeros(9)
+    fbest = np.zeros((3, 9))
+    best = np.full(3, -1, dtype=np.int64)
+    bs = np.full(3, -math.inf)
+    bco = np.full(3, -2.0)
+    bdd = np.full(3, math.inf)
     nf = 0
+    k2 = int(s.aim_p[AP_C2])
+    last = kc >= 0 and s.aim_p[AP_LAST] > 0.0 and s.b2[i, k2 + K2_HAS] > 0.0
+    last_here = False         # 붙든 이로 보이는 후보가 손 닿는 앞에 있다
     if kc >= 0:
         kg = int(s.aim_p[AP_CG])
         kw = int(s.aim_p[AP_WM])
@@ -632,6 +681,18 @@ def aim_agent(s, i, w, hgt, gw, gh, inv_cell, r2, filt, max_age, act=-1):
                 for m in range(4):
                     v += float(s.b2g[i, kg + 16 + a * 32 + m * 8 + f]) * float(s.b2[i, kw + m])
                 wt[a, f] = v
+        if k2 >= 0:
+            g2 = int(s.aim_p[AP_C2G])
+            for f in range(8):
+                v = float(s.b2g[i, g2 + K2G_GRAB0 + f]) + float(s.b2[i, k2 + K2_DW + K2_GRAB + f])
+                for m in range(4):
+                    v += float(s.b2g[i, g2 + K2G_GRABM + m * 8 + f]) * float(s.b2[i, kw + m])
+                wt[2, f] = v
+            for a in range(3):
+                v = float(s.b2g[i, g2 + K2G_LAST0 + a]) + float(s.b2[i, k2 + K2_DW + K2_LAST + a])
+                for m in range(4):
+                    v += float(s.b2g[i, g2 + K2G_LASTM + a * 4 + m]) * float(s.b2[i, kw + m])
+                wt[a, 8] = v
     for oy in range(-1, 2):
         yy = (cy + oy) % gh
         for ox in range(-1, 2):
@@ -661,19 +722,23 @@ def aim_agent(s, i, w, hgt, gw, gh, inv_cell, r2, filt, max_age, act=-1):
                     continue
                 if kc >= 0:
                     nf += 1
-                    for f in range(8):
+                    for f in range(9):
                         fv[f] = 0.0
                     fv[0] = 1.0 - math.sqrt(d2 / r2) if r2 > 0.0 else 0.0     # 가까움은 모든 후보를 같은 눈금(거리)으로
                     for sec in range(s.see_slot.shape[1]):
                         if s.see_slot[i, sec] == j:                           # 시야에 맺힌 후보만 나머지 특징이 있다
                             for f in range(1, 8):
                                 fv[f] = s.b2[i, kc + 32 + sec * 8 + f]
+                            if last:
+                                fv[8] = _last_like(s, i, k2, sec)
+                                if fv[8] >= s.aim_p[AP_LAST_SIM]:
+                                    last_here = True
                             break
-                    for f in range(8):
+                    for f in range(9):
                         fsum[f] += fv[f]
-                    for a in range(2):
+                    for a in range(3):
                         sc = 0.0
-                        for f in range(8):
+                        for f in range(9):
                             sc += wt[a, f] * fv[f]
                         tie = sc == bs[a] and best[a] != want and (j == want or co > bco[a] or (co == bco[a] and d2 < bdd[a]))
                         if sc > bs[a] or tie:
@@ -681,7 +746,7 @@ def aim_agent(s, i, w, hgt, gw, gh, inv_cell, r2, filt, max_age, act=-1):
                             best[a] = j
                             bco[a] = co
                             bdd[a] = d2
-                            for f in range(8):
+                            for f in range(9):
                                 fbest[a, f] = fv[f]
                 if j == want:
                     want_cos = co
@@ -690,17 +755,23 @@ def aim_agent(s, i, w, hgt, gw, gh, inv_cell, r2, filt, max_age, act=-1):
                     front_cos = co
                     front_d = d2
                     front = j
+    if last and not last_here:      # 붙든 이가 손 밖이다: 비운다
+        s.b2[i, k2 + K2_HAS] = 0.0
+        for c in range(8):
+            s.b2[i, k2 + K2_SIG + c] = 0.0
     if kc >= 0:
         s.aim_tot[CT0 + CT_PEND] = nf
         if nf > 0:
             pick = best[act]
+            if last_here and fbest[act, 8] >= s.aim_p[AP_LAST_SIM]:
+                s.aim_tot[CT0 + CT_LAST] += 1.0
             if nf >= 2:
                 s.aim_tot[CT0 + CT_N] += 1.0
                 if pick != (want if want_cos > -2.0 else front):
                     s.aim_tot[CT0 + CT_RULE] += 1.0
                 if best[0] != best[1]:
                     s.aim_tot[CT0 + CT_ACT] += 1.0
-                for f in range(8):
+                for f in range(9):
                     s.aim_tot[CT0 + CT_DIFF + f] = fbest[act, f] - fsum[f] / nf
             return n_reach, near, near_front, pick, bco[act], bdd[act], pick == want
     if want_cos > -2.0:
@@ -1290,6 +1361,72 @@ def held_tool(s, i):
     if j >= 0 and is_tool(s.f_kind[j]) and (kk < 0 or s.f_kind[j] == KIND_STICK):
         kk = s.f_kind[j]
     return kk
+
+
+def _hand_class(s, j):
+    """든 것의 갈래: 0 빈손 · 1 먹이(도구가 아닌 것) · 2 돌 · 3 막대기."""
+    if j < 0:
+        return 0
+    if not is_tool(s.f_kind[j]):
+        return 1
+    return 3 if s.f_kind[j] == KIND_STICK else 2
+
+
+@njit(cache=True)
+def hand_pick(s, i):
+    """③ 이번에 쓸 손: 1 첫째 · 2 둘째 · 0 빈손 · −1 지금까지의 동작(든 것이 없거나 빈손과 값이 같다). 값 = 든 갈래마다 타고남 + 배움. 같은 갈래면 첫째 손. 난수 없음."""
+    if s.aim_p[AP_HAND] <= 0.0:
+        return -1
+    j1 = s.a_held[i]
+    j2 = s.a_held2[i]
+    if j1 < 0 and j2 < 0:
+        return -1
+    k2 = int(s.aim_p[AP_C2])
+    g2 = int(s.aim_p[AP_C2G])
+    v0 = float(s.b2g[i, g2 + K2G_HAND]) + float(s.b2[i, k2 + K2_DW + K2_HAND])
+    best = -1
+    bv = -math.inf
+    for h in range(1, 3):
+        j = j1 if h == 1 else j2
+        if j >= 0:
+            c = _hand_class(s, j)
+            v = float(s.b2g[i, g2 + K2G_HAND + c]) + float(s.b2[i, k2 + K2_DW + K2_HAND + c])
+            if v > bv:
+                bv = v
+                best = h
+    if v0 > bv:
+        return 0
+    if v0 == bv:
+        return -1
+    return best
+
+
+@njit(cache=True)
+def hand_commit(s, i):
+    """고른 손으로 실제로 했다: 후보(빈손 + 든 손)가 둘 이상이면 흔적 = 고른 갈래 − 후보 평균."""
+    h = hand_pick(s, i)
+    if h < 0:
+        return
+    k2 = int(s.aim_p[AP_C2])
+    c1 = _hand_class(s, s.a_held[i])
+    c2 = _hand_class(s, s.a_held2[i])
+    n = 1.0 + (1.0 if c1 > 0 else 0.0) + (1.0 if c2 > 0 else 0.0)
+    chosen = 0 if h == 0 else (c1 if h == 1 else c2)
+    for c in range(4):
+        share = (1.0 if c == 0 else 0.0) + (1.0 if c == c1 and c1 > 0 else 0.0) + (1.0 if c == c2 and c2 > 0 else 0.0)
+        s.b2[i, k2 + K2_E + K2_HAND + c] = (1.0 if c == chosen else 0.0) - share / n
+
+
+@njit(cache=True)
+def strike_tool(s, i):
+    """치기에 쓰는 도구: aim_hand가 꺼졌거나 고를 것이 없으면 held_tool 그대로, 아니면 고른 손의 도구(빈손 · 먹이 손이면 −1)."""
+    h = hand_pick(s, i)
+    if h < 0:
+        return held_tool(s, i)
+    if h == 0:
+        return -1
+    j = s.a_held[i] if h == 1 else s.a_held2[i]
+    return s.f_kind[j] if is_tool(s.f_kind[j]) else -1
 
 
 def always_edible_mask(kinds):
@@ -2162,6 +2299,8 @@ def carry(step, s, fp, ip):
             continue
         if cinf and s.hm_hold[i] > 0:
             continue                # 한 손이라 아기를 들면 먹이를 못 든다
+        if s.gr_hold[i] > 0:
+            continue                # 첫째 손이 누군가를 붙잡고 있다
         xi = s.x[i]
         yi = s.y[i]
         cx = int(xi * inv_cell)
@@ -3024,6 +3163,8 @@ def _reset_body(s, j, aid, parent, gen, tag, step, px, py, hd, e):
     s.hm_lsuck[j] = 0
     s.hm_hold[j] = 0
     s.hm_by[j] = 0
+    s.gr_hold[j] = 0
+    s.gr_by[j] = 0
     for m in range(4):
         s.hm_gp[j, m] = -1
     s.hm_F[j] = 0.0
@@ -3116,6 +3257,9 @@ def random_genome(s, j, aid, fp, ip):
     h2 = int(s.tool_p[TP_H2_COL])
     if h2 >= 0 and h2 < n_out:
         s.bout[j, h2] = -1.0         # 둘째 손의 쥐기 명령도 처음에는 놓은 쪽으로 기울여 둔다(첫째 손과 같다)
+    gc = int(s.aim_p[AP_GRAB_COL])
+    if gc >= 0 and gc < n_out:
+        s.bout[j, gc] = -1.0         # 붙잡기 명령도 놓은 쪽에서 출발
     s.n_hidden[j] = ip[Q_H_INIT]
     s.sigma[j] = fp[P_SIGMA_INIT]
     for c in range(3):
@@ -3492,9 +3636,21 @@ def copy_genome(s, i, j, cid, fp, ip, f=-1):
 
 # ---- 죽음 ----
 @njit(cache=True)
+def ungrab(s, i):
+    """i가 붙잡은 손을 편다(잡힌 쪽 표시도 지운다)."""
+    q = s.gr_hold[i] - 1
+    if q >= 0 and s.gr_by[q] == i + 1:
+        s.gr_by[q] = 0
+    s.gr_hold[i] = 0
+
+
+@njit(cache=True)
 def _remove(s, i, cause, step, recycle, nd, field_cap):
     s.alive[i] = False
     s.counters[C_NALIVE] -= 1
+    ungrab(s, i)
+    if s.gr_by[i] > 0:
+        ungrab(s, s.gr_by[i] - 1)
     if s.hm_hold[i] > 0:
         # 인간 재료 안김: 죽은 개체가 들고 있던 아기는 그 자리에 내려놓는다(아기는 이미 든 개체의 자리에 있다)
         q = s.hm_hold[i] - 1
