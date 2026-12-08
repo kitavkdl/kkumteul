@@ -1050,6 +1050,7 @@ def draw_combo(g, L, seed, key_id, sigma):
         g[g0 + i] = sigma * _rng_normal(seed, _S_B2_GENE, key_id, g0 + i)
 
 
+@njit(cache=True)
 def draw_combo2(g, L, seed, key_id, sigma):
     """조합 둘째 묶음의 타고난 값(G_COMBO2 전체)을 개체마다 N(0, σ)로 뽑는다(draw_combo와 같은 식 — 제 블록의 칸이라 안 겹친다)."""
     g0 = L[G_COMBO2]
