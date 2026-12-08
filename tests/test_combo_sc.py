@@ -14,6 +14,7 @@ from test_combo import BRAIN, ON, _b, _two  # noqa: E402
 from test_stages import rel_residual, small  # noqa: E402
 from kkumteul import brain2 as b2m  # noqa: E402
 from kkumteul import brain2_sc as sc  # noqa: E402
+from kkumteul import checkpoint as ckpt  # noqa: E402
 from kkumteul import kernels as k  # noqa: E402
 from kkumteul import stages as st  # noqa: E402
 from kkumteul.config import ACT_THRUST, ACT_TURN, BOUT_GAZE, BOUT_WALK, Config  # noqa: E402
@@ -153,3 +154,40 @@ def test_all_three_on_runs_and_keeps_ledger():
     a = np.flatnonzero(w.s.alive)
     assert any(_top(w, i).any() for i in a)
     assert all(np.isfinite(_top(w, i)).all() for i in a)
+
+
+def test_switching_gaze_walk_on_redraws_only_those_rows_once(tmp_path):
+    base = ("stage4", "conflict", "brain2")
+    off = small(*base, **ON)
+    on = small(*base, **{**ON, "brain2_sc_gaze": 0.25, "body_walk_gain": 0.2})
+    w = World(off)
+    s = w.s
+    cols = [on.body_out0 + BOUT_GAZE, on.body_out0 + BOUT_WALK]
+    a = np.flatnonzero(s.alive)
+    egg = int(np.flatnonzero(~s.alive)[0])
+    slots = np.append(a, egg)
+    for o in cols:
+        s.bout[slots, o] = 9.0
+        s.Wout[slots, o] = 5.0
+    h0 = w.state_hash()
+    w.set_config(off)                                # 끈 설정: 아무것도 안 바뀐다
+    assert w.state_hash() == h0
+    s.egg_t[egg], s.ids[egg] = 3, 10 ** 6            # 알 · 태아 칸의 줄도 새로 뽑힌다
+    W0, b0 = s.Wout.copy(), s.bout.copy()
+    w.set_config(on)
+    other = [o for o in range(on.n_out) if o not in cols]
+    assert np.array_equal(s.Wout[:, other], W0[:, other]) and np.array_equal(s.bout[:, other], b0[:, other])
+    for o in cols:
+        assert (s.bout[slots, o] == 0.0).all()
+        assert abs(float(s.Wout[slots, o].std()) / on.init_w_out - 1.0) < 0.1
+    assert not np.array_equal(s.Wout[a[0], cols[0]], s.Wout[a[1], cols[0]])
+    assert not np.array_equal(s.Wout[a[0], cols[0]], s.Wout[a[0], cols[1]])
+    s.egg_t[egg] = 0
+    for o in cols:                                   # 켠 뒤에 달라진 값(돌연변이 · 선택)은 다시 안 뽑는다
+        s.Wout[a, o] = 2.0
+    w.set_config(on)
+    assert (s.Wout[a][:, cols] == 2.0).all()
+    path = ckpt.save(w, tmp_path / "ck")
+    for cfg in (None, on):                           # 이어 돌리기 · 같은 설정으로 갈라 읽기
+        w2, _ = ckpt.load(path, cfg)
+        assert (w2.s.Wout[a][:, cols] == 2.0).all()
