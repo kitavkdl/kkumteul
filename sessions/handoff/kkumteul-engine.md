@@ -10,6 +10,7 @@
 
 1. 끝(06:16): 맛 길 시험 파일 전부 통과 · 꺼짐 해시 셋 일치. 끄는 규칙 목록 시험 1건 고침(3e64bb32), 충돌 종료 2건은 새 캐시로 통과. 시험 사본 2개는 휴지통.
 2. **메인 세계 2개**(engine2 담당): engine2가 05:36에 `kk-main-prep`(`runs/wk/main-world.sh prep e08e4b6f && … go`)을 띄움. A = `runs/wk/main-a-1208.sets`, B = A + `learn_off_frac=1`. 파일과 실측은 engine2 것이라 engine은 고치지 않음. 실측한 코드는 **e08e4b6f**(3,000스텝 A · B 통과). f19662fa(맛 길)는 실측 안 함.
+   - 06:44부터 `kk-main-a` · `kk-main-b` 상주(engine2 알림). 끄지 않는다. `runs/code-e08e4b6f`(캐시 포함) · `runs/wk/main-a` · `main-b`는 두 판이 쓰는 중이라 건드리지 않는다. 판당 최대 2.3 ~ 2.7G 어림이라 시험 전에 메모리부터 확인.
    - 코드는 `bash runs/mkcode.sh <커밋>`, 캐시 복사 말고 `WARM=1`부터.
    - learn_off 한계: 끈 개체도 그 스텝 안에서는 Go/NoGo · 편도체 배움이 한 번 섞임. B의 배움 값 배열이 안 변하는지 보기 전에는 "꺼짐"이라 적지 않음. 두 세계의 `eta_gene_med` · `plast_cost_tot` 기록.
    - 맛 길(engine3의 (다) 재실행용 · 값 전달함): 독 끼니에도 편도체 먹이 US · 먹음 사건 · 옛 보상은 그대로 · 덤불 뜯기는 거절 대상 아님 · 돌은 A, 막대는 B 기억에 물듦.
