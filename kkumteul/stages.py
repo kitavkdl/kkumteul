@@ -22,8 +22,8 @@ from .human_horm import HU_HORM_ON
 from .human_body import path_mult as _hum_path, voice_mult as _hum_voice
 from .animals import ANIMAL_PREY
 from .kernels import (AF_ALL, AF_ENERGY, AIM_ATTACK, AIM_GIVE, AIM_OFF, AIM_ON, AM_YIELD, AP_MODE, AP_PRED_R, AP_PREY_R, N_AIM_T, aim_agent, combo_commit,
-                      aim_animal, aim_count)
-from .kernels import (C_TOOL_HITS, KIND_STICK, TP_REACH, TP_STRIKE, held_tool, AT_SOLO, AT_TEAM, BT_SLOTS, C_ATTACKS, C_FERTILE, C_GIFTS, C_NFIELD, C_NFOOD, KIND_A, L_BASAL, L_BRAIN, L_DISCARD, L_LOST,
+                      aim_animal, aim_count, AP_GRAB_COL, AP_GRAB_COST, CT0, CT_FREE, CT_GRAB, CT_OVER, TP_H2_COL, hand_commit, hand_pick, strike_tool, ungrab)
+from .kernels import (C_TOOL_HITS, KIND_STICK, TP_REACH, TP_STRIKE, AT_SOLO, AT_TEAM, BT_SLOTS, C_ATTACKS, C_FERTILE, C_GIFTS, C_NFIELD, C_NFOOD, KIND_A, L_BASAL, L_BRAIN, L_DISCARD, L_LOST,
                       L_MOVE, L_SPAWN, NT_ALIVE_STEPS, NT_ATK_COST, NT_ATK_VOL_MARKED, NT_ATK_VOL_PLAIN, NT_EXPO,
                       NT_OPP_MARKED, NT_OPP_OTHER, NT_OPP_OTHER_LINE, NT_OPP_OTHER_SIM0, NT_OPP_PLAIN, NT_OPP_SELF,
                       NT_PUN, NT_PUN_2ND, NT_PUN_3_KIN, NT_PUN_3_LINE, NT_PUN_3_SIM0, NT_PUN_3_STR, NT_PUN_COST,
@@ -694,6 +694,89 @@ def _aim_strike(s, fs, isp, i, ext):
 
 
 @njit(cache=True)
+def _hand_over(s, i, to, h):
+    """i의 손 h(1 · 2)에 든 물건을 to의 빈손으로 옮긴다. 빈손이 없으면 아무 일 없다. 물건의 에너지는 그대로라 장부에 닿지 않는다."""
+    j = s.a_held[i] if h == 1 else s.a_held2[i]
+    first = s.a_held[to] < 0 and s.hm_hold[to] == 0 and s.gr_hold[to] <= 0
+    second = s.tool_p[TP_H2_COL] >= 0.0 and s.a_held2[to] < 0
+    if j < 0 or not (first or second):
+        return False
+    hand_commit(s, i)                   # 옮기기 전에(든 것이 그대로일 때) 흔적을 적는다
+    combo_commit(s, i, 0, to)
+    if h == 1:
+        s.a_held[i] = -1
+    else:
+        s.a_held2[i] = -1
+    if first:
+        s.a_held[to] = j
+    else:
+        s.a_held2[to] = j
+    s.f_holder[j] = to
+    s.fx[j] = s.x[to]
+    s.fy[j] = s.y[to]
+    s.aim_tot[CT0 + CT_OVER] += 1.0
+    return True
+
+
+@njit(cache=True)
+def grab_hold(s, fs, isp):
+    """붙잡고 있는 손(aim_grab): 출력이 꺼지거나 자거나 상대가 없으면 놓는다. 잡힌 쪽의 |추력| × 힘 > 잡은 쪽 힘 × 0.5면 뿌리친다(임시 결정).
+    아니면 비용을 내고 잡힌 이를 손 닿는 거리 안에 묶는다. 난수 없음."""
+    col = int(s.aim_p[AP_GRAB_COL])
+    w = fs[F_W]
+    hgt = fs[F_H]
+    r = 0.9 * math.sqrt(_reach2(fs))
+    for i in range(s.x.shape[0]):
+        q = s.gr_hold[i] - 1
+        if q < 0:
+            continue
+        a = float(s.act[i, col])
+        if (not s.alive[i] or not s.alive[q] or s.gr_by[q] != i + 1 or s.hm_by[q] != 0 or a <= 0.0 or s.energy[i] <= 0.0
+                or s.asleep[i] > 0.0):
+            ungrab(s, i)
+            continue
+        if abs(float(s.act[q, ACT_THRUST])) * s.hm_frc[q] > 0.5 * s.hm_frc[i]:
+            ungrab(s, i)
+            s.gr_hold[i] = -1       # 이번 스텝에는 다시 못 잡는다
+            s.aim_tot[CT0 + CT_FREE] += 1.0
+            continue
+        cost = s.aim_p[AP_GRAB_COST] * a
+        s.energy[i] -= cost
+        s.ledger[L_MOVE] += cost
+        dx = _wdiff(s.x[q] - s.x[i], w)
+        dy = _wdiff(s.y[q] - s.y[i], hgt)
+        d = math.sqrt(dx * dx + dy * dy)
+        if d > r:
+            s.x[q] = (s.x[i] + dx * r / d) % w
+            s.y[q] = (s.y[i] + dy * r / d) % hgt
+
+
+@njit(cache=True)
+def grab_new(step, s, fs, isp):
+    """새로 붙잡기: 붙잡기 출력이 켜지고 첫째 손이 빈 개체가 앞의 개체(kernels.aim_agent · 동작 2)를 잡는다. 이미 잡힌 이 · 안긴 아기는 못 잡는다."""
+    col = int(s.aim_p[AP_GRAB_COL])
+    n = s.x.shape[0]
+    start = step % n
+    for u in range(n):
+        i = start + u
+        if i >= n:
+            i -= n
+        if s.gr_hold[i] < 0:
+            s.gr_hold[i] = 0
+            continue
+        if (not s.alive[i] or s.gr_hold[i] > 0 or s.act[i, col] <= 0.0 or s.energy[i] <= 0.0 or s.asleep[i] > 0.0
+                or s.a_held[i] >= 0 or s.hm_hold[i] > 0):
+            continue
+        pick = aim_agent(s, i, fs[F_W], fs[F_H], isp[I_GW], isp[I_GH], fs[F_INV_CELL], _reach2(fs), AF_ALL, 0.0, 2)[3]
+        if pick < 0 or s.gr_by[pick] != 0 or s.hm_by[pick] != 0:
+            continue
+        s.gr_hold[i] = pick + 1
+        s.gr_by[pick] = i + 1
+        combo_commit(s, i, 2, pick)
+        s.aim_tot[CT0 + CT_GRAB] += 1.0
+
+
+@njit(cache=True)
 def give(s, fs, isp):
     """주기 출력이 켜진 개체가 닿아 있는 가장 가까운 이웃에게 에너지를 건넨다.
     aim_mode=on이면 가장 가까운 이웃 대신 kernels.aim_agent가 고른 이웃(앞쪽 · 상구가 주목한 개체)에게 건넨다."""
@@ -702,7 +785,8 @@ def give(s, fs, isp):
         if not s.alive[i]:
             continue
         g = float(s.act[i, ACT_GIVE])
-        if g <= 0.0 or s.energy[i] <= fs[F_GIVE_MIN]:
+        h = hand_pick(s, i) if g > 0.0 else -1       # ③ 물건 손을 골랐으면(1 · 2) 에너지 대신 그 물건을 건넨다
+        if g <= 0.0 or (h <= 0 and s.energy[i] <= fs[F_GIVE_MIN]):
             continue
         best = _nearest_touching(s, fs, isp, i, False)
         mode = s.aim_p[AP_MODE]
@@ -714,8 +798,12 @@ def give(s, fs, isp):
                 best = pick
         if best < 0:
             continue
+        if h > 0:
+            _hand_over(s, i, best, h)
+            continue
         if mode == AIM_ON:
-            combo_commit(s, i, 0)
+            combo_commit(s, i, 0, best)
+            hand_commit(s, i)
         amt = fs[F_GIVE_RATE] * g
         got = amt * (1.0 - fs[F_GIVE_LOSS])
         s.energy[i] -= amt
@@ -1269,7 +1357,7 @@ def attack(step, s, fs, isp):
         nm = -1
         hr = -1
         hb = -1
-        tk = held_tool(s, i)        # 든 도구(없으면 −1). 도구가 꺼져 있으면 아무도 안 든다
+        tk = strike_tool(s, i)      # 든 도구(없으면 −1). 도구가 꺼져 있으면 아무도 안 든다. aim_hand면 고른 손의 것
         ext = 0.0
         if tk == KIND_STICK:
             ext = tp[TP_REACH]      # 막대기를 쥐면 치기가 닿는 거리가 늘어난다(건네기 · 들기는 그대로)
@@ -1319,7 +1407,8 @@ def attack(step, s, fs, isp):
                 if best >= 0:
                     s.aim_flag[i] = 1       # 이 치기는 사람에게 갔다: 동물 치기는 건너뛴다(한 번에 한 대상)
                     if s.act[i, ACT_ATTACK] > 0.0:      # 뇌가 낸 치기만 배운다(떨리는 손의 충동 치기는 고른 것이 아니다)
-                        combo_commit(s, i, 1)
+                        combo_commit(s, i, 1, best)
+                        hand_commit(s, i)
         # 맞은 순간 대상이 표시돼 있는가(비용 앞에서 정한다: 아래 취소 점검이 쓴다. 이 차례 안에서는 안 바뀐다)
         marked_t = on and best >= 0 and _is_marked(step, s.mark_t[best], tau)
         # 2b. 벌주기 막기(겨루기 쌍둥이): 자발 공격이 표시된 대상을 겨누면 취소한다(비용·계수 없음, 대체 대상으로도 안 넘어간다).

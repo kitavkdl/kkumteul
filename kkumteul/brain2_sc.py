@@ -17,7 +17,7 @@ import math
 import numpy as np
 from numba import njit
 
-from .brain2 import (BQ_COMBO, CB_FEAT, K_COMBO, N_CF, BQ_SC_HITOUT, BQ_SC_SOUND, BQ_SC_FVAL, BI_ENERGY, BQ_AM_FRAC, BQ_AM_NEAR, BQ_HP_MATCH, BQ_SC_FOOD, BQ_VIS_OCC, BQ_SC_HGAIN, G_SETPOINT, SCO_FWIN, CA_FAM, CA_STR, CA_VAL, CA_W, G_SC_INH, G_SC_W, K_AM_E, K_AM_W,
+from .brain2 import (BQ_LAST, BQ_LAST_SIM, C2_HAS, C2_SIG, G2_HOLD0, G2_HOLDM, G_COMBO2, K_COMBO2, K_WM, BQ_COMBO, CB_FEAT, K_COMBO, N_CF, BQ_SC_HITOUT, BQ_SC_SOUND, BQ_SC_FVAL, BI_ENERGY, BQ_AM_FRAC, BQ_AM_NEAR, BQ_HP_MATCH, BQ_SC_FOOD, BQ_VIS_OCC, BQ_SC_HGAIN, G_SETPOINT, SCO_FWIN, CA_FAM, CA_STR, CA_VAL, CA_W, G_SC_INH, G_SC_W, K_AM_E, K_AM_W,
                      K_AM_ZCTX, K_HP_CA, K_SC_CPREV, K_SC_INH, K_SC_OUT, K_SC_SAL, K_SC_TOP, L_SW_AMYG, L_SW_HIPP, L_SW_SC,
                      N_CTX, N_SIG, N_US, N_Z, N_ZS, SCI_PEN, SCI_TAU, SCO_AMYG, SCO_COS, SCO_GAP, SCO_HIPP, SCO_HOLD, SCO_INH,
                      SCO_NCAND, SCO_PRE, SCO_PREV, SCO_SAL, SCO_SHIFT, SCO_SIN, SCO_TURN, SCO_WIN, SCW_AMYG, SCW_CORTEX, SCW_HIPP,
@@ -32,6 +32,38 @@ def _clear(b, L):
     ko = L[K_SC_OUT]
     for q in range(16):
         b[ko + q] = 0.0
+
+
+@njit(cache=True)
+def _last_keep(b, g, L, P, sens, S, osg):
+    """④ 붙든 상대를 놓을지: 작업 기억 칸의 값(1 + 치우침 + Σ 유전자 × 칸 ≤ 0이면 놓는다)과, 보이는 방위 가운데 닮은 서명이 하나라도 있는지. 없으면 비운다."""
+    k2 = L[K_COMBO2]
+    if b[k2 + C2_HAS] <= 0.0:
+        return
+    g2 = L[G_COMBO2]
+    kw = L[K_WM]
+    v = 1.0 + g[g2 + G2_HOLD0]
+    for m in range(4):
+        v += g[g2 + G2_HOLDM + m] * b[kw + m]
+    seen = False
+    if v > 0.0:
+        for k in range(S):
+            ab = 0.0
+            aa = 0.0
+            bb = 0.0
+            for c in range(8):
+                x = sens[osg + k * 8 + c]
+                y = b[k2 + C2_SIG + c]
+                ab += x * y
+                aa += x * x
+                bb += y * y
+            if aa > 0.0 and bb > 0.0 and ab / math.sqrt(aa * bb) >= P[BQ_LAST_SIM]:
+                seen = True
+                break
+    if not seen:
+        b[k2 + C2_HAS] = 0.0
+        for c in range(8):
+            b[k2 + C2_SIG + c] = 0.0
 
 
 @njit(cache=True)
@@ -66,6 +98,8 @@ def sc_step(b, g, L, P, body, groups, sens, ex, food, snd):
             b[ksal + k] = 0.0
         return
     oc, osg, ofc, oht, otc = 0, S, 9 * S, 12 * S, 13 * S + 1
+    if P[BQ_LAST] > 0.5:
+        _last_keep(b, g, L, P, sens, S, osg)
     near = P[BQ_AM_NEAR]
     nact = max(1, int(round(P[BQ_AM_FRAC] * N_ZS)))
     gw, gi = L[G_SC_W], L[G_SC_INH]

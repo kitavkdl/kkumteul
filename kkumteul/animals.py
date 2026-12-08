@@ -404,7 +404,7 @@ def attack_animals(step, s, fa, ia):
             continue
         if s.thr[i, 0] >= 0 or s.thr[i, 1] >= 0:
             continue        # 던진 스텝에는 근접 치기를 하지 않는다(치기 비용은 tool.throw_pass가 한 번 냈다)
-        tk = k.held_tool(s, i)      # 든 도구(없으면 −1): 돌 · 막대기는 피해 배수, 막대기는 닿는 거리도 늘린다
+        tk = k.strike_tool(s, i)    # 든 도구(없으면 −1): 돌 · 막대기는 피해 배수, 막대기는 닿는 거리도 늘린다
         r2_i = reach2
         pr2_i = preach2
         if tk == k.KIND_STICK:
@@ -445,6 +445,7 @@ def attack_animals(step, s, fa, ia):
             s.an_dmg[best] += dmg1 * act * mi
             if tk >= 0:
                 s.counters[k.C_TOOL_HITS] += 1
+            k.hand_commit(s, i)         # ③ 고른 손으로 맞혔다(꺼져 있으면 아무 일 없음)
     for j in range(n_an):
         if s.an_thr_n[j] > 0:
             s.an_natt[j] += s.an_thr_n[j]      # 던져 맞은 도구(tool.throw_pass)도 이 스텝의 공격으로 합친다: 포화 · 쓰러짐 · 아물기 멈춤이 한 길이다
@@ -473,7 +474,7 @@ def attack_animals(step, s, fa, ia):
             if armor > 0.0:
                 applied = applied - armor if applied > armor else 0.0
             mi = 1.0
-            if k.held_tool(s, i) >= 0:
+            if k.strike_tool(s, i) >= 0:
                 mi = tp[k.TP_STRIKE]        # 피해 몫도 도구 배수를 따른다(an_dmg의 합과 같은 몫으로 나눈다)
             share = applied * (dmg1 * float(s.act[i, ACT_ATTACK]) * mi) / d
             take = bite * share * per_hp
