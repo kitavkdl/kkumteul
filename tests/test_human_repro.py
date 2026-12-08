@@ -475,8 +475,8 @@ def test_newborn_is_held_by_mother_with_empty_hand():
 
 
 # ======================= 수유 =======================
-def lact_world(**kw):
-    w = setup(hum_lact=True, **kw)
+def lact_world(*presets, **kw):
+    w = setup(*presets, hum_lact=True, **kw)
     s = w.s
     w.fp[k.P_E_REPRO] = 1e12
     s.sex[:] = (1, 2, 0, 0, 0)

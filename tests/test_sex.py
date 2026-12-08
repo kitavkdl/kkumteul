@@ -214,14 +214,14 @@ def test_choice_softmax_prefers_high_ornament():
     for trial in range(600):
         s.ids[f] = 10_000 + trial               # 난수 키 (스텝, 어미 id)
         s.pref_orn[f] = 2.0
-        pk, _ = k._choose_mate(s, f, 77, w.ip, cand, 3)
+        pk, _ = k._choose_mate(s, f, 77, w.fp, w.ip, cand, 3)
         counts[pk] += 1
     assert counts[2] > counts[1] > counts[0]
     flat = np.zeros(3)
     for trial in range(600):
         s.ids[f] = 20_000 + trial
         s.pref_orn[f] = 0.0
-        pk, top = k._choose_mate(s, f, 77, w.ip, cand, 3)
+        pk, top = k._choose_mate(s, f, 77, w.fp, w.ip, cand, 3)
         flat[pk] += 1
         assert top
     assert flat.min() > 140

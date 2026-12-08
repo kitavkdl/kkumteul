@@ -10,14 +10,14 @@
   향하기 반사는 brain2_core.motor_step이 한다: 이긴 칸 쪽으로 도는 기울임을 돌기 명령에 더한다(근육을 직접 움직이지 않고 지금 있는 운동 길을 거친다).
 
 생물학에 없는 지름길은 없다: 받는 것은 방위 칸에 맺힌 가까움 · 서명 · 표정 색 · 맞은 · 닿은 방위뿐이다. 세계 좌표 · 개체 번호 · see_slot은 받지 않는다.
-소리 · 냄새의 방위(몸에 아직 없음)는 자리만 — 두드러짐의 항이 아직 없다. 에너지는 만들지 않는다(상태만 적는다).
+소리의 방위는 brain2_sc_sound(brain2_sound)가 준다 · 냄새의 방위는 아직 없다. 에너지는 만들지 않는다(상태만 적는다).
 """
 import math
 
 import numpy as np
 from numba import njit
 
-from .brain2 import (BQ_COMBO, CB_FEAT, K_COMBO, N_CF, BI_ENERGY, BQ_AM_FRAC, BQ_AM_NEAR, BQ_HP_MATCH, BQ_SC_FOOD, BQ_VIS_OCC, BQ_SC_HGAIN, G_SETPOINT, SCO_FWIN, CA_FAM, CA_STR, CA_VAL, CA_W, G_SC_INH, G_SC_W, K_AM_E, K_AM_W,
+from .brain2 import (BQ_COMBO, CB_FEAT, K_COMBO, N_CF, BQ_SC_HITOUT, BQ_SC_SOUND, BQ_SC_FVAL, BI_ENERGY, BQ_AM_FRAC, BQ_AM_NEAR, BQ_HP_MATCH, BQ_SC_FOOD, BQ_VIS_OCC, BQ_SC_HGAIN, G_SETPOINT, SCO_FWIN, CA_FAM, CA_STR, CA_VAL, CA_W, G_SC_INH, G_SC_W, K_AM_E, K_AM_W,
                      K_AM_ZCTX, K_HP_CA, K_SC_CPREV, K_SC_INH, K_SC_OUT, K_SC_SAL, K_SC_TOP, L_SW_AMYG, L_SW_HIPP, L_SW_SC,
                      N_CTX, N_SIG, N_US, N_Z, N_ZS, SCI_PEN, SCI_TAU, SCO_AMYG, SCO_COS, SCO_GAP, SCO_HIPP, SCO_HOLD, SCO_INH,
                      SCO_NCAND, SCO_PRE, SCO_PREV, SCO_SAL, SCO_SHIFT, SCO_SIN, SCO_TURN, SCO_WIN, SCW_AMYG, SCW_CORTEX, SCW_HIPP,
@@ -35,14 +35,17 @@ def _clear(b, L):
 
 
 @njit(cache=True)
-def sc_step(b, g, L, P, body, groups, sens, ex, food):
+def sc_step(b, g, L, P, body, groups, sens, ex, food, snd):
     """상구의 두드러짐 지도 · 겨루기 · 되돌아오기 억제. 시상 뒤 · 편도체 앞에서 부른다(맥락 부호 · 편도체 · 해마의 값은 앞 스텝까지의 것이다).
     후보 칸 = 개체가 보이거나(가까움이 brain2_amyg_near 위) 아픔 · 닿음이 들어온 방위. 후보가 없으면 주목 없음. 후보가 하나뿐이면 감점이 있어도 그 칸이 이긴다
     (되돌아오기 억제는 순서를 바꿀 뿐 볼 것을 없애지 않는다). 같은 점수면 앞 칸.
     food = 방위 칸마다 먹이 시야의 날 가까움(시상 앞 · 길이 S — brain2_sc_food가 꺼져 있으면 길이 1이라 안 읽는다). 켜져 있으면 가까움이 brain2_amyg_near 위이고 그 방위의
     개체보다 가까운 먹이(obs는 칸마다 더 가까운 쪽만 남긴다)가 있는 칸은 "먹이 칸"으로 후보가 된다: 두드러짐 = w_near × 가까움 × (1 + brain2_sc_hunger_gain × 허기)
     + 맞음 · 닿음 항. 개체 쪽 항(움직임 · 표정 · 편도체 · 해마)은 그 칸에 개체가 안 보이는 것으로 쳐서 안 더한다. 겨루기 · 되돌아오기 억제는 개체 칸과 같다.
-    먹이 칸이 이기면 SCO_WIN은 0(개체를 읽는 쪽은 주목 없음)이고 SCO_FWIN에 그 칸 + 1을 적는다 — 향하기 반사는 둘 다 읽는다. 추력에는 안 닿는다."""
+    먹이 칸이 이기면 SCO_WIN은 0(개체를 읽는 쪽은 주목 없음)이고 SCO_FWIN에 그 칸 + 1을 적는다 — 향하기 반사는 둘 다 읽는다. 추력에는 안 닿는다.
+    snd = [시야 안 소리 S | 시야 밖 소리 왼 · 오른 | 시야 밖 맞음 왼 · 오른](brain2_sound · 두 스위치가 꺼져 있으면 안 읽는다). 시야 안 소리는 그 칸 두드러짐에 w_move × 크기를 더한다.
+    시야 밖 자극은 가장자리 칸에 합치지 않고 따로 겨룬다(후보 S = 왼 · S + 1 = 오른 — 보이는 개체에 아픔이 잘못 묶이지 않게). 이기면 SCO_FWIN = 그쪽 가장자리 칸 + 1(왼 = S − 1 · 오른 = 0).
+    맞음은 감점이 없고, 되돌아오기 억제는 시야 밖 후보에는 안 걸린다(블록 길이가 S다)."""
     if L[L_SW_SC] == 0 or L[L_SW_AMYG] == 0:
         return
     S = groups[0, 1]
@@ -93,14 +96,20 @@ def sc_step(b, g, L, P, body, groups, sens, ex, food):
     food_on = P[BQ_SC_FOOD] > 0.5 and food.shape[0] >= S
     body_occ = P[BQ_VIS_OCC] > 0.5                               # vision_body_occ: 먹이 값은 몸에 안 덮인 것만 온다 → 거리로 다시 가리지 않는다
     fgain = 1.0
+    fval = 0.0                                                   # brain2_sc_food_value: 먹이 칸의 값 항(개체 칸의 편도체 항과 같은 무게 · 허기만큼)
     if food_on:                                                  # 허기 = 에너지 설정점과의 모자람(stem_step의 굶주림과 같은 식 · 감각 이득이지 걷기 명령이 아니다)
-        fgain = 1.0 + max(P[BQ_SC_HGAIN], 0.0) * max(g[L[G_SETPOINT]] - body[BI_ENERGY], 0.0)
-    pre = np.zeros(S)
-    isfood = np.zeros(S)
-    cand = np.zeros(S)
-    bump = np.zeros(S)
-    t_amyg = np.zeros(S)
-    t_hipp = np.zeros(S)
+        hunger = max(g[L[G_SETPOINT]] - body[BI_ENERGY], 0.0)
+        fgain = 1.0 + max(P[BQ_SC_HGAIN], 0.0) * hunger
+        if P[BQ_SC_FVAL] > 0.5:
+            fval = w_amyg * min(hunger, 1.0)
+    snd_on = (P[BQ_SC_SOUND] > 0.5 or P[BQ_SC_HITOUT] > 0.5) and snd.shape[0] >= S + 4
+    NC = S + 2                                                   # 뒤 두 후보 = 시야 밖 왼 · 오른
+    pre = np.zeros(NC)
+    isfood = np.zeros(NC)                                        # 개체를 안 가리키는 후보(먹이 칸 · 소리만 · 시야 밖)
+    cand = np.zeros(NC)
+    bump = np.zeros(NC)
+    t_amyg = np.zeros(NC)
+    t_hipp = np.zeros(NC)
     code = np.zeros(N_ZS)
     for k in range(S):
         c = sens[oc + k]
@@ -123,7 +132,8 @@ def sc_step(b, g, L, P, body, groups, sens, ex, food):
         vis = c > near and not is_food
         if is_hit or is_tch:
             bump[k] = 1.0
-        if not (vis or is_hit or is_tch or is_food):
+        sv = snd[k] if snd_on else 0.0
+        if not (vis or is_hit or is_tch or is_food or sv > 0.0):
             continue
         cand[k] = 1.0
         s = 0.0
@@ -131,7 +141,7 @@ def sc_step(b, g, L, P, body, groups, sens, ex, food):
             s += w_near * c
         if is_food:
             isfood[k] = 1.0
-            s += w_near * fc * fgain                            # 먹이 칸: 개체 칸과 같은 눈금의 가까움 × 허기 이득
+            s += w_near * fc * fgain + fval                     # 먹이 칸: 개체 칸과 같은 눈금의 가까움 × 허기 이득(+ 값 항)
         else:
             s += w_move * min(abs(c - b[kcp + k]), 1.0)         # 움직임 = 앞 스텝과의 바뀜(새로 나타난 것 · 사라져 가는 것도 바뀜)
         if is_hit:
@@ -139,6 +149,10 @@ def sc_step(b, g, L, P, body, groups, sens, ex, food):
         if is_tch:
             s += w_touch
         s += w_cortex * b[ktop + k]                             # 겉질의 내림(자리만 — 블록이 0이다)
+        if sv > 0.0:
+            s += w_move * min(sv, 1.0)
+            if not (vis or is_hit or is_tch or is_food):
+                isfood[k] = 1.0                                 # 소리만 난 칸: 볼 개체가 없다
         if vis:
             fp = sens[ofc + k * 3]
             if fp == fp and fp > 0.0:
@@ -186,30 +200,48 @@ def sc_step(b, g, L, P, body, groups, sens, ex, food):
                     t_hipp[k] = w_hipp * hv + w_nov * nv
                     s += t_hipp[k]
         if fc_both > 0.0:
-            sf = w_near * fc_both * fgain + w_cortex * b[ktop + k]
+            sf = w_near * fc_both * fgain + fval + w_cortex * b[ktop + k]
             if is_hit:
                 sf += w_hurt
             if is_tch:
                 sf += w_touch
+            if sv > 0.0:
+                sf += w_move * min(sv, 1.0)
             if sf > s:
                 s = sf
                 isfood[k] = 1.0
                 t_amyg[k] = 0.0
                 t_hipp[k] = 0.0
         pre[k] = s
+    if snd_on:
+        for side in range(2):
+            cry = snd[S + side]
+            hurt = snd[S + 2 + side] > 0.0
+            if not (cry > 0.0 or hurt):
+                continue
+            q = S + side
+            cand[q] = 1.0
+            isfood[q] = 1.0
+            pre[q] = w_move * min(cry, 1.0)
+            if hurt:
+                pre[q] += w_hurt
+                bump[q] = 1.0
 
     # ---- 겨루기: 감점 뒤 점수가 가장 센 후보(같으면 앞 칸). 아픔 · 닿음이 들어온 방위는 감점을 뚫는다 ----
     win = -1
     bv = -1e300
     second = -1e300
     ncand = 0
-    for k in range(S):
+    for k in range(NC):
         if cand[k] == 0.0:
-            b[ksal + k] = 0.0
+            if k < S:
+                b[ksal + k] = 0.0
             continue
         ncand += 1
-        v = pre[k] - (0.0 if bump[k] > 0.0 else b[kin + k])
-        b[ksal + k] = v
+        v = pre[k]
+        if k < S:
+            v -= 0.0 if bump[k] > 0.0 else b[kin + k]
+            b[ksal + k] = v
         if v > bv:
             second = bv
             bv = v
@@ -225,17 +257,18 @@ def sc_step(b, g, L, P, body, groups, sens, ex, food):
     for q in range(16):
         b[ko + q] = 0.0
     if win >= 0:
+        cell = win if win < S else (S - 1 if win == S else 0)   # 시야 밖 후보는 그쪽 가장자리 칸으로 적는다
         if isfood[win] > 0.0:
-            b[ko + SCO_FWIN] = win + 1.0
+            b[ko + SCO_FWIN] = cell + 1.0
         else:
-            b[ko + SCO_WIN] = win + 1.0
+            b[ko + SCO_WIN] = cell + 1.0
         b[ko + SCO_SAL] = bv
         b[ko + SCO_GAP] = (bv - second) if ncand >= 2 else bv
-        b[ko + SCO_INH] = 0.0 if bump[win] > 0.0 else b[kin + win]
-        b[ko + SCO_SHIFT] = 1.0 if win != prev else 0.0
-        b[ko + SCO_HOLD] = (hold + 1.0) if win == prev else 1.0
-        b[ko + SCO_COS] = ex[o_cs + win]
-        b[ko + SCO_SIN] = ex[o_cs + S + win]
+        b[ko + SCO_INH] = 0.0 if win >= S or bump[win] > 0.0 else b[kin + win]
+        b[ko + SCO_SHIFT] = 1.0 if cell != prev else 0.0
+        b[ko + SCO_HOLD] = (hold + 1.0) if cell == prev else 1.0
+        b[ko + SCO_COS] = ex[o_cs + cell]
+        b[ko + SCO_SIN] = ex[o_cs + S + cell]
         b[ko + SCO_PRE] = pre[win]
         b[ko + SCO_AMYG] = t_amyg[win]
         b[ko + SCO_HIPP] = t_hipp[win]
@@ -246,7 +279,7 @@ def sc_step(b, g, L, P, body, groups, sens, ex, food):
     decay = math.exp(-1.0 / tau)
     for k in range(S):
         b[kin + k] *= decay
-    if win >= 0:
+    if 0 <= win < S:
         b[kin + win] = pen
     for k in range(S):                                           # 이번 스텝의 방위 칸 가까움을 적어 둔다(움직임 = 다음 스텝과의 바뀜)
         c = sens[oc + k]

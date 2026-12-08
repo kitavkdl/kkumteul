@@ -12,7 +12,7 @@ from collections import namedtuple
 import numpy as np
 from numba import njit, prange
 
-from .config import (ACT_ATTACK, ACT_CARRY, ACT_DEPOSIT, BOUT_SPARE, ACT_GIVE, ACT_REPRO, ACT_SIG0, ACT_SIG1, ACT_THRUST, ACT_TURN, FIRST_MEALS, N_NORM_IN, N_REWARD,
+from .config import (ACT_ATTACK, ACT_CARRY, ACT_DEPOSIT, BOUT_SPARE, ACT_GIVE, ACT_REPRO, ACT_SIG0, ACT_SIG1, ACT_THRUST, ACT_TURN, FIRST_MEALS, N_NORM_IN, N_REWARD, NM_OXT,
                      N_TASTE_IN, N_TASTE_VIS, SOC_BLIND, SOC_INERT, SOC_MODES, SOC_WHAT, TASTE_VAL, TASTE_VIS,
                      TEACH_ANY, TEACH_COSTONLY, TEACH_DRIFT, TEACH_KNOWER, TEACH_MODES, TEACH_WHENS, WHEN_MEAL)
 from .human_eat import HU_DIS_ON, HU_NUT_ON, N_DN, eat_hook as _hum_eat_hook, milk_fill as _hum_milk_fill      # 인간 재료 — 환경: 먹을 때의 갈고리(kernels를 안 불러온다)
@@ -126,10 +126,14 @@ AGENT_FIELDS = [
     # 알 단속(egg_steps > 0 — egg.py). 꺼져 있으면 늘 기본값이라 해시에 안 들어간다. 알인 칸은 alive = False이고 egg_t > 0이다
     ("egg_t", np.int32, (), True),            # 알로 남은 스텝(0 = 알 아님)
     ("egg_sig", np.float32, ("8",), True),    # 알인 동안 맡겨 둔 제 드러난 서명(그동안 bsig 칸에는 어미의 서명이 보인다 — 깰 때 되돌린다)
+    ("hit_hold", np.float32, ("3",), True),   # brain2_hit_hold: [남은 스텝, 맞은 쪽(세계 각), 아픔]. 꺼져 있으면 늘 0
+    ("held_in", np.float32, ("2",), False),   # brain2_hit_hold: 이번 스텝에 묶을 [아픔, 방위 칸](아픔 0 = 없음)
+    ("say_prev", np.float32, (), True),       # 앞 스텝에 낸 소리 크기(brain2_sc_sound — 새로 커진 몫만 들린다). 꺼져 있으면 늘 0
     ("hnew", np.float32, ("H",), False),
     ("obs", np.float32, ("I",), False),
     ("act", np.float32, ("O",), False),
     ("dispx", np.float64, (), False),
+    ("bite_stun", np.uint8, (), False),       # hit_stops_eat: 지난 스텝에 맞아 이번 스텝에 못 먹는다(스텝 머리에 닿음에서 다시 적는다)
     ("dispy", np.float64, (), False),
     ("a_hit", np.int32, (), False),           # 이번 스텝에 친 동물 칸(-1이면 없음)
     ("huddle_cut", np.float64, (), False),    # 이번 스텝 기초 대사를 줄이는 비율(뭉쳐 자기, 겨울 밖이면 0)
@@ -327,14 +331,14 @@ HASH_DEFAULTS = {"elig_in": 0, "elig_rec": 0, "a_held": -1, "a_held2": -1, "f_ho
                  "musc_a": 0, "musc_f": 0, "nm": 0, "reflex": 0, "pain": 0, "hurt": 0, "temp_ref": 0, "bal": 0, "since": 0,
                  "da_avg": 0, "b2": 0, "b2g": 0,
                  "sig_g": 0, "sig_ng": 0, "bsig": 0, "see_slot": -1, "see_c": 0, "see_sig": 0, "see_face": 0, "face": 0,
-                 "lost": 0, "hit_in": 0, "touch_in": 0, "ctc_bear": 0, "pain_new": 0, "e_last": 0, "held_last": 0, "own": 0, "hit_tr": 0,
+                 "lost": 0, "hit_hold": 0, "hit_in": 0, "touch_in": 0, "ctc_bear": 0, "pain_new": 0, "e_last": 0, "held_last": 0, "own": 0, "hit_tr": 0,
                  "f_owner": -1, "f_otag": -1, "f_ax": 0, "f_ay": 0, "pile_tot": 0, "bush_tot": 0,
                  "egg_t": 0, "egg_sig": 0, "egg_tot": 0, "an_tgt": -1, "an_tid": -1, "page_m": 0,
                  "sex": 0, "father": -1, "father_age": 0, "n_sire": 0, "orn": 0, "pref_orn": 0, "pref_voice": 0, "voice_tr": 0, "hit_step": -1,
                  "neu": 0, "sex_tot": 0,
                  "hm_musc": 0, "hm_wound": 0, "hm_T": 0, "hm_prl": 0, "hm_sick": 0, "hm_suck": 0, "hm_birth": 0, "hm_inf": 0, "hm_win": 0, "hm_imprint": 0,
                  "hm_gest": 0, "hm_mom": -1, "hm_link": 0, "hm_mc": 0, "hm_lact": 0, "hm_lsuck": 0, "hm_hold": 0, "hm_by": 0, "hm_gp": -1, "hm_F": 0,
-                 "hm_imm": 0, "hm_nut": 0, "hm_soc": 0, "hm_scar": 0}
+                 "hm_imm": 0, "hm_nut": 0, "hm_soc": 0, "hm_scar": 0, "say_prev": 0}
 # 저장하지 않는 필드 가운데 기본값이 0이 아닌 것(alloc_state가 채운다)
 UNSAVED_DEFAULTS = {"thr": -1, "mark_vslot": -2, "mark_vid": -2, "pun_role": -1, "hitby_id": -1, "hitby_t": -1, "hitby_own": -1,
                     "own_sig_id": -1, "sync_near": -1, "sync_take_id": -1, "hand_sig": np.nan, "jaw_ok": 1, "hit_t": -1,
@@ -343,7 +347,7 @@ OTHER_SCRATCH = ["a_start", "a_items", "f_start", "f_items", "cursor", "bbuf", "
                  "norm_tab", "norm_tab_role", "norm_hist", "norm_blind", "sync_tot", "body_p", "body_tot",
                  "b2_p", "b2_l", "b2_tot", "b2_gt", "b2_grp", "b2_om", "b2_ex", "pile_p", "pile_head", "pile_next", "bush_p", "tool_p", "atk_tot",
                  "sex_p", "b2_xmask", "b2_cuts", "hum_p", "hm_tot", "hm_env", "hm_rtot", "hm_dn", "hm_btot", "see_food",
-                 "aim_p", "aim_tot", "aim_flag"]
+                 "aim_p", "aim_tot", "aim_flag", "gate_tot", "snd_in"]
 
 # ---- 졸업표(grad_tab[TAG_ROWS][N_GT], 저장하지 않는 세계 배열): 행은 태그(범위 밖은 접는다), 칸은 아래 GT_* ----
 TAG_ROWS = 8
@@ -848,7 +852,8 @@ DEATH_PREDATED = 6       # 포식자에게 붙잡혀 죽음(animals.pred_kill)
  P_HID_INHERIT,                  # 유성생식에서 새끼의 뇌 크기(hidden_inherit): 0 큰 부모 쪽(옛) · 1 한쪽 부모를 반반으로
  P_ETA_GFLOOR,
  P_VIS_OCC, P_SC_EDIBLE,         # vision_body_occ · brain2_sc_food_edible(0 = 옛과 같다)
- N_FP) = range(94)
+ P_COLLIDE_MASS,                 # collide_mass(0 = 반씩 밀린다)
+ N_FP) = range(95)
 
 # ---- 정수 설정 칸 ----
 (Q_SEED, Q_GW, Q_GH, Q_FOOD_CAP, Q_N_PATCH, Q_PATCH_LIFE, Q_MAX_AGE, Q_MIN_AGENTS,
@@ -880,6 +885,7 @@ def pack_params(cfg):
     fp[P_VMAX] = cfg.v_max
     fp[P_MAX_TURN] = cfg.max_turn
     fp[P_PUSH] = cfg.collide_max_push
+    fp[P_COLLIDE_MASS] = float(bool(cfg.collide_mass))
     fp[P_E_START] = cfg.e_start
     fp[P_E_MAX] = cfg.e_max
     fp[P_E_REPRO] = cfg.e_repro
@@ -1020,7 +1026,8 @@ N_BP_HEAD = 34
 
 # ---- 유성생식 · 성선택 설정 묶음 sex_p(저장 안 하는 세계 배열, float64): 칸 수가 고정인 P_*·Q_*에 안 더하고 따로 둔다(evo-sex) ----
 (SX_ON, SX_RANGE, SX_N, SX_MALE_MIN_E, SX_MALE_COST, SX_CHOICE, SX_CONTEST, SX_LOCKOUT, SX_ORN_ON, SX_ORN_COND, SX_ORN_REF,
- SX_ORN_COST, SX_GENE_SIGMA, SX_INIT_SIGMA, SX_CROSS_RATE, SX_NEU_N, SX_NEU_SIGMA, SX_VOICE_DECAY, SX_VOICE_ON, N_SX) = range(20)
+ SX_ORN_COST, SX_GENE_SIGMA, SX_INIT_SIGMA, SX_CROSS_RATE, SX_NEU_N, SX_NEU_SIGMA, SX_VOICE_DECAY, SX_VOICE_ON, SX_CONSENT, SX_NURSE_FRONT, SX_NURSE_COS, SX_MATE_OXT,
+ SX_GATE_COL, SX_GATE_MIN, SX_SC_COL, N_SX) = range(27)     # SX_GATE_COL · SX_SC_COL = b2 열 + 1(0 = 꺼짐)
 # sex_tot 칸(유성생식 누계. 저장한다 — 안 쓴 세계는 모두 0이라 해시에 안 든다)
 ST_NOCAND = 0       # 낳을 조건을 갖춘 암컷이 범위 안에 후보 수컷이 없어 못 낳은 수
 ST_CAND1 = 1        # 낳을 조건을 갖춘 암컷 가운데 후보가 1 · 2 · 3 · 4마리 이상이었던 수(1 ~ 4번 칸)
@@ -1042,6 +1049,20 @@ def pack_sex_params(cfg) -> np.ndarray:
     p[SX_MALE_MIN_E] = cfg.male_min_energy
     p[SX_MALE_COST] = cfg.male_cost
     p[SX_CHOICE] = float(on and cfg.mate_choice == 1)
+    p[SX_CONSENT] = float(on and cfg.mate_consent)
+    p[SX_NURSE_FRONT] = float(bool(cfg.nurse_front))      # 젖 상대(성과 무관) · 앞쪽 각은 손이 닿는 각(aim_fov)과 같다
+    p[SX_NURSE_COS] = math.cos(0.5 * cfg.aim_fov)
+    p[SX_MATE_OXT] = cfg.mate_oxt if on else 0.0
+    if on and cfg.mate_touch:                              # 닿아야 짝: 아기 들기 · 젖 물림과 같은 닿는 거리
+        p[SX_RANGE] = 2.0 * cfg.agent_radius + cfg.hum_touch_r
+    if cfg.repro_gate_min > 0.0 or (on and cfg.mate_choice_sc):
+        from .brain2 import CH_REPRO, K_GATE, K_SC_OUT, SCO_WIN, brain_layout
+        L = brain_layout(cfg)[0]
+        if cfg.repro_gate_min > 0.0:
+            p[SX_GATE_COL] = L[K_GATE] + CH_REPRO + 1
+            p[SX_GATE_MIN] = cfg.repro_gate_min
+        if on and cfg.mate_choice_sc:
+            p[SX_SC_COL] = L[K_SC_OUT] + SCO_WIN + 1
     p[SX_CONTEST] = float(on and cfg.contest_enabled)
     p[SX_LOCKOUT] = cfg.contest_lockout
     p[SX_ORN_ON] = float(on and cfg.orn_enabled)
@@ -1135,7 +1156,9 @@ def alloc_state(cfg) -> State:
     d["b2_p"] = pack_brain_params(cfg)                   # 뇌 2.0 설정 묶음(저장 안 함)
     d["b2_l"] = b2_l                                     # 뇌 2.0 배치표(저장 안 함)
     d["b2_tot"] = np.zeros(N_BT2, dtype=np.float64)      # 뇌 값 누계(저장 안 함)
+    d["gate_tot"] = np.zeros(2)                            # 번식 문(repro_gate_min) 누계 [막힘, 지남] · 저장 안 함
     d["see_food"] = np.zeros((n, cfg.vision_sectors), dtype=np.float32)   # 시야 칸마다 먹을 수 있는 먹이의 가까움(brain2_sc_food_edible · 저장 안 함 — 감각이 스텝마다 다시 쓴다)
+    d["snd_in"] = np.zeros((n, cfg.vision_sectors + 4), dtype=np.float32)   # 상구로 가는 방위 자극(brain2_sound · 저장 안 함)
     from .brain2 import brain_tables, expand_table
     d["b2_gt"], d["b2_grp"], d["b2_om"] = brain_tables(cfg)    # 유전자 표(새 처음 값 · σ · 아래 · 위) · 감각 묶음 · 통로 출력 지도(저장 안 함)
     from .brain2 import gene_cuts
@@ -2030,8 +2053,15 @@ def move(s, fp, ip, basal_mult=1.0):
         s.age[i] += 1
 
 
+@njit(cache=True)
+def mark_bite_stun(alive, touch, stun, on):
+    """스텝 머리(collide가 닿음을 지우기 전): 지난 스텝에 공격을 맞은 개체를 적는다. 꺼져 있으면 모두 0."""
+    for i in range(stun.shape[0]):
+        stun[i] = 1 if (on and alive[i] and touch[i] >= TOUCH_HIT) else 0
+
+
 @njit(cache=True, parallel=True)
-def _collide_find(fp, ip, alive, x, y, dispx, dispy, touch, a_start, a_items):
+def _collide_find(fp, ip, alive, x, y, dispx, dispy, touch, a_start, a_items, mass):
     n = x.shape[0]
     gw = ip[Q_GW]
     gh = ip[Q_GH]
@@ -2075,7 +2105,7 @@ def _collide_find(fp, ip, alive, x, y, dispx, dispy, touch, a_start, a_items):
                         continue
                     hit = True
                     d = math.sqrt(d2)
-                    pen = 0.5 * (dmin - d)
+                    pen = mass[j] / (mass[i] + mass[j]) * (dmin - d)     # 내가 밀리는 몫(몸무게가 같으면 꼭 0.5)
                     if d > 1e-9:
                         px -= ddx / d * pen
                         py -= ddy / d * pen
@@ -2095,9 +2125,13 @@ def _collide_find(fp, ip, alive, x, y, dispx, dispy, touch, a_start, a_items):
 
 @njit(cache=True)
 def collide(s, fp, ip):
-    """겹친 원을 위치만 밀어낸다. 속도·에너지는 건드리지 않는다."""
-    _collide_find(fp, ip, s.alive, s.x, s.y, s.dispx, s.dispy, s.touch, s.a_start, s.a_items)
+    """겹친 원을 위치만 밀어낸다. 속도·에너지는 건드리지 않는다. collide_mass면 겹친 거리를 상대의 몸무게 몫만큼 내가 물러난다(상한 collide_max_push는 그대로)."""
     n = s.x.shape[0]
+    mass = np.ones(n, dtype=np.float64)
+    if fp[P_COLLIDE_MASS] != 0.0:
+        for i in range(n):
+            mass[i] = _hum_size(s.age[i], s.hum_p)      # 어른 = 1(hum_m0 = 갓난 3.4 kg ÷ 어른 60 kg). 자람이 꺼져 있으면 모두 1
+    _collide_find(fp, ip, s.alive, s.x, s.y, s.dispx, s.dispy, s.touch, s.a_start, s.a_items, mass)
     for i in range(n):
         if s.touch[i] > 0.0:
             s.x[i] = _wrap(s.x[i] + s.dispx[i], fp[P_W])
@@ -2369,6 +2403,8 @@ def eat(step, s, fp, ip):
                 s.hm_tot[HT_BRAIN_AD if s.age[i] >= s.hum_p[HU_ADULT_AGE] else HT_BRAIN_JUV] += c_soc       # 뇌 몫 재기(저장 안 함)
         if jaw_gate and s.jaw_ok[i] == 0:
             continue        # 몸 2.0: 턱 문이 닫혀 있으면 닿아도 못 먹는다(삼킬 수 없다)
+        if s.bite_stun[i] != 0:
+            continue        # hit_stops_eat: 맞은 다음 스텝
         if s.energy[i] >= e_max * s.hm_cap[i]:      # 인간 재료: 저장 상한 곱(꺼져 있으면 1.0이라 값이 안 바뀐다)
             continue
         xi = s.x[i]
@@ -3043,6 +3079,8 @@ def _reset_body(s, j, aid, parent, gen, tag, step, px, py, hd, e):
     for m in range(s.face.shape[1]):
         s.face[j, m] = 0.0
     s.lost[j] = 0.0
+    for m in range(3):
+        s.hit_hold[j, m] = 0.0
     for m in range(s.hit_in.shape[1]):
         s.hit_in[j, m] = 0.0
         s.touch_in[j, m] = 0.0
@@ -3055,6 +3093,7 @@ def _reset_body(s, j, aid, parent, gen, tag, step, px, py, hd, e):
     for m in range(3):
         s.own[j, m] = 0.0
     s.hit_tr[j] = 0.0
+    s.say_prev[j] = 0.0
     s.hit_t[j] = -1
     s.hit_amt[j] = 0.0
     s.hit_dx[j] = 0.0
@@ -3727,6 +3766,7 @@ def _find_mates(s, i, step, fp, ip, mated, cand, cd):
     mn = int(sx[SX_N])
     lock = int(sx[SX_LOCKOUT])
     contest = sx[SX_CONTEST] != 0.0
+    consent = sx[SX_CONSENT] != 0.0 and ip[Q_REPRO_BRAIN] != 0      # mate_consent: 수컷의 번식 출력도 있어야 한다
     min_age = ip[Q_REPRO_MIN_AGE]
     hum_fert = s.hum_p[HU_ON] != 0.0 and (int(s.hum_p[HU_SW]) & SW_FERT) != 0     # 인간 재료 — 몸의 번식 창
     xi = s.x[i]
@@ -3751,6 +3791,10 @@ def _find_mates(s, i, step, fp, ip, mated, cand, cd):
                     continue
                 if hum_fert and fertility(s.age[q], 2, s.hum_p) <= 0.0:
                     continue                # 인간 재료: 사춘기 앞 수컷은 아비가 못 된다
+                if consent and s.act[q, ACT_REPRO] <= 0.0:
+                    continue                # 수컷의 뇌가 지금 번식 쪽이 아니다
+                if consent and sx[SX_GATE_COL] > 0.0 and s.b2[q, int(sx[SX_GATE_COL]) - 1] < sx[SX_GATE_MIN]:
+                    continue                # repro_gate_min: 수컷의 번식 통로 문도 열려 있어야 한다
                 ddx = _wdiff(s.x[q] - xi, w)
                 ddy = _wdiff(s.y[q] - yi, hgt)
                 d2 = ddx * ddx + ddy * ddy
@@ -3779,10 +3823,34 @@ def _find_mates(s, i, step, fp, ip, mated, cand, cd):
 
 
 @njit(cache=True)
-def _choose_mate(s, i, step, ip, cand, m):
+def _choose_mate(s, i, step, fp, ip, cand, m):
     """후보 m마리(m ≥ 1) 가운데 하나를 고른다: mate_choice가 켜지면 점수 = pref_orn × 보이는 장식 + pref_voice × 목소리 자취의 softmax(온도 1),
     꺼져 있으면 균등 무작위(난수는 S_SEX_SPARE, (스텝, 어미 id)). 후보가 하나면 난수를 안 뽑는다. 고른 후보의 번호(0 ~ m − 1)와 그가 점수 1등(동점 포함)이었는지를 돌려준다."""
     sx = s.sex_p
+    col = int(sx[SX_SC_COL]) - 1
+    if col >= 0:
+        # mate_choice_sc: 뇌가 고른다 — 상구가 이긴 방위 칸의 개체가 후보면 그 개체, 아니면 머리 방향과 각이 가장 작은 후보
+        # (aim_agent의 손 뻗기와 같은 규칙 · 난수 없음). 둘째 값 = 상구로 골랐는가(ST_TOP에 센다)
+        want = -1
+        sec = int(s.b2[i, col]) - 1
+        if sec >= 0 and sec < s.see_slot.shape[1]:
+            want = s.see_slot[i, sec]
+        hx = math.cos(s.heading[i])
+        hy = math.sin(s.heading[i])
+        best = 0
+        best_cos = -2.0
+        for r in range(m):
+            q = cand[r]
+            if q == want:
+                return r, True
+            dx = _wdiff(s.x[q] - s.x[i], fp[P_W])
+            dy = _wdiff(s.y[q] - s.y[i], fp[P_H])
+            d = math.sqrt(dx * dx + dy * dy)
+            co = (dx * hx + dy * hy) / d if d > 0.0 else 1.0
+            if co > best_cos:
+                best_cos = co
+                best = r
+        return best, False
     if m == 1:
         return 0, True
     u = u01(ip[Q_SEED], S_SEX_SPARE, step, s.ids[i])
@@ -3827,6 +3895,19 @@ def _find_slot(s, aid):
 def _rmr(s, i, fp, hu):
     """쉬는 대사 어림: 기초대사 × hm_met × (1 + 뇌 몫 어림). 저장 상태만으로 셈한다(이어 돌리기가 같게)."""
     return fp[P_BASAL] * s.hm_met[i] * (1.0 + hu[HU_RMR_BRAIN])
+
+
+@njit(cache=True)
+def _nurse_ok(s, m, q, w, hgt):
+    """nurse_front: 어미 m의 몸 앞에 젖먹이 q가 있는가(꺼져 있으면 늘 참). 안고 있거나 같은 자리면 참."""
+    if s.sex_p[SX_NURSE_FRONT] == 0.0 or s.hm_by[q] == m + 1:
+        return True
+    ddx = _wdiff(s.x[q] - s.x[m], w)
+    ddy = _wdiff(s.y[q] - s.y[m], hgt)
+    d = math.sqrt(ddx * ddx + ddy * ddy)
+    if d < 1e-9:
+        return True
+    return (ddx * math.cos(s.heading[m]) + ddy * math.sin(s.heading[m])) / d >= s.sex_p[SX_NURSE_COS]
 
 
 @njit(cache=True)
@@ -4090,7 +4171,7 @@ def _repro_tick(step, s, fp, ip, nb):
                             bd = r2
                             for b in range(nl):
                                 m = lac[b]
-                                if m == q:
+                                if m == q or not _nurse_ok(s, m, q, w, hgt):
                                     continue
                                 ddx = _wdiff(s.x[m] - s.x[q], w)
                                 ddy = _wdiff(s.y[m] - s.y[q], hgt)
@@ -4152,7 +4233,7 @@ def _repro_tick(step, s, fp, ip, nb):
                         if best < 0:
                             bd = r2
                             for m in range(n):
-                                if m == q or not s.alive[m] or s.hm_lact[m] <= 0 or _lactating(s, m, hu):
+                                if m == q or not s.alive[m] or s.hm_lact[m] <= 0 or _lactating(s, m, hu) or not _nurse_ok(s, m, q, w, hgt):
                                     continue
                                 ddx = _wdiff(s.x[m] - s.x[q], w)
                                 ddy = _wdiff(s.y[m] - s.y[q], hgt)
@@ -4365,6 +4446,12 @@ def process_births(step, s, fp, ip):
             continue
         if brain and s.act[i, ACT_REPRO] <= 0.0:
             continue
+        if brain and sx[SX_GATE_COL] > 0.0:
+            # repro_gate_min: 기저핵의 번식 통로 문이 열려 있어야 한다(명령 = 문 × 제안이라 위 부호 판정에는 문이 안 닿는다)
+            if s.b2[i, int(sx[SX_GATE_COL]) - 1] < sx[SX_GATE_MIN]:
+                s.gate_tot[0] += 1.0
+                continue
+            s.gate_tot[1] += 1.0
         if hum_fert:
             # 번식 창: 사춘기 앞 · 폐경 뒤는 0, 사이에서 번식력의 확률로만(0 < f < 1일 때만 난수 S_HUM_FERT를 뽑는다). 이음: 번식 가지의 수유 무월경은 이 번식력과 곱으로
             fert = fertility(s.age[i], s.sex[i] if sex_on else 0, hu)
@@ -4386,11 +4473,11 @@ def process_births(step, s, fp, ip):
                 s.sex_tot[ST_NOCAND] += 1.0
                 continue
             s.sex_tot[ST_CAND1 + (m if m < 4 else 4) - 1] += 1.0
-            pk, is_top = _choose_mate(s, i, step, ip, cand, m)
+            pk, is_top = _choose_mate(s, i, step, fp, ip, cand, m)
             mate = cand[pk]
             if m > 1:
                 s.sex_tot[ST_MULTI] += 1.0
-                if sx[SX_CHOICE] != 0.0 and is_top:
+                if (sx[SX_CHOICE] != 0.0 or sx[SX_SC_COL] > 0.0) and is_top:
                     s.sex_tot[ST_TOP] += 1.0
         while free < n and (s.alive[free] or s.egg_t[free] != 0):    # 알(egg_t > 0) · 태아(egg_t = −1)인 칸은 빈 칸이 아니다
             free += 1
@@ -4416,6 +4503,9 @@ def process_births(step, s, fp, ip):
                 mc = s.energy[mate]
             s.energy[mate] -= mc
             s.ledger[L_BIRTH] += mc
+            if sx[SX_MATE_OXT] > 0.0:               # 짝짓기 → 두 쪽의 옥시토신(알아보게 하는 재료)
+                s.nm[i, NM_OXT] += sx[SX_MATE_OXT] * (1.0 - s.nm[i, NM_OXT])
+                s.nm[mate, NM_OXT] += sx[SX_MATE_OXT] * (1.0 - s.nm[mate, NM_OXT])
             mated[mate] = True
             s.counters[C_MATINGS] += 1
         if preg_on:

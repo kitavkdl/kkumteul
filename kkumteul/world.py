@@ -9,6 +9,7 @@ import numpy as np
 from . import animals as an
 from . import body as bd
 from . import brain2 as b2m
+from . import brain2_sound as b2snd
 from . import brain2_lang as lg
 from . import bush as bl
 from . import egg as eg
@@ -84,6 +85,9 @@ class World:
     def set_config(self, cfg: Config) -> None:
         """배열 크기를 바꾸지 않는 설정만 바꿀 수 있다."""
         old = self.cfg
+        if old.brain2_hit_hold > 0 and cfg.brain2_hit_hold <= 0:
+            self.s.hit_hold[...] = 0.0
+            self.s.held_in[...] = 0.0
         for name in ("max_agents", "food_cap", "h_max", "vision_sectors", "n_spare_in",
                      "n_spare_out", "world_w", "world_h", "cell", "max_animals"):
             if getattr(old, name) != getattr(cfg, name):
@@ -188,6 +192,8 @@ class World:
         # 뇌 2.0: 설정 묶음 · 배치표(스위치) · 유전자 표를 다시 채운다(저장 안 하는 배열이라 제자리에서)
         L, nb, ng = b2m.brain_layout(cfg)
         self.s.b2_p[:] = b2m.pack_brain_params(cfg)
+        if not cfg.brain2_sc_sound:
+            self.s.say_prev[...] = 0.0
         self.s.b2_l[:] = L
         gt, grp, om = b2m.brain_tables(cfg)
         self.s.b2_gt[:] = gt
@@ -573,6 +579,7 @@ class World:
             st.niche_world(t, s, fs, isp, g)
         if cfg.tool_enabled:
             tl.tool_pass(t, s, fp, ip)              # 도구: 빠진 돌 · 막대기 칸을 놓는다(spawn_food 앞 · 먹이 상한과 무관)
+        k.mark_bite_stun(s.alive, s.touch, s.bite_stun, cfg.hit_stops_eat)
         if cfg.bush_enabled:
             bl.bush_pass(t, s, fp, ip)              # 덤불: 빠진 칸을 놓고 다시 자라게 하고 상한 넘는 몫은 흩어진 먹이 유입으로(spawn_food 앞)
         k.spawn_food(t, s, fp, ip, g)
@@ -644,6 +651,8 @@ class World:
                                        lg.log_window(cfg.lang_log_every, cfg.lang_log_len, t - 1))
                     if rec is not None and len(rec):
                         self.talk.append(rec)
+                if cfg.brain2_sc_sound or cfg.brain2_sc_hit_out:
+                    b2snd.sense_pass(t, s, fp, ip, cfg)     # 소리 · 시야 밖 맞음의 방위 → 상구
                 b2m.brain2_pre(t, s, fp, ip)        # 뇌 2.0: 뇌간 → 시상 → 뇌 블록 입력, mod = 앞 스텝의 도파민 터짐(body_gate 자리)
                 if not cfg.brain2_nm and cfg.body_da_learn:
                     bd.body_gate(s)                 # 조절물질 핵을 끈 병변이면 임시 도파민 문이 맡는다(몸 세계와 같게)
@@ -1298,8 +1307,10 @@ class World:
                         "mate_cand": [int(t[k.ST_CAND1 + q]) for q in range(4)],      # 후보가 1 · 2 · 3 · 4마리 이상이었던 낳을 조건 갖춘 암컷 수(누계)
                         "mate_blocked": int(t[k.ST_BLOCKED]), "mate_locked": int(t[k.ST_LOCKED]),
                         "contest_hits": int(t[k.ST_CONTEST_HITS]), "mate_multi": int(t[k.ST_MULTI])})
-            if cfg.mate_choice == 1 and t[k.ST_MULTI] > 0:
-                out["mate_top_frac"] = float(t[k.ST_TOP] / t[k.ST_MULTI])        # 후보가 둘 이상일 때 점수 1등을 고른 몫(무작위면 후보 수 분의 1 어림)
+            if (cfg.mate_choice == 1 or cfg.mate_choice_sc) and t[k.ST_MULTI] > 0:
+                out["mate_top_frac"] = float(t[k.ST_TOP] / t[k.ST_MULTI])        # 후보가 둘 이상일 때 점수 1등을 고른 몫(무작위면 후보 수 분의 1 어림) · mate_choice_sc면 상구가 주목한 개체를 고른 몫
+            if cfg.repro_gate_min > 0.0:
+                out["repro_gate_blocked"], out["repro_gate_passed"] = int(s.gate_tot[0]), int(s.gate_tot[1])   # 이 실행 동안의 누계(저장 안 함)
             m = a & (s.sex == 2)
             if m.any():
                 out["male_sired_frac"] = float((s.n_sire[m] > 0).mean())          # 산 수컷 가운데 한 번이라도 아비가 된 몫(작을수록 쏠림)

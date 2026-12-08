@@ -345,6 +345,11 @@ def amyg_step(b, g, L, P, body, groups, sens, ex, memo):
         _sig_code_m(ex, sens, osg, kh, nact, srcp, memo)
     if kt >= 0 and sens[oc + kt] > near:
         _sig_code_m(ex, sens, osg, kt, nact, srct, memo)
+    srch = np.zeros(N_ZS)                                           # 남은 아픔(brain2_hit_hold): 맞은 쪽을 돌아봐 보인 개체. 감각 묶음에 두 칸이 덧붙은 때만
+    p_held = 0.0
+    if sens.shape[0] > opn + 3 and sens[opn + 2] > 0.0:
+        p_held = sens[opn + 2]
+        _sig_code_m(ex, sens, osg, int(sens[opn + 3]), nact, srch, memo)
 
     # ---- ③ US 다섯: 몸이 겪은 양 ÷ 유전 눈금 · 유전 무게, [0, 1]로 묶는다(1에서 포화) ----
     us = np.zeros(N_US)
@@ -357,6 +362,9 @@ def amyg_step(b, g, L, P, body, groups, sens, ex, memo):
         p_us = b[cbo + CBO_PAIN_EFF]
     if p_us > 0.0:                                                  # 아픔 = pain_new의 맞은 몫
         us[US_PAIN] = min(1.0, max(g[gus + US_PAIN], 0.0) * p_us / max(g[gsc + US_PAIN], 1e-6))
+    held = p_held > 0.0 and not p_us > 0.0                          # 새 아픔이 있으면 그쪽이 먼저
+    if held:
+        us[US_PAIN] = min(1.0, max(g[gus + US_PAIN], 0.0) * p_held / max(g[gsc + US_PAIN], 1e-6))
     ate = max(body[BI_ATE], 0.0)
     if ate > 0.0:                                                   # 먹이
         us[US_FOOD] = min(1.0, max(g[gus + US_FOOD], 0.0) * ate / max(g[gsc + US_FOOD], 1e-6))
@@ -396,7 +404,7 @@ def amyg_step(b, g, L, P, body, groups, sens, ex, memo):
     n_za = 0
     for i in range(N_Z):
         zbar_old[i] = b[kzb + i]
-        if zbar_old[i] != 0.0 or (i < N_ZS and (srcp[i] != 0.0 or srct[i] != 0.0)):
+        if zbar_old[i] != 0.0 or (i < N_ZS and (srcp[i] != 0.0 or srct[i] != 0.0 or srch[i] != 0.0)):
             ix[xa0 + n_za] = i                                      # 통로 가운데 하나에서라도 단서(zp)가 0이 아닐 수 있는 칸
             n_za += 1
     # 단서가 "꺼졌다"는 것은 그 개체가 사라진 것이다. 멀리 보일 때 서명에 잡음이 끼어(세계의 흐림) 켜진 칸 몇 개가 스텝마다 바뀌는 것은 꺼짐이 아니다 —
@@ -439,6 +447,8 @@ def amyg_step(b, g, L, P, body, groups, sens, ex, memo):
                     v = max(srcp[i], srct[i])                       # 뺏김: 빼앗은 쪽이 들어온 방위의 개체(맞은 · 닿은 방위 — 조각 12가)
                 elif u == US_OTHER and zex[i] > 0.0:
                     v = 0.0                                         # US를 실은 개체는 그 US의 단서에서 뺀다
+            if held and u == US_PAIN:
+                v = srch[i] if i < N_ZS else 0.0                    # 남은 아픔은 돌아봐 보인 개체 하나에만 묶는다(앞서 본 단서들의 흔적에는 다시 안 싣는다)
             zp[i] = v
             zsum += v
         edot = 0.0

@@ -84,6 +84,8 @@ def pack_body_params(cfg) -> np.ndarray:
     bp[BP_REST_SLEEP], bp[BP_F_CORT], bp[BP_FLOOR] = cfg.body_rest_sleep, cfg.body_f_cort, cfg.body_force_floor
     bp[BP_G_LEG_DA], bp[BP_G_LEG_NA], bp[BP_G_STRIKE_NA] = cfg.body_gain_leg_da, cfg.body_gain_leg_na, cfg.body_gain_strike_na
     bp[BP_S_5HT], bp[BP_S_CORT], bp[BP_REPRO_CORT] = cfg.body_strike_5ht, cfg.body_strike_cort, cfg.body_repro_cort
+    if cfg.body_horm_brain:                                 # 두 호르몬은 뇌의 치기 문턱으로 간다(brain2.agent_post) — 근육 명령에는 안 곱한다
+        bp[BP_S_5HT] = bp[BP_S_CORT] = 0.0
     bp[BP_JAW_THETA] = cfg.body_jaw_theta
     bp[BP_JAW_REFLEX] = cfg.body_jaw_reflex if (on and cfg.body_jaw and cfg.body_muscle) else 0.0
     bp[BP_C_JAW], bp[BP_C_GRIP], bp[BP_C_GLAND] = cfg.body_cost_jaw, cfg.body_cost_grip, cfg.body_cost_gland
@@ -96,10 +98,10 @@ def pack_body_params(cfg) -> np.ndarray:
     # 물결 1.5: 스위치는 body_enabled가 켜져 있을 때만 뜻이 있다
     bp[BP_SIG], bp[BP_DIR], bp[BP_FACE] = float(on and cfg.body_sig), float(on and cfg.body_dir), float(on and cfg.body_face)
     bp[BP_AMOUNT], bp[BP_OWN] = float(on and cfg.body_amount), float(on and cfg.body_own)
-    bp[BP_ORIENT_HIT] = float(on and cfg.body_dir and cfg.body_orient_hit)
+    bp[BP_ORIENT_HIT] = float(on and cfg.body_dir and cfg.body_orient_hit and not cfg.brain2_sc_hit_out)   # 새 길(상구)이 켜지면 머리를 바로 돌리지 않는다
     bp[BP_CRY_P] = cfg.body_pain_cry if on else 0.0
     bp[BP_CRY_RANGE] = cfg.body_cry_range if cfg.body_cry_range > 0.0 else cfg.hear_range
-    bp[BP_ORIENT_CRY] = float(on and cfg.body_pain_cry > 0.0 and cfg.body_orient_cry)
+    bp[BP_ORIENT_CRY] = float(on and cfg.body_pain_cry > 0.0 and cfg.body_orient_cry and not cfg.brain2_sc_sound)
     bp[BP_SIG_INIT], bp[BP_SIG_SIGMA], bp[BP_SIG_NOISE0] = cfg.body_sig_init, cfg.body_sig_sigma, cfg.body_sig_noise0
     bp[BP_SIG_NOISE_SIGMA], bp[BP_SIG_NOISE_MAX], bp[BP_SIG_BLUR] = cfg.body_sig_noise_sigma, cfg.body_sig_noise_max, cfg.body_sig_blur
     bp[BP_PAIN_REF] = cfg.body_pain_ref

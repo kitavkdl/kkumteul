@@ -660,3 +660,53 @@ def test_config_validation():
     d = Config()
     assert (d.bush_enabled, d.bush_arm, d.bush_n, d.bush_regrow, d.bush_cap, d.bush_reach, d.bush_bite) == (
         False, "bush", 32, 0.012, 4.0, 3.0, 0.03)
+
+
+# ---------------------------------------------------------------- 저마다 뜯기(bush_pick)
+def test_pick_each_takes_own_rate_and_crowding_does_not_cut_it():
+    w = stage(bush_pick=0.02)
+    s = w.s
+    j = by_k(w)
+    s.f_energy[j] = 0.0
+    jj = int(j[0])
+    s.f_energy[jj] = 2.0
+    a, b, c = (int(v) for v in np.flatnonzero(s.alive)[:3])
+    for i, dx in ((a, 0.0), (b, 1.0), (c, -1.0)):
+        s.energy[i] = 1.0
+        _near(w, jj, i, dx)
+    e0 = float(s.f_energy[jj])
+    bl.bush_eat(0, s, w.fp, w.ip)
+    assert [float(s.energy[i]) for i in (a, b, c)] == pytest.approx([1.02] * 3, rel=1e-12)
+    assert e0 - float(s.f_energy[jj]) == pytest.approx(0.06, rel=1e-6)
+
+
+def test_pick_short_stock_split_does_not_favor_low_slots_and_room_is_kept():
+    w = stage(bush_pick=0.02)
+    s = w.s
+    j = by_k(w)
+    s.f_energy[j] = 0.0
+    jj = int(j[0])
+    s.f_energy[jj] = 0.03
+    a, b, c = (int(v) for v in np.flatnonzero(s.alive)[:3])
+    for i, dx in ((a, 0.0), (b, 1.0), (c, -1.0)):
+        _near(w, jj, i, dx)
+    s.energy[a] = s.energy[b] = 1.0
+    s.energy[c] = w.cfg.e_max - 0.01          # 남은 자리 0.01 → 원하는 양 0.01
+    bl.bush_eat(0, s, w.fp, w.ip)
+    # 원하는 양 0.02 · 0.02 · 0.01, 든 양 0.03 → 0.6배씩
+    assert float(s.energy[a]) - 1.0 == pytest.approx(0.012, rel=1e-5)
+    assert float(s.energy[b]) - 1.0 == pytest.approx(0.012, rel=1e-5)
+    assert float(s.energy[c]) - (w.cfg.e_max - 0.01) == pytest.approx(0.006, rel=1e-5)
+    assert 0.0 <= float(s.f_energy[jj]) < 1e-6
+
+
+def test_pick_world_run_keeps_ledger_closed_and_rejects_owner_rules():
+    w = World(small(bush_enabled=True, bush_n=64, bush_regrow=0.05, bush_pick=0.03))
+    w.run(300)
+    st = w.summary()
+    assert st["bush_eaten"] > 0.0
+    assert st["bush_in"] - st["bush_eaten"] - st["bush_lost"] == pytest.approx(st["bush_stock"], abs=1e-9)
+    assert rel_residual(w) < 1e-9
+    for bad in (dict(bush_single=True), dict(bush_twokey_steps=5)):
+        with pytest.raises(ValueError):
+            small(bush_enabled=True, bush_pick=0.02, **bad)

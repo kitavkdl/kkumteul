@@ -15,6 +15,7 @@
   **블록 등록은 이 파일 맨 아래의 `from . import brain2_core` 줄 위에 둔다**(부위 파일이 이 파일의 K_·G_ 상수를 불러 쓰기 때문).
 """
 import ast
+import math
 
 import numpy as np
 from numba import njit, prange
@@ -306,6 +307,10 @@ BQ_CTX_HOMEO = _bq("brain2_ctx_homeo")        # 겉질 항상성: 은닉 뉴런�
 BQ_CTX_HOMEO_OUT = _bq("brain2_ctx_homeo_out")  # 겉질 항상성: 운동 제안 뉴런으로 드는 ‖Wout‖₂의 예산(0 = 옛 꼴)
 BQ_SC_EDIBLE = _bq("brain2_sc_food_edible")   # 상구: 먹이 후보에서 돌 · 막대 · 빈 덤불을 뺀다(0 = 옛 꼴)
 BQ_VIS_OCC = _bq("vision_body_occ")           # 몸이 가리는 각만큼만 가린다 → 상구도 한 칸의 먹이 · 개체를 따로 본다(0 = 옛 꼴)
+BQ_SC_FVAL = _bq("brain2_sc_food_value")      # 상구: 먹이 칸에 w_amyg × 허기의 값 항(0 = 옛 꼴)
+BQ_HORM_BRAIN = _bq("body_horm_brain")        # 세로토닌 · 코르티솔 → 치기 통로 문턱(0 = 옛 꼴 — body.py가 근육 명령에 곱한다)
+BQ_HB_5HT = _bq("body_strike_5ht")
+BQ_HB_CORT = _bq("body_strike_cort")
 # 무뎌짐(설정 묶음의 맨 끝에 덧붙인다 — 모두 기본 꺼짐)
 BQ_HAB_ACT = _bq("brain2_hab_act")              # 동작 무뎌짐이 통로 문턱을 올리는 세기(0 = 끔)
 BQ_HAB_LIKE = _bq("brain2_hab_like")            # 좋아함 보상이 되풀이에 줄어드는 몫(0 = 끔)
@@ -324,6 +329,9 @@ BQ_COMBO = _bq("aim_combo")
 BQ_COMBO_ETA = _bq("aim_combo_eta")
 BQ_COMBO_DECAY = _bq("aim_combo_decay")
 BQ_COMBO_SD = _bq("aim_combo_sd")
+BQ_SC_SOUND = _bq("brain2_sc_sound")             # 상구: 새로 커진 소리의 방위(0 = 끔)
+BQ_SC_HITOUT = _bq("brain2_sc_hit_out")          # 상구: 시야 밖에서 맞은 쪽(0 = 끔)
+BQ_HIT_HOLD = _bq("brain2_hit_hold")             # 시야 밖 맞음의 아픔이 남는 스텝(0 = 끔)
 
 # ---- 상태 · 유전자 블록 목록(조각마다 제 블록을 뒤에 덧붙인다) ----
 STATE_BLOCKS: list[tuple[str, str]] = []
@@ -1098,6 +1106,7 @@ from . import brain2_lang as _lang  # noqa: E402
 _NO_SENS = np.zeros(1)      # 몸 쪽 감각 묶음이 없는 호출(조각 8 앞의 시험 · 편도체를 안 쓰는 호출)이 넘기는 빈 묶음
 _NO_EX = np.zeros(1)
 _NO_FOOD = np.zeros(1)      # "먹을 수 있는 먹이" 줄이 없는 호출
+_NO_SND = np.zeros(1)       # 방위 자극(snd_in) 줄이 없는 호출
 
 
 @njit(cache=True)
@@ -1109,11 +1118,11 @@ def agent_pre(b, g, L, P, obs, body, groups, key_id, step):
 @njit(cache=True)
 def agent_pre_s(b, g, L, P, obs, body, groups, key_id, step, sens, ex):
     """agent_pre_f를 "먹을 수 있는 먹이" 줄 없이 부르는 꼴(시험 · 뇌만 돌리는 도구)."""
-    agent_pre_f(b, g, L, P, obs, body, groups, key_id, step, sens, ex, _NO_FOOD)
+    agent_pre_f(b, g, L, P, obs, body, groups, key_id, step, sens, ex, _NO_FOOD, _NO_SND)
 
 
 @njit(cache=True)
-def agent_pre_f(b, g, L, P, obs, body, groups, key_id, step, sens, ex, see_food):
+def agent_pre_f(b, g, L, P, obs, body, groups, key_id, step, sens, ex, see_food, snd):
     """감각 뒤 · 겉질 앞: ① 뇌간 · 시상하부 → 맥락 층(시상 앞의 날감각) → ② 시상(obs를 제자리에서 덮음) → 펼침 층 · 편도체 → 뇌 블록 입력 칸 쓰기.
     sens = 몸 쪽 감각 묶음(14 × 시야 칸 + 4 칸 — 가까움 · 서명 · 표정 · 맞음 · 닿음 · 새 통증. see_slot · 세계 좌표 · 개체 번호는 안 준다), ex = 펼침 층의 연결 표."""
     r_prev = b[L[K_REW] + R_TOT]                       # 입력의 r은 앞 스텝의 것(stem_step이 덮기 전에 읽는다)
@@ -1133,7 +1142,7 @@ def agent_pre_f(b, g, L, P, obs, body, groups, key_id, step, sens, ex, see_food)
             for k in range(food.shape[0]):
                 food[k] = see_food[k]
     _core.thal_step(b, g, L, P, obs, groups)
-    _sc.sc_step(b, g, L, P, body, groups, sens, ex, food)        # 상구(조각 9): 두드러짐 · 겨루기 · 되돌아오기 억제 → 주목 칸(꺼져 있으면 편도체가 조각 8의 임시 대역을 쓴다)
+    _sc.sc_step(b, g, L, P, body, groups, sens, ex, food, snd)        # 상구(조각 9): 두드러짐 · 겨루기 · 되돌아오기 억제 → 주목 칸(꺼져 있으면 편도체가 조각 8의 임시 대역을 쓴다)
     _soc.soc_step(b, g, L, P, groups, sens, ex)            # 사회 예측(조각 13): 주목 대상의 다음 움직임 · 표정을 예측하고 빗나간 크기(기대 위반)를 낸다 — 노르아드레날린 터짐 · 문턱 · 편도체의 연합 가능성이 읽는다
     memo = np.empty(_amyg.SIGM_LEN)                        # 이 개체 · 이 스텝의 서명 부호를 적어 두는 자리(편도체가 펼친 것을 해마가 이어 쓴다 — 속도 장치)
     memo[0] = 0.0
@@ -1173,8 +1182,12 @@ def agent_pre_f(b, g, L, P, obs, body, groups, key_id, step, sens, ex, see_food)
 @njit(cache=True)
 def agent_post(b, g, L, P, h, n_hidden, act, out_map, body, key_id, step):
     """겉질 뒤: ⑦ 기저핵 → ⑧ 조절물질 핵 → ⑩ 운동핵(act를 문 지난 명령으로 덮음). 돌려주는 값 = 이번 스텝의 뇌 값(에너지)."""
+    hstr = 0.0                                          # body_horm_brain: 몸의 세로토닌 · 코르티솔이 치기 통로를 닫는 크기(문턱에 더하기 앞의 값 — _gate_loop가 기울기로 나눈다)
+    if P[BQ_HORM_BRAIN] > 0.5:
+        hstr -= math.log(max(1.0 - P[BQ_HB_5HT] * min(max(body[BI_NM0 + NM_5HT], 0.0), 1.0), 0.05))
+        hstr -= math.log(max(1.0 - P[BQ_HB_CORT] * min(max(body[BI_NM0 + NM_CORT], 0.0), 1.0), 0.05))
     _core.bg_step(b, g, L, P, h, n_hidden, key_id, step, min(max(body[BI_RFX_C], -5.0), 5.0), min(max(body[BI_RFX_S], -5.0), 5.0),
-                  min(max(body[BI_ORX], 0.0), 5.0))   # 인간 재료 — 호르몬: 어미 냄새 쪽 돌기 충동 · 굶주림 각성(0이면 옛과 같다)
+                  min(max(body[BI_ORX], 0.0), 5.0), hstr)   # 인간 재료 — 호르몬: 어미 냄새 쪽 돌기 충동 · 굶주림 각성(0이면 옛과 같다)
     _replay.replay_step(b, g, L, P)                    # 되돌려 틀기(조각 11): 느린파 잠이면 사건 칸 하나를 비평가 · 문에 다시 틀어 준다(K_DW에 배움 값을 더한다 — bg_step 뒤)
     _hipp.cortex_key(b, L, P, h, n_hidden)              # 해마의 사건 칸 열쇠: 이번 스텝 겉질의 가장 센 8칸(다음 스텝의 해마가 읽는다)
     _core.nm_step(b, g, L, P, body)
@@ -1407,7 +1420,7 @@ def mutate_genes_v2(g, gt, seed, key_id, P, src, age_m, age_f):
 
 @njit(cache=True, parallel=True)
 def _pre_par(alive, ids, b2, b2g, L, P, obs, groups, step, energy, musc_f, temp_ref, pain, ate, touch, nm, age, hurt_last_col,
-             e_repro, max_age, temp_on, sens, ex, hm_out, see_food):
+             e_repro, max_age, temp_on, sens, ex, hm_out, see_food, snd_in):
     """개체마다 agent_pre. 병렬 커널이라 상태 묶음을 거치지 않고 배열을 직접 받는다(제 줄만 쓴다)."""
     n = alive.shape[0]
     for i in prange(n):
@@ -1416,7 +1429,7 @@ def _pre_par(alive, ids, b2, b2g, L, P, obs, groups, step, energy, musc_f, temp_
         body = np.zeros(N_BI)
         _fill_one(body, energy[i], musc_f[i], temp_ref[i], pain[i], ate[i], touch[i], nm[i], age[i], b2[i, hurt_last_col],
                   e_repro, max_age, temp_on, hm_out[i])
-        agent_pre_f(b2[i], b2g[i], L, P, obs[i], body, groups, ids[i], step, sens[i], ex, see_food[i])
+        agent_pre_f(b2[i], b2g[i], L, P, obs[i], body, groups, ids[i], step, sens[i], ex, see_food[i], snd_in[i])
 
 
 @njit(cache=True, parallel=True)
@@ -1494,8 +1507,10 @@ def body_sens(s) -> np.ndarray:
     """몸 쪽 감각 묶음 (max_agents, 14 × 시야 칸 + 4) float32: [가까움 S · 서명 8S · 표정 3S · 맞음 S+1 · 닿음 S+1 · 새 통증 2].
     `see_slot`(누가 보이나 — 측정용) · 세계 좌표 · 개체 번호는 담지 않는다."""
     n = s.alive.shape[0]
-    return np.concatenate([s.see_c, s.see_sig.reshape(n, -1), s.see_face.reshape(n, -1), s.hit_in, s.touch_in, s.pain_new],
-                          axis=1).astype(np.float32, copy=False)
+    parts = [s.see_c, s.see_sig.reshape(n, -1), s.see_face.reshape(n, -1), s.hit_in, s.touch_in, s.pain_new]
+    if s.b2_p[BQ_HIT_HOLD] > 0.0:
+        parts.append(s.held_in)      # 남은 아픔이 이번 스텝에 묶이는 개체: [아픔, 방위 칸]. 꺼져 있으면 묶음의 폭이 옛 그대로다
+    return np.concatenate(parts, axis=1).astype(np.float32, copy=False)
 
 
 def brain2_pre(step, s, fp, ip) -> None:
@@ -1504,7 +1519,7 @@ def brain2_pre(step, s, fp, ip) -> None:
     L = s.b2_l
     _pre_par(s.alive, s.ids, s.b2, s.b2g, L, s.b2_p, s.obs, s.b2_grp, step, s.energy, s.musc_f, s.temp_ref, s.pain, s.ate, s.touch,
              s.nm, s.age, L[K_HURT_LAST], fp[_P_E_REPRO], float(ip[_Q_MAX_AGE]), s.body_p[_BP_TEMP] != 0.0,
-             body_sens(s) if L[L_SW_AMYG] != 0 else np.zeros((s.alive.shape[0], 1), dtype=np.float32), s.b2_ex, s.hm_out, s.see_food)
+             body_sens(s) if L[L_SW_AMYG] != 0 else np.zeros((s.alive.shape[0], 1), dtype=np.float32), s.b2_ex, s.hm_out, s.see_food, s.snd_in)
     if L[L_SW_NM] != 0:
         a = s.alive
         s.mod[a] = s.b2[a, L[K_NM_BURST] + NM_DA]
