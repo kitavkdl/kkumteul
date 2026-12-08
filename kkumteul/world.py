@@ -19,6 +19,7 @@ from . import human_body, human_env, human_horm, human_repro, human_world
 from . import pile as pl
 from . import tool as tl
 from . import kernels as k
+from . import learn_off as lof
 from . import stages as st
 from .rng import S_OUT_RESEED, normal
 from .config import (BOUT_GAZE, BOUT_WALK, ACT_ATTACK, ACT_CARRY, BOUT_JAW, BOUT_SPARE, EXT_CARRY, EXT_PRED, EXT_PREY, EXT_SEASON, N_NM, N_REFLEX_IN, WHEN_NEAR, Config,
@@ -82,6 +83,8 @@ class World:
             self._take_births(nb)
             if cfg.brain2_enabled:
                 self.init_brain2(fresh=True)    # 처음 무리: 새 개체 기본값 + 개체마다 뽑은 작업 기억 읽기 무게(첫 스텝의 갈고리가 쓰기 전에)
+            if cfg.learn_off_frac > 0.0:
+                lof.mark(self.s, cfg)
 
     # ---- 설정 바꾸기(분기) ----
     def set_config(self, cfg: Config) -> None:
@@ -168,7 +171,8 @@ class World:
         self.s.bush_p[:] = bl.pack_bush_params(cfg)      # 저장 안 하는 덤불 설정 묶음(bush.py가 읽는다)
         self.s.aim_p[:] = k.pack_aim_params(cfg)         # 저장 안 하는 대상 고르기 설정 묶음
         new_cols = [cfg.body_out0 + col for col, now, was in ((BOUT_GAZE, cfg.brain2_sc_gaze, old.brain2_sc_gaze),
-                                                              (BOUT_WALK, cfg.body_walk_gain, old.body_walk_gain))
+                                                              (BOUT_WALK, cfg.body_walk_gain, old.body_walk_gain),
+                                                              (BOUT_SPARE + 1, cfg.aim_grab, old.aim_grab))
                     if cfg.body_enabled and now > 0.0 and not was > 0.0]
         if new_cols:
             self.reseed_out_rows(cfg, new_cols)          # 새로 읽기 시작하는 출력 줄(켜는 순간에만 — 이어 돌릴 때는 old도 켜져 있다)
@@ -177,7 +181,7 @@ class World:
         if any(getattr(cfg, q) and not getattr(old, q) for q in ("aim_combo", "aim_last", "aim_hand", "aim_grab")):
             b2m.fill_combo(self.s, cfg)                  # 조합 행동을 새로 켠다: 타고난 무게를 개체마다 뽑는다(회로는 0에서 시작하지 않는다)
         if cfg.aim_grab and not old.aim_grab:
-            self.s.bout[self.s.alive, cfg.body_out0 + BOUT_SPARE + 1] = -1.0     # 붙잡기 명령은 놓은 쪽에서 출발
+            self.s.bout[self.s.alive | (self.s.egg_t != 0), cfg.body_out0 + BOUT_SPARE + 1] = -1.0     # 붙잡기 명령은 놓은 쪽에서 출발(알 · 태아도 — 위의 다시 뽑기가 편향을 0으로 둔다)
         if old.aim_grab and not cfg.aim_grab:
             self.s.gr_hold[:] = 0
             self.s.gr_by[:] = 0
@@ -248,6 +252,9 @@ class World:
             m = (self.s.alive | (self.s.egg_t != 0)) & (self.s.b2g[:, c] == 0.0)
             self.s.b2g[m, c] = np.float32(cfg.hum_fecund)
         self.s.hm_cap[:] = 1.0                            # 인간 재료 — 몸: 저장 상한 곱은 켜져 있으면 다음 스텝 머리가 다시 채운다
+        lof.mark(self.s, cfg)                              # 평생 배움 끔: frac 0이면 표시를 모두 지운다
+        if cfg.learn_off_frac > 0.0:
+            lof.reset(self.s, cfg.brain2_enabled)          # 갈래에서 켠다: 산 개체 · 알 · 태아가 이미 배운 값도 갓난 값으로
 
     # ---- 유성생식 · 성선택 · 중립 표지 ----
     def _switch_sex(self, old, cfg) -> None:
@@ -598,6 +605,9 @@ class World:
         t = self.step_no
         gw, gh = int(ip[k.Q_GW]), int(ip[k.Q_GH])
         inv_cell = fp[k.P_INV_CELL]
+        learn_off = cfg.learn_off_frac > 0.0
+        if learn_off:
+            lof.mark(s, cfg)         # 평생 배움 끔 표시: 어떤 배움보다 먼저(스텝 사이에 들어온 개체 포함)
         grass, basal, sn, cs = self.season(t)
         hum = s.hum_p[human.HU_ON] != 0.0
         hum_temp = hum and s.hum_p[human_env.HU_TEMP_ON] != 0.0
@@ -703,6 +713,8 @@ class World:
         else:
             k.think(s)
         if brain2:
+            if learn_off:
+                lof.drop_recall(s)                   # 배움 끔: 떠올린 값은 비평가가 읽기 전에 지운다
             b2m.brain2_post(t, s, fp, ip, basal)    # 뇌 2.0: 기저핵 → 조절물질 → 운동핵(s.act를 문 지난 명령으로 덮음) · 뇌 값 빼기
             if cfg.brain2_lang:
                 lg.speak_tail(s, cfg.lang_cost, self.lang_tot)   # 말 부위: 말 한 번의 값(장부의 이동 칸 — 옛 신호 비용과 같은 길) · 낱말별 누계
@@ -809,6 +821,9 @@ class World:
             b2m.brain2_inherit(t, s, fp, ip)        # 뇌 2.0: 새로 태어난 개체의 유전자 변이·처음 상태, 독 아픔 옮겨 적기
         if cfg.egg_steps > 0:
             eg.egg_tick(t, s, nb, cfg.egg_steps)    # 알 단속: 알을 깨우고 이번 스텝의 자연 출생을 알로 바꾼다(몸 · 뇌의 처음 상태가 정해진 뒤)
+        if learn_off:
+            lof.mark(s, cfg)                         # 이번 스텝에 난 개체 · 알 · 태아도 첫 배움 전에 표시를 갖는다
+            lof.reset(s, brain2)                     # 이 스텝의 모든 배움 · 복기 뒤: 표시 1의 배운 값을 갓난 값으로
         self.step_no = t + 1
         s.counters[k.C_STEP] = self.step_no
 
@@ -932,6 +947,8 @@ class World:
             s.e_prev[:] = s.energy
         if self.cfg.field_cap:
             self.recount_field()
+        if self.cfg.learn_off_frac > 0.0:
+            lof.mark(self.s, self.cfg)       # 저장 안 하는 배움 끔 표시를 개체 id에서 다시 셈한다
         # 저장 안 하는 mark_pun(이 표시 에피소드에 벌 받았나)은 이어 읽으면 모른다: 표시가 있던 개체는 2(미지)로 두어
         # 그 에피소드를 표시당 집행 확률에서 뺀다(계수만; 동작은 mark_pun을 안 읽는다)
         s.mark_pun[(s.mark_t >= 0) & s.alive] = 2
@@ -1105,7 +1122,11 @@ class World:
                     "asleep_frac": float((s.asleep[a] > 0).mean()),
                     "hebb_abs_mean": float(np.abs(s.Hrec[a]).mean()),
                     "dopamine_mean": float(s.horm[a, 2].mean()),
+                    "eta_gene_med": float(np.median(s.eta[a])),     # 학습률 유전자의 중앙값
+                    "plast_cost_tot": float(s.plast_tot[0]),        # 학습 비용(plast_cost) 누계(이 프로세스가 돈 것만 — 저장 안 함)
                 })
+            if cfg.learn_off_frac > 0.0:
+                out["learn_off_n"] = int(np.count_nonzero(s.learn_off[a]))
             if cfg.social_enabled:
                 out.update({
                     "signal_abs_mean": float(np.abs(s.sig[a]).mean()),
