@@ -17,7 +17,7 @@ from .config import (ACT_ATTACK, ACT_CARRY, ACT_DEPOSIT, BOUT_SPARE, ACT_GIVE, A
                      TEACH_ANY, TEACH_COSTONLY, TEACH_DRIFT, TEACH_KNOWER, TEACH_MODES, TEACH_WHENS, WHEN_MEAL)
 from .human_eat import HU_DIS_ON, HU_NUT_ON, N_DN, eat_hook as _hum_eat_hook, milk_fill as _hum_milk_fill      # 인간 재료 — 환경: 먹을 때의 갈고리(kernels를 안 불러온다)
 from .human import HE_DEFAULTS, HT_BASAL_AD, HT_BASAL_JUV, HT_BRAIN_AD, HT_BRAIN_JUV, HU_ADULT_AGE, HU_BIRTH_GIFT, HU_FECUND, HU_GRASP_K, HU_HORM0, HU_JUV_SOLID, HU_ON, HU_WALK_EXP, N_HE, N_HT, pack_human_params   # 인간 재료 뼈대(kernels를 안 불러온다)
-from .human_repro import (HU_CARRY_AGE, HU_CARRY_ON, HU_CARRY_REACH, HU_DROP_WOUND, HU_DRY, HU_GEST, HU_INBREED_AGE, HU_INBREED_K, HU_INBREED_ON, HU_INFANT_LOAD,   # 인간 재료 번식(kernels를 안 불러온다)
+from .human_repro import (HRT_BIRTH_DEATH, HU_BIRTH_DEATH, HU_FECUND_EXP, HU_FECUND_GENE, HU_CARRY_AGE, HU_CARRY_ON, HU_CARRY_REACH, HU_DROP_WOUND, HU_DRY, HU_GEST, HU_INBREED_AGE, HU_INBREED_K, HU_INBREED_ON, HU_INFANT_LOAD,   # 인간 재료 번식(kernels를 안 불러온다)
                           HU_LACT_AMEN, HU_LACT_ON, HU_LACT_PRL, HU_MILK1, HU_MILK2, HU_MILK_LOSS, HU_MILK_SWITCH, HU_MISC_HIT, HU_MISCARRY, HU_PREG_LOSS,
                           HU_PREG_ON, HU_PREG_STARVE, HU_RMR_BRAIN, HU_TRI1, HU_TRI2, HU_TRI3, HU_WEAN, N_HRT, HRT_BIRTH, HRT_CONCEIVE, HRT_FATE_MISC,
                           HRT_GEST_LOSS, HRT_INBRED_DEATH, HRT_MILK, HRT_MILK_LOSS, HRT_MISC_BASE, HRT_MISC_HIT, HRT_MISC_STARVE, HRT_MOM_DIED)
@@ -26,7 +26,7 @@ from .visionmap import sec_bin
 from .rng import (S_MUT_OLD, laplace, S_BIRTH_ORDER, S_BIRTH_POS, S_ENERGY_NOISE, S_FOOD, S_KIND, S_INIT_AGE, S_INIT_GENOME, S_INIT_POS, S_MUT_GENE,
                   S_MUT_W, S_NOISE, S_PASSIVE, S_PATCH, S_RESEED, S_SOC_BLIND, S_CROSS, S_CROSS_B2, S_NEUTRAL, S_ORNAMENT, S_SEX, S_SEX_SPARE, S_HUM_FERT,
                   S_SOC_GENE, S_TASTE_GENE, S_TEACH_GENE, S_FEED_GENE, normal,
-                  S_HUM_FECUND, S_HUM_GRASP, S_HUM_INBREED, S_HUM_LACT, S_HUM_MISCARRY, S_HUM_TRAUMA,
+                  S_HUM_BIRTH_DEATH, S_HUM_FECUND, S_HUM_GRASP, S_HUM_INBREED, S_HUM_LACT, S_HUM_MISCARRY, S_HUM_TRAUMA,
                   soc_pair_key, u01)
 
 # ---- 상태 묶음 ----
@@ -4228,6 +4228,12 @@ def _deliver(s, j, m, step, fp, ip, hu, nb):
             s.energy[m] -= amt
             s.energy[j] += amt
     _postpartum(s, m, j, hu)
+    bd = hu[HU_BIRTH_DEATH]
+    if bd > 0.0 and u01(ip[Q_SEED], S_HUM_BIRTH_DEATH, step, s.ids[m]) < bd:
+        # 출산 때 어미 사망(hum_birth_death): 어미 에너지를 0으로(남은 에너지는 L_LOST) — 죽음은 다음 스텝 process_deaths가 굶주림과 같은 길로 맡는다(human_env.reap과 같은 꼴). 갓난이는 살아 있다
+        s.ledger[L_LOST] += s.energy[m]
+        s.energy[m] = 0.0
+        s.hm_rtot[HRT_BIRTH_DEATH] += 1.0
 
 
 @njit(cache=True)
@@ -4610,6 +4616,9 @@ def process_births(step, s, fp, ip):
     hum_fert = hu[HU_ON] != 0.0 and (int(hu[HU_SW]) & SW_FERT) != 0     # 인간 재료 — 몸의 번식 창(hum_fertile)
     fec = hu[HU_FECUND]
     fec_on = hu[HU_ON] != 0.0 and 0.0 < fec < 1.0                       # 인간 재료 — 주기당 잉태 확률(hum_fecund < 1일 때만 · 스텝당 값으로 실려 온다)
+    fgc = int(hu[HU_FECUND_GENE]) - 1                                   # 인간 재료 — 잉태 확률 유전 형질(hum_fecund_gene): 뇌 2.0 유전자 줄 안의 칸 번호(−1 = 안 씀)
+    fgene = fec_on and fgc >= 0 and s.b2g.shape[1] > fgc
+    fgex = hu[HU_FECUND_EXP]
     for q in range(n):
         i = start + q
         if i >= n:
@@ -4637,7 +4646,11 @@ def process_births(step, s, fp, ip):
                 continue
             if fert < 1.0 and u01(ip[Q_SEED], S_HUM_FERT, step, s.ids[i]) >= fert:
                 continue
-        if fec_on and u01(ip[Q_SEED], S_HUM_FECUND, step, s.ids[i]) >= fec:
+        if fgene:
+            # 암컷 자신의 주기당 잉태 확률 유전자를 스텝당 확률로(같은 난수 S_HUM_FECUND · 같은 호출 순서 — 고정 값 대신 개체 값만 다르다)
+            if u01(ip[Q_SEED], S_HUM_FECUND, step, s.ids[i]) >= 1.0 - (1.0 - s.b2g[i, fgc]) ** fgex:
+                continue
+        elif fec_on and u01(ip[Q_SEED], S_HUM_FECUND, step, s.ids[i]) >= fec:
             continue                # 이 스텝에는 잉태가 안 된다(주기당 잉태 확률 · 번식 창 · 수유 무월경과 곱)
         if lact_on and s.hm_lsuck[i] > 0 and hu[HU_LACT_AMEN] > 0.0:
             # 수유 중 번식력↓(수유 무월경): 지난 hum_dry_y 안에 젖을 물렸으면 잉태 확률 × (1 − hum_lact_amen). 난수 rng 69

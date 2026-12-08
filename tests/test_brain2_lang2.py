@@ -60,7 +60,7 @@ def test_config_defaults_layout_and_validation():
     assert b2.BQ_LG_BIND == b2.BQ_FEAR_DIR - 1 and b2.BQ_LG_THIRD == b2.BQ_LG_VRANGE + 1        # 설정 묶음 맨 끝에 덧붙였다(앞 칸 번호는 그대로)
     assert (b2.LS_SB_K, b2.LS_SB_N, b2.N_LS) == (22, 23, 24)                                  # 비어 있던 자리를 썼다
     assert b2.block_table(on)["lang_hr"][1] == b2.HR_L2 + b2.N_L2 and (b2.B2_HR_TAIL, b2.B2_L2_TAIL) == (b2.HR_L2, b2.N_L2)
-    assert b2.B2_VERSION == 20 and 15 in b2.B2_READABLE and 17 in b2.B2_READABLE
+    assert b2.B2_VERSION == 21 and 15 in b2.B2_READABLE and 17 in b2.B2_READABLE
     ov = Config().with_overrides(["preset=stage4", "preset=brain2_lang", "lang_third=1", "lang_m_tau=5", "lang_intent=1", "lang_self_bind=10"])
     assert (ov.lang_third, ov.lang_m_tau, ov.lang_intent, ov.lang_self_bind) == (True, 5.0, True, 10)
     for bad in (dict(lang_m_tau=0.5), dict(lang_m_tau=-1.0), dict(lang_m_tau=1001.0), dict(lang_self_bind=-1), dict(lang_self_bind=1001)):

@@ -42,12 +42,15 @@ _B = human.HU_REPRO0
 (HU_CARRY_ON, HU_WALK, HU_INFANT_SPD, HU_CARRY_AGE, HU_CARRY_REACH, HU_INFANT_LOAD, HU_DROP_WOUND) = range(_B + 11, _B + 18)
 (HU_LACT_ON, HU_WEAN, HU_DRY, HU_LACT_PRL, HU_MILK1, HU_MILK2, HU_MILK_SWITCH, HU_MILK_LOSS, HU_LACT_AMEN) = range(_B + 18, _B + 27)
 (HU_INBREED_ON, HU_INBREED_K, HU_INBREED_AGE) = range(_B + 27, _B + 30)
-HU_REPRO_USED_END = _B + 30      # 이 뒤로 번식 구간 끝(human.HU_REPRO_END)까지는 예비
+HU_FECUND_GENE, HU_FECUND_EXP = _B + 30, _B + 31     # 잉태 확률 유전 형질(hum_fecund_gene): 유전자 칸 번호 + 1(0 = 안 씀) · 주기당 → 스텝당 지수(365.25 ÷ (주기 일수 × 한 해 스텝 수))
+HU_BIRTH_DEATH = _B + 32                              # 출산 때 어미 사망 확률(hum_birth_death · 0 = 안 씀)
+HU_REPRO_USED_END = _B + 33      # 이 뒤로 번식 구간 끝(human.HU_REPRO_END)까지는 예비
 assert HU_REPRO_USED_END <= human.HU_REPRO_END
 
 # ---- 통계 누계 hm_rtot(세계 배열 · 저장 안 함 · float64) 칸(HRT_*). World.summary가 창 안의 변화로 낸다 ----
 (HRT_CONCEIVE, HRT_BIRTH, HRT_MISC_BASE, HRT_MISC_HIT, HRT_MISC_STARVE, HRT_MOM_DIED, HRT_MILK, HRT_INBRED_DEATH, HRT_GEST_LOSS, HRT_MILK_LOSS,
  HRT_FATE_MISC) = range(11)
+HRT_BIRTH_DEATH = 11     # 출산 때 죽은 어미 수(hum_birth_death)
 N_HRT = 12
 
 
@@ -60,6 +63,10 @@ def pack(cfg, p) -> None:
     p[human.HU_BIRTH_GIFT] = cfg.hum_birth_gift if cfg.hum_preg else 0.0
     # 주기당 잉태 확률 → 스텝당: 한 스텝 = 365.25 ÷ (한 해 스텝 수) 일, 주기 = CYCLE_DAYS일. 1이면 안 씀(옛) — 칸은 0으로 둔다(기본 설정이면 hum_p가 0 그대로)
     p[human.HU_FECUND] = 0.0 if cfg.hum_fecund >= 1.0 else 1.0 - (1.0 - cfg.hum_fecund) ** (365.25 / (CYCLE_DAYS * human.years(cfg, 1.0)))
+    if cfg.hum_fecund_gene:
+        from . import brain2     # 지연 import(brain2가 kernels를 거쳐 이 파일을 먼저 불러온다)
+        p[HU_FECUND_GENE] = float(brain2.block_table(cfg, True)["fecund"][0] + 1)
+        p[HU_FECUND_EXP] = 365.25 / (CYCLE_DAYS * human.years(cfg, 1.0))
     if not (cfg.hum_preg or cfg.hum_carry_infant or cfg.hum_lact or cfg.hum_inbreed):
         return          # 하위 스위치가 모두 꺼졌으면 번식 구간은 0 그대로(켜면 set_config가 다시 싣는다)
 
@@ -74,6 +81,7 @@ def pack(cfg, p) -> None:
     p[HU_PREG_STARVE] = cfg.hum_preg_starve
     p[HU_TRI1], p[HU_TRI2], p[HU_TRI3] = cfg.hum_tri1, cfg.hum_tri2, cfg.hum_tri3
     p[HU_RMR_BRAIN] = cfg.hum_rmr_brain
+    p[HU_BIRTH_DEATH] = cfg.hum_birth_death
     p[HU_CARRY_ON] = float(bool(cfg.hum_carry_infant))
     p[HU_WALK] = float(round(y(cfg.hum_walk_y)))
     p[HU_INFANT_SPD] = cfg.hum_infant_spd
@@ -125,7 +133,7 @@ def step(t, s, hu, fp, ip) -> None:
 
 
 def stats(s, hu) -> dict:
-    """지금 상태에서 센 번식 통계(누계 아님): hm_preg_n(임신 중인 태아 수) · hm_held_n(들린 아기 수) · hm_F_mean(근친 계수가 0보다 큰 산 개체의 평균, 없으면 키 생략)."""
+    """지금 상태에서 센 번식 통계(누계 아님): hm_preg_n(임신 중인 태아 수) · hm_held_n(들린 아기 수) · hm_F_mean(근친 계수가 0보다 큰 산 개체의 평균, 없으면 키 생략) · hm_fecund_mean · hm_fecund_sd(hum_fecund_gene이 켜졌을 때 산 암컷의 잉태 확률 유전자 평균 · 표준편차)."""
     out = {}
     if hu[HU_PREG_ON] != 0.0:
         out["hm_preg_n"] = int(((s.hm_gest > 0) & ~s.alive).sum())
@@ -135,6 +143,13 @@ def stats(s, hu) -> dict:
         m = s.alive & (s.hm_F > 0)
         if m.any():
             out["hm_F_mean"] = float(s.hm_F[m].mean())
+    gc = int(hu[HU_FECUND_GENE]) - 1
+    if gc >= 0:
+        m = s.alive & (s.sex != 2)          # 산 암컷(무성 세계는 모두) — 수컷의 값은 번식 루프가 안 읽는다
+        if m.any():
+            g = s.b2g[m, gc].astype(np.float64)
+            out["hm_fecund_mean"] = float(g.mean())
+            out["hm_fecund_sd"] = float(g.std())
     return out
 
 

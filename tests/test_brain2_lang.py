@@ -83,12 +83,12 @@ def test_lexicon_is_24_english_words_with_one_meaning_each():
 
 
 def test_layout_appends_only_and_version():
-    assert b2.B2_VERSION == 20 and b2.B2_READABLE == (3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20) and b2.MAX_BLOCKS == 112
+    assert b2.B2_VERSION == 21 and b2.B2_READABLE == (3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21) and b2.MAX_BLOCKS == 112
     assert b2.SWITCHES[-1] == "lang" and b2.SWITCHES[-2] == "ctx_prune" and len(b2.SWITCHES) == 24
     assert b2.L_SW_LANG == b2.L_SW0 + 23 and b2.L_K0 == b2.L_SW0 + 24
     names = [n for n, _ in b2.STATE_BLOCKS if n not in ("gate_e", "hab", "combo", "combo2")]      # 맨 뒤에 덧붙인 블록(brain-innate · 무뎌짐)은 뺀다
     assert names[-8:] == ["lang_s", "lang_m", "lang_adapt", "lang_w", "lang_hs", "lang_v", "lang_vbar", "lang_hr"] and names[-9] == "ctx_use" and len(names) == 96      # 새 상태 블록은 끝에만
-    gnames = [e[0] for e in b2.GENE_BLOCKS if e[0] not in ("am_flee", "combo", "combo2")]
+    gnames = [e[0] for e in b2.GENE_BLOCKS if e[0] not in ("am_flee", "combo", "combo2", "fecund")]
     assert gnames[-6:] == ["lang_tie", "lang_trust", "lang_say", "lang_in", "lang_own", "lang_dir"] and gnames[-7] == "ctx_prune" and len(gnames) == 43
     cfg = Config().with_overrides(["preset=stage4", "preset=brain2_lang"])
     tab, gtab = b2.block_table(cfg), b2.block_table(cfg, genes=True)
