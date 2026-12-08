@@ -13,6 +13,7 @@ from . import brain2_sound as b2snd
 from . import brain2_lang as lg
 from . import bush as bl
 from . import egg as eg
+from . import herb as hb
 from . import human
 from . import human_body, human_env, human_horm, human_repro, human_world
 from . import pile as pl
@@ -616,6 +617,8 @@ class World:
         k.mark_bite_stun(s.alive, s.touch, s.bite_stun, cfg.hit_stops_eat)
         if cfg.bush_enabled:
             bl.bush_pass(t, s, fp, ip)              # 덤불: 빠진 칸을 놓고 다시 자라게 하고 상한 넘는 몫은 흩어진 먹이 유입으로(spawn_food 앞)
+        if cfg.herb_enabled:
+            hb.herb_pass(t, s, fp, ip)              # 약초: 드문드문 새 포기를 놓는다(spawn_food 앞 · 먹이 상한과 무관 · 영양 0이면 에너지가 안 들어온다)
         k.spawn_food(t, s, fp, ip, g)
         if cfg.spoil_enabled:
             k.spoil_food(t, s, fp, ip, self.spoil_mult(t))

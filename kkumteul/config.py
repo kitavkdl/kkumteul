@@ -1263,6 +1263,15 @@ class Config:
     hum_pred_p: float = 0.0        # 무리 앞에서도 덤비는 확률(0 = 늘 물러남 · 조사 3절 제안 0.3). 0보다 크면 난수(S_HUM_WORLD_PRED_GROUP). 임시 결정
     hum_life_stat: bool = False    # 평생 둘레 몫 hm_soc를 재고 summary에 life_solo · life_group · 사망 원인 몫(dshare_*)을 낸다(세계에는 영향 없음)
 
+    # ---- 약초(herb) — 병에 듣는 풀. 환경 재료만: 행동 규칙 · 보상 · 끌림 장치는 없다. 조사 docs/research/raw/herb-self-medication.md ----
+    herb_enabled: bool = False     # 켜면 세계에 약초 먹이 칸(KIND_HERB)이 드문드문 난다(스텝당 herb_rate 확률로 한 포기 · 산 포기가 herb_cap 미만일 때). 먹으면: 앓는 중이면 남은 앓음 × (1 − herb_effect) · 건강하면 에너지 herb_harm를 잃고(장부 L_LOST) · 맛 기억의 음의 칸이 −herb_bitter 쪽으로 움직인다(이미 있는 맛 길 그대로). 병 장치(human_enabled + hum_disease)가 없으면 앓음 효과는 닿을 데가 없다
+    herb_rate: float = 0.2         # 스텝당 새 포기가 날 확률(0 ~ 1). 임시 결정 · 근거 없음. 앓는 기간이 3스텝쯤이라(hum_sick_y 0.0238년) 포기가 아주 드물면 앓는 동안 마주칠 일이 없다
+    herb_cap: int = 300            # 한꺼번에 산 포기 수 상한(512 × 512 세계). 임시 결정
+    herb_energy: float = 0.0       # 포기 하나의 영양(먹이 에너지). 0 = 영양 없음(생기는 에너지 없음). 0보다 크면 놓일 때 L_SPAWN에 적는다
+    herb_effect: float = 0.5       # 앓는 중에 먹으면 남은 앓는 기간 × (1 − 이값). 임시 결정 · Huffman 1993: 먹은 뒤 20 ~ 24시간 안에 눈에 띄게 회복(앓는 기간 약 8.7일 기준이면 절반쯤 줄어드는 크기) · 알 수 130 → 15(한 증례). 강하게 0.8
+    herb_harm: float = 0.1         # 건강할 때 먹으면 잃는 에너지(독 poison 1.0 · 먹이 한 알 1.0과 같은 단위 — 먹이 한 알의 10%). 임시 결정 · [미확인] 건강한 개체의 해를 잰 값은 못 찾았다(vernonioside · sesquiterpene lactone의 세포독성은 정성만)
+    herb_bitter: float = 0.5       # 먹을 때 맛 기억의 음의 칸이 움직이는 목표(−이값 · 0 ~ 1). 쓴맛 = 속의 vernonioside 쪽. 임시 결정
+
     # ---- 파생 값 ----
     @property
     def n_in(self) -> int:
@@ -1666,11 +1675,18 @@ class Config:
                 raise ValueError(f"지역 가장자리 사이({gap:.1f})가 시야 · 듣기 거리보다 가깝다: bush_regions를 줄이거나 bush_region_r을 줄인다")
         self._validate_sex()
         self._validate_human()
+        self._validate_herb()
         self._validate_human_horm()
         if self.egg_steps < 0:
             raise ValueError("egg_steps는 0 이상이어야 한다")
         if self.egg_steps > 0 and not (self.conflict_enabled and self.body_enabled and self.body_sig and self.body_face):
             raise ValueError("egg_steps를 켜려면 conflict_enabled(알은 치기 출력으로 먹는다) · body_enabled · body_sig · body_face(알이 보이는 꼴)가 켜져 있어야 한다")
+
+    def _validate_herb(self) -> None:
+        if not (0.0 <= self.herb_rate <= 1.0) or not (0.0 <= self.herb_effect <= 1.0) or not (0.0 <= self.herb_bitter <= 1.0):
+            raise ValueError("herb_rate · herb_effect · herb_bitter는 0과 1 사이여야 한다")
+        if self.herb_cap < 0 or self.herb_energy < 0.0 or self.herb_harm < 0.0:
+            raise ValueError("herb_cap · herb_energy · herb_harm은 0 이상이어야 한다")
 
     def _validate_human(self) -> None:
         """인간 재료 설정 검사(뼈대). 뒤 장치는 이 안에 제 검사를 덧붙인다."""

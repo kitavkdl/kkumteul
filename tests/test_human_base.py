@@ -48,7 +48,7 @@ def test_layout_fields_and_blocks():
     for n in ("hum_p", "hm_tot", "hm_env"):
         assert n in k.OTHER_SCRATCH and n not in k.SAVED_FIELDS
     w = World(cfg_of())
-    assert w.s.hum_p.shape == (human.N_HU,) == (170,) and w.s.hum_p.dtype == np.float64
+    assert w.s.hum_p.shape == (human.N_HU,) == (180,) and w.s.hum_p.dtype == np.float64
     assert w.s.hm_tot.shape == (human.N_HT,) and w.s.hm_env.shape == (human.N_HE,) == (8,)
     assert w.s.hm_env[human.HE_LIGHT] == 1.0 and w.s.hm_env[human.HE_TEMP] == 0.0
     for n in MULTS:
@@ -56,7 +56,7 @@ def test_layout_fields_and_blocks():
     for n in SIGNALS:
         assert (getattr(w.s, n) == 0).all() and getattr(w.s, n).dtype == np.float32
     assert k.N_FP == 94 and k.N_LEDGER == 8                                              # 칸 수를 안 늘렸다
-    assert (human.HU_BODY0, human.HU_REPRO0, human.HU_HORM0, human.HU_ENV0, human.N_HU) == (10, 40, 70, 100, 170)
+    assert (human.HU_BODY0, human.HU_REPRO0, human.HU_HORM0, human.HU_ENV0, human.N_HU) == (10, 40, 70, 100, 180)
     assert max(human.HU_TEST_MET, human.HU_TEST_SPD, human.HU_TEST_FRC, human.HU_TEST_BRN, human.HU_ADULT_AGE) < human.HU_BODY0
 
 
