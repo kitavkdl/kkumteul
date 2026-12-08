@@ -15,18 +15,18 @@ from test_stages import rel_residual, small  # noqa: E402
 from kkumteul import brain2 as b2  # noqa: E402
 from kkumteul import checkpoint as ckpt  # noqa: E402
 from kkumteul import learn_off as lof  # noqa: E402
-from kkumteul.config import Config  # noqa: E402
+from kkumteul.config import ACT_ATTACK, ACT_GIVE, Config  # noqa: E402
 from kkumteul.rng import S_LEARN_OFF, u01  # noqa: E402
 from kkumteul.world import World  # noqa: E402
 
 STEPS = 600
 
 
-def cfg(frac: float) -> Config:
+def cfg(frac: float, **kw) -> Config:
     """배우는 장치를 모두 켠 뇌 2.0 세계(조각들 + 조합 행동 + 말 부위의 평생 배움 + 좋았던 곳 값)."""
     return small("stage4", "conflict", "brain2_lang", aim_mode="on", aim_combo=True, aim_last=True,
-                 brain2_gate_elig_lambda=0.8, brain2_replay_rem=True, brain2_sr_gain=0.5, brain2_place_val=1.0,
-                 lang_eta=0.05, lang_hear_eta=0.05, lang_hear_reward=1.0, learn_off_frac=frac)
+                 brain2_gate_elig_lambda=0.8, brain2_ctx_prune=True, brain2_replay_rem=True, brain2_sr_gain=0.5, brain2_place_val=1.0,
+                 lang_eta=0.05, lang_hear_eta=0.05, lang_hear_reward=1.0, learn_off_frac=frac, **kw)
 
 
 # 상태 블록 → 되돌리는 앞 칸 수(None = 블록 전체). go · nogo는 유전자 처음 값이라 따로 본다
@@ -68,7 +68,8 @@ def changed(w: World, who: np.ndarray) -> list[str]:
     return out
 
 
-ALL_TARGETS = list(ZEROED) + ["go", "nogo"] + list(OLD_ARRAYS)
+COMBO = ("combo", "combo2")          # 앞에 후보가 둘 이상일 때만 배운다 — 빽빽한 세계에서 따로 본다(test_combo_learned_part)
+ALL_TARGETS = [n for n in ZEROED if n not in COMBO] + ["go", "nogo"] + list(OLD_ARRAYS)
 
 
 def srs(w: World, who: np.ndarray) -> np.ndarray:
@@ -115,6 +116,28 @@ def test_learning_world_changes_every_target(w_on):
     assert sorted(set(ALL_TARGETS) - set(got)) == []
     assert srs(w_on, w_on.s.alive).any()
     assert not w_on.s.learn_off.any()
+
+
+def combo_seen(frac: float, steps: int) -> tuple[set, int]:
+    """빽빽한 세계에서 치기 · 주기를 켜고, 스텝 끝마다 보며 배운 몫이 0이 아닌 적이 있던 블록과 돈 스텝 수."""
+    w = World(cfg(frac, world_w=128.0, world_h=128.0))
+    w.s.bout[:, ACT_ATTACK] = 1.0
+    w.s.bout[:, ACT_GIVE] = 1.0
+    seen = set()
+    for t in range(1, steps + 1):
+        w.step()
+        a = w.s.alive
+        seen |= {n for n in COMBO if rows(w, n, a, ZEROED[n]).any()}
+        if frac == 0.0 and len(seen) == len(COMBO):
+            break
+    assert w.summary()["combo_multi"] > 0       # 후보가 둘 이상인 고르기가 실제로 있었다
+    return seen, t
+
+
+def test_combo_learned_part():
+    seen, t = combo_seen(0.0, 600)
+    assert seen == set(COMBO)
+    assert combo_seen(1.0, t)[0] == set()
 
 
 def test_all_off_stays_newborn(w_off):
