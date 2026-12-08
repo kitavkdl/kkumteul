@@ -46,7 +46,8 @@ KEEP = ("alive", "ids", "parent", "gen", "tag", "birth_step", "x", "y", "vx", "v
         "pain_new", "e_last", "held_last", "own", "hit_tr", "egg_t", "egg_sig", "page_m",
         "sex", "father", "father_age", "n_sire", "voice_tr", "hit_step",
         "hm_musc", "hm_wound", "hm_T", "hm_prl", "hm_sick", "hm_suck", "hm_birth", "hm_inf", "hm_win", "hm_soc", "hm_scar",
-        "hm_gest", "hm_mom", "hm_link", "hm_mc", "hm_lact", "hm_lsuck", "hm_hold", "hm_by", "hm_gp", "hm_F", "hm_imm", "hm_nut")      # 인간 재료 신호 칸(몸 · 호르몬 · 환경 · 번식 · 세계 — 몸 상태라 그대로)
+        "hm_gest", "hm_mom", "hm_link", "hm_mc", "hm_lact", "hm_lsuck", "hm_hold", "hm_by", "hm_gp", "hm_F", "hm_imm", "hm_nut",
+        "hit_hold", "say_prev", "gr_hold", "gr_by")      # 인간 재료 신호 칸(몸 · 호르몬 · 환경 · 번식 · 세계 — 몸 상태라 그대로)
 SIGNATURE = ("bsig",)      # 드러난 서명: 팔마다 따로 정한다
 
 

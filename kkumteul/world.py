@@ -736,8 +736,8 @@ class World:
                 k.carry2(t, s, fp, ip)              # 둘째 손: 첫째 손이 집은 뒤라 같은 물건을 두 손이 집지 않는다
         if cfg.aim_grab:
             st.grab_new(t, s, fs, isp)              # 물건 집기 뒤: 첫째 손이 비어 있을 때만 사람을 잡는다
-            if cfg.throw_enabled:
-                tl.throw_pass(t, s, fp, ip, self.fa, self.ia)     # 던지기: 이번 스텝에 놓은 도구 가운데 치기 출력이 > 0인 손의 것을 날린다(맞히면 피해)
+        if cfg.throw_enabled:
+            tl.throw_pass(t, s, fp, ip, self.fa, self.ia)     # 던지기: 이번 스텝에 놓은 도구 가운데 치기 출력이 > 0인 손의 것을 날린다(맞히면 피해)
         k.eat(t, s, fp, ip)
         if cfg.bush_enabled and cfg.bush_arm != "scatter":
             bl.bush_eat(t, s, fp, ip)               # 덤불: 곁의 n마리가 각자 bush_bite / n씩 뜯는다(juv_pass · watch_meals 앞)
