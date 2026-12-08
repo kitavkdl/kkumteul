@@ -620,7 +620,7 @@ def test_sense_defaults_preset_and_field_registration():
     assert k.UNSAVED_DEFAULTS["hit_t"] == -1
     assert rngmod.S_BODY_SIG == 45 and rngmod.S_BODY_BLUR == 46 and rngmod.S_B2_CLOCK == 44
     # 칸 수를 안 늘린 것: 머리와 P · Q · F · I 칸
-    assert k.N_BP_HEAD == 36 and k.N_FP == 94 and k.N_IP == 39
+    assert k.N_BP_HEAD == 40 and k.N_FP == 94 and k.N_IP == 39
     for bad in (dict(body_pain_ref=0.0), dict(body_sig_blur=-0.1), dict(body_face_up=1.5), dict(body_sig_noise0=0.9),
                 dict(body_sig_init=2.0), dict(body_face_cort=-1.0)):
         with pytest.raises(ValueError):

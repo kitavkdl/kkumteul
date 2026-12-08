@@ -6,15 +6,17 @@ from kkumteul import brain2 as b2
 from kkumteul import brain2_core as core
 from kkumteul import kernels as k
 from kkumteul.brain2_lab import Lab
-from kkumteul.config import M_JAW, Config
+from kkumteul.config import M_JAW
 from kkumteul.world import World
+from test_stages import small
 
-BASE = ["preset=brain2", "food_kinds_enabled=true", "taste_enabled=true", "body_jaw_reflex=0.9"]
+PRESETS = ("stage4", "conflict", "brain2")
+BASE = ["food_kinds_enabled=true", "taste_enabled=true", "body_jaw_reflex=0.9"]
 
 
 def _meal(sets, mem, energy=0.5, jaw=0.5, kind=k.KIND_A, learn_off=0):
     """kind 먹이 하나를 발밑에 놓고 eat만 부른다. energy = 저장 상한의 몫. (먹었는가, ate_bad)를 돌려준다."""
-    cfg = Config.from_dict({}).with_overrides(BASE + sets)
+    cfg = small(*PRESETS).with_overrides(BASE + sets)
     w = World(cfg)
     s = w.s
     i = int(np.flatnonzero(s.alive)[0])
@@ -85,9 +87,9 @@ def test_food_salience_drops_only_where_memory_is_bad():
 
 
 def test_params_reach_kernels_and_need_taste():
-    w = World(Config.from_dict({}).with_overrides(BASE + ["brain2_sc_food=true", "taste_act_sc=0.7", "taste_act_jaw=0.7"]))
+    w = World(small(*PRESETS).with_overrides(BASE + ["brain2_sc_food=true", "taste_act_sc=0.7", "taste_act_jaw=0.7"]))
     assert w.s.b2_p[b2.BQ_TASTE_VIS0] == w.ip[k.Q_TASTE_IN0] >= 0
     assert w.s.b2_p[b2.BQ_TASTE_SC] == 0.7 and w.s.body_p[k.BP_TASTE_JAW] == 0.7
     w.run(5)
     with pytest.raises(ValueError):
-        Config.from_dict({}).with_overrides(["preset=brain2", "taste_act_jaw=0.7"]).validate()
+        small(*PRESETS).with_overrides(["taste_act_jaw=0.7"]).validate()
