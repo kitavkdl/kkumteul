@@ -21,7 +21,7 @@ from .human import HT_BASAL_AD, HT_BASAL_JUV, HT_BRAIN_AD, HT_BRAIN_JUV, HU_ADUL
 from .human_horm import HU_HORM_ON
 from .human_body import path_mult as _hum_path, voice_mult as _hum_voice
 from .animals import ANIMAL_PREY
-from .kernels import (AF_ALL, AF_ENERGY, AIM_ATTACK, AIM_GIVE, AIM_OFF, AIM_ON, AM_YIELD, AP_MODE, AP_PRED_R, AP_PREY_R, N_AIM_T, aim_agent, combo_commit,
+from .kernels import (walk_mult, AF_ALL, AF_ENERGY, AIM_ATTACK, AIM_GIVE, AIM_OFF, AIM_ON, AM_YIELD, AP_MODE, AP_PRED_R, AP_PREY_R, N_AIM_T, aim_agent, combo_commit,
                       aim_animal, aim_count, AP_GRAB_COL, AP_GRAB_COST, CT0, CT_FREE, CT_GRAB, CT_OVER, TP_H2_COL, hand_commit, hand_pick, strike_tool, ungrab)
 from .kernels import (C_TOOL_HITS, KIND_STICK, TP_REACH, TP_STRIKE, AT_SOLO, AT_TEAM, BT_SLOTS, C_ATTACKS, C_FERTILE, C_GIFTS, C_NFIELD, C_NFOOD, KIND_A, L_BASAL, L_BRAIN, L_DISCARD, L_LOST,
                       L_MOVE, L_SPAWN, NT_ALIVE_STEPS, NT_ATK_COST, NT_ATK_VOL_MARKED, NT_ATK_VOL_PLAIN, NT_EXPO,
@@ -611,6 +611,8 @@ def after_move(s, fs, isp, basal_mult=1.0):
                 tn = 1.0
             thrust = abs(float(s.act[i, ACT_THRUST]))
             back = fs[F_THRUST_COST] * thrust * fs[F_PATH_BONUS] * tn * _hum_path(s.age[i] - 1, s.hum_p)   # 닦인 길은 덜 든다. 몸 크기는 move와 같은 나이(move가 이미 하나 올렸다)
+            m = walk_mult(s, i)
+            back *= m * m                                               # move가 추력 값에 곱한 m²와 같게(에너지가 안 생기게)
             s.energy[i] += back
             s.ledger[L_MOVE] -= back
             sp = math.sqrt(s.vx[i] * s.vx[i] + s.vy[i] * s.vy[i])

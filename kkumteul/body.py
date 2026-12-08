@@ -17,11 +17,11 @@ from numba import njit, prange
 
 from .config import (ACT_ATTACK, ACT_CARRY, ACT_REPRO, ACT_SIG0, ACT_THRUST, ACT_TURN, BIN_AROUSAL, BIN_ACCEL, BIN_FATIGUE,
                      BIN_GONAD, BIN_KIN, BIN_MOM_C, BIN_MOM_S,
-                     BIN_FORCE, BIN_NM, BIN_PAIN, BIN_SEE_HIT, BIN_SINCE_MEAL, BIN_SINCE_PAIN, BIN_SPIN, BIN_TEMP, BOUT_JAW, BOUT_NM,
+                     BIN_FORCE, BIN_NM, BIN_PAIN, BIN_SEE_HIT, BIN_SINCE_MEAL, BIN_SINCE_PAIN, BIN_SPIN, BIN_TEMP, BOUT_JAW, BOUT_WALK, BOUT_NM,
                      IN_HEAR, IN_KIN, M_GRIP, M_JAW, M_LEG_BACK, M_LEG_FWD, M_STRIKE, M_TURN_L, M_TURN_R, M_VOICE0,
                      M_VOICE1, N_INTERNAL, N_MUSCLE, N_NM, N_REFLEX_IN, NM_5HT, NM_CORT, NM_DA, NM_NA, NM_OXT, RS_ATE,
                      RS_COLD, RS_FATIGUE, RS_HUNGER, RS_PAIN, RS_TOUCH, FACE_ANGER, FACE_FEAR, FACE_PAIN, N_FACE, N_SIG)
-from .kernels import (mut_age_mult, BP_JAW, BP_JAW_BIAS, BP_JAW_OUT, BP_ON, BP_REFLEX0, L_BASAL, L_BRAIN, L_MOVE, N_BP_HEAD, P_A_RAD,
+from .kernels import (BP_WALK_COL, BP_WALK_GAIN, mut_age_mult, BP_JAW, BP_JAW_BIAS, BP_JAW_OUT, BP_ON, BP_REFLEX0, L_BASAL, L_BRAIN, L_MOVE, N_BP_HEAD, P_A_RAD,
                       P_BASAL, P_E_MAX, P_E_REPRO, P_FACE_ECC, P_VIS_OCC, P_FOV, P_FOVEA, P_INV_CELL, P_H, P_MAX_TURN, P_VMAX, P_VRANGE, P_W, Q_GH, Q_GW, Q_MUT,
                       Q_SECTORS, Q_SEED, TOUCH_HIT, _wdiff)
 from .human_body import size_mult as _hum_size   # 인간 재료 — 몸 크기 곱(human_body는 kernels · body를 안 불러온다)
@@ -79,6 +79,7 @@ def pack_body_params(cfg) -> np.ndarray:
     bp[BP_PAIN], bp[BP_TEMP], bp[BP_BALANCE] = float(cfg.body_pain), float(cfg.body_temp), float(cfg.body_balance)
     bp[BP_PROPRIO], bp[BP_CLOCK] = float(cfg.body_proprio), float(cfg.body_clock)
     bp[BP_IN0], bp[BP_OUT0] = float(cfg.body_in0), float(cfg.body_out0)
+    bp[BP_WALK_GAIN], bp[BP_WALK_COL] = cfg.body_walk_gain, float(cfg.body_out0 + BOUT_WALK)
     bp[BP_STAGE0] = float(2 * cfg.vision_sectors + N_INTERNAL)      # 2~4단계 입력 블록의 첫 번호(옥시토신이 닮음·듣기를 곱한다)
     bp[BP_L_ON], bp[BP_L_OFF], bp[BP_L_ON_NA] = cfg.body_l_on, cfg.body_l_off, cfg.body_l_on_na
     bp[BP_REST_SLEEP], bp[BP_F_CORT], bp[BP_FLOOR] = cfg.body_rest_sleep, cfg.body_f_cort, cfg.body_force_floor
