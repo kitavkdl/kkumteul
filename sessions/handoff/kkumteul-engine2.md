@@ -1,5 +1,5 @@
 # 꿈틀 엔진 둘째 줄 인수인계 (세션 `kkumteul-engine2`)
-마지막 갱신: 2026-12-07 22:52 ET · 스물일곱째 세션: 합친 뒤 실패 원인 가림 · 던지기 버그 고침(fix-1207) · 합치기 → main 남음
+마지막 갱신: 2026-12-07 23:10 ET · 스물여덟째 세션: 앞 전체 시험 끝 · 합친 판 전체 시험 중
 요약: engine 곁에서 구현 · 측정하는 줄. **작업 폴더 = `.claude/worktrees/engine2`(가지 `engine2`)로 들어가서 일한다.** 이 인수인계는 메인 체크아웃 판이 기준. 보고는 announcement에 SendMessage로만. **새 긴 판은 띄우지 않는다.** 모델은 sonnet + advisor opus 시험.
 
 ## 다음 세션이 이어서 할 것
@@ -9,10 +9,10 @@
 
 **메모리 규칙(12/07 21:18)**: 새 시험은 available > 상한 + 2G이고 다른 kk-* 무거운 작업이 둘 이하일 때 하나씩.
 
-1. **전체 시험 마저 보고 → 합치고 → main**(announcement 22:46 지시). 자리는 모두 `runs/wk/` 아래.
-   - `kk-e2-full`이 `merge-1207`(12f52d97)을 파일마다 돌리는 중. `merge-full/`의 `done` · `failed.txt` · `full.log`. **`done` 전에는 `merge-1207` 파일을 고치지 않는다.** 감시해 주는 곳이 없다 → 한 번짜리 예약(CronCreate · 23:07에 건 `a69e1485`가 CronList에 없으면 다시).
-   - 22:50까지 실패 12파일(해시 9 · clonevillage · eta_gene_floor · evo_merge)은 원인을 알고 로컬 가지 `fix-1207`(e47ee9cb · 자리 `fix-1207/`)에서 고침. `test_tools` 던지기 0도 거기서 고침(통과 확인). 새로 나는 실패만 가른다.
-   - `done` 뒤: `merge-1207`에 `fix-1207`과 engine의 `build-1207b`(c81fd07c · 구현 넷)를 합침(글자 충돌 없음) → origin/main도 합침 → 실패했던 파일 + 바뀐 파일에 걸리는 시험(던지기를 켠 시험 · `test_tools` · `test_aim` · `test_attack_team` · combo)을 같은 `NUMBA_CACHE_DIR=merge-full/nbc`로 다시 → 통과하면 main push → announcement 보고. 통과 전에는 main에 올리지 않는다.
+1. **합친 판 전체 시험 → main**(announcement 22:46 지시). 자리는 모두 `runs/wk/` 아래.
+   - `kk-e2-full2`가 `premerge-1207`(6bd4c38a = merge-1207 + fix-1207 + build-1207b + origin/main + 난수 번호 시험 고침 · 로컬만)을 새 캐시로 파일마다 돌리는 중(23:08 띄움). `premerge-full/`의 `done` · `failed.txt` · `full.log`. **`done` 전에는 `premerge-1207` 파일을 고치지 않는다.** 대기는 `done`을 기다리는 백그라운드 고리(세션이 바뀌면 다시 건다).
+   - `done` 뒤: 실패를 가른다(해시 시험이 깨지면 새 `fecund` 꼬리와 손 목록부터) → 통과하면 origin/main을 다시 합치고 `premerge-1207`에서 `push origin HEAD:main` → announcement에 커밋 · 남은 실패 수. 통과 전에는 main에 올리지 않는다.
+   - 앞 전체 시험(`merge-1207` · 23:06 끝): 165파일 중 실패 14 = fix-1207에서 고친 13 + 난수 번호 못 박은 시험 1. announcement에 보냄(23:08).
    - announcement 22:52: main을 급히 올릴 필요 없음 · engine이 `fix-1207`로 측정을 다시 걸므로 **그 가지와 두 커밋(1bfc344a · e47ee9cb)은 rebase · amend · 옮기기 금지** · 던지기 시험은 새로 짓지 않음 · main에 올리면 커밋과 남은 실패 수를 알린다.
    - 던지기 버그: engine 2978b3cf에서 `world.py`의 `throw_pass`가 `if cfg.aim_grab:` 안으로 밀림. **지금 main에도 있다**(본판 설정은 던지기 켬 · 붙잡기 끔 → 안 던짐). engine의 combo_tool 못 박은 해시가 이 상태에서 찍혔다면 달라질 수 있다(미확인).
 2. 시선 · 걷기 켤지는 announcement 답 대기(22:03 보고: 뚜렷한 해 없음 · 둘째 씨앗 굶음 0.0174 → 0.0211). 갈라 보라면 `runs/wk/combo-hash/gw.sh`에서 스위치 하나씩.
@@ -33,8 +33,8 @@
 - 어른 굶음을 몸 · 뇌 잠 어긋남으로 풀기: `sleep_one` 끔 0.0149 · 켬 0.0151 — 약하게 없음.
 
 ## 시작 때 확인
-- `systemctl --user list-units 'kk-*' --no-legend; free -h` — `kk-e2-full`이 아직 있는지 · 남은 메모리
-- `cd .claude/worktrees/engine2/runs/wk/merge-full; tail -5 full.log; cat failed.txt; ls done` — 어디까지 · 새 실패
+- `systemctl --user list-units 'kk-*' --no-legend; free -h` — `kk-e2-full2`가 아직 있는지 · 남은 메모리
+- `cd .claude/worktrees/engine2/runs/wk/premerge-full; tail -5 full.log; cat failed.txt; ls done` — 어디까지 · 새 실패
 - 끝난 것: 해시 실패는 새 칸 `gr_hold` · `gr_by`뿐(기대값 그대로 10개 통과 · 꺼진 동작 안 바뀜) · announcement · engine에 보고함(22:50)
 
 ## 교훈 (상황 → 찾을 곳)
