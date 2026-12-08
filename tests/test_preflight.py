@@ -9,6 +9,7 @@ import copy
 import os
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -367,3 +368,18 @@ def test_d_arm_passes_preflight():
     if cfg_json.exists():
         problems += [p for p in pf.check_config(Config.load(cfg_json), arm) if p not in problems]
     assert problems == [], "preflight 실패:\n" + "\n".join(problems)
+
+
+def test_live_problems_fail_only_on_enabled_common_acts(capsys):
+    cfg = SimpleNamespace(conflict_enabled=True, social_enabled=False, brain2_lang=False, hum_lact=False, throw_enabled=True)
+    counts = {name: 0 for name, _, _ in pf.LIVE_ACTS}
+    counts.update({"이동": 3.5, "먹기": 4})
+    bad = pf.live_problems(cfg, counts, 200)
+    assert len(bad) == 2 and "치기" in bad[0] and "태어남" in bad[1]      # 끈 건네기 · 말하기 · 젖은 안 보고, 드문 던지기 0은 통과
+    assert "던지기: 0" in capsys.readouterr().out
+
+
+def test_want_list_mismatch_fails():
+    cfg = Config()
+    assert pf.check_want(cfg, ["conflict_enabled=false"]) == []
+    assert len(pf.check_want(cfg, ["conflict_enabled=true"])) == 1

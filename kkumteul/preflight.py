@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 import argparse
+import tempfile
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -519,6 +520,59 @@ def _report(problems: list[str], n: int) -> int:
     return 0
 
 
+# ---- 실측: 켠 행동이 실제로 일어나는가(--live N) ----
+# (이름, 켜짐을 보는 설정 · None = 늘, 드문가). 드문 행동은 짧은 구간에서 0이어도 정상이라 찍기만 한다.
+LIVE_ACTS = (("이동", None, False), ("먹기", None, False), ("치기", "conflict_enabled", False), ("건네기", "social_enabled", False),
+             ("말하기", "brain2_lang", False), ("젖", "hum_lact", False), ("태어남", None, False), ("던지기", "throw_enabled", True))
+
+
+def _live_totals(w) -> dict:
+    """세계가 이미 세고 있는 누계. 말하기만 누계가 없어 쌓인 talk 기록 수를 꺼내 센다."""
+    from . import human_repro as R
+    from . import kernels as k
+    from . import tool
+    c = w.s.counters
+    return {"이동": float(w.s.ledger[k.L_MOVE]), "먹기": int(c[k.C_EATEN]), "치기": int(c[k.C_ATTACKS]), "건네기": int(c[k.C_GIFTS]),
+            "말하기": len(w.drain_talk()), "젖": float(w.s.hm_rtot[R.HRT_MILK]), "태어남": int(c[k.C_BIRTHS]), "던지기": int(c[tool.C_THROWS])}
+
+
+def live_problems(cfg, counts: dict, steps: int) -> list[str]:
+    """구간 횟수를 찍고, 켜 둔 행동 가운데 드물지 않은 것이 0이면 문제 줄을 낸다."""
+    out = []
+    for name, key, rare in LIVE_ACTS:
+        if key is not None and not getattr(cfg, key):
+            continue
+        n = counts[name]
+        print(f"  실측 {steps}스텝 {name}: {n:g}" + (" (드묾 — 0이어도 실패 아님. 긴 실측에서 본다)" if rare else ""))
+        if n <= 0 and not rare:
+            out.append(f"실측: 켜 둔 {name}이(가) {steps}스텝 동안 0번")
+    return out
+
+
+def check_live(src: Path, sets: list[str], b2g_sets: list[str], steps: int) -> list[str]:
+    """띄울 설정과 출발 체크포인트로 run branch와 똑같이 갈라(임시 폴더 · 끝나면 지움) steps만큼 돌리고 구간의 차로 센다."""
+    from .run import Runner
+    with tempfile.TemporaryDirectory(prefix="kk-preflight-") as d:
+        w = Runner.branch(Path(src), Path(d) / "live", None, sets, False, False, b2g_set=b2g_sets).world
+        before = _live_totals(w)
+        w.run(steps)
+        after = _live_totals(w)
+        counts = {n: after[n] - (0 if n == "말하기" else before[n]) for n in after}    # 말하기는 꺼내면 비므로 뒤의 값이 곧 구간
+        return live_problems(w.cfg, counts, steps)
+
+
+def check_want(cfg, want: list[str]) -> list[str]:
+    """저장될 설정 값이 켜려던 목록(key=value)과 같은지 찍고, 다르면 문제 줄을 낸다."""
+    out = []
+    for item in want:
+        key = item.split("=", 1)[0].strip()
+        expect, got = getattr(cfg.with_overrides([item]), key), getattr(cfg, key)
+        print(f"  설정 {key} = {got}" + ("" if got == expect else f"  ← 켜려던 값 {expect}"))
+        if got != expect:
+            out.append(f"설정: {key} = {got} (켜려던 값 {expect})")
+    return out
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="판 띄우기 전 자동 검사 — 켜져 있어야 할 배움 · 기억 · 사회 장치가 꺼졌거나 0이면 실패한다")
     ap.add_argument("target", nargs="?", type=Path, help="실행 폴더 · config.json · 체크포인트.npz")
@@ -527,7 +581,11 @@ def main(argv=None) -> int:
     ap.add_argument("--b2g-set", action="append", default=[], metavar="블록.통로.열=값")
     ap.add_argument("--off-why", action="append", default=[], metavar="이름=까닭", help="일부러 끈 뇌 회로 스위치와 끈 까닭(없으면 꺼진 회로에서 실패)")
     ap.add_argument("--arm", choices=ALL, default=None, help="팔(기본: 폴더 이름이 d-<팔>이면 그 팔, 아니면 on)")
+    ap.add_argument("--want", action="append", default=[], metavar="key=value", help="켜려던 값 — 띄울 설정과 다르면 실패(--from과 함께)")
+    ap.add_argument("--live", type=int, default=0, metavar="N", help="N스텝을 실제로 돌려 켠 행동이 0번이면 실패(--from과 함께 · 200 권장)")
     args = ap.parse_args(argv)
+    if (args.want or args.live) and not args.src:
+        ap.error("--want · --live는 --from과 함께 쓴다")
     if bool(args.target) == bool(args.src):
         ap.error("실행 폴더 · config.json · 체크포인트 중 하나, 또는 --from 중 하나만 준다")
     arm = args.arm or _infer_arm(args.target or args.src) or "on"
@@ -541,7 +599,10 @@ def main(argv=None) -> int:
         cfg, alive, b2g, egg_t = _dry_branch(args.src, args.set, args.b2g_set)
         problems = check_config(cfg, arm) + check_circuits(cfg, arm, off_why)
         problems += check_genes(SimpleNamespace(s=SimpleNamespace(alive=alive, b2g=b2g, egg_t=egg_t), cfg=cfg), arm)
-        return _report(problems, n_items(cfg, arm) + nc)
+        problems += check_want(cfg, args.want)
+        if args.live:
+            problems += check_live(args.src, args.set, args.b2g_set, args.live)
+        return _report(problems, n_items(cfg, arm) + nc + len(args.want))
 
     t = args.target
     problems: list[str] = []
