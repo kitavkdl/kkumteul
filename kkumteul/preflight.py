@@ -527,13 +527,14 @@ LIVE_ACTS = (("이동", None, False), ("먹기", None, False), ("치기", "confl
 
 
 def _live_totals(w) -> dict:
-    """세계가 이미 세고 있는 누계. 말하기만 누계가 없어 쌓인 talk 기록 수를 꺼내 센다."""
+    """세계가 이미 세고 있는 누계. 말하기는 낸 낱말 누계(lang_tot) — talk 기록은 lang_log 창 안에서만 쌓여 짧은 실측이 창을 비껴가면 0이 된다."""
+    from . import brain2_lang as lg
     from . import human_repro as R
     from . import kernels as k
     from . import tool
     c = w.s.counters
     return {"이동": float(w.s.ledger[k.L_MOVE]), "먹기": int(c[k.C_EATEN]), "치기": int(c[k.C_ATTACKS]), "건네기": int(c[k.C_GIFTS]),
-            "말하기": len(w.drain_talk()), "젖": float(w.s.hm_rtot[R.HRT_MILK]), "태어남": int(c[k.C_BIRTHS]), "던지기": int(c[tool.C_THROWS])}
+            "말하기": int(w.lang_tot[lg.N_WORDS]), "젖": float(w.s.hm_rtot[R.HRT_MILK]), "태어남": int(c[k.C_BIRTHS]), "던지기": int(c[tool.C_THROWS])}
 
 
 def live_problems(cfg, counts: dict, steps: int) -> list[str]:
@@ -655,7 +656,7 @@ def check_live(src: Path, sets: list[str], b2g_sets: list[str], steps: int) -> l
         before = _live_totals(w)
         w.run(steps)
         after = _live_totals(w)
-        counts = {n: after[n] - (0 if n == "말하기" else before[n]) for n in after}    # 말하기는 꺼내면 비므로 뒤의 값이 곧 구간
+        counts = {n: after[n] - before[n] for n in after}
         return live_problems(w.cfg, counts, steps) + check_scenes(w)
 
 
