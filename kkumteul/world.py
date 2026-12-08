@@ -19,7 +19,8 @@ from . import pile as pl
 from . import tool as tl
 from . import kernels as k
 from . import stages as st
-from .config import (ACT_ATTACK, ACT_CARRY, BOUT_JAW, BOUT_SPARE, EXT_CARRY, EXT_PRED, EXT_PREY, EXT_SEASON, N_NM, N_REFLEX_IN, WHEN_NEAR, Config,
+from .rng import S_OUT_RESEED, normal
+from .config import (BOUT_GAZE, BOUT_WALK, ACT_ATTACK, ACT_CARRY, BOUT_JAW, BOUT_SPARE, EXT_CARRY, EXT_PRED, EXT_PREY, EXT_SEASON, N_NM, N_REFLEX_IN, WHEN_NEAR, Config,
                      N_REWARD)
 
 # 2~4단계에서 새로 생긴 저장 필드. 옛 체크포인트에는 없어도 된다(그 밖의 필드가 없으면 깨진 것이다)
@@ -165,6 +166,11 @@ class World:
             pl.pile_off(self.s)     # 끈다: 남은 더미는 사체로, 흩어 돌려줄 쌓인 몫은 L_LOST로(장부가 닫히게)
         self.s.bush_p[:] = bl.pack_bush_params(cfg)      # 저장 안 하는 덤불 설정 묶음(bush.py가 읽는다)
         self.s.aim_p[:] = k.pack_aim_params(cfg)         # 저장 안 하는 대상 고르기 설정 묶음
+        new_cols = [cfg.body_out0 + col for col, now, was in ((BOUT_GAZE, cfg.brain2_sc_gaze, old.brain2_sc_gaze),
+                                                              (BOUT_WALK, cfg.body_walk_gain, old.body_walk_gain))
+                    if cfg.body_enabled and now > 0.0 and not was > 0.0]
+        if new_cols:
+            self.reseed_out_rows(cfg, new_cols)          # 새로 읽기 시작하는 출력 줄(켜는 순간에만 — 이어 돌릴 때는 old도 켜져 있다)
         if (old.brain2_sc_w_cortex > 0.0 or old.brain2_sc_gaze > 0.0) and cfg.brain2_enabled and not (cfg.brain2_sc_w_cortex > 0.0 or cfg.brain2_sc_gaze > 0.0):
             self.s.b2[:, self.s.b2_l[b2m.K_SC_TOP]:self.s.b2_l[b2m.K_SC_OUT]] = 0.0     # 상구의 내림을 끈다: 낡은 값이 남지 않게
         if cfg.aim_combo and not old.aim_combo:
@@ -457,6 +463,18 @@ class World:
             self.s.bout[self.s.alive, ACT_CARRY] = -1.0
             return ["bout[ACT_CARRY]=-1"]
         return []
+
+    def reseed_out_rows(self, cfg: Config, cols: list[int]) -> None:
+        """출력 줄 cols만 새 개체처럼 다시 뽑는다(편향 0 · init_w_out × 정규). 세계가 안 읽던 출력 줄은 돌연변이만 쌓여 ±1에 몰려 있다.
+        산 칸 · 알 · 태아 칸 모두. 난수는 (seed, 개체 id, 줄 × h_max + 은닉 칸)의 상태 없는 해시다."""
+        s = self.s
+        hm = s.Wout.shape[2]
+        for j in np.flatnonzero(s.alive | (s.egg_t != 0)):
+            aid = int(s.ids[j])
+            for o in cols:
+                s.bout[j, o] = 0.0
+                for q in range(hm):
+                    s.Wout[j, o, q] = cfg.init_w_out * normal(cfg.seed, S_OUT_RESEED, aid, o * hm + q)
 
     def calm_attack(self) -> list[str]:
         """산 개체의 공격 출력 편향을 새로 만든 개체와 같은 -1로 맞춘다. 손댄 것을 돌려준다."""
