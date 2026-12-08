@@ -1,5 +1,5 @@
 # 꿈틀 엔진 둘째 줄 인수인계 (세션 `kkumteul-engine2`)
-마지막 갱신: 2026-12-07 19:52 ET · 스물두째 세션: 합치기 연습 끝 · 보고 · 병사 측정 마지막 팔
+마지막 갱신: 2026-12-07 20:02 ET · 스물셋째 세션: 병사 값 반영 · 조합 행동 조각 셋 배정 받음(아직 안 지음)
 요약: engine 곁에서 구현 · 측정하는 줄. **작업 폴더 = `.claude/worktrees/engine2`(가지 `engine2`)로 들어가서 일한다.** 이 인수인계는 메인 체크아웃 판이 기준. 보고는 announcement에 SendMessage로만. **새 긴 판은 띄우지 않는다.** 모델은 sonnet + advisor opus 시험.
 
 ## 다음 세션이 이어서 할 것
@@ -7,15 +7,17 @@
 - (이 세션에 사용자가 친 메시지 없음 — 자동 교대 · 알림으로만 진행) → 처리됨(해당 없음)
 - announcement가 전한 말(12/07 16:48): "…구현할 것들 싹다 하고, 필요하면 crew 수 더 늘려서 진행하고, 필요하면 develop 까지 진행한 다음에 사전 테스트 비교적 짧은 스텝으로 실측하고 괜찮을 때까지 문제 생기면 알려주고…" → 진행 중(1 · 2번)
 
-★ **새 일(announcement 19:55)** — `docs/combo-action-design.md`의 남은 ③ · ④를 engine과 나눠 짓는다. 어느 조각인지는 **engine이 정해 보낸다**(announcement 제안: 걷기 빠르기 `BOUT_WALK` · 시선 출력). 기다리는 동안 설계 문서의 ③ · ④를 읽는다. 완료 기준: 스위치 기본 꺼짐 · 끄면 옛 해시 · 관련 시험 통과. 전체 pytest · 긴 시험 5개는 이 조각들까지 합친 뒤 한 번만(announcement가 알림). 머릿수 30 → 10 건은 닫힘.
-
-1. **병사 측정 읽기**(systemd `kk-e2-sick` · 팔 `s-off` · `s-mem` · `s-blur` · `s-floor` · `s-floor-need`.log · 폴더 `runs/wk/blur-1207/`). announcement가 `sick-done` / `sick-failed`를 지켜보다 "확인해"를 보냄. 대기 고리를 걸지 않는다.
-   - 맞게 돌았는지: 머릿수가 앞 측정과 같아야 함(끔 600 · mem 611 · floor 547 · floor-need 579). `s-blur`(기억만 · 무뎌짐 없음)는 새 팔.
-   - 보고: 병사 · 병사 뺀 어른 굶음 → `docs/status.md` 관찰 줄에 덧붙이고 main push. announcement는 켬(기억 묶음 다섯) · 끔(`kappa_floor` · `kappa_need`) 권고를 받았고 병사 값을 보고 확정.
-   - 켜는 값: `brain2_hipp_blur=0.5` · `brain2_replay_ctx=0.1`(`brain2_ctx_w3`가 켜진 설정에서만) · `brain2_replay_rem=true` · `brain2_hab_act=0.5` · `brain2_hab_like=0.5`.
-   - **끝나기 전에는 engine2 폴더에 origin/main을 합치지 않는다.** 끝난 뒤 합치고, 그다음 실행은 새 `NUMBA_CACHE_DIR`.
-2. **합침 가지 마무리**(announcement 알림을 기다림) — 로컬 `merge-1207`(1e2388a2 · push 안 함 · main 안 올림) · 자리 `runs/wk/merge-1207/`. engine db2655e9 + engine3-wip a1808669까지 들어감(소리 반올림 고침 포함).
-   - 남은 것: engine이 끝났다고 알림이 오면 두 가지의 새 커밋을 합치고 전체 pytest 한 번(컴파일 켠 · 새 캐시). 긴 세계 · 장부 시험 5개도 그때.
+1. **★ 바로 짓는다: 조합 행동 조각 셋**(announcement 20:01 "main을 기다리지 말고 바로"). 설계 `docs/combo-action-design.md`.
+   - 바탕: 로컬 `merge-1207`(1e2388a2)에서 새 로컬 가지를 딴다(engine ① × ② db2655e9 + engine3 것이 합쳐져 있음). engine이 ① × ②를 main에 올리면(어림 20:30) main을 합친다.
+   - **그 가지를 통째로 main에 올리지 않는다**(engine3 시험 덜 끝남 — 전체 pytest 뒤 한 번에).
+   - 조각마다 스위치 기본 꺼짐 · 끄면 옛 해시(`aim_mode=on` + `mut_model=1`) · 관련 시험 · 하나 끝날 때마다 커밋. **셋이 끝나면 announcement에 알림.**
+   - 새 블록 없음(engine에 알림 — 배치 20은 engine). engine2는 움직임에 빠르기 곱만(붙잡기는 engine) · `brain2_sc.py` 겨루기 값 · 감각 입력은 engine3 몫.
+   - **sc_top**: `sc_step` 안에서는 못 채운다(`w_cortex` 줄이 특징보다 앞 · 특징은 첫머리에서 지움). `brain2.agent_post`(motor_step 뒤)에서 이번 스텝 `CB_FEAT` × (작업 기억 `K_WM` × `G_COMBO`의 CG_M, 동작 둘 평균)을 `K_SC_TOP`에 적고 다음 스텝 상구가 읽는다. `aim_combo` 필수. CG_M 색인 순서는 `kernels.aim_agent`의 `kg` · `kw`에서 확인.
+   - `w_cortex` 유전자는 설정 기본 0이라 떠돈 값 → `sc_step`에서 설정값을 **더한다**(`brain2_sc_w_cortex` 기본값은 안 바꿈 — 해시).
+   - **시선**: `agent_post`에서 `act[body_out0 + BOUT_GAZE]` → 방위 하나를 `K_SC_TOP`에 더함(운동핵 문을 안 지나는 날값인지 확인). 켜기 전에 잰다: 짧은 판에서 `K_SC_SAL` + 시선 항의 argmax가 `SCO_WIN`과 다른 몫(커널에 셈 장치 짓지 않음).
+   - **걷기 빠르기**: `kernels.move`에서 m = 1 + gain × `act[BOUT_WALK]`(자름)를 힘 · 상한에 곱하고 추력 비용에 m²(공짜 속도 금지), `stages.py` 닦인 길 환급에도 같은 곱(에너지가 생기면 안 됨). `body_enabled` 필수 · 켠 장부 시험. 먼저 출력 분포를 보고 폭을 정한다. 위치 어림(place)은 명령 사본이라 m을 모름 — 적어만 둔다.
+   - engine3 측정이 여럿 돈다 — MemAvailable 확인 · memcap · 새 `NUMBA_CACHE_DIR`.
+2. **합침 가지 마무리**(announcement 알림을 기다림) — `merge-1207`(push 안 함) · 자리 `runs/wk/merge-1207/`. engine · engine3가 끝나면 새 커밋을 합치고 1번 조각까지 넣어 전체 pytest 한 번(컴파일 켠 · 새 캐시) + 긴 세계 · 장부 시험 5개. 남은 `kk-e2-mergetest` failed 유닛의 로그는 그때 한 번 본다.
 3. 상구 먹이 문제는 engine3 몫(물으면 값 · 도구 자리를 답한다). `runs/wk/eye-occ-1207/ck/ckpt_000092400000.npz`는 engine3도 읽는다 — 지우지 않는다.
 4. 뒤로 미룬 것:
 - (판을 다시 띄우면) `runs/wk/handoff-engine2.md` 맨 아래 12/06 칸부터. 구경꾼 "때리는 것을 본 뒤 때린 개체를 더 침"을 씨앗 둘로.
@@ -32,9 +34,9 @@
 - 어른 굶음을 몸 · 뇌 잠 어긋남으로 풀기: `sleep_one` 끔 0.0149 · 켬 0.0151 — 약하게 없음.
 
 ## 시작 때 확인
-- `systemctl --user list-units 'kk-*' --no-legend; ls .claude/worktrees/engine2/runs/wk/blur-1207/` — 병사 측정이 끝났나
-- `git -C .claude/worktrees/engine2 log --oneline -1 merge-1207; git -C .claude/worktrees/engine2 log --oneline -3 engine3-wip engine` — 합칠 새 커밋
-- 끝난 것: 합치기 연습(충돌 셋 파일 · 끈 해시 main과 같음 · 번호 시험 38 · preflight 통과) · 흐린 기억 · 복기 main 45fa22cd
+- `git -C .claude/worktrees/engine2 log --oneline -1 merge-1207; git -C .claude/worktrees/engine2 log --oneline -3 engine3-wip engine; git -C .claude/worktrees/engine2 branch --list 'combo*'` — 바탕과 새 커밋
+- `systemctl --user list-units 'kk-*' --no-legend; free -h` — 남의 측정 · 남은 메모리
+- 끝난 것: 병사 값 status 반영 · 켤 것 확정 main cb42b331 · 합치기 연습 · 흐린 기억 · 복기 main 45fa22cd
 
 ## 교훈 (상황 → 찾을 곳)
 - 긴 대기 · 컴파일 메모리 · 캐시 · memcap → `grep -n '대기\|컴파일\|캐시\|memcap' sessions/handoff/kkumteul-engine2-lessons.md`
