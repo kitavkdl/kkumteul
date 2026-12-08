@@ -383,3 +383,25 @@ def test_want_list_mismatch_fails():
     cfg = Config()
     assert pf.check_want(cfg, ["conflict_enabled=false"]) == []
     assert len(pf.check_want(cfg, ["conflict_enabled=true"])) == 1
+
+
+def test_scenes_force_rare_acts_and_fail_when_the_step_skips_one(monkeypatch):
+    """켜 둔 던지기 · 치기 · 건네기 · 붙잡기는 장면에서 1번 이상. 던지기 처리가 안 불리면(12/07 버그 꼴) 던지기만 실패한다."""
+    from test_combo import ON
+    from test_stages import small
+    from kkumteul import tool
+    from kkumteul.world import World
+
+    def world():
+        w = World(small("stage4", "ext", "conflict", "brain2", brain2_hipp=True, init_agents=30, min_agents=5, carry_enabled=True,
+                        tool_enabled=True, tool_stone_n=3, tool_stick_n=3, throw_enabled=True, aim_last=True, aim_hand=True,
+                        aim_grab=True, **ON))
+        w.run(1)
+        return w
+
+    w = world()
+    assert w.cfg.conflict_enabled and w.cfg.social_enabled
+    assert pf.check_scenes(w) == []
+    monkeypatch.setattr(tool, "throw_pass", lambda *a: None)
+    bad = pf.check_scenes(world())
+    assert len(bad) == 1 and "던지기" in bad[0]

@@ -543,9 +543,107 @@ def live_problems(cfg, counts: dict, steps: int) -> list[str]:
         if key is not None and not getattr(cfg, key):
             continue
         n = counts[name]
-        print(f"  실측 {steps}스텝 {name}: {n:g}" + (" (드묾 — 0이어도 실패 아님. 긴 실측에서 본다)" if rare else ""))
+        print(f"  실측 {steps}스텝 {name}: {n:g}" + (" (드묾 — 0이어도 실패 아님. 아래 장면에서 본다)" if rare else ""))
         if n <= 0 and not rare:
             out.append(f"실측: 켜 둔 {name}이(가) {steps}스텝 동안 0번")
+    return out
+
+
+# 드문 행동 장면: 횟수를 기다리지 않고 대상을 닿는 자리에 놓고 출력을 고정해 일어나게 한다. (이름, 켜짐을 보는 설정, 스텝 수)
+SCENES = (("던지기", "throw_enabled", 10), ("치기", "conflict_enabled", 4), ("건네기", "social_enabled", 4), ("붙잡기", "aim_grab", 4))
+SCENE_PAIRS = 5
+
+
+def _scene(w, name: str, steps: int) -> float:
+    """갈라낸 세계(버리는 것)를 steps만큼 돌려 name이 일어난 횟수를 낸다. 모두의 치기 · 건네기 · 붙잡기 출력을 끄고 고른 개체에게만 시키므로
+    횟수는 장면의 것이다. 뇌가 매 스텝 출력을 다시 쓰므로 stages.after_think(출력이 마지막으로 정해지는 자리) 뒤에 덮어쓴다."""
+    from . import kernels as k
+    from . import stages as st
+    from . import tool
+    from .config import ACT_ATTACK, ACT_CARRY, ACT_GIVE, ACT_THRUST, ACT_TURN
+    s, cfg = w.s, w.cfg
+    free = (s.alive & (s.hm_by == 0) & (s.hm_hold == 0) & (s.gr_hold == 0) & (s.gr_by == 0) & (s.a_held < 0) & (s.a_held2 < 0)
+            & (s.age >= s.hum_p[st.HU_ADULT_AGE]))
+    who = np.flatnonzero(free)
+    who = who[np.argsort(-s.energy[who])]                       # 건네기의 최소 에너지를 넘는 쪽부터(에너지는 넣지 않는다)
+    grab_col = int(s.aim_p[st.AP_GRAB_COL]) if cfg.aim_grab else -1
+    mute = [ACT_ATTACK, ACT_GIVE] + ([grab_col] if grab_col >= 0 else [])
+    cmd: dict = {}
+    if name == "던지기":
+        items = np.flatnonzero(s.f_alive & k.tool_mask(s.f_kind))[:SCENE_PAIRS]
+        for j in items:                                         # 누가 쥐고 있던 도구는 놓게 한다
+            h = int(s.f_holder[j])
+            if h >= 0:
+                for held in (s.a_held, s.a_held2):
+                    if held[h] == j:
+                        held[h] = -1
+                s.f_holder[j] = -1
+        n = min(len(items), len(who))
+        actors, targets, items = who[:n], who[:0], items[:n]
+        counter = lambda: float(s.counters[tool.C_THROWS])
+    else:
+        n = min(SCENE_PAIRS, len(who) // 2)
+        actors, targets = who[:n], who[n:2 * n]
+        if name == "치기":
+            cmd, counter = {ACT_ATTACK: 1.0}, lambda: float(s.counters[k.C_ATTACKS])
+        elif name == "건네기":
+            cmd, counter = {ACT_GIVE: 1.0}, lambda: float(s.counters[k.C_GIFTS])
+        else:
+            cmd, counter = {grab_col: 1.0, ACT_CARRY: -1.0}, lambda: float(s.aim_tot[st.CT0 + st.CT_GRAB])
+    if n == 0:
+        return 0.0
+    both = np.concatenate([actors, targets])
+    spots = [(float(s.x[i]), float(s.y[i])) for i in actors]
+    q = 0
+
+    def forced(s_, fs, isp, orig=st.after_think):
+        orig(s_, fs, isp)
+        for c in mute:
+            s_.act[:, c] = 0.0
+        s_.asleep[both] = 0.0
+        s_.act[both, ACT_THRUST] = 0.0
+        s_.act[both, ACT_TURN] = 0.0
+        for c, v in cmd.items():
+            s_.act[actors, c] = v
+        if name == "던지기":                                     # 짝수 스텝에 쥐고 홀수 스텝에 놓으며 친다 — 놓는 스텝의 치기가 던지기다
+            s_.act[actors, ACT_CARRY] = 1.0 if q % 2 == 0 else -1.0
+            s_.act[actors, ACT_ATTACK] = 1.0
+            if cfg.hand2_enabled:
+                s_.act[actors, int(s_.tool_p[tool.TP_H2_COL])] = -1.0
+
+    orig = st.after_think
+    st.after_think = forced
+    try:
+        before = counter()
+        for q in range(steps):
+            for p, i in enumerate(actors):
+                s.heading[i] = 0.0
+                if name == "던지기":                              # 도구를 머리 앞 손 닿는 거리의 절반에(조준이 앞쪽만 고른다)
+                    if s.a_held[i] < 0:
+                        j = items[p]
+                        s.x[i] = (s.fx[j] - 0.5 * (cfg.agent_radius + cfg.food_radius)) % cfg.world_w
+                        s.y[i] = s.fy[j]
+                else:                                             # 마주 본 쌍: 겹치지 않고(충돌이 밀어낸다) 닿는 거리 안
+                    b = targets[p]
+                    s.x[i], s.y[i] = spots[p]
+                    s.x[b], s.y[b] = (spots[p][0] + 2.0 * cfg.agent_radius + 0.25) % cfg.world_w, spots[p][1]
+                    s.heading[b] = np.pi
+            w.step()
+        return counter() - before
+    finally:
+        st.after_think = orig
+
+
+def check_scenes(w) -> list[str]:
+    """켜 둔 드문 행동을 장면으로 강제해 한 번도 안 일어나면 문제 줄을 낸다."""
+    out = []
+    for name, key, steps in SCENES:
+        if not getattr(w.cfg, key):
+            continue
+        n = _scene(w, name, steps)
+        print(f"  장면 {name}: {n:g}")
+        if n <= 0:
+            out.append(f"장면: 켜 둔 {name}를 시켜도 {steps}스텝 동안 0번")
     return out
 
 
@@ -558,7 +656,7 @@ def check_live(src: Path, sets: list[str], b2g_sets: list[str], steps: int) -> l
         w.run(steps)
         after = _live_totals(w)
         counts = {n: after[n] - (0 if n == "말하기" else before[n]) for n in after}    # 말하기는 꺼내면 비므로 뒤의 값이 곧 구간
-        return live_problems(w.cfg, counts, steps)
+        return live_problems(w.cfg, counts, steps) + check_scenes(w)
 
 
 def check_want(cfg, want: list[str]) -> list[str]:
