@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 import argparse
+import tempfile
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -519,6 +520,157 @@ def _report(problems: list[str], n: int) -> int:
     return 0
 
 
+# ---- 실측: 켠 행동이 실제로 일어나는가(--live N) ----
+# (이름, 켜짐을 보는 설정 · None = 늘, 드문가). 드문 행동은 짧은 구간에서 0이어도 정상이라 찍기만 한다.
+LIVE_ACTS = (("이동", None, False), ("먹기", None, False), ("치기", "conflict_enabled", False), ("건네기", "social_enabled", False),
+             ("말하기", "brain2_lang", False), ("젖", "hum_lact", False), ("태어남", None, False), ("던지기", "throw_enabled", True))
+
+
+def _live_totals(w) -> dict:
+    """세계가 이미 세고 있는 누계. 말하기만 누계가 없어 쌓인 talk 기록 수를 꺼내 센다."""
+    from . import human_repro as R
+    from . import kernels as k
+    from . import tool
+    c = w.s.counters
+    return {"이동": float(w.s.ledger[k.L_MOVE]), "먹기": int(c[k.C_EATEN]), "치기": int(c[k.C_ATTACKS]), "건네기": int(c[k.C_GIFTS]),
+            "말하기": len(w.drain_talk()), "젖": float(w.s.hm_rtot[R.HRT_MILK]), "태어남": int(c[k.C_BIRTHS]), "던지기": int(c[tool.C_THROWS])}
+
+
+def live_problems(cfg, counts: dict, steps: int) -> list[str]:
+    """구간 횟수를 찍고, 켜 둔 행동 가운데 드물지 않은 것이 0이면 문제 줄을 낸다."""
+    out = []
+    for name, key, rare in LIVE_ACTS:
+        if key is not None and not getattr(cfg, key):
+            continue
+        n = counts[name]
+        print(f"  실측 {steps}스텝 {name}: {n:g}" + (" (드묾 — 0이어도 실패 아님. 아래 장면에서 본다)" if rare else ""))
+        if n <= 0 and not rare:
+            out.append(f"실측: 켜 둔 {name}이(가) {steps}스텝 동안 0번")
+    return out
+
+
+# 드문 행동 장면: 횟수를 기다리지 않고 대상을 닿는 자리에 놓고 출력을 고정해 일어나게 한다. (이름, 켜짐을 보는 설정, 스텝 수)
+SCENES = (("던지기", "throw_enabled", 10), ("치기", "conflict_enabled", 4), ("건네기", "social_enabled", 4), ("붙잡기", "aim_grab", 4))
+SCENE_PAIRS = 5
+
+
+def _scene(w, name: str, steps: int) -> float:
+    """갈라낸 세계(버리는 것)를 steps만큼 돌려 name이 일어난 횟수를 낸다. 모두의 치기 · 건네기 · 붙잡기 출력을 끄고 고른 개체에게만 시키므로
+    횟수는 장면의 것이다. 뇌가 매 스텝 출력을 다시 쓰므로 stages.after_think(출력이 마지막으로 정해지는 자리) 뒤에 덮어쓴다."""
+    from . import kernels as k
+    from . import stages as st
+    from . import tool
+    from .config import ACT_ATTACK, ACT_CARRY, ACT_GIVE, ACT_THRUST, ACT_TURN
+    s, cfg = w.s, w.cfg
+    free = (s.alive & (s.hm_by == 0) & (s.hm_hold == 0) & (s.gr_hold == 0) & (s.gr_by == 0) & (s.a_held < 0) & (s.a_held2 < 0)
+            & (s.age >= s.hum_p[st.HU_ADULT_AGE]))
+    who = np.flatnonzero(free)
+    who = who[np.argsort(-s.energy[who])]                       # 건네기의 최소 에너지를 넘는 쪽부터(에너지는 넣지 않는다)
+    grab_col = int(s.aim_p[st.AP_GRAB_COL]) if cfg.aim_grab else -1
+    mute = [ACT_ATTACK, ACT_GIVE] + ([grab_col] if grab_col >= 0 else [])
+    cmd: dict = {}
+    if name == "던지기":
+        items = np.flatnonzero(s.f_alive & k.tool_mask(s.f_kind))[:SCENE_PAIRS]
+        for j in items:                                         # 누가 쥐고 있던 도구는 놓게 한다
+            h = int(s.f_holder[j])
+            if h >= 0:
+                for held in (s.a_held, s.a_held2):
+                    if held[h] == j:
+                        held[h] = -1
+                s.f_holder[j] = -1
+        n = min(len(items), len(who))
+        actors, targets, items = who[:n], who[:0], items[:n]
+        counter = lambda: float(s.counters[tool.C_THROWS])
+    else:
+        n = min(SCENE_PAIRS, len(who) // 2)
+        actors, targets = who[:n], who[n:2 * n]
+        if name == "치기":
+            cmd, counter = {ACT_ATTACK: 1.0}, lambda: float(s.counters[k.C_ATTACKS])
+        elif name == "건네기":
+            cmd, counter = {ACT_GIVE: 1.0}, lambda: float(s.counters[k.C_GIFTS])
+        else:
+            cmd, counter = {grab_col: 1.0, ACT_CARRY: -1.0}, lambda: float(s.aim_tot[st.CT0 + st.CT_GRAB])
+    if n == 0:
+        return 0.0
+    both = np.concatenate([actors, targets])
+    spots = [(float(s.x[i]), float(s.y[i])) for i in actors]
+    q = 0
+
+    def forced(s_, fs, isp, orig=st.after_think):
+        orig(s_, fs, isp)
+        for c in mute:
+            s_.act[:, c] = 0.0
+        s_.asleep[both] = 0.0
+        s_.act[both, ACT_THRUST] = 0.0
+        s_.act[both, ACT_TURN] = 0.0
+        for c, v in cmd.items():
+            s_.act[actors, c] = v
+        if name == "던지기":                                     # 짝수 스텝에 쥐고 홀수 스텝에 놓으며 친다 — 놓는 스텝의 치기가 던지기다
+            s_.act[actors, ACT_CARRY] = 1.0 if q % 2 == 0 else -1.0
+            s_.act[actors, ACT_ATTACK] = 1.0
+            if cfg.hand2_enabled:
+                s_.act[actors, int(s_.tool_p[tool.TP_H2_COL])] = -1.0
+
+    orig = st.after_think
+    st.after_think = forced
+    try:
+        before = counter()
+        for q in range(steps):
+            for p, i in enumerate(actors):
+                s.heading[i] = 0.0
+                if name == "던지기":                              # 도구를 머리 앞 손 닿는 거리의 절반에(조준이 앞쪽만 고른다)
+                    if s.a_held[i] < 0:
+                        j = items[p]
+                        s.x[i] = (s.fx[j] - 0.5 * (cfg.agent_radius + cfg.food_radius)) % cfg.world_w
+                        s.y[i] = s.fy[j]
+                else:                                             # 마주 본 쌍: 겹치지 않고(충돌이 밀어낸다) 닿는 거리 안
+                    b = targets[p]
+                    s.x[i], s.y[i] = spots[p]
+                    s.x[b], s.y[b] = (spots[p][0] + 2.0 * cfg.agent_radius + 0.25) % cfg.world_w, spots[p][1]
+                    s.heading[b] = np.pi
+            w.step()
+        return counter() - before
+    finally:
+        st.after_think = orig
+
+
+def check_scenes(w) -> list[str]:
+    """켜 둔 드문 행동을 장면으로 강제해 한 번도 안 일어나면 문제 줄을 낸다."""
+    out = []
+    for name, key, steps in SCENES:
+        if not getattr(w.cfg, key):
+            continue
+        n = _scene(w, name, steps)
+        print(f"  장면 {name}: {n:g}")
+        if n <= 0:
+            out.append(f"장면: 켜 둔 {name}를 시켜도 {steps}스텝 동안 0번")
+    return out
+
+
+def check_live(src: Path, sets: list[str], b2g_sets: list[str], steps: int) -> list[str]:
+    """띄울 설정과 출발 체크포인트로 run branch와 똑같이 갈라(임시 폴더 · 끝나면 지움) steps만큼 돌리고 구간의 차로 센다."""
+    from .run import Runner
+    with tempfile.TemporaryDirectory(prefix="kk-preflight-") as d:
+        w = Runner.branch(Path(src), Path(d) / "live", None, sets, False, False, b2g_set=b2g_sets).world
+        before = _live_totals(w)
+        w.run(steps)
+        after = _live_totals(w)
+        counts = {n: after[n] - (0 if n == "말하기" else before[n]) for n in after}    # 말하기는 꺼내면 비므로 뒤의 값이 곧 구간
+        return live_problems(w.cfg, counts, steps) + check_scenes(w)
+
+
+def check_want(cfg, want: list[str]) -> list[str]:
+    """저장될 설정 값이 켜려던 목록(key=value)과 같은지 찍고, 다르면 문제 줄을 낸다."""
+    out = []
+    for item in want:
+        key = item.split("=", 1)[0].strip()
+        expect, got = getattr(cfg.with_overrides([item]), key), getattr(cfg, key)
+        print(f"  설정 {key} = {got}" + ("" if got == expect else f"  ← 켜려던 값 {expect}"))
+        if got != expect:
+            out.append(f"설정: {key} = {got} (켜려던 값 {expect})")
+    return out
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="판 띄우기 전 자동 검사 — 켜져 있어야 할 배움 · 기억 · 사회 장치가 꺼졌거나 0이면 실패한다")
     ap.add_argument("target", nargs="?", type=Path, help="실행 폴더 · config.json · 체크포인트.npz")
@@ -527,7 +679,11 @@ def main(argv=None) -> int:
     ap.add_argument("--b2g-set", action="append", default=[], metavar="블록.통로.열=값")
     ap.add_argument("--off-why", action="append", default=[], metavar="이름=까닭", help="일부러 끈 뇌 회로 스위치와 끈 까닭(없으면 꺼진 회로에서 실패)")
     ap.add_argument("--arm", choices=ALL, default=None, help="팔(기본: 폴더 이름이 d-<팔>이면 그 팔, 아니면 on)")
+    ap.add_argument("--want", action="append", default=[], metavar="key=value", help="켜려던 값 — 띄울 설정과 다르면 실패(--from과 함께)")
+    ap.add_argument("--live", type=int, default=0, metavar="N", help="N스텝을 실제로 돌려 켠 행동이 0번이면 실패(--from과 함께 · 200 권장)")
     args = ap.parse_args(argv)
+    if (args.want or args.live) and not args.src:
+        ap.error("--want · --live는 --from과 함께 쓴다")
     if bool(args.target) == bool(args.src):
         ap.error("실행 폴더 · config.json · 체크포인트 중 하나, 또는 --from 중 하나만 준다")
     arm = args.arm or _infer_arm(args.target or args.src) or "on"
@@ -541,7 +697,10 @@ def main(argv=None) -> int:
         cfg, alive, b2g, egg_t = _dry_branch(args.src, args.set, args.b2g_set)
         problems = check_config(cfg, arm) + check_circuits(cfg, arm, off_why)
         problems += check_genes(SimpleNamespace(s=SimpleNamespace(alive=alive, b2g=b2g, egg_t=egg_t), cfg=cfg), arm)
-        return _report(problems, n_items(cfg, arm) + nc)
+        problems += check_want(cfg, args.want)
+        if args.live:
+            problems += check_live(args.src, args.set, args.b2g_set, args.live)
+        return _report(problems, n_items(cfg, arm) + nc + len(args.want))
 
     t = args.target
     problems: list[str] = []
