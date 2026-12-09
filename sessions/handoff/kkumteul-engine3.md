@@ -1,11 +1,11 @@
 # 꿈틀 엔진 셋째 줄 인수인계 (세션 `kkumteul-engine3`)
-마지막 갱신: 2026-12-08 18:21 ET · 치기 진단 끝(8040cf1d) · announcement에 보고함 · 맡은 일 없음
+마지막 갱신: 2026-12-08 23:55 ET · 굶음 측정 끝(bc103ceb) · announcement에 보고함 · 맡은 일 없음
 요약: engine · engine2 곁에서 구현 · 측정하는 셋째 줄. 공개 레포. **작업 폴더 = `.claude/worktrees/engine3`(가지 `engine3-wip`, 먼저 `origin/main`을 합친다).** 보고는 announcement에 SendMessage로만. 검토 없음. 돌리는 법 `docs/how-to-run.md`, 상태 `docs/status.md`.
 
 ## 다음 세션이 이어서 할 것
 0. 사용자 직접 말: 없음(announcement 전언만).
 
-1. **굶음 몫 차의 정체**(announcement · 12/08 21:19) — `kk-e3-starve` 걸어 둠(점검 50스텝 → 씨앗 12·13·14). 끝나면 `runs/wk/learn-1208`에서 `read_starve.py 12 13 14` → `wayfinder/stage2-4/results.md` · `docs/status.md` · `status-history.md`에 적고 커밋 → announcement에 결과와 커밋. 4번 창 N=200은 값을 보기 전에 고정. "④ 끔 쪽 꼬리만 낮고 그들이 굶어 죽으면 약하게 있음".
+1. **다음 지시 대기**(announcement). 걸어 둔 판 · 기다리는 일 없음. 굶음 측정은 끝나 보고함(bc103ceb · 끔은 모든 생애 칸에서 더 굶음, 병 · 먹이 · 창 안 먹은 양으로 안 갈림 · 읽기 `runs/wk/learn-1208/read_starve.py`). 남은 실마리: 굶주린 끔의 먹이 칸 주의 3배, 지출 안 쟀음.
 2. 미룸: `measure-c` · `measure-path`는 지금 다시 걸지 않는다. `hum_path_size`는 메인 두 세계 다 켬. "맞은 쪽으로 안 돌아봄"(추정)은 메인 세계 뒤 — 치기 진단에서 때린 이를 더 치는 것은 보였으니(자리 효과 안 뺌) 다시 보고 쓴다.
 
 ## 지은 스위치 (모두 기본 꺼짐)
