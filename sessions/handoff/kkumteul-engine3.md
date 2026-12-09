@@ -6,7 +6,7 @@
 사용자 취침 중(12/09 02:48 ET부터) — ~/.claude/docs/sleep.md
 0. 사용자 직접 말: 없음(announcement 전언만).
 
-1. **다음 지시 대기**(announcement). 걸어 둔 판 · 기다리는 일 없음. 지출 측정은 끝나 보고함(24a8535f · 끔의 수지가 먹은 양의 약 4% 낮고 그 차를 `st.after_move`(잠 할인 · 학습 비용 · 닦인 길 환급) 약 절반과 `st.give`(이웃에게 건넴) 약 절반이 나눠 가짐 · 약하게 있음 · 원인 미확인 · 읽기 `runs/wk/learn-1208/read_spend.py 12 13 14` · 판 `meas_spend.py`는 `mk_spend.py`가 만듦). 제안해 둔 다음 판: after_move 안의 환급 · 학습 비용을 따로 적고 give의 주는 쪽 · 받는 쪽 무리를 적기(같은 저장 · 씨앗 12 · 13 · 14). 그 전 굶음 측정 bc103ceb(끔은 모든 생애 칸에서 더 굶음 · 병 · 먹이 · 창 안 먹은 양으로 안 갈림).
+1. **굶음 원인 줄 마지막 판**(announcement · 12/09 03:27 ET 지시 · 이 판으로 줄을 닫음 · 같은 저장 · 씨앗 12·13·14 · 측정만 · 공용 잠금 · engine `kk-eng-ramp`와 번갈아 · 돌리는 법은 지난 판 그대로 `runs/wk/learn-1208/mk_spend.py` → `meas_spend.py` · `chain_spend.sh` · `run_spend.sh`를 복사해 새 이름으로(`s3-`)). 같이 적을 것: ① `st.after_move`(stages.py 584~)를 잠 할인 · 학습 비용 · 길 환급으로 쪼개 개체별로 적기 ② `st.give`(stages.py 783~)를 주는 쪽 × 받는 쪽(켬→끔 · 끔→켬 · 같은 무리끼리) 건수와 양, 받는 쪽이 준 이에게 되돌려 주는지(짝별 주고받음 균형), 주는 쪽이 친족인지(`s.parent`·`s.father`) ③ 켬이 끔에게서 받아 가는 꼴이면 받기 전후 켬의 주의(`SCO_FWIN` · 개체 칸 주목)와 다가감(거리) — 배워서 얻어먹는 법을 익힌 것인지. 판정 느슨하게 · 끝나면 결과를 `results.md` 맨 아래 · `status.md` · `status-history.md`에 적고 커밋 · push → announcement에 한 장. 목표 ①(규범)로 이어지는 새 실마리라는 것이 announcement의 까닭. 지난 판(지출 측정 24a8535f): 끔의 수지가 먹은 양의 약 4% 낮고 그 차를 `st.after_move` 약 절반과 `st.give` 약 절반이 나눠 가짐 · 켬 순수령 +6 대 끔 순제공 −11(×1e-5/스텝) · 읽기 `read_spend.py`.
 2. 미룸: `measure-c` · `measure-path`는 지금 다시 걸지 않는다. `hum_path_size`는 메인 두 세계 다 켬. "맞은 쪽으로 안 돌아봄"(추정)은 메인 세계 뒤 — 치기 진단에서 때린 이를 더 치는 것은 보였으니(자리 효과 안 뺌) 다시 보고 쓴다.
 
 ## 지은 스위치 (모두 기본 꺼짐)
