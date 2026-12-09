@@ -1,11 +1,11 @@
 # 꿈틀 엔진 셋째 줄 인수인계 (세션 `kkumteul-engine3`)
-마지막 갱신: 2026-12-08 23:50 ET · 굶음 측정 끝(bc103ceb) · 지출 측정 판이 돌고 있음(kk-e3-spend3)
+마지막 갱신: 2026-12-09 01:30 ET · 굶음 측정 끝(bc103ceb) · 지출 측정 판이 돌고 있음(kk-e3-spend4)
 요약: engine · engine2 곁에서 구현 · 측정하는 셋째 줄. 공개 레포. **작업 폴더 = `.claude/worktrees/engine3`(가지 `engine3-wip`, 먼저 `origin/main`을 합친다).** 보고는 announcement에 SendMessage로만. 검토 없음. 돌리는 법 `docs/how-to-run.md`, 상태 `docs/status.md`.
 
 ## 다음 세션이 이어서 할 것
 0. 사용자 직접 말: 없음(announcement 전언만).
 
-1. **지출 측정**(announcement · 12/08 23:37 요청 · 씨앗 12·13·14 · 같은 저장 · 측정만) — `kk-e3-spend3` 유닛이 걸려 있음(점검 통과: 세계 h-pre와 같고 기초+뇌 어림이 장부와 같음 · 씨앗 12는 23:41 시작, 셋이 끝나기까지 잠금 대기 포함 약 2~3시간). 도구 `runs/wk/learn-1208/` — 판 `meas_spend.py`(`mk_spend.py`가 만듦 · 스텝 칸마다 에너지 차를 잼) · 읽기 `read_spend.py 12 13 14`(켬/끔 × 생애 칸: 먹기·기초·뇌·이동·치기·돌봄·몸·배움·출산·그 밖 · 바닥 몫 · 개체별 분포 · 주의→다가감→먹음). 끝나면 읽어 `wayfinder/stage2-4/results.md` 맨 아래 · `docs/status.md`(관찰 · 해석 · 날짜) · `status-history.md`에 적고 커밋·push(합칠 때 충돌은 양쪽 남김) → announcement에 한 장. 판정 기준(announcement): 끔의 추가 굶음 몫을 한 갈래가 절반 넘게 설명하면 "있음"(총지출 차 대비 갈래 차와 바닥 몫 · 먹은 양은 이미 같음). 굶음 측정은 끝나 보고함(bc103ceb · 끔은 모든 생애 칸에서 더 굶음 · 병 · 먹이 · 창 안 먹은 양으로 안 갈림 · 굶주린 끔의 먹이 칸 주의 3배).
+1. **지출 측정**(announcement · 12/08 23:37 요청 · 씨앗 12·13·14 · 같은 저장 · 측정만) — `kk-e3-spend4` 유닛이 걸려 있음(12/09 01:27 · 첫 판은 이름표 버그로 치기 · 돌봄 · 배움이 0이라 다시 돌림 · 이번엔 스텝 함수 전부를 자동으로 잡아 `sps`에 함수별 저장 · 점검 통과 · 첫 판에서 이미 보인 것: 끔은 스텝당 총지출이 +42 ~ 52(×1e-5 · 먹은 양의 약 5%) 더 많고 기초 · 뇌 · 이동 · 출산 차는 합 −8 ~ +2뿐이라 차는 그 밖 갈래(몸 `bd.body_act` · 말 `lg.speak_tail` · 배움 `st.after_think` · 치기 등)에 있음 · 바닥 몫 켬 0.055 대 끔 0.07 · 주의→다가감→먹음 몫은 끔이 켬보다 낮음, 먹음 0.052 대 0.038 · 셋이 끝나기까지 약 2~3시간). 도구 `runs/wk/learn-1208/` — 판 `meas_spend.py`(`mk_spend.py`가 만듦 · 스텝 칸마다 에너지 차를 잼) · 읽기 `read_spend.py 12 13 14`(켬/끔 × 생애 칸: 먹기·기초·뇌·이동·치기·돌봄·몸·배움·출산·그 밖 · 바닥 몫 · 개체별 분포 · 주의→다가감→먹음). 끝나면 읽어 `wayfinder/stage2-4/results.md` 맨 아래 · `docs/status.md`(관찰 · 해석 · 날짜) · `status-history.md`에 적고 커밋·push(합칠 때 충돌은 양쪽 남김) → announcement에 한 장. 판정 기준(announcement): 끔의 추가 굶음 몫을 한 갈래가 절반 넘게 설명하면 "있음"(총지출 차 대비 갈래 차와 바닥 몫 · 먹은 양은 이미 같음). 굶음 측정은 끝나 보고함(bc103ceb · 끔은 모든 생애 칸에서 더 굶음 · 병 · 먹이 · 창 안 먹은 양으로 안 갈림 · 굶주린 끔의 먹이 칸 주의 3배).
 2. 미룸: `measure-c` · `measure-path`는 지금 다시 걸지 않는다. `hum_path_size`는 메인 두 세계 다 켬. "맞은 쪽으로 안 돌아봄"(추정)은 메인 세계 뒤 — 치기 진단에서 때린 이를 더 치는 것은 보였으니(자리 효과 안 뺌) 다시 보고 쓴다.
 
 ## 지은 스위치 (모두 기본 꺼짐)
@@ -33,6 +33,6 @@
 - `cd <폴더> && git …` → 훅이 막음. `git -C <폴더>`.
 
 ## 시작 때 확인
-- `systemctl --user list-units 'kk-*' --state=running --no-legend; free -m; tail -2 /home/jiyul/git/kkumteul/.claude/worktrees/engine3/runs/wk/learn-1208/s2-ga1*.log | cut -c1-120` — 도는 판과 여유(`kk-e3-spend3`이 돌아야 정상 · 끝나면 `s2-ga12 · 13 · 14.log`에 `끝 rc=0`)
+- `systemctl --user list-units 'kk-*' --state=running --no-legend; free -m; tail -2 /home/jiyul/git/kkumteul/.claude/worktrees/engine3/runs/wk/learn-1208/s2-ga1*.log | cut -c1-120` — 도는 판과 여유(`kk-e3-spend4`이 돌아야 정상 · 끝나면 `s2-ga12 · 13 · 14.log`에 `끝 rc=0`)
 - 끝난 것: 치기 진단 8040cf1d("덜 치기 때문"은 약하게 없음 · 생존 차는 주로 굶음, 까닭 모름 · 읽기 `runs/wk/learn-1208/read_hit.py`)
 - 끝난 것: 흔적 대 탈 시차 fd81f651 · 독 충동 스위치 d55db7ca · 메인 A·B 치기 읽기 3f0df1f8
