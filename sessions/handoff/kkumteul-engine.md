@@ -1,21 +1,20 @@
 # 꿈틀 엔진 판 인수인계 (세션 `kkumteul-engine`)
-마지막 갱신: 2026-12-08 22:02 ET · 백스무째 — 탐침 마무리 대기 · 굶음 줄이기 확인 1 ~ 3 끝(8940b268). 지난 경과 · 교훈 전문은 작업 폴더 `runs/wk/handoff-engine-archive.md`를 `grep -n`으로.
+마지막 갱신: 2026-12-09 02:40 ET · 백스물한째 — 탐침 닫음(못 가름 · 627b6e18) · 굶음 줄이기 본판 도는 중(`kk-eng-ramp` · 02:33 시작). 지난 경과 · 교훈 전문은 작업 폴더 `runs/wk/handoff-engine-archive.md`를 `grep -n`으로.
 요약: 진화 시뮬레이션(엔진 판) 전담 · 공개 레포. 목표 셋(① 규범 → ② 철학 → ③ 시뮬레이션 인지). 사용자 말과 보고는 announcement로만. 작업 폴더 `.claude/worktrees/engine`(push는 `git push origin HEAD:main`만), `runs/`는 메인 체크아웃 것. 검토 없음. 돌리는 법 `docs/how-to-run.md`. status · 인수인계 커밋은 메인 체크아웃에서.
 
 ## 다음 세션이 이어서 할 것
 0. 사용자 말(announcement 전언)
-- (12/08 15:19) `docs/time-split-design.md` 2절 "닿음을 보장한 탐침"만 진행. 쪼개기 코드와 작은 세계 12판은 아직 아니다 → 아직(1번)
-- (12/08 21:47 결정) 굶어 버티는 기간을 몇 세대에 걸쳐 서서히 줄이는 판. 탐침 보고 다음 차례 → 아직(2번) · 21:52 접수 답 함
+- (12/08 15:19) 시간 쪼개기는 "닿음을 보장한 탐침"만 승인 → 끝남(못 가름 · 쪼개기 코드 · 작은 세계 12판은 안 지음 · 결정 대기에 남음)
+- (12/08 21:47 결정) 굶어 버티는 기간을 몇 세대에 걸쳐 서서히 줄이는 판 → **도는 중**(2번)
 
-1. **탐침 마무리** — 유닛 `kk-eng-probe-more`(시드 15 ~ 23 + 전체 보고)가 engine3 `kk-e3-starve`와 잠금을 번갈아 써 22:30 ~ 23:00에 끝(21:34에 `s22-ret`까지). `runs/wk/probe-1208/more.log`에 `== report 끝 rc=0`이면 끝. 안 끝났으면 **백그라운드 대기를 새로 건다**(앞 세션 것은 멈춤). `main.log`의 보고(시드 셋)는 중간값이라 안 쓴다.
-   - 판정 = 설계 글 **2-1** + 시드 늘림 문단(넷씩 세 묶음 모두 음수 · cf9702fc). 켬 · 끔 되맞음, 없음 판 켬 · 끔 B 앞 치기 명령 중 하나라도 150 미만이거나 nan이면 "못 가름". 도는 동안 `scripts/punishprobe.py`는 안 고친다.
-   - 관찰에 적을 것: B를 치는 몫이 배움 끔 ≫ 켬 · 끔은 치기 문 약 0.92로 늘 높음(끔이 중립이 아님) · 켬 자료가 훨씬 적음 · A가 많이 죽음(`s12-ret` 87 중 64가 에너지가 서서히 0 · 21은 상대 죽음 · 붙여 둔 탓인지 미확인).
-   - 완료: 설계 글 · `wayfinder/stage2-4/results.md` · `docs/status.md`에 적어 커밋 → announcement(`ListAgents`의 interactive 쪽)에 결론 세 줄 + 커밋 번호 + rc. 안 줄면 "시간이 문제가 아님 — 배움 길의 어디에서 끊기는가" 한 줄(보고의 "사슬 중간값").
-2. **굶음 기간 줄이기** — `docs/starve-ramp-design.md`에 확인 결과 · 짝 값 규칙 · 팔과 단계까지 적음. 1단계 각본 초안 `runs/wk/starve-1208/ramp-s1-draft.json`(미리보기는 `hum_starve_y`만 검사 · `male_min_energy`를 넣은 뒤 다시 검사 안 함).
-   - 다음 한 걸음(1번 뒤): 설계의 "띄우기 전 남은 것" 4 · 5 — 무너짐 기준과 감시 → 코드 e08e4b6f 따로 베껴 새 캐시 데우기 → `branch` 두 팔.
-   - 상한 + 2GB · oom 800 · `kk-py.lock` · 끝나면 prune. 완료: 띄우면 유닛 이름과 단계 시각을 announcement로.
-3. 메인 세계 A · B(engine2 담당 · 코드 e08e4b6f): `kk-main-a` · `kk-main-b`를 끄지 않는다. `runs/code-e08e4b6f`(캐시 포함) · `runs/wk/main-a` · `main-b`는 건드리지 않는다(저장 읽기만).
-4. 뒤로(메인 세계 결과 전에는 새로 짓지 않음): 91.9M 판 비교 · 세계 스위치를 개체 유전자로 겨루기(archive 3 · 4번) / 알 먹기도 치기 출력을 읽음 / 출산 사망을 굶음과 따로 세기.
+1. **굶음 기간 줄이기 읽기** — 유닛 `kk-eng-ramp`(12/09 02:33 ET 시작 · 판당 약 35분 · 6판 약 4시간 + 잠금 대기). `runs/wk/starve-1208/run.log`에 `== 사슬 끝`이면 끝, `collapsed` 파일이 있으면 무너져 멈춘 것(그 단계 로그 · `stats.jsonl` 먼저).
+   - 차례: `ramp-s1`(줄임) → `ctl`(대조 · 1만 스텝) → `ramp-s2` → `ctl` 이어 → `ramp-s3` → `ctl` 이어. 단계마다 `hum_starve_y` 10.3 → 4 → 2 → 1, 앞 3,000스텝에 내리고 평평. 설계 `docs/starve-ramp-design.md`(무너짐 기준: 재주입 1번이라도 · 머릿수 350 아래 세 기록 연속).
+   - 읽기: 같은 스텝 창(`ctl`의 스텝은 91,940,000 + 1만 · 2만 · 3만)끼리 머릿수 · 재주입 · 굶음 몫(`dshare_starve`) · 먹은 양(`w_eaten_per_life`) · 에너지 평균을 줄임 대 대조, 배움 켬 · 끔 차. 판이 끝난 뒤 `ramp-sN`의 끝 저장에서 굶음 추적 · 구경꾼을 돌릴 수도 있다(`docs/how-to-run.md` 5). 남는 차이는 설계 글 "팔과 단계"에 적음.
+   - 완료: 결과를 `wayfinder/stage2-4/results.md` · `docs/status.md`(관찰 · 기각 · 마지막 갱신일) · `status-history.md`에 적고 커밋 → announcement에 결론 세 줄 + 커밋. 사슬이 끝까지 가면 중간 저장은 스스로 지움(손으로 멈추면 `ckpt_prune.py --force`).
+   - 알아 둘 것: 각본을 쓴 판에서 가르면 설정이 앞 단계의 시작값으로 돌아가 2 · 3단계는 `hum_starve_y` · `male_min_energy`를 `--set`으로 다시 준다(ramp.sh에 반영). `memcap` 안 명령 속 `$$`는 `$`로 바뀐다 → 안쪽은 파일(`inner.sh`)로. 데우기는 4G 상한으로 되었다(첫 시도 rc=137 · 둘째 성공).
+   - 도는 동안 새 도구를 짓지 않는다. 판을 멈추거나 설정을 바꾸려면 먼저 보고.
+2. 메인 세계 A · B(engine2 담당 · 코드 e08e4b6f): `kk-main-a` · `kk-main-b`를 끄지 않는다. `runs/code-e08e4b6f`(캐시 포함) · `runs/wk/main-a` · `main-b`는 건드리지 않는다(저장 읽기만).
+3. 뒤로(메인 세계 결과 전에는 새로 짓지 않음): 91.9M 판 비교 · 세계 스위치를 개체 유전자로 겨루기(archive 3 · 4번) / 알 먹기도 치기 출력을 읽음 / 출산 사망을 굶음과 따로 세기.
 - 옛 `runs/wk/warm-*` 10개는 그대로 둔다(announcement가 사용자께 여쭙는 중).
 
 ## 시험 · 서버 규칙
@@ -34,9 +33,8 @@
 - 출산 건넴을 한 번에 0(`e-nogift`): 2만 스텝에 머릿수 128 → 끔.
 
 ## 시작 때 확인
-- `systemctl --user is-active kk-eng-probe-more; tail -15 ~/git/kkumteul/runs/wk/probe-1208/more.log; free -m | sed -n 2p` — 탐침
-- `~/git/kkumteul/.venv/bin/python ~/git/kkumteul/runs/wk/probe-1208/harvest.py` — 켬 · 끔 사건 수
-- 끝난 것: 굶음 줄이기 확인 1 ~ 3 · 짝 값 규칙(8940b268) · 시드 늘림 판정 고정(cf9702fc)
+- `systemctl --user is-active kk-eng-ramp; cat ~/git/kkumteul/runs/wk/starve-1208/run.log; ls ~/git/kkumteul/runs/wk/starve-1208/collapsed 2>&1 | tail -1; free -m | sed -n 2p`
+- 끝난 것: 탐침 닫음(627b6e18 · 못 가름) · 굶음 줄이기 설계 · 무너짐 기준(03983716)
 
 ## 교훈 (상황 → 찾을 곳)
 - `memcap` 작업 멈추기 · 첫 컴파일 · 새 개체 필드 · 새 유전자 블록 · `--b2g-set` · rc=139 → grep -n '교훈' -A10 <작업 폴더>/runs/wk/handoff-engine-archive.md
