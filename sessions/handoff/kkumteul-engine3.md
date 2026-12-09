@@ -34,6 +34,6 @@
 - `cd <폴더> && git …` → 훅이 막음. `git -C <폴더>`.
 
 ## 시작 때 확인
-- `systemctl --user list-units 'kk-*' --state=running --no-legend; free -m; tail -2 /home/jiyul/git/kkumteul/.claude/worktrees/engine3/runs/wk/learn-1208/s2-ga1*.log | cut -c1-120` — 도는 판과 여유(`(없음)`이 돌아야 정상 · 끝나면 `s2-ga12 · 13 · 14.log`에 `끝 rc=0`)
+- `systemctl --user list-units 'kk-*' --state=running --no-legend; free -m` — 도는 판과 여유(`kk-e3-*`는 없어야 정상)
 - 끝난 것: 치기 진단 8040cf1d("덜 치기 때문"은 약하게 없음 · 생존 차는 주로 굶음, 까닭 모름 · 읽기 `runs/wk/learn-1208/read_hit.py`)
 - 끝난 것: 흔적 대 탈 시차 fd81f651 · 독 충동 스위치 d55db7ca · 메인 A·B 치기 읽기 3f0df1f8
