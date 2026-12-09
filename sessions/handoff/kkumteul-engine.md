@@ -1,5 +1,5 @@
 # 꿈틀 엔진 판 인수인계 (세션 `kkumteul-engine`)
-마지막 갱신: 2026-12-09 09:07 ET · 백스물셋째 — 어른 굶음 직전 가르기 끝(99096c95 · 미섭식 0.96) · 굶음 줄이기 닫음(4789f9e9). 지난 경과 · 교훈 전문은 작업 폴더 `runs/wk/handoff-engine-archive.md`를 `grep -n`으로.
+마지막 갱신: 2026-12-09 08:36 ET · 백스물셋째 — 어른 굶음 직전 가르기 끝(99096c95 · 미섭식 0.96) · 굶음 줄이기 닫음(4789f9e9). 지난 경과 · 교훈 전문은 작업 폴더 `runs/wk/handoff-engine-archive.md`를 `grep -n`으로.
 요약: 진화 시뮬레이션(엔진 판) 전담 · 공개 레포. 목표 셋(① 규범 → ② 철학 → ③ 시뮬레이션 인지). 사용자 말과 보고는 announcement로만. 작업 폴더 `.claude/worktrees/engine`(push는 `git push origin HEAD:main`만), `runs/`는 메인 체크아웃 것. 검토 없음. 돌리는 법 `docs/how-to-run.md`. status · 인수인계 커밋은 메인 체크아웃에서.
 
 ## 다음 세션이 이어서 할 것
