@@ -1,11 +1,11 @@
 # 꿈틀 엔진 셋째 줄 인수인계 (세션 `kkumteul-engine3`)
-마지막 갱신: 2026-12-08 23:55 ET · 굶음 측정 끝(bc103ceb) · announcement에 보고함 · 맡은 일 없음
+마지막 갱신: 2026-12-08 23:50 ET · 굶음 측정 끝(bc103ceb) · 지출 측정 판이 돌고 있음(kk-e3-spend3)
 요약: engine · engine2 곁에서 구현 · 측정하는 셋째 줄. 공개 레포. **작업 폴더 = `.claude/worktrees/engine3`(가지 `engine3-wip`, 먼저 `origin/main`을 합친다).** 보고는 announcement에 SendMessage로만. 검토 없음. 돌리는 법 `docs/how-to-run.md`, 상태 `docs/status.md`.
 
 ## 다음 세션이 이어서 할 것
 0. 사용자 직접 말: 없음(announcement 전언만).
 
-1. **다음 지시 대기**(announcement). 걸어 둔 판 · 기다리는 일 없음. 굶음 측정은 끝나 보고함(bc103ceb · 끔은 모든 생애 칸에서 더 굶음, 병 · 먹이 · 창 안 먹은 양으로 안 갈림 · 읽기 `runs/wk/learn-1208/read_starve.py`). 남은 실마리: 굶주린 끔의 먹이 칸 주의 3배, 지출 안 쟀음.
+1. **지출 측정**(announcement · 12/08 23:37 요청 · 씨앗 12·13·14 · 같은 저장 · 측정만) — `kk-e3-spend3` 유닛이 걸려 있음(점검 통과: 세계 h-pre와 같고 기초+뇌 어림이 장부와 같음 · 씨앗 12는 23:41 시작, 셋이 끝나기까지 잠금 대기 포함 약 2~3시간). 도구 `runs/wk/learn-1208/` — 판 `meas_spend.py`(`mk_spend.py`가 만듦 · 스텝 칸마다 에너지 차를 잼) · 읽기 `read_spend.py 12 13 14`(켬/끔 × 생애 칸: 먹기·기초·뇌·이동·치기·돌봄·몸·배움·출산·그 밖 · 바닥 몫 · 개체별 분포 · 주의→다가감→먹음). 끝나면 읽어 `wayfinder/stage2-4/results.md` 맨 아래 · `docs/status.md`(관찰 · 해석 · 날짜) · `status-history.md`에 적고 커밋·push(합칠 때 충돌은 양쪽 남김) → announcement에 한 장. 판정 기준(announcement): 끔의 추가 굶음 몫을 한 갈래가 절반 넘게 설명하면 "있음"(총지출 차 대비 갈래 차와 바닥 몫 · 먹은 양은 이미 같음). 굶음 측정은 끝나 보고함(bc103ceb · 끔은 모든 생애 칸에서 더 굶음 · 병 · 먹이 · 창 안 먹은 양으로 안 갈림 · 굶주린 끔의 먹이 칸 주의 3배).
 2. 미룸: `measure-c` · `measure-path`는 지금 다시 걸지 않는다. `hum_path_size`는 메인 두 세계 다 켬. "맞은 쪽으로 안 돌아봄"(추정)은 메인 세계 뒤 — 치기 진단에서 때린 이를 더 치는 것은 보였으니(자리 효과 안 뺌) 다시 보고 쓴다.
 
 ## 지은 스위치 (모두 기본 꺼짐)
@@ -33,6 +33,6 @@
 - `cd <폴더> && git …` → 훅이 막음. `git -C <폴더>`.
 
 ## 시작 때 확인
-- `systemctl --user list-units 'kk-*' --state=running --no-legend; free -m` — 도는 판과 여유(`kk-e3-*`는 없어야 정상)
+- `systemctl --user list-units 'kk-*' --state=running --no-legend; free -m; tail -2 /home/jiyul/git/kkumteul/.claude/worktrees/engine3/runs/wk/learn-1208/s2-ga1*.log | cut -c1-120` — 도는 판과 여유(`kk-e3-spend3`이 돌아야 정상 · 끝나면 `s2-ga12 · 13 · 14.log`에 `끝 rc=0`)
 - 끝난 것: 치기 진단 8040cf1d("덜 치기 때문"은 약하게 없음 · 생존 차는 주로 굶음, 까닭 모름 · 읽기 `runs/wk/learn-1208/read_hit.py`)
 - 끝난 것: 흔적 대 탈 시차 fd81f651 · 독 충동 스위치 d55db7ca · 메인 A·B 치기 읽기 3f0df1f8
