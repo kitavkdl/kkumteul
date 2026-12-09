@@ -66,8 +66,25 @@ BAS = np.zeros(NS)
 BRN = np.zeros(NS)
 
 
+class _Px:
+    """세계 파일(world.py)의 모듈 이름만 대신하는 껍데기. 모듈 자체의 이름은 안 바꾼다 — numba 함수가 같은 모듈의 다른 numba 함수를
+    전역 이름으로 찾아 쓰므로 모듈의 이름을 파이썬 껍데기로 바꾸면 새 캐시 컴파일에서 타입 오류가 난다(12/09 06:18)."""
+    def __init__(self, m):
+        object.__setattr__(self, "_m", m)
+
+    def __getattr__(self, n):
+        return getattr(object.__getattribute__(self, "_m"), n)
+
+
+PX: dict = {}
+
+
 def wrap(alias, mod, nm):
-    orig = getattr(mod, nm)
+    px = PX.get(alias)
+    if px is None:
+        px = PX[alias] = _Px(mod)
+        setattr(W_, alias, px)
+    orig = getattr(px, nm)
     key = f"{alias}.{nm}"
     STG[key] = np.zeros(NS)
 
@@ -76,7 +93,7 @@ def wrap(alias, mod, nm):
         r = orig(*a, **kw)
         STG[key] += s.energy - e0
         return r
-    setattr(mod, nm, w)
+    setattr(px, nm, w)
 
 
 _move0 = k.move
@@ -101,8 +118,10 @@ def move_w(s_, fp_, ip_, basal_mult=1.0):
 
 k.move = move_w
 STG["k.move"] = np.zeros(NS)
-for alias, nm in sorted(set(re.findall(r"\b([a-z_0-9]+)\.([a-z_0-9]+)\(", inspect.getsource(W_)))):
-    mod = getattr(W_, alias, None)
+PAIRS = sorted(set(re.findall(r"\b([a-z_0-9]+)\.([a-z_0-9]+)\(", inspect.getsource(W_))))
+MODS = {alias: getattr(W_, alias, None) for alias, _ in PAIRS}
+for alias, nm in PAIRS:
+    mod = MODS[alias]
     if inspect.ismodule(mod) and mod.__name__.startswith("kkumteul") and callable(getattr(mod, nm, None)) and not (alias == "k" and nm in ("move", "build_grid")):
         wrap(alias, mod, nm)
 FUNCS = sorted(k_ for k_ in STG if k_ != "k.move")
