@@ -5,7 +5,7 @@
 ## 다음 세션이 이어서 할 것
 0. 사용자 직접 말: 없음(announcement 전언만).
 
-1. **다음 지시 대기**(announcement). 걸어 둔 판 · 기다리는 일 없음. 시간 쪼개기 설계가 쓸 마주침 길이는 보냈다(중앙값 12스텝 · 90% 33).
+1. **굶음 몫 차의 정체**(announcement · 12/08 21:19) — `kk-e3-starve` 걸어 둠(점검 50스텝 → 씨앗 12·13·14). 끝나면 `runs/wk/learn-1208`에서 `read_starve.py 12 13 14` → `wayfinder/stage2-4/results.md` · `docs/status.md` · `status-history.md`에 적고 커밋 → announcement에 결과와 커밋. 4번 창 N=200은 값을 보기 전에 고정. "④ 끔 쪽 꼬리만 낮고 그들이 굶어 죽으면 약하게 있음".
 2. 미룸: `measure-c` · `measure-path`는 지금 다시 걸지 않는다. `hum_path_size`는 메인 두 세계 다 켬. "맞은 쪽으로 안 돌아봄"(추정)은 메인 세계 뒤 — 치기 진단에서 때린 이를 더 치는 것은 보였으니(자리 효과 안 뺌) 다시 보고 쓴다.
 
 ## 지은 스위치 (모두 기본 꺼짐)
