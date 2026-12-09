@@ -1,12 +1,13 @@
 # 꿈틀 엔진 셋째 줄 인수인계 (세션 `kkumteul-engine3`)
-마지막 갱신: 2026-12-09 03:45 ET · 지출 측정 끝(24a8535f) · announcement에 보고함 · 맡은 일 없음
+마지막 갱신: 2026-12-09 05:55 ET · 굶음 원인 줄 마지막 판 끝 · 삭제 승인 대기
 요약: engine · engine2 곁에서 구현 · 측정하는 셋째 줄. 공개 레포. **작업 폴더 = `.claude/worktrees/engine3`(가지 `engine3-wip`, 먼저 `origin/main`을 합친다).** 보고는 announcement에 SendMessage로만. 검토 없음. 돌리는 법 `docs/how-to-run.md`, 상태 `docs/status.md`.
 
 ## 다음 세션이 이어서 할 것
 사용자 취침 중(12/09 02:48 ET부터) — ~/.claude/docs/sleep.md
 0. 사용자 직접 말: 없음(announcement 전언만).
 
-1. **굶음 원인 줄 마지막 판**(announcement · 12/09 03:27 ET 지시 · 이 판으로 줄을 닫음 · 같은 저장 · 씨앗 12·13·14 · 측정만 · 공용 잠금 · engine `kk-eng-ramp`와 번갈아 · 돌리는 법은 지난 판 그대로 `runs/wk/learn-1208/mk_spend.py` → `meas_spend.py` · `chain_spend.sh` · `run_spend.sh`를 복사해 새 이름으로(`s3-`)). 같이 적을 것: ① `st.after_move`(stages.py 584~)를 잠 할인 · 학습 비용 · 길 환급으로 쪼개 개체별로 적기 ② `st.give`(stages.py 783~)를 주는 쪽 × 받는 쪽(켬→끔 · 끔→켬 · 같은 무리끼리) 건수와 양, 받는 쪽이 준 이에게 되돌려 주는지(짝별 주고받음 균형), 주는 쪽이 친족인지(`s.parent`·`s.father`) ③ 켬이 끔에게서 받아 가는 꼴이면 받기 전후 켬의 주의(`SCO_FWIN` · 개체 칸 주목)와 다가감(거리) — 배워서 얻어먹는 법을 익힌 것인지. 판정 느슨하게 · 끝나면 결과를 `results.md` 맨 아래 · `status.md` · `status-history.md`에 적고 커밋 · push → announcement에 한 장. 목표 ①(규범)로 이어지는 새 실마리라는 것이 announcement의 까닭. 지난 판(지출 측정 24a8535f): 끔의 수지가 먹은 양의 약 4% 낮고 그 차를 `st.after_move` 약 절반과 `st.give` 약 절반이 나눠 가짐 · 켬 순수령 +6 대 끔 순제공 −11(×1e-5/스텝) · 읽기 `read_spend.py`.
+1. **굶음 원인 줄은 닫음**(12/09 05:55 ET · 결과는 `wayfinder/stage2-4/results.md` 맨 아래 · 판정 느슨): `st.after_move`의 차는 거름 쌓기(끔 3배) · 잠 · 학습은 차 없음, `st.give`의 차는 주는 횟수(켬 0.6~0.7배 · 받기는 같음) · 켬이 받는 법을 익힌 흔적 없음 · 건넴의 91%는 비친족 · 읽기 `runs/wk/learn-1208/read_s3.py`(도구 `meas_s3.py` · `chain_s3.sh`). 맡은 일 없음 — announcement 다음 지시 대기.
+1-1. **`runs/wk/starve-1208` 큰 저장 5개(base · warm · ctl · ramp-s1 · ramp-s2, 약 8.8GB) 지우기**: 사용자 승인(announcement 전언 05:22)이 있었으나 `trash`를 자동 모드 분류기가 거절함(전언 승인으로는 못 풂). 사용자가 직접 허락하면 `trash`로 지우고(작은 파일 run.log · json · ramp.sh · code는 남김) announcement와 engine에 한 줄 알린다. 읽는 유닛 없음 확인(`kk-eng-ramp` 04:04 끝).
 2. 미룸: `measure-c` · `measure-path`는 지금 다시 걸지 않는다. `hum_path_size`는 메인 두 세계 다 켬. "맞은 쪽으로 안 돌아봄"(추정)은 메인 세계 뒤 — 치기 진단에서 때린 이를 더 치는 것은 보였으니(자리 효과 안 뺌) 다시 보고 쓴다.
 
 ## 지은 스위치 (모두 기본 꺼짐)
