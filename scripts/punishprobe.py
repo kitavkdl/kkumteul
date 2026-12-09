@@ -259,9 +259,11 @@ def report(a):
     base = rate(seeds, "none", 0, 0)
     for which, label in ((0, "㉠ 되맞으면 덜 치는가"), (1, "㉡ 상대를 가리는가")):
         each = [effect([s], which) for s in seeds]
+        groups = [effect(list(g), which) for g in np.array_split(seeds, min(3, len(seeds)))]   # 시드 셋이면 시드별과 같다
         all_ = effect(seeds, which)
-        yes = all(e < 0 for e in each) and abs(all_) >= 0.1 * base
-        print(f"{label}: 시드별 {[round(float(e), 5) for e in each]} · 합 {all_:.5f} · r(없음 · 켬) {base:.5f} → {'약하게 있음' if yes else '약하게 없음'}")
+        yes = all(e < 0 for e in groups) and abs(all_) >= 0.1 * base
+        print(f"{label}: 시드별 {[round(float(e), 5) for e in each]} · 묶음 셋 {[round(float(e), 5) for e in groups]}"
+              f" · 합 {all_:.5f} · r(없음 · 켬) {base:.5f} → {'약하게 있음' if yes else '약하게 없음'}")
     for g, label in ((0, "켬"), (1, "끔")):
         for arm in ("ret", "none"):
             for side, name in ((0, "B"), (1, "C")):
