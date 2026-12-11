@@ -1,16 +1,17 @@
 # 꿈틀 엔진 판 인수인계 (세션 `kkumteul-engine`)
-마지막 갱신: 2026-12-10 20:30 ET · 백스물여섯째 — 식별 눈금 끝 · 보고함 · 다음은 A1. 지난 경과 · 교훈 전문은 작업 폴더 `runs/wk/handoff-engine-archive.md`를 `grep -n`으로.
+마지막 갱신: 2026-12-10 20:30 ET · 백스물일곱째 — A1 준비(설정 · 코드 읽기만 · 판과 시험은 아직). 지난 경과 · 교훈 전문은 `runs/wk/handoff-engine-archive.md`를 `grep -n`으로.
 요약: 진화 시뮬레이션(엔진 판) 전담 · 공개 레포. 목표 셋(① 규범 → ② 철학 → ③ 시뮬레이션 인지). 사용자 말과 보고는 announcement로만. 작업 폴더 `.claude/worktrees/engine`(push는 `git push origin HEAD:main`만), `runs/`는 메인 체크아웃 것. 검토 없음. 돌리는 법 `docs/how-to-run.md`. status · 인수인계 커밋은 메인 체크아웃에서.
 
 ## 다음 세션이 이어서 할 것
 0. 사용자 말(announcement 전언)
 - (12/10 18:08) "식별 눈금 → A1 → A2 → B1 그대로 쭉 진행 · 눈금은 바로 시작" + 함정 조건 → 눈금 처리됨 · A1부터 아직(1번). 조건 전문은 `runs/wk/ident-1210/plan.md`.
-1. **A1 오래 가는 상처 + 덤불 집중 — 바로 이어서.** `plan.md`의 A1 칸 · `docs/norm-candidates-1210.md` A1 줄 · `wayfinder/stage2-4/results.md` 끝 절(눈금)을 읽고 시작.
-   - 오귀인: 코드 읽기로는 번지는 길 없음(결과 절 끝). **짧은 시험은 아직** → 먼저(`hm_wound`를 올려도 `pain_new` 0).
-   - 전제: 상처는 편도체 · 해마 학습에 안 닿는다 → 상처가 길어져도 "누가 때렸나" 기억은 그대로. 늘어나는 것은 살아남는 비용과 상처 입력 · 속도 · 힘. `brain2_hit_hold`는 아무나에게 아픔을 묶는 길이라 켜려면 먼저 보고.
-   - 팔 셋: 옛 배치 · 새 배치 · 새 배치 + 상처 연장(`hum_wound_gain` 2 · `hum_wound_heal_y` 0.25 → 사람 실측 쪽 · 출처). 마주침 30% 감소 중단은 새 배치만 팔과 견줌.
-   - 측정 틀 재사용: `ident-1210/{meas,read}.py` · `run.sh <저장 스텝> <keep|shuf> <H> <T> <이름>` · 넷 차례 `all.sh`(약 85분). `ident-1210/code` = e08e4b6f + `m_atk` · `m_give`(상태 해시가 원 코드와 같음).
-2. A2(때리는 몸짓 · 공격성 일관성 같이): 후보표의 시험 "해마 값이 갈림"은 해마 개체 칸이 늘 8/8이라 그대로 못 씀 → 편도체 기준으로 바꿔서(announcement에 그렇게 말함). 재료: 공격률 앞 · 뒤 상관 0.45 ~ 0.50 · 치기의 74%가 상위 10%.
+1. **A1 오래 가는 상처 + 덤불 집중.** `plan.md` 끝 절 "A1 준비에서 확인한 것"부터 읽는다(덤불 수 줄이기 우회 · 설정 값 · 순서).
+   - 첫 걸음: 오귀인 짧은 시험(plan.md 순서 ① · `nbc/orig` 캐시) → 사람 상처 회복 출처로 "한 대 = 며칠" 정하기 → 덤불 사전 손질 스크립트 → 배치 둘 짧게(마주침) → 세 팔 긴 판 하나씩.
+   - 팔 셋: 옛 배치 · 새 배치 · 새 배치 + 상처 연장. 마주침 30% 감소 중단은 새 배치만 팔과 견줌.
+   - 전제: 상처는 편도체 · 해마 학습에 안 닿는다 → 늘어나는 것은 살아남는 비용과 상처 입력 · 속도 · 힘. `brain2_hit_hold`는 아무나에게 아픔을 묶는 길이라 켜려면 먼저 보고.
+   - 측정 틀: `ident-1210/{meas,read}.py` · `run.sh <저장 스텝> <keep|shuf> <H> <T> <이름>` · `ident-1210/code` = e08e4b6f + `m_atk` · `m_give`(상태 해시가 원 코드와 같음).
+   - 완료 기준: 세 팔 판정(느슨)을 `wayfinder/stage2-4/results.md` · `docs/status.md`에 적고 announcement에 짧게.
+2. A2(때리는 몸짓 · 개체별 공격성 일관성 같이): 후보표의 "해마 값이 갈림" 시험은 해마 개체 칸이 늘 8/8이라 편도체 기준으로 바꾼다. 재료: 공격률 앞 · 뒤 상관 0.45 ~ 0.50 · 치기의 74%가 상위 10%.
 3. B1(낱말 길을 이은 뒤에만 · 잇는 일은 A1 · A2 사이 빈 시간에). 단계마다 판정만 announcement에 · 다음 단계 결재 없음. 먼저 보고: 오귀인이 번짐 · 메인 A · B 설정 변경.
 4. 메인 세계 A · B(engine2 담당 · 코드 e08e4b6f): `kk-main-a` · `kk-main-b`를 끄지 않는다. `runs/code-e08e4b6f` · `runs/wk/main-a` · `main-b`는 건드리지 않는다(저장 읽기만).
 5. 뒤로(메인 세계 결과 전에는 새로 짓지 않음): 91.9M 판 비교 · 세계 스위치를 개체 유전자로 겨루기 / 알 먹기도 치기 출력을 읽음 / 출산 사망을 굶음과 따로 세기.
@@ -21,7 +22,7 @@
 - 꺼짐 해시 `runs/wk/offhash20.py <코드 폴더>` · 사람 해시 `runs/wk/build-1207b/humhash.py`.
 
 ## 결정 대기(사용자) — 판을 막는 것 없음
-- 저장 정리: `runs/wk/starve-1208/{ramp-s1,ctl,ramp-s2}`(각 2GB) · 옛 `runs/wk/warm-*` 10개(announcement가 여쭙는 중) · 사본 `food-1209/ck` · `swap-1210`의 저장(각 1GB) · `ident-1210/ck`(2GB · A1에서 안 쓰면).
+- 저장 정리: `runs/wk/starve-1208/{ramp-s1,ctl,ramp-s2}`(각 2GB) · 옛 `runs/wk/warm-*` 10개(announcement가 여쭙는 중) · 사본 `food-1209/ck` · `swap-1210`의 저장(각 1GB) · `ident-1210/ck`(2GB · A1이 출발점으로 씀 — A1 끝나기 전엔 남김).
 - 위둔덕 먹이 칸이 독 · 돌멩이 쪽으로도 돈다. 먹을 것만 받게 할지(`brain2_sc_food_edible` · 기본 꺼짐).
 - 반사 섞기 유전자 0.8 · 허기 이득 8 · 항상성 예산은 임시 값. 판 비교 지표를 한 생애 먹은 양에서 겨루기로 바꿀지.
 
@@ -31,7 +32,7 @@
 
 ## 시작 때 확인
 - `systemctl --user list-units --type=service --state=running --no-legend | grep kk-; free -m | sed -n 2p` — 도는 유닛(내 유닛 `kk-e1-*`는 없어야 함) · 메모리
-- 끝난 것: 식별 눈금(`cc9e9642` · `0bdd162d`) — 편도체 길 됨 · 동기 없음 / 해마 개체 칸 몇백 스텝 뒤 끊김 · announcement 보고
+- 끝난 것: A1 준비 읽기(`plan.md`에 적음)
 
 ## 교훈 (상황 → 찾을 곳)
 - `memcap` 작업 멈추기 · 첫 컴파일 · 새 개체 필드 · 새 유전자 블록 · `--b2g-set` · rc=139 → grep -n '교훈' -A10 <작업 폴더>/runs/wk/handoff-engine-archive.md
