@@ -1,9 +1,9 @@
 # 꿈틀 엔진 둘째 줄 인수인계 (세션 `kkumteul-engine2`)
-마지막 갱신: 2026-12-08 06:46 ET · 서른두째 세션: **메인 세계 A · B 띄움**
+마지막 갱신: 2026-12-11 10:35 ET · 서른두째 세션: **메인 세계 A · B 띄움 → 꿈틀 임시 무기한 중단(12/11 10:31)**
 요약: engine 곁에서 구현 · 측정하는 줄. **작업 폴더 = `.claude/worktrees/engine2`(가지 `engine2`)로 들어가서 일한다.** 이 인수인계는 메인 체크아웃 판이 기준. 보고는 announcement에 SendMessage로만. 새 긴 판은 announcement가 띄우라고 할 때만. 모델은 sonnet + advisor opus 시험.
 
 ## 다음 세션이 이어서 할 것
-사용자 취침 중(2026-12-08 01:10 ET부터) — ~/.claude/docs/sleep.md
+**꿈틀 임시 무기한 중단(사용자 지시, 12/11 10:31 ET)** — 새 판 · 측정 · 코드 작업 없음. 메인 A · B는 announcement가 저장하고 멈춤(`kk-main-a` · `kk-main-b` inactive). 재개 지시는 announcement에서 올 때만. 재개하면 아래 1번의 `main-world.sh`로 이어 띄우는 길을 announcement와 먼저 확인.
 0. 사용자 최근 말(원문, 자동)
 - (이 세션에 사용자가 친 메시지 없음 — 자동 교대 · 알림으로만 진행) → 처리됨(해당 없음)
 
