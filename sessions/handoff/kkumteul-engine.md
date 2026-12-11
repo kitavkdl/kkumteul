@@ -14,7 +14,7 @@
 ## 다음 세션이 이어서 할 것
 0. 사용자 말(announcement 전언)
 - (12/10 18:08) "식별 눈금 → A1 → A2 → B1 그대로 쭉 진행" + 함정 조건(전문 `runs/wk/ident-1210/plan.md`) → 눈금 · A1 처리됨(A1 근거 `wayfinder/stage2-4/results.md` 끝 절) · A2부터 아직.
-1. **A2 1 · 2단계 끝(12/10 21:5x ET · 약하게 없음 · announcement에 보고함 · 기록 `wayfinder/stage2-4/results.md` 끝 절 · 도구 `runs/wk/a2-1210/{a2meas.py,run.sh}` · 출력 `out/{base,ecc524}`).** 구경꾼이 때린 이를 대조보다 무겁게 남의 아픔 통로에 가진 몫 0.53(표정 본 짝 0.548 · 못 본 짝 0.523) · 표정 본 구경꾼 사건 4,915건 · `body_face_ecc` 0.524로 넓혀도 0.547. **3단계(코드: `brain2_amyg.py` `u == US_OTHER` 곁에서 단서를 `FACE_ANGER`로 무게)는 보류** — 사람 근거가 약함(Öhman 외 2001 · 눈에 띔이지 탓 돌림 아님 · 논란) · 표정 유무 차가 없음. announcement가 "지어라"고 답하면 그때 짓는다(설정 스위치 기본 0 · `offhash20.py` 같아야 · 난수 없음 · pytest 파일 하나씩 · 새 NUMBA_CACHE_DIR · 첫 컴파일 6G · 30분). 답이 없으면 닫고 B1로. 개체별 공격성 일관성은 이미 잰 값(순위 상관 0.45 ~ 0.50 · 치기의 74%가 상위 10%) 인용만.
+1. (A2 1 · 2단계는 끝 — 위 "어디까지 했나" · 전문은 `archive/kkumteul-engine-history.md`)
 2. B1(낱말 길을 이은 뒤에만 · 잇는 일은 A2 사이 빈 시간에 — 겉질 낱말 입력이 약 0.02로 끊긴 까닭, liveness 시험 먼저). 단계마다 판정만 announcement에 · 다음 단계 결재 없음. 먼저 보고: 오귀인이 번짐 · 메인 A · B 설정 변경.
 3. 메인 세계 A · B(engine2 담당 · 코드 e08e4b6f): `kk-main-a` · `kk-main-b`를 끄지 않는다. `runs/code-e08e4b6f` · `runs/wk/main-a` · `main-b`는 건드리지 않는다(저장 읽기만).
 4. 뒤로(메인 세계 결과 전에는 새로 짓지 않음): 91.9M 판 비교 · 세계 스위치를 개체 유전자로 겨루기 / 알 먹기도 치기 출력을 읽음 / 출산 사망을 굶음과 따로 세기.
@@ -35,7 +35,7 @@
 - A1: 덤불 96 → 48(마주침 안 늚)과 상처 3주 연장(효과 없음)은 약하게 없음으로 닫음.
 
 ## 시작 때 확인
-- `systemctl --user list-units --type=service --state=running --no-legend | grep kk-; free -m | sed -n 2p` — 도는 유닛(내 유닛 `kk-e1-*`는 없어야 함) · 메모리
+- `systemctl --user list-units --type=service --state=running --no-legend | grep kk-; free -m | sed -n 2p` — 도는 유닛(지금은 전부 멈춤이 정상 — 중단 상태) · 메모리
 - 끝난 것: A1(커밋 0946c877 · 3ec05a4a) · A2 1 · 2단계(6a532c7f · 26a9417d).
 
 ## 교훈 (상황 → 찾을 곳)
