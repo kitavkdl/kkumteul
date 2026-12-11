@@ -1,9 +1,9 @@
 # 꿈틀 엔진 셋째 줄 인수인계 (세션 `kkumteul-engine3`)
-마지막 갱신: 2026-12-09 09:45 ET · 호혜 가르기(s4) 끝 · 굶음 원인 줄도 닫음 — 새 일 대기
+마지막 갱신: 2026-12-11 10:33 ET · 꿈틀 임시 무기한 중단 · 호혜 가르기(s4) 끝(6c681ed3) · 굶음 원인 줄도 닫음
 요약: engine · engine2 곁에서 구현 · 측정하는 셋째 줄. 공개 레포. **작업 폴더 = `.claude/worktrees/engine3`(가지 `engine3-wip`, 먼저 `origin/main`을 합친다).** 보고는 announcement에 SendMessage로만. 검토 없음. 돌리는 법 `docs/how-to-run.md`, 상태 `docs/status.md`.
 
 ## 다음 세션이 이어서 할 것
-사용자 취침 중(12/09 02:48 ET부터) — ~/.claude/docs/sleep.md
+**꿈틀 임시 무기한 중단**(사용자 지시 12/11 10:31 ET · announcement 전언) — 새 판 안 띄움 · 메인 A·B는 announcement가 저장하고 멈춤. 재개 지시가 오기 전엔 새 일 없음.
 0. 사용자 직접 말: 없음(announcement 전언만).
 
 1. **호혜 가르기 끝**(12/09 09:45 ET · 판 s4 · 결과는 `wayfinder/stage2-4/results.md` 맨 아래 · status.md · status-history.md 적음 · announcement에 한 장 보냄). 판정 — 건넴의 호혜는 **약하게 있음(작음)**: 받은 직후 되줌 기대의 1.07~1.12(앞 창 1.00) · 같은 접촉에서 준 상대를 고르는 몫 1.05인데 주던 상대에게 계속 주는 것을 맞추면 0.95 · 켬 ÷ 끔 0.55~0.62로 갚는 상대를 안 가림(약하게 없음) · 끔 주기는 타고난 출력이 늘 켜진 것(중앙 ≈ 1.0). 안 한 것: 수컷 · 암컷 · 친족별 점검. 도구 `runs/wk/learn-1208/read_s4.py`(`--pre`는 점검 판) · 출력 `s4-read.txt`.
