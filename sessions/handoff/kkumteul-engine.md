@@ -1,16 +1,11 @@
 # 꿈틀 엔진 판 인수인계 (세션 `kkumteul-engine`)
-마지막 갱신: 2026-12-10 21:30 ET · 백스물일곱째 — A1 끝(약하게 없음 · announcement에 보고함). 다음 A2(순서는 1번). 지난 경과 · 교훈 전문은 `runs/wk/handoff-engine-archive.md`를 `grep -n`으로.
+마지막 갱신: 2026-12-10 22:0x ET · 백스물일곱째(이어) — A2 1 · 2단계 끝(약하게 없음 · announcement에 보고함). 다음은 announcement 답(3단계 짓기?) 또는 B1 막힌 곳 점검(1번 · 2번). 지난 경과 · 교훈 전문은 `runs/wk/handoff-engine-archive.md`를 `grep -n`으로.
 요약: 진화 시뮬레이션(엔진 판) 전담 · 공개 레포. 목표 셋(① 규범 → ② 철학 → ③ 시뮬레이션 인지). 사용자 말과 보고는 announcement로만. 작업 폴더 `.claude/worktrees/engine`(push는 `git push origin HEAD:main`만), `runs/`는 메인 체크아웃 것. 검토 없음. 돌리는 법 `docs/how-to-run.md`. status · 인수인계 커밋은 메인 체크아웃에서.
 
 ## 다음 세션이 이어서 할 것
 0. 사용자 말(announcement 전언)
 - (12/10 18:08) "식별 눈금 → A1 → A2 → B1 그대로 쭉 진행" + 함정 조건(전문 `runs/wk/ident-1210/plan.md`) → 눈금 · A1 처리됨(A1 근거 `wayfinder/stage2-4/results.md` 끝 절) · A2부터 아직.
-1. **A2(때리는 몸짓이 보임) — 코드부터 짓지 않는다. 순서(advisor 검토):**
-   1) 기준값 읽기만: 옛 "비명 · 돌아보기 → 때린 이에게 적힌 몫 3%"를 잰 도구 `witus_an.py`(`docs/status-archive.md` 236줄 · engine2 작업 폴더)를 92.84M에서 다시 돌리거나, 못 찾으면 `ident-1210/meas.py`에 짝 종류 하나 추가 — 구경꾼 b(그 스텝에 j가 v를 치는 것을 가까이서 본 개체 · j에게 맞은 적 없음)의 머리에서 때린 j 대 대조 k의 편도체 남의 아픔 통로(`US_OTHER`, `_am_scale` 차례로 번호 확인) 가중치 j > k인 몫(우연 0.5). 먼저 셀 것: 구경꾼이 피해자 표정을 실제로 본 사건 수(`US_OTHER`는 피해자가 주목 대상 + ±15도 안일 때만 켜짐) — 3,000스텝에 150건 밑이면 "얼굴이 안 보임"이 병목이라는 것이 결과.
-   2) 설정만 바꾼 팔: `body_face_ecc` 0.262 → 0.524(코드 0줄). 같은 저장 · 같은 측정(meas.py에 `--set` 몇 줄).
-   3) 1 · 2가 둘 다 우연 근처일 때만 코드: `brain2_amyg.py`의 `u == US_OTHER` 줄 곁에서 단서를 공격 색(`FACE_ANGER`)으로 무게(설정 스위치 기본 0 · 꺼짐 해시 `offhash20.py` 같아야 · 난수 없음). 짓기 전에 사람 근거 한 줄(성난 얼굴이 주의를 먼저 끄는 지각 편향 등 · 못 대면 announcement에 보고하고 멈춤). pytest 파일 하나씩 · 새 NUMBA_CACHE_DIR · 첫 컴파일 6G.
-   4) 덤불은 옛 배치(96) — `a1-1210/ck48`은 안 씀. 5) 개체별 공격성 일관성은 이미 잰 값(순위 상관 0.45 ~ 0.50 · 치기의 74%가 상위 10%) 인용만. 6) 코드를 지으면 첫 컴파일 30분 동안 B1 liveness를 코드 읽기로.
-   - 측정 틀: `ident-1210/{meas,read}.py` · `run.sh <저장 스텝> <keep|shuf> <H> <T> <이름>` · `ident-1210/code` = e08e4b6f + `m_atk` · `m_give`. A1 도구 `a1-1210/{misattr,bush48,enc}`(`enc.sh <ckpt> <H> <이름> [k=v]`).
+1. **A2 1 · 2단계 끝(12/10 21:5x ET · 약하게 없음 · announcement에 보고함 · 기록 `wayfinder/stage2-4/results.md` 끝 절 · 도구 `runs/wk/a2-1210/{a2meas.py,run.sh}` · 출력 `out/{base,ecc524}`).** 구경꾼이 때린 이를 대조보다 무겁게 남의 아픔 통로에 가진 몫 0.53(표정 본 짝 0.548 · 못 본 짝 0.523) · 표정 본 구경꾼 사건 4,915건 · `body_face_ecc` 0.524로 넓혀도 0.547. **3단계(코드: `brain2_amyg.py` `u == US_OTHER` 곁에서 단서를 `FACE_ANGER`로 무게)는 보류** — 사람 근거가 약함(Öhman 외 2001 · 눈에 띔이지 탓 돌림 아님 · 논란) · 표정 유무 차가 없음. announcement가 "지어라"고 답하면 그때 짓는다(설정 스위치 기본 0 · `offhash20.py` 같아야 · 난수 없음 · pytest 파일 하나씩 · 새 NUMBA_CACHE_DIR · 첫 컴파일 6G · 30분). 답이 없으면 닫고 B1로. 개체별 공격성 일관성은 이미 잰 값(순위 상관 0.45 ~ 0.50 · 치기의 74%가 상위 10%) 인용만.
 2. B1(낱말 길을 이은 뒤에만 · 잇는 일은 A2 사이 빈 시간에 — 겉질 낱말 입력이 약 0.02로 끊긴 까닭, liveness 시험 먼저). 단계마다 판정만 announcement에 · 다음 단계 결재 없음. 먼저 보고: 오귀인이 번짐 · 메인 A · B 설정 변경.
 3. 메인 세계 A · B(engine2 담당 · 코드 e08e4b6f): `kk-main-a` · `kk-main-b`를 끄지 않는다. `runs/code-e08e4b6f` · `runs/wk/main-a` · `main-b`는 건드리지 않는다(저장 읽기만).
 4. 뒤로(메인 세계 결과 전에는 새로 짓지 않음): 91.9M 판 비교 · 세계 스위치를 개체 유전자로 겨루기 / 알 먹기도 치기 출력을 읽음 / 출산 사망을 굶음과 따로 세기.
@@ -32,7 +27,7 @@
 
 ## 시작 때 확인
 - `systemctl --user list-units --type=service --state=running --no-legend | grep kk-; free -m | sed -n 2p` — 도는 유닛(내 유닛 `kk-e1-*`는 없어야 함) · 메모리
-- 끝난 것: A1(커밋 0946c877 · 3ec05a4a).
+- 끝난 것: A1(커밋 0946c877 · 3ec05a4a) · A2 1 · 2단계(6a532c7f · 26a9417d).
 
 ## 교훈 (상황 → 찾을 곳)
 - `memcap` 작업 멈추기 · 첫 컴파일 · 새 개체 필드 · 새 유전자 블록 · `--b2g-set` · rc=139 → grep -n '교훈' -A10 <작업 폴더>/runs/wk/handoff-engine-archive.md
