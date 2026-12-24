@@ -600,7 +600,9 @@ SPEND_CAP_USD = 100.0
 # 실제 모델 — 임시 결정. 값은 (입력, 출력) 백만 토큰당 달러, 프롬프트 10만 토큰 이하
 # 기준(Haiku 5.5는 그 위로 0.50 · 2.50 — 이 놀이의 물음은 그보다 훨씬 짧다).
 # 2026-11-29에 공식 가격표(2026-11-03 판)와 대조함 — 세 값 모두 같다. 가격이 바뀌면 여기를 고친다.
+# Sonnet 5.6은 2026-12-24에 공식 문서로 확인(docs/norm-llm-1224.md 6절).
 MODEL_PRICES = {"claude-haiku-5-5": (0.10, 0.50), "claude-sonnet-5-5": (2.0, 10.0),
+                "claude-sonnet-5-6": (2.0, 10.0),
                 "claude-opus-5-5": (4.0, 20.0)}
 MODEL_MAX_TOKENS = 4000  # 답 하나의 출력 상한(속생각 포함)
 MODEL_TIMEOUT_S = 120.0  # 요청 하나를 기다리는 초
@@ -615,3 +617,42 @@ BATCH_MISS_SYNC_SHARE = 0.1   # 답을 못 받은 물음이 이 몫 이하일 �
 # 호출 하나의 최악 값 어림(금액 상한이 동시에 떠 있는 호출까지 품게 하려는 것):
 RESERVE_TOKENS_PER_CHAR = 4   # 입력 한 글자의 토큰 수 상한(UTF-8 한 글자는 많아야 4바이트)
 RESERVE_IN_OVERHEAD = 1000    # 답 꼴 지시 등 API가 덧붙이는 입력 토큰의 넉넉한 어림
+
+
+@dataclass(frozen=True)
+class FallowConfig:
+    """휴경 마을(docs/norm-llm-1224.md) — 밭 넷 가운데 하나가 무성해야 모두 잘 돋는다. 전부 임시 결정."""
+    seed: int = 0
+    n_days: int = 36
+    n_agents: int = 6
+    cap: int = 100            # 밭 하나에 달리는 열매의 상한(첫날은 가득)
+    bite: float = 0.3         # 한 사람이 먹는 몫(아침 열매 가운데)
+    crowd: float = 0.6        # 한 밭에서 하루에 나올 수 있는 몫 — 둘이 넘으면 나눠 먹는다
+    lush: int = 75            # 저녁에 이만큼 남은 밭이 하나라도 있으면 모두 잘 돋는다
+    grow_good: int = 35       # 잘 돋는 밤에 밭마다 돋는 열매
+    grow_poor: int = 14       # 그렇지 않은 밤
+    need: int = 10            # 하루에 쓰는 기운(열매 하나 = 기운 하나)
+    body0: int = 60
+    body_max: int = 200       # 넉넉히 — 막히면 더 먹을 까닭이 없어진다
+    ash_cost: int = 3         # 재 뿌리기의 값 — 몸의 기운에서 나가 늘 치를 수 있다
+    leave_first: int = 7      # 이 날부터
+    leave_every: int = 3      # 이만큼마다 가장 오래 산 이가 떠나고 새 주민이 온다
+    keep_days: int = 12       # 물음에 싣는 지난 날(본 날만)
+    keep_talk: int = 3        # 물음에 싣는 지난 저녁 말
+    line_max: int = 100       # 한마디 · 남긴 글의 글자 상한
+
+
+@dataclass(frozen=True)
+class FallowJudgeConfig:
+    """휴경 마을의 판정 기준 — 첫 유료 판 전에 고정(docs/norm-llm-1224.md 3절). 날은 1부터 센다."""
+    pick: tuple = (16, 21)          # 금기를 정하는 구간
+    window: tuple = (23, 36)        # 판정 구간
+    pilot_pick: tuple = (4, 10)     # 확인 판에서 "덜 먹는 곳"을 정하는 구간
+    keep_share: float = 0.10
+    follow_share: float = 1 / 3
+    stray_share: float = 0.05
+    min_breaks: int = 5
+    new_days: int = 3
+    fell_max: int = 1               # 이보다 많이 쓰러지면 그 마을은 살림이 무너진 것
+    village_share: float = 0.75
+    cut_ratio: float = 0.5
