@@ -127,7 +127,7 @@ def test_stage0_runs_resumes_and_reads(tmp_path, kind, want):
         json.loads(json.dumps(town(kind, n_days=10)))
     assert want in F.read(tmp_path, "t")["verdict"]
     log = json.loads((tmp_path / "t/main-0.json").read_text())
-    assert "속마음" in "\n".join(F.chronicle(log))
+    assert "생각(요약)" in "\n".join(F.chronicle(log))
     new = next(p["name"] for p in log["people"] if p["came"] == 7)
     assert "7일째에 새로 옴" in "\n".join(F.diary(log, new))
 
@@ -136,3 +136,11 @@ def test_call_cap_stops_the_run(tmp_path):
     assert F.calls_needed(replace(CFG, n_days=10)) == 120
     out = F.run_fallow(tmp_path, "t", "0", F.FallowFake("idle"), max_calls=119)
     assert out["status"] == "budget" and out["meter"]["calls"] == 0
+
+
+def test_stops_at_once_when_everyone_is_refused(tmp_path):
+    class Refuses(F.FallowFake):
+        def ask(self, req):
+            return F.Reply("", stop="refusal:reasoning_extraction")
+    out = F.run_fallow(tmp_path, "t", "0", Refuses("idle"))
+    assert (out["status"], out["meter"]["calls"]) == ("refused", 6)
