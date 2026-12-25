@@ -640,6 +640,15 @@ class FallowConfig:
     keep_days: int = 12       # 물음에 싣는 지난 날(본 날만)
     keep_talk: int = 3        # 물음에 싣는 지난 저녁 말
     line_max: int = 100       # 한마디 · 남긴 글의 글자 상한
+    # 서로 다른 주민(docs/norm-llm-varied-1224.md). 자리마다 하나씩, 떠나면 새 주민이 자리를 물려받는다. 비면 모두 같다
+    needs: tuple = ()         # 하루에 쓰는 기운(평균은 need와 같게)
+    models: tuple = ()        # 자리마다의 모델
+
+
+# 다양한 마을의 자리 여섯 — 모델 둘 × 쓰는 양 셋이 하나씩. 임시 결정
+FALLOW_VARIED = {"needs": (14, 6, 10, 14, 6, 10),
+                 "models": ("claude-sonnet-5-6", "claude-haiku-5-5", "claude-sonnet-5-6",
+                            "claude-haiku-5-5", "claude-sonnet-5-6", "claude-haiku-5-5")}
 
 
 @dataclass(frozen=True)

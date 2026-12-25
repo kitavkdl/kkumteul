@@ -71,6 +71,8 @@ class Budgeted:
             backend, max_calls, max_usd, prices
         self.retries, self._sleep = retries, sleep
         self._ceiling = getattr(backend, "ceiling_usd", None) or (lambda req: 0.0)
+        # 모델을 섞은 백엔드는 물음마다 단가가 다르다
+        self._prices_for = getattr(backend, "prices_for", None) or (lambda req: self.prices)
         self._classify = getattr(backend, "classify", None) or (lambda exc: (False, False, None))
         self.meter = dict.fromkeys(_KEYS, 0)
         self.meter["usd"] = self.meter["usd_unconfirmed"] = 0.0
@@ -158,9 +160,9 @@ class Budgeted:
                 self._sleep(min(wait, RETRY_WAIT_MAX_S) if wait is not None
                             else min(2 ** attempt, RETRY_BACKOFF_MAX_S))
                 continue
+            p_in, p_out = self._prices_for(req)
             self._settle(cap, in_tokens=rep.in_tokens, out_tokens=rep.out_tokens,
-                         usd=(rep.in_tokens * self.prices[0]
-                              + rep.out_tokens * self.prices[1]) / 1e6,
+                         usd=(rep.in_tokens * p_in + rep.out_tokens * p_out) / 1e6,
                          in_chars=in_chars(req),
                          out_chars=len(rep.text) + len(rep.thinking))
             return rep

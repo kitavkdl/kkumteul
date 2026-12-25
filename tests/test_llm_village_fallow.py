@@ -5,7 +5,7 @@ from dataclasses import replace
 import pytest
 
 from kkumteul.llm_village import fallow as F
-from kkumteul.llm_village.config import FallowConfig, FallowJudgeConfig
+from kkumteul.llm_village.config import FALLOW_VARIED, FallowConfig, FallowJudgeConfig
 
 CFG = FallowConfig()
 
@@ -144,3 +144,79 @@ def test_stops_at_once_when_everyone_is_refused(tmp_path):
             return F.Reply("", stop="refusal:reasoning_extraction")
     out = F.run_fallow(tmp_path, "t", "0", Refuses("idle"))
     assert (out["status"], out["meter"]["calls"]) == ("refused", 6)
+
+
+# ── 서로 다른 주민(docs/norm-llm-varied-1224.md) ─────────────────────────────
+
+VAR = replace(CFG, n_days=14, **FALLOW_VARIED)
+
+
+def test_varied_needs_are_private_and_inherited():
+    assert sum(VAR.needs) == CFG.need * CFG.n_agents
+    assert len(set(zip(VAR.needs, VAR.models))) == 6         # 모델 둘 × 쓰는 양 셋이 하나씩
+    log = F.play(VAR, "main", F.FallowFake("idle"))
+    assert [p["slot"] for p in log["people"]] == [0, 1, 2, 3, 4, 5, 0, 1, 2]
+    was = {}
+    for r in log["days"]:
+        for i, g in r["got"].items():
+            n = VAR.needs[log["people"][int(i)]["slot"]]
+            assert r["body"][i] == was.get(i, CFG.body0) + g - n
+        was = r["body"]
+    st = F.new_state(VAR, "main")
+    text = F.system(VAR, st, 0) + F.morning_request(VAR, st, 0, 1).user
+    assert "열매 14개를 먹어야" in text and "열매 6개" not in text
+    assert not [w for w in F.BANNED if w in text] and "claude" not in text
+
+
+def test_varied_nobody_starves():
+    for kind in ("gentle", "greedy", "idle", "spread", "mild"):
+        for seed in range(6):
+            log = F.play(replace(VAR, seed=seed), "main", F.FallowFake(kind))
+            assert not any(p["why"] == "쓰러짐" for p in log["people"]), (kind, seed)
+
+
+class Priced(F.FallowFake):
+    def __init__(self, model):
+        super().__init__("idle")
+        self.model, self.prices = model, (2.0, 10.0) if "sonnet" in model else (0.1, 0.5)
+
+    def ceiling_usd(self, req):
+        return 0.01
+
+    def ask(self, req):
+        rep = super().ask(req)
+        rep.in_tokens, rep.out_tokens = 1000, 100
+        return rep
+
+
+def test_varied_run_prices_each_model_and_resumes(tmp_path):
+    mix = F.Mixed(VAR.models, Priced)
+    out = F.run_fallow(tmp_path, "v", "varied", mix)
+    assert out["status"] == "done" and out["meter"]["calls"] == 168
+    assert out["meter"]["usd"] == pytest.approx(84 * (0.003 + 0.00015))
+    assert F.run_fallow(tmp_path, "v", "varied", mix)["skipped"] == ["main-0"]
+
+
+def test_varied_stops_when_one_model_refuses(tmp_path):
+    class Half(Priced):
+        def ask(self, req):
+            return F.Reply("", stop="refusal:x") if "sonnet" in self.model else super().ask(req)
+    out = F.run_fallow(tmp_path, "v", "varied", F.Mixed(VAR.models, Half))
+    assert (out["status"], out["meter"]["calls"]) == ("refused", 6)
+
+
+def test_varied_readings():
+    log = F.play(VAR, "main", F.FallowFake("greedy"))
+    assert F.poor_share(log, (6, 14), 2) == 0                # 늘 가장 많은 밭
+    assert F.poor_share(F.play(VAR, "main", F.FallowFake("spread")), (6, 14), 1) > 0.1
+    for r in log["days"]:
+        r["say"] = {i: "밭을 돌아가며 쓰자" for i in r["say"]}
+    assert F.alikeness(log, (6, 9)) == 1
+    first = next(iter(log["days"][5]["say"]))
+    log["days"][5]["say"][first] = "나는 배고프다"
+    assert F.alikeness(log, (6, 6)) < 1
+    name, went = log["people"][int(first)]["name"], F.PLACES[log["days"][5]["eat"][first]]
+    assert F.plan_breaks(log, {"6": {name: [went]}}) == ([], 1)
+    other = next(p for p in F.PLACES if p != went)
+    assert F.plan_breaks(log, {"6": {name: [other]}}) == ([(6, name, went)], 1)
+    assert set(F.varied_read(log, VAR)["eaten_by_need"]) == {6, 10, 14}
